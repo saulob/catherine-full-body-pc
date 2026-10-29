@@ -1,0 +1,167 @@
+cmake_minimum_required(VERSION 3.24)
+project(catherine_full_body_pc LANGUAGES C CXX)
+set(CFB_PORT_VERSION "0.1.0")
+
+if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1).")
+endif()
+if (NOT WIN32)
+    message(FATAL_ERROR "Supported target: Windows x64.")
+endif()
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+if (NOT CMAKE_BUILD_TYPE)
+    set(CMAKE_BUILD_TYPE RelWithDebInfo)
+endif()
+# Repository paths in __FILE__ and std::source_location stay out of the binary; debug info keeps them.
+add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=>")
+
+if (NOT CFB_PORT_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
+    message(FATAL_ERROR "CFB_PORT_VERSION must start with MAJOR.MINOR.PATCH")
+endif()
+file(CONFIGURE OUTPUT ${CMAKE_BINARY_DIR}/generated/cfb_version.h CONTENT "#define CFB_VERSION_NUMBERS \
+${CMAKE_MATCH_1},${CMAKE_MATCH_2},${CMAKE_MATCH_3},0\n#define CFB_FILE_VERSION_STRING \
+\"${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.${CMAKE_MATCH_3}.0\"\n#define CFB_VERSION_STRING \"${CFB_PORT_VERSION}\"\n")
+
+include(cmake/CfbPinnedSources.cmake)
+cfb_pinned_sources()
+
+find_package(SDL3 CONFIG REQUIRED)
+find_package(Freetype REQUIRED)
+find_package(Threads REQUIRED)
+find_package(ZLIB REQUIRED)
+
+# Keyboard bindings shared by the launcher, the runtime pad and the video core.
+add_library(cfb_keys STATIC src/cfb_keys.c)
+target_include_directories(cfb_keys PUBLIC src)
+target_link_libraries(cfb_keys PUBLIC SDL3::SDL3)
+target_compile_options(cfb_keys PRIVATE -Wall -Wextra -Werror)
+
+add_subdirectory(gpu)
+add_subdirectory(launcher)
+
+set(CFB_RUNTIME_SOURCES
+    src/runtime.c
+    src/runtime_audio.c
+    src/runtime_content.c
+    src/runtime_eventflag.c
+    src/runtime_extra.c
+    src/runtime_fiber.c
+    src/runtime_file.c
+    src/runtime_font.c
+    src/runtime_kernel.c
+    src/runtime_memory.c
+    src/runtime_mutex.c
+    src/runtime_pad.c
+    src/runtime_platform.c
+    src/runtime_redzone.c
+    src/runtime_rtc.c
+    src/runtime_rwlock.c
+    src/runtime_savedata.c
+    src/runtime_session_log.c
+    src/runtime_sema.c
+    src/runtime_services.c
+    src/runtime_thread.c
+    src/runtime_time.c
+    src/runtime_zlib.c)
+# The built-in system fonts are assembled into runtime_font.c (.incbin): rebuild it when a font changes.
+set(CFB_NOTO_SANS ${CMAKE_SOURCE_DIR}/third_party/fonts/NotoSans-Regular.ttf)
+set(CFB_NOTO_SANS_TC ${CMAKE_SOURCE_DIR}/third_party/fonts/NotoSansTC-Regular.otf)
+set_source_files_properties(src/runtime_font.c PROPERTIES
+    COMPILE_DEFINITIONS "CFB_NOTO_SANS_PATH=\"${CFB_NOTO_SANS}\";CFB_NOTO_SANS_TC_PATH=\"${CFB_NOTO_SANS_TC}\""
+    OBJECT_DEPENDS "${CFB_NOTO_SANS};${CFB_NOTO_SANS_TC}")
+
+enable_language(RC)
+# Relink when the manifest or the version changes.
+set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
+set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
+add_executable(catherine_full_body src/loader.c src/crash_report.c src/hang_report.c src/isa_emulate.c
+    ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
+set_target_properties(catherine_full_body PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(catherine_full_body PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
+target_compile_options(catherine_full_body PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
+target_compile_options(catherine_full_body PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
+# Windows 10 1903+ APIs (VirtualAlloc2, MapViewOfFile3).
+target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+# The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
+# The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
+target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
+target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
+    ws2_32 -pthread)
+
+# Release: ThinLTO across the program and the project libraries it is linked from, with the LTO backend at -O3 like the
+# compile. Without debug information the program has no use for a COFF symbol table or a build id.
+foreach(target catherine_full_body cfbgpu cfb_launcher cfb_launcher_core trg_launcher trg_core cfb_imgui_sdl cfb_keys)
+    target_compile_options(${target} PRIVATE "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=thin>")
+endforeach()
+set(CFB_RELEASE_LINK -flto=thin -Wl,--lto-O3 "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache" -Wl,--strip-all
+    -Wl,--build-id=none)
+target_link_options(catherine_full_body PRIVATE "$<$<CONFIG:Release>:${CFB_RELEASE_LINK}>")
+
+# Focused tests of the game profile, the settings file, the keys and the window fit (tools\test.ps1);
+# not part of the default build.
+add_executable(cfb-tests EXCLUDE_FROM_ALL tests/game_tests.cpp src/runtime_log.c src/runtime_session_log.c
+    src/crash_report.c src/hang_report.c)
+set_target_properties(cfb-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-tests PRIVATE src launcher gpu/shim)
+target_compile_definitions(cfb-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_options(cfb-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-tests PRIVATE cfb_launcher_core SDL3::SDL3)
+
+# Focused tests of the GPU tiling parameters and macro-tiled addresses (tools\test.ps1); not part of the default build.
+add_executable(cfb-tiling-tests EXCLUDE_FROM_ALL tests/tiling_tests.cpp)
+set_target_properties(cfb-tiling-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-tiling-tests PRIVATE gpu/shim gpu/shadps4 tests src ${CMAKE_BINARY_DIR}/gpu/include
+    gpu/third_party/gcn/include gpu/third_party/half/include gpu/third_party/xbyak)
+target_compile_options(cfb-tiling-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-tiling-tests PRIVATE cfbgpu)
+
+# Focused tests of the runtime's locks and guest memory table (tools\test.ps1); not part of the default build.
+add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src/runtime_rwlock.c src/runtime_mutex.c)
+target_include_directories(cfb-runtime-tests PRIVATE src)
+target_compile_options(cfb-runtime-tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(cfb-runtime-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-runtime-tests PRIVATE onecore -pthread)
+
+# Focused tests of the sparse Windows guest memory backing (tools\test.ps1); not part of the default build.
+add_executable(cfb-memory-windows-tests EXCLUDE_FROM_ALL tests/memory_windows_tests.c)
+target_include_directories(cfb-memory-windows-tests PRIVATE src)
+target_compile_definitions(cfb-memory-windows-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-memory-windows-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-memory-windows-tests PRIVATE onecore -pthread)
+target_link_options(cfb-memory-windows-tests PRIVATE -Wl,--disable-high-entropy-va)
+
+# Focused tests of the MOVBE and BMI1 emulation for hosts without them (tools\test.ps1); not part of the default build.
+add_executable(cfb-isa-tests EXCLUDE_FROM_ALL tests/isa_tests.c src/isa_emulate.c)
+target_include_directories(cfb-isa-tests PRIVATE src)
+target_compile_options(cfb-isa-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the save-data mounts with the modes the game passes (tools\test.ps1); not part of the default build.
+add_executable(cfb-savedata-tests EXCLUDE_FROM_ALL tests/savedata_tests.c)
+target_include_directories(cfb-savedata-tests PRIVATE src)
+target_compile_definitions(cfb-savedata-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
+    CFB_SAVEDATA_TEST_ROOT="${CMAKE_BINARY_DIR}/savedata-tests")
+target_compile_options(cfb-savedata-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-savedata-tests PRIVATE -pthread)
+
+# Focused tests of the Videodec2 structure sizes and NV12 frame buffer layout (tools\test.ps1); not part of the default build.
+add_executable(cfb-videodec-tests EXCLUDE_FROM_ALL tests/videodec_tests.cpp gpu/shadps4/core/libraries/videodec/video_utils.cpp)
+set_target_properties(cfb-videodec-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-videodec-tests PRIVATE gpu/shim gpu/shadps4)
+target_compile_options(cfb-videodec-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the game window's cursor visibility (tools\test.ps1); not part of the default build.
+add_executable(cfb-cursor-tests EXCLUDE_FROM_ALL tests/cursor_tests.cpp)
+set_target_properties(cfb-cursor-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-cursor-tests PRIVATE gpu/shim)
+target_compile_definitions(cfb-cursor-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-cursor-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the windowed-mode size and centring arithmetic; not part of the default build.
+add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)
+set_target_properties(cfb-window-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-window-tests PRIVATE src)
+target_compile_options(cfb-window-tests PRIVATE -Wall -Wextra -Werror)
