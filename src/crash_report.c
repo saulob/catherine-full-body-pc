@@ -62,6 +62,7 @@ size_t crash_report_format(const CrashReport *report, char *out, size_t size) {
     if (report->reason) add(&text, "Reason: %s\n", report->reason);
     add(&text, "Product: Catherine: Full Body PC %s\n", report->version ? report->version : "unknown");
     if (report->game_build) add(&text, "Game build: %s\n", report->game_build);
+    if (report->startup_stage) add(&text, "Startup stage: %s\n", report->startup_stage);
     add(&text, "Uptime: %02llu:%02llu:%02llu\n", seconds / 3600, seconds / 60 % 60, seconds % 60);
     if (report->signal) {
         const char *name = crash_signal_name(report->signal);

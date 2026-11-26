@@ -11,6 +11,7 @@
 #include "cfb_settings.h"
 #include "imgui/renderer/imgui_core.h"
 #include "sdl_window.h"
+#include "startup_stage.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_swapchain.h"
@@ -50,6 +51,7 @@ Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& windo
     const bool created = Create(window.GetWidth(), window.GetHeight());
     ASSERT_MSG(created, "The window surface has no area at start-up");
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);
+    cfb_startup_stage(CFB_STARTUP_SWAPCHAIN, nullptr);
 }
 
 Swapchain::~Swapchain() {

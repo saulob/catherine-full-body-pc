@@ -39,6 +39,11 @@ target_include_directories(cfb_keys PUBLIC src)
 target_link_libraries(cfb_keys PUBLIC SDL3::SDL3)
 target_compile_options(cfb_keys PRIVATE -Wall -Wextra -Werror)
 
+# The startup stages logged by the loader and the video core, and read back by the launcher.
+add_library(cfb_startup STATIC src/startup_stage.c)
+target_include_directories(cfb_startup PUBLIC src)
+target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
+
 add_subdirectory(gpu)
 add_subdirectory(launcher)
 
@@ -78,7 +83,7 @@ enable_language(RC)
 set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
 set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
-add_executable(catherine_full_body src/loader.c src/crash_report.c src/hang_report.c src/isa_emulate.c
+add_executable(catherine_full_body src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c
     ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
 set_target_properties(catherine_full_body PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(catherine_full_body PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
@@ -89,12 +94,12 @@ target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI
 # The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
 # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
 target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
+target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
     ws2_32 -pthread)
 
 # Release: ThinLTO across the program and the project libraries it is linked from, with the LTO backend at -O3 like the
 # compile. Without debug information the program has no use for a COFF symbol table or a build id.
-foreach(target catherine_full_body cfbgpu cfb_launcher cfb_launcher_core trg_launcher trg_core cfb_imgui_sdl cfb_keys)
+foreach(target catherine_full_body cfbgpu cfb_launcher cfb_launcher_core trg_launcher trg_core cfb_imgui_sdl cfb_keys cfb_startup)
     target_compile_options(${target} PRIVATE "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=thin>")
 endforeach()
 set(CFB_RELEASE_LINK -flto=thin -Wl,--lto-O3 "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache" -Wl,--strip-all
@@ -121,13 +126,24 @@ target_link_libraries(cfb-tiling-tests PRIVATE cfbgpu)
 
 # Focused tests of the graceful device-lost path: first-fault ownership, stopped submissions and waits, the stop
 # reason (tools\test.ps1); no Vulkan device. Not part of the default build.
-add_executable(cfb-device-lost-tests EXCLUDE_FROM_ALL tests/device_lost_tests.cpp)
+add_executable(cfb-device-lost-tests EXCLUDE_FROM_ALL tests/device_lost_tests.cpp launcher/session_diagnostics.cpp)
 set_target_properties(cfb-device-lost-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_include_directories(cfb-device-lost-tests PRIVATE gpu/shim gpu/shadps4 tests src ${CMAKE_BINARY_DIR}/gpu/include
+target_include_directories(cfb-device-lost-tests PRIVATE gpu/shim gpu/shadps4 tests src launcher ${CMAKE_BINARY_DIR}/gpu/include
     gpu/third_party/gcn/include gpu/third_party/half/include gpu/third_party/xbyak)
 target_compile_definitions(cfb-device-lost-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-device-lost-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-device-lost-tests PRIVATE cfbgpu)
+
+# Focused tests of crash detection: the previous session's ending, its minidump's association and checks, the attachment
+# the player may choose, log numbering and the startup stages, in isolated temporary folders and headless child processes
+# with synthetic minidumps (tools\test.ps1); not part of the default build.
+add_executable(cfb-crash-tests EXCLUDE_FROM_ALL tests/crash_tests.cpp src/crash_dump.c src/crash_report.c src/runtime_log.c
+    src/runtime_session_log.c)
+set_target_properties(cfb-crash-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-crash-tests PRIVATE src launcher)
+target_compile_definitions(cfb-crash-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-crash-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-crash-tests PRIVATE cfb_launcher_core cfb_startup)
 
 # Focused tests of the swapchain policy and the vblank clock (tools\test.ps1); not part of the default build.
 add_executable(cfb-present-tests EXCLUDE_FROM_ALL tests/present_tests.cpp)

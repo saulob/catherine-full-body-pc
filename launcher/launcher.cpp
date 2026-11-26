@@ -26,6 +26,7 @@
 #include "cfb_displays.h"
 #include "cfb_graphics.h"
 #include "cfb_png.h"
+#include "crash_session.h"
 #include "game_files.h"
 #include "game_install.h"
 #include "host.h"
@@ -217,8 +218,10 @@ enum class Outcome { kRunning, kPlay, kQuit };
 
 class LauncherApp {
 public:
-    LauncherApp(const CfbLauncherConfig& config, LauncherSettings& settings, GamePaths paths, GameCheck check)
-        : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build) {}
+    LauncherApp(const CfbLauncherConfig& config, LauncherSettings& settings, GamePaths paths, GameCheck check,
+                std::optional<PreviousSession> previous)
+        : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build),
+          previous_(std::move(previous)) {}
 
     // Runs the launcher window until Play or Quit. False when no window could be opened.
     bool Run(Outcome& outcome) {
@@ -462,6 +465,7 @@ private:
             ui.Help(install_failure_text_.c_str());
             ui.Spacer(4);
         }
+        DrawPreviousCrash(ui);
         const std::string files_help = GameFilesHelp();
         ui.Row("Game files", files_help.c_str());
         if (!ui.TaskProgress(install_)) {
@@ -473,6 +477,23 @@ private:
         }
         ui.Toggle("Show this launcher", kShowLauncherHelp, kShowLauncherKey, true, "Off", "On");
         ui.EndRows();
+    }
+
+    // Nothing is sent: the log and its minidump stay in the logs folder for the player to share.
+    void DrawPreviousCrash(trg::Ui& ui) {
+        if (!previous_ || !previous_->Crashed()) {
+            return;
+        }
+        const std::vector<std::string> lines = CrashNoticeLines(*previous_);
+        std::string detail;
+        for (size_t i = 1; i < lines.size(); ++i) {
+            detail += lines[i] + (i + 1 < lines.size() ? "\n" : "");
+        }
+        ui.Spacer(4);
+        ui.StatusCard(trg::Status::kAttention, lines.front().c_str(), detail.c_str());
+        if (ui.ButtonRow("Crash files", "The previous session's log and minidump stay in the logs folder.", "Open logs folder")) {
+            OpenLogsFolder();
+        }
     }
 
     // The desktop's chooser (Windows' own, zenity or kdialog) unless there is none or CFB_FILE_CHOOSER=builtin.
@@ -760,6 +781,7 @@ private:
     PackageBrowser browser_;
     std::string install_failure_;
     std::string install_failure_text_;
+    std::optional<PreviousSession> previous_;
 };
 
 // Play without the launcher on screen: the same check, explained in a window of its own.
@@ -799,6 +821,32 @@ CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
     return CFB_LAUNCHER_BLOCKED;
 }
 
+// One line in this session's log about how the previous one ended.
+std::optional<PreviousSession> NotePreviousSession(const CfbLauncherConfig& config) {
+    if (!config.logs_dir || !*config.logs_dir) {
+        return std::nullopt;
+    }
+    std::optional<PreviousSession> previous =
+        FindPreviousSession(PathFromUtf8(config.logs_dir), PathFromUtf8(config.session_log ? config.session_log : ""));
+    if (!previous) {
+        return previous;
+    }
+    const SessionDiagnostics& d = previous->diagnostics;
+    std::string note = TerminationText(d.termination);
+    if (d.exit_code) {
+        note += ", exit code " + std::to_string(*d.exit_code);
+    }
+    if (!d.last_stage.empty()) {
+        note += ", last startup stage " + d.last_stage;
+    }
+    if (previous->dump) {
+        note += previous->CanAttachDump() ? "; minidump " + DumpLabel(*previous->dump)
+                                          : "; minidump " + previous->dump->name + " " + DumpProblemText(previous->dump_problem);
+    }
+    Log("previous session %s: %s%s", previous->log.name.c_str(), previous->Crashed() ? "crash detected, " : "", note.c_str());
+    return previous;
+}
+
 } // namespace
 } // namespace cfb
 
@@ -807,6 +855,7 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     const GamePaths paths{PathFromUtf8(config->app0 ? config->app0 : ""), PathFromUtf8(config->image_dir ? config->image_dir : "")};
     LauncherSettings settings(SettingsPath(*config));
     const GameCheck check = CheckAndLog(paths);
+    std::optional<PreviousSession> previous = NotePreviousSession(*config);
     const bool ready = check.state == GameFileState::kValid;
     const bool show_setting = settings.GetBool(kShowLauncherKey, true);
     const bool shift = ShiftHeldAtStart() || config->force_show != 0;
@@ -818,7 +867,7 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     Log("opening: %s%s%s", ready ? "game ready" : "game files not ready", show_setting ? ", show_launcher on" : "",
         shift ? ", Shift held or --launcher" : "");
 
-    LauncherApp app(*config, settings, paths, check);
+    LauncherApp app(*config, settings, paths, check, std::move(previous));
     Outcome outcome = Outcome::kRunning;
     if (!app.Run(outcome)) {
         std::fprintf(stderr, "Launcher: could not open its window; %s\n", ready ? "starting the game" : "game files are not ready");

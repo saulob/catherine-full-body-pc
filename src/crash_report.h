@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 /* A fatal fault appends one CRASH REPORT block to this run's log (stderr): the header below, the loader's registers
- * and stack, then CRASH_REPORT_RULE. No other file or minidump is written. */
+ * and stack, then CRASH_REPORT_RULE. On Windows a minidump follows beside the log (crash_dump.h). */
 #define CRASH_REPORT_RULE "============================================================\n"
 enum { CRASH_REPORT_MAX_PARAMETERS = 15 };
 
@@ -16,6 +16,7 @@ typedef struct {
     const char *reason;     /* why the port stopped itself (abort(), a pure call), or NULL */
     const char *version;
     const char *game_build; /* NULL before the build is known */
+    const char *startup_stage; /* the last startup stage logged, or NULL */
     uint64_t uptime_ms;
     int signal;             /* POSIX; 0 for a Windows exception */
     int signal_code;

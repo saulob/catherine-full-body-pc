@@ -14,13 +14,17 @@ int runtime_log_should_remove(int detailed, int clean, int crashed) {
 
 void runtime_log_set_detailed(int enabled) { detailed_logging = enabled != 0; }
 
-void runtime_log_mark_clean_exit(void) { clean_exit = 1; }
+void runtime_log_mark_clean_exit(void) {
+    if (!__atomic_exchange_n(&clean_exit, 1, __ATOMIC_ACQ_REL)) puts(RUNTIME_LOG_CLEAN_EXIT_LINE);
+}
 
 void runtime_log_mark_crash(void) { crash_reported = 1; }
 
 void runtime_log_set_session_path(const char *path) {
     snprintf(session_log_path, sizeof(session_log_path), "%s", path ? path : "");
 }
+
+const char *runtime_log_session_path(void) { return session_log_path; }
 
 void runtime_log_finalize(void) {
     if (finalized) return;

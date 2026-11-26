@@ -22,22 +22,27 @@ static void make_directories(const char *dir) {
     CreateDirectoryA(path, NULL);
 }
 
-static int log_number(const char *name, unsigned *number) {
-    int used = 0;
-    return sscanf(name, "catherine_full_body_%u.log%n", number, &used) == 1 && used > 0 && !name[used];
+/* The run number of catherine_full_body_N.log, catherine_full_body_N.dmp or catherine_full_body_N_K.dmp. */
+static int session_file_number(const char *name, unsigned *number) {
+    unsigned attempt = 0;
+    int used = 0, tail = 0;
+    if (sscanf(name, "catherine_full_body_%u%n", number, &used) != 1 || used <= 0) return 0;
+    const char *rest = name + used;
+    if (!strcmp(rest, ".log") || !strcmp(rest, ".dmp")) return 1;
+    return sscanf(rest, "_%u.dmp%n", &attempt, &tail) == 1 && tail > 0 && !rest[tail];
 }
 
-/* The highest run number in dir; with keep_after set, also removes the logs numbered keep_after or lower. */
+/* The highest run number in dir; with keep_after set, also removes the logs and dumps numbered keep_after or lower. */
 static unsigned scan_logs(const char *dir, unsigned keep_after) {
     char pattern[4200];
-    snprintf(pattern, sizeof(pattern), "%s\\catherine_full_body_*.log", dir);
+    snprintf(pattern, sizeof(pattern), "%s\\catherine_full_body_*", dir);
     WIN32_FIND_DATAA found;
     HANDLE find = FindFirstFileA(pattern, &found);
     unsigned last = 0;
     if (find == INVALID_HANDLE_VALUE) return 0;
     do {
         unsigned number = 0;
-        if (!log_number(found.cFileName, &number)) continue;
+        if ((found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || !session_file_number(found.cFileName, &number)) continue;
         if (number > last) last = number;
         if (keep_after && number <= keep_after) {
             char old[4200];

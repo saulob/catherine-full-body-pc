@@ -15,6 +15,7 @@
 #include "hang_watchdog.h"
 #include "isa_emulate.h"
 #include "broken_pipe.h"
+#include "startup_stage.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -23,6 +24,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <signal.h>
+#include "crash_dump.h"
 #else
 #include <sys/mman.h>
 #include <malloc.h>
@@ -192,8 +194,24 @@ static int guest_location(uintptr_t address, uint64_t *offset, int *moved) {
     return *moved=runtime_redzone_site(address,offset);
 }
 static int fatal_reported;
+static DWORD fatal_thread;
+static EXCEPTION_POINTERS *fatal_info;
+static void end_after_crash(void) {
+    fputs("Crash: the process ends with exit code 3\n",stderr);
+    runtime_log_flush();
+    TerminateProcess(GetCurrentProcess(),3);
+}
 static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
-    if (__atomic_exchange_n(&fatal_reported,1,__ATOMIC_ACQ_REL)) { Sleep(INFINITE); }
+    if (__atomic_exchange_n(&fatal_reported,1,__ATOMIC_ACQ_REL)) {
+        /* A fault inside the report itself ends the process instead of waiting for itself; the dump is the first fault's. */
+        if (__atomic_load_n(&fatal_thread,__ATOMIC_ACQUIRE)==GetCurrentThreadId()) {
+            cfb_crash_dump_write(fatal_info,fatal_thread);
+            end_after_crash();
+        }
+        Sleep(INFINITE);
+    }
+    fatal_info=info;
+    __atomic_store_n(&fatal_thread,GetCurrentThreadId(),__ATOMIC_RELEASE);
     runtime_log_mark_crash();
     const EXCEPTION_RECORD *record=info->ExceptionRecord;
     const CONTEXT *c=info->ContextRecord;
@@ -204,6 +222,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
     crash.reason=reason;
     crash.version=CFB_VERSION_STRING;
     crash.game_build=crash_game_build;
+    crash.startup_stage=cfb_startup_stage_last();
     crash.uptime_ms=monotonic_ms()-start_ms;
     crash.code=record->ExceptionCode;
     crash.flags=record->ExceptionFlags;
@@ -271,7 +290,8 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
     }
     fputs(CRASH_REPORT_RULE,stderr);
     runtime_log_flush();
-    TerminateProcess(GetCurrentProcess(),3);
+    cfb_crash_dump_write(info,fatal_thread);
+    end_after_crash();
     return EXCEPTION_CONTINUE_SEARCH;
 }
 static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
@@ -401,6 +421,7 @@ static void fault(int sig, siginfo_t *info, void *context) {
     crash.event = "Linux fatal signal";
     crash.version = CFB_VERSION_STRING;
     crash.game_build = crash_game_build;
+    crash.startup_stage = cfb_startup_stage_last();
     crash.uptime_ms = monotonic_ms() - start_ms;
     crash.signal = sig;
     crash.signal_code = info->si_code;
@@ -612,6 +633,7 @@ int main(int argc, char **argv) {
         printf("[run] %s\n[run] %s\n[run] log %s\n[run] prepared root %s\n",stamp,command_line(argc,argv),log_path,app0);
         log_host();
         log_cpu();
+        cfb_startup_stage(CFB_STARTUP_LOG_READY,NULL);
         atexit(runtime_log_flush);
         runtime_log_set_detailed(cfb_detailed_logging(settings_file));
         runtime_log_install_cleanup();
@@ -623,11 +645,13 @@ int main(int argc, char **argv) {
     }
     if (!cpu_only && !check_imports) {
         CfbGraphicsCheck check_graphics=cpu_usable;
-        CfbLauncherConfig launcher={app0,paths.image_dir,user_dir,settings_file,log_folder,skip_launcher,force_launcher,check_graphics};
+        CfbLauncherConfig launcher={app0,paths.image_dir,user_dir,settings_file,log_folder,skip_launcher,force_launcher,check_graphics,
+                                    log_path[0] ? log_path : NULL};
         CfbLauncherResult launched=cfb_launcher_run(&launcher);
         runtime_log_set_detailed(cfb_detailed_logging(settings_file));
         if (launched==CFB_LAUNCHER_QUIT) { runtime_log_mark_clean_exit(); exit(0); }
         if (launched==CFB_LAUNCHER_BLOCKED) exit(1);
+        cfb_startup_stage(CFB_STARTUP_GAME_FILES,NULL);
     }
     if (!check_imports) {
         char cause[160], advice[160], message[330];
@@ -635,13 +659,17 @@ int main(int argc, char **argv) {
             snprintf(message,sizeof(message),"%s %s",cause,advice);
             fail(message);
         }
+        cfb_startup_stage(CFB_STARTUP_PROCESSOR,NULL);
     }
     if (!cfb_resolve_paths(&request,&paths)) fail("cannot locate the game folders");
     boot=paths.boot; app0=paths.app0;
     CfbGameBuild game_build;
     const int known_build=cfb_game_build(paths.image_dir,&game_build);
     printf("CFB: game build %s\n",known_build ? game_build.label : "not a supported build");
-    if (known_build) crash_game_build=game_build.label;
+    if (known_build) {
+        crash_game_build=game_build.label;
+        cfb_startup_stage(CFB_STARTUP_GAME_BUILD,game_build.label);
+    }
     runtime_pad_set_settings(settings_file);
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
@@ -653,10 +681,12 @@ int main(int argc, char **argv) {
     cfbgpu_register_kernel();
 #ifdef _WIN32
     SYSTEM_INFO system_info; GetSystemInfo(&system_info); page_size = system_info.dwPageSize;
+    const int dumps = cfb_crash_dump_install();
     AddVectoredExceptionHandler(1, vectored_fault);
     SetUnhandledExceptionFilter(unhandled_fault);
     signal(SIGABRT, on_abort);
     _set_purecall_handler(on_pure_call);
+    cfb_startup_stage(CFB_STARTUP_CRASH_HANDLER,dumps ? "minidumps next to the log" : "no minidumps");
     if (getenv("CFB_STRICT_HANDLES")) {
         PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY strict={0};
         strict.RaiseExceptionOnInvalidHandleReference=1;
@@ -680,6 +710,7 @@ int main(int argc, char **argv) {
     sigemptyset(&alarm_action.sa_mask); sigaction(SIGALRM, &alarm_action, NULL);
     ignore_broken_pipe();
     alarm(timeout_seconds); /* 0 disables the watchdog */
+    cfb_startup_stage(CFB_STARTUP_CRASH_HANDLER,NULL);
 #endif
     FILE *f = fopen(boot, "rb");
     if (!f) fail("cannot open boot file; install the game from the launcher first");
@@ -690,6 +721,7 @@ int main(int argc, char **argv) {
     uint64_t capabilities = read64(f);
     if (capabilities & ~UINT64_C(1)) fail("unknown runtime capabilities");
     runtime_start(strict_imports ? 0 : capabilities);
+    cfb_startup_stage(CFB_STARTUP_RUNTIME,NULL);
     if (!size || size > 512*1024*1024 || entry >= size || !ns || ns > 64 || nr > 1000000 || import_count > 100000)
         fail("boot file limits exceeded");
     int native_libc=!strict_imports && (capabilities&1);
@@ -768,6 +800,7 @@ int main(int argc, char **argv) {
     image = allocate(round_page(size));
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
+    cfb_startup_stage(CFB_STARTUP_BOOT_IMAGE,NULL);
     if (runtime_memory_prepare()) {
 #ifdef _WIN32
         MessageBoxW(NULL,L"Catherine: Full Body could not reserve or commit guest memory. Freeing virtual memory or disk space for the page file may help. Your saved data has not been opened.",
@@ -775,6 +808,7 @@ int main(int argc, char **argv) {
 #endif
         fail("guest memory unavailable before starting GPU or game threads");
     }
+    cfb_startup_stage(CFB_STARTUP_GUEST_MEMORY,NULL);
     if (!cpu_only && !cfbgpu_available()) puts("GPU: no video core in this build; running CPU-side only");
     else if (!cpu_only) {
         char title[128]="Catherine: Full Body", serial[16]="UNKNOWN", sfo[4096];
@@ -789,6 +823,7 @@ int main(int argc, char **argv) {
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
         if (cfbgpu_init(&gpu)) fail("GPU initialization failed");
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,cfbgpu_symbol_count());
+        cfb_startup_stage(CFB_STARTUP_GPU_READY,NULL);
 #ifdef _WIN32
         const HangWatchdogConfig watchdog={cfbgpu_native_window(),log_folder,log_path[0] ? log_path : NULL,CFB_VERSION_STRING,
                                            crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location};
@@ -824,6 +859,7 @@ int main(int argc, char **argv) {
         }
         memcpy(image + relocs[i].target, &value, 8);
     }
+    if (!check_imports) cfb_startup_stage(CFB_STARTUP_IMPORTS,NULL);
     if (check_imports) {
         /* Lists every import the game would stop at, without running it (needs the GPU
          * library: without --cpu-only its symbols are registered above). */
@@ -885,9 +921,11 @@ int main(int argc, char **argv) {
             printf("Module %" PRIu64 " initializer returned %d\n",m,result);
             if (result) fail("module initializer failed");
         }
+        cfb_startup_stage(CFB_STARTUP_MODULES,NULL);
     }
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
     entered_game=1;
+    cfb_startup_stage(CFB_STARTUP_GUEST_ENTRY,NULL);
     struct { uint64_t argc; const char *argv[2]; } params = {1, {"/app0/eboot.bin", NULL}};
 #ifdef _WIN32
     typedef void (ABI *Entry)(void *, void (ABI *)(void));

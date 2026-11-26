@@ -26,6 +26,7 @@
 #include "core/libraries/videoout/driver.h"
 #include "core/libraries/videoout/videoout_error.h"
 #include "imgui/renderer/imgui_core.h"
+#include "startup_stage.h"
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
 #include "video_core/renderer_vulkan/vk_rasterizer.h"
@@ -561,7 +562,9 @@ void VideoOutDriver::Flip(const Request& req) {
         }
         --flip_status.flip_pending_num;
     }
-    g_cfb_presented_frames.fetch_add(1, std::memory_order_relaxed);
+    if (g_cfb_presented_frames.fetch_add(1, std::memory_order_relaxed) == 0) {
+        cfb_startup_stage(CFB_STARTUP_FIRST_FRAME, nullptr);
+    }
 
     // Trigger flip events for the port.
     for (auto event : port->flip_events) {

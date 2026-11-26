@@ -4,7 +4,7 @@
   bindings, the cursor visibility rules, the window fit, the GPU tile layouts, the GPU device-lost handling, the
   swapchain policy and vblank clock, the low video memory fallbacks and sampler lifetime, the shader stage interface,
   the pipeline cache invalidation, the runtime locks, thread cancellation, broken connections, the save data mounts, the Windows guest memory backing, the
-  MOVBE/BMI1 emulation and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
+  MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
 .DESCRIPTION
   Needs the build configured once by tools\build.ps1. The tests are not part of the default build.
 #>
@@ -23,7 +23,7 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
@@ -35,13 +35,14 @@ $tests = [ordered]@{
     'cfb-thread-cancel-tests'  = 'thread cancellation tests (deferred: the request returns at once and the target leaves at its next sleep, join, condition, semaphore or event flag wait with PTHREAD_CANCELED; nothing touched after cancel and join; never forced without a cancellation point; a cancel between the pending check and an untimed wait is not lost; a canceller holding the waiter''s mutex never blocks; self, detached, concurrent and racing cancels; key destructors once)'
     'cfb-broken-pipe-tests'    = 'broken connection tests (a write to a closed peer fails without ending the process)'
     'cfb-tiling-tests'         = 'tiling tests (GPU tile layouts and addresses)'
-    'cfb-device-lost-tests'    = 'device lost tests (first fault owns the stop, no submission or wait past it, one fault query, one bounded GPU timeline printed from memory; exit code 25 from submit, present, fence, semaphore and swapchain losses and exit code 23 with one timeline from fatal GPU assertions, in child processes; an assertion racing a loss leaves one owner, one stop and its exit code)'
+    'cfb-device-lost-tests'    = 'device lost tests (first fault owns the stop, no submission or wait past it, one fault query, one bounded GPU timeline printed from memory; exit code 25 from submit, present, fence, semaphore and swapchain losses and exit code 23 with one timeline from fatal GPU assertions, in child processes; an assertion racing a loss leaves one owner, one stop and its exit code; each child''s log read back by the launcher''s classifier as a device loss with its original operation, result, tick, device and fault, or as a GPU assertion, with one timeline and one stop)'
     'cfb-present-tests'        = 'presentation tests (a suboptimal image is drawn and presented; 120 and 10000 persistently suboptimal frames give one recreation and skip none; a surface alternating clean and suboptimal recreates at most once per 240 presents; out of date recreates and retries once, then skips without looping; resize, VSync, borderless and restore recreations are never held back; nothing is acquired while minimized, hidden or without surface area and the old swapchain is kept; vblank clock at 30, 60, 90, 120, 144 and 7 Hz on the exact grid for an hour; short stalls repaid, long stalls and missed deadlines give at most two vblanks back to back; 60 Hz on a 15.625 ms timer)'
     'cfb-render-lifetime-tests' = 'render lifetime tests (low video memory fallbacks, samplers kept until the GPU is done)'
     'cfb-shader-interface-tests' = 'shader interface tests (NVIDIA clip-distance emulation on both sides of the fragment inputs)'
     'cfb-pipeline-cache-tests' = 'pipeline cache tests (shaders and pipeline keys of earlier builds are stale and removed one by one)'
     'cfb-isa-tests'            = 'MOVBE and BMI1 emulation tests'
     'cfb-videodec-tests'       = 'Videodec2 structure size and NV12 layout tests'
+    'cfb-crash-tests'          = 'crash detection tests (the previous session is the log numbered one less, never chosen by file time; clean exit, native exception, device loss, GPU assertion, out of memory, runtime and startup failures and unknown endings from current and older logs; a minidump pairs only with its own log: name, folder, regular file, 120 s of the log, 32 B to 8 MiB, MDMP header and whole streams, header time, and a comment naming the process and the log; empty, malformed, truncated, oversized, stale, unrelated, similar, locked, in-progress and out-of-folder dumps refused; attachment only on request, hashed, rechecked and read back in 64 KiB chunks; a dump keeps its log number and rotates with its log; detection leaves every file as it was; startup stages in order, once, after their step, in headless child processes; synthetic dumps in an isolated temporary folder)'
     'cfb-savedata-tests'       = 'save data mount tests (the modes the game passes; failed mounts logged with name, call, error, mode and reason, first-run probes once)'
 }
 foreach ($test in $tests.Keys) {

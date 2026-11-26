@@ -23,6 +23,7 @@
 
 #include "common/assert.h"
 #include "common/device_lost.h"
+#include "session_diagnostics.h"
 #include "video_core/renderer_vulkan/vk_semaphore.h"
 
 namespace {
@@ -1327,6 +1328,13 @@ void CheckStop(const ChildScenario& scenario, const ChildRun& run) {
     CHECK(Has(run.text, std::string{"STOP: GPU device lost: first detected in "} + scenario.stop));
     CHECK(Has(run.text, "(exit code 25)"));
     CHECK(!Has(run.text, "GPU library assertion failed"));
+    // The launcher reads the same log after the run: a device loss, its original operation and result, once.
+    const cfb::SessionDiagnostics read = cfb::ClassifySessionLog(run.text);
+    CHECK(read.termination == cfb::Termination::kDeviceLost);
+    CHECK(read.exit_code == ExitStatus);
+    CHECK(read.vulkan_result == DeviceLostResult);
+    CHECK(std::string{scenario.stop}.empty() || read.vulkan_operation == scenario.stop);
+    CHECK(read.gpu_timelines == 1 && read.stop_lines == 1);
     if (g_failures.load() != failures) {
         std::printf("---- %s child output ----\n%s\n", scenario.name, run.text.c_str());
     }
@@ -1341,6 +1349,10 @@ void CheckAssertionStop(const ChildScenario& scenario, const ChildRun& run) {
     CHECK(Has(run.text, "STOP: GPU library assertion failed"));
     CHECK(run.text.find("GPU timeline: last ") < run.text.find("STOP: "));
     CHECK(!Has(run.text, "GPU device lost"));
+    const cfb::SessionDiagnostics read = cfb::ClassifySessionLog(run.text);
+    CHECK(read.termination == cfb::Termination::kGpuAssertion);
+    CHECK(read.exit_code == AssertionStatus && read.gpu_timelines == 1 && read.stop_lines == 1);
+    CHECK(read.vulkan_operation.empty() && !read.vulkan_result);
     if (std::string{scenario.name} == "assertion") {
         CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 5: VK_SUCCESS (0)"));
     }
@@ -1356,10 +1368,14 @@ void CheckSingleFatalOwner(const ChildRun& run) {
     CHECK(Count(run.text, "STOP: ") == 1);
     CHECK(Count(run.text, "GPU timeline: last ") == 1);
     CHECK(run.text.find("GPU timeline: last ") < run.text.find("STOP: "));
+    const cfb::SessionDiagnostics read = cfb::ClassifySessionLog(run.text);
+    CHECK(read.exit_code == run.status && read.stop_lines == 1 && read.gpu_timelines == 1);
     if (run.status == AssertionStatus) {
         CHECK(Has(run.text, "STOP: GPU library assertion failed"));
         CHECK(!Has(run.text, "first detected"));
+        CHECK(read.termination == cfb::Termination::kGpuAssertion);
     } else {
+        CHECK(read.termination == cfb::Termination::kDeviceLost && read.vulkan_operation == "vkQueueSubmit (submit)");
         CHECK(Has(run.text, "STOP: GPU device lost: first detected in vkQueueSubmit (submit)"));
         CHECK(!Has(run.text, "GPU library assertion failed"));
     }
@@ -1409,6 +1425,16 @@ void ProductionMonitorStopsTheProcess(const std::string& self) {
             CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 76: VK_SUCCESS (0)"));
             CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 77: VK_ERROR_DEVICE_LOST (-4)"));
             CHECK(run.text.find("GPU timeline: last ") < run.text.find("Device fault: child fault"));
+            CHECK(Count(run.text, "Device fault: child fault") == 1);
+            const cfb::SessionDiagnostics read = cfb::ClassifySessionLog(run.text);
+            CHECK(read.scheduler_tick == 77u && read.gpu_device == "Child GPU (driver 2.0, Vulkan 1.3)");
+            CHECK(read.device_fault == "Device fault: child fault");
+            bool fault_fact = false;
+            for (const auto& [key, value] : cfb::SessionFacts(read)) {
+                fault_fact |= key == "device_fault" && value == "Device fault: child fault";
+                CHECK(value.find("GPU timeline: #") == std::string::npos);
+            }
+            CHECK(fault_fact);
         } else if (name == "concurrent") {
             CHECK(Count(run.text, "a consequence of the first report") >= 1);
         } else if (name == "rejected") {

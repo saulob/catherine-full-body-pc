@@ -20,6 +20,7 @@ typedef struct {
     int skip_once;             /* --cfb-skip-launcher: do not show it unless the game files are not ready */
     int force_show;            /* --launcher: show it even when "Show this launcher" is off, like holding Shift */
     CfbGraphicsCheck check_graphics; /* NULL: Play does not check; see cfb_check_vulkan */
+    const char *session_log;   /* this run's log, NULL without one: the previous session is the one before it */
 } CfbLauncherConfig;
 
 /* NULL asks for the default, which is relative to the executable (launcher/paths.h). */
