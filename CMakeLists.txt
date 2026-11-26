@@ -234,9 +234,18 @@ target_compile_options(cfb-videodec-tests PRIVATE -Wall -Wextra -Werror)
 # Focused tests of the game window's cursor visibility (tools\test.ps1); not part of the default build.
 add_executable(cfb-cursor-tests EXCLUDE_FROM_ALL tests/cursor_tests.cpp)
 set_target_properties(cfb-cursor-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_include_directories(cfb-cursor-tests PRIVATE gpu/shim)
+target_include_directories(cfb-cursor-tests PRIVATE gpu/shim src)
 target_compile_definitions(cfb-cursor-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-cursor-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the gamepad input on SDL virtual joysticks: user gamecontrollerdb.txt, unmapped joystick log, layout,
+# rebinding, sticks and triggers (tools\test.ps1); headless child processes. Not part of the default build.
+add_executable(cfb-pad-tests EXCLUDE_FROM_ALL tests/pad_tests.c src/runtime_pad.c)
+target_include_directories(cfb-pad-tests PRIVATE src)
+target_compile_definitions(cfb-pad-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
+    CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-pad-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-pad-tests PRIVATE cfb_keys SDL3::SDL3 -pthread)
 
 # Focused tests of the windowed-mode size and centring arithmetic; not part of the default build.
 add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)

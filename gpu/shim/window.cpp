@@ -127,6 +127,9 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     }
     ApplyDisplayMode(CfbSettings::Get().display_mode);
     SDL_ShowWindow(window);
+    float pointer_x = 0, pointer_y = 0;
+    SDL_GetGlobalMouseState(&pointer_x, &pointer_y);
+    pointer_motion.Moved(pointer_x, pointer_y);
     int w = 0, h = 0;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     width = w;
@@ -234,7 +237,9 @@ void WindowSDL::ToggleBorderless() {
 // Window thread. Visible while a game dialog needs it or focus is away; otherwise the last
 // gameplay input device decides, in Windowed and Borderless alike.
 void WindowSDL::UpdateCursor() {
-    const bool focused = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+    const bool focused =
+        CfbCursor::HasGameplayFocus((flags & SDL_WINDOW_INPUT_FOCUS) != 0, (flags & SDL_WINDOW_MINIMIZED) != 0);
     if (const auto visible = cursor.Update(true, focused, CfbOverlay::CapturesInput())) {
         if (*visible) {
             SDL_ShowCursor();
@@ -334,11 +339,14 @@ bool WindowSDL::PollEvents() {
             cursor.ControllerActivity();
         }
         switch (event.type) {
-        case SDL_EVENT_MOUSE_MOTION:
-            if (!ui) {
+        case SDL_EVENT_MOUSE_MOTION: {
+            float desktop_x = 0, desktop_y = 0;
+            SDL_GetGlobalMouseState(&desktop_x, &desktop_y);
+            if (pointer_motion.Moved(desktop_x, desktop_y) && !ui) {
                 cursor.MouseMoved();
             }
             break;
+        }
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
             if (!ui) {
                 cursor.MouseButtonPressed();

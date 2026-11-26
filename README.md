@@ -41,6 +41,14 @@ Everything stays next to the program: `user\cfb.ini` (settings), `user\savedata\
 and one log per run in `logs\` (`build\logs\` for development builds). The installed game lives in `game\`; the `.pkg`
 is only read.
 
+## Controllers
+
+Xbox, PlayStation and other controllers SDL knows work without setup. If a controller does nothing, look in the log for
+`joystick without a gamepad mapping`: it names the device, its GUID and VID:PID. Add a
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for that GUID, ending in `platform:Windows,`,
+to the optional `user\gamecontrollerdb.txt` (beside `cfb.ini`) and restart. Its lines add to SDL's own mappings and
+replace them for the same GUID; a mapping in `SDL_GAMECONTROLLERCONFIG` keeps priority. The file is only read.
+
 ## Documentation
 
 - [docs/GAME_INVENTORY.md](docs/GAME_INVENTORY.md): build identification, hashes, executable and middleware

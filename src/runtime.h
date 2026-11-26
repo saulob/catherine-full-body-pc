@@ -54,6 +54,8 @@ uintptr_t runtime_font_resolve(const char *name);
 uintptr_t runtime_eventflag_resolve(const char *name);
 /* The cfb.ini whose keyboard bindings the pad reads, once, at the first sample. */
 void runtime_pad_set_settings(const char *settings_file);
+/* Also receives the pad's connection and mapping log lines (tests). */
+void runtime_pad_set_log_sink(void (*sink)(const char *line));
 uintptr_t runtime_pad_resolve(const char *name);
 void runtime_pad_report(void);
 void runtime_sema_report(void);

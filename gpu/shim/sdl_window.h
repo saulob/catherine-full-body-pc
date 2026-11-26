@@ -61,6 +61,7 @@ private:
     bool TrackControllerEvent(const SDL_Event& event);
     std::unordered_map<u32, PadActivity> pad_activity; ///< window thread
     CfbCursor::State cursor; ///< window thread
+    CfbCursor::PointerMotionFilter pointer_motion; ///< window thread
     void RefreshTitle();
     std::chrono::steady_clock::time_point fps_started{};
     u64 fps_frames = 0;

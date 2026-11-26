@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Builds and runs the focused tests: the game profile and the package identity, the settings file, the keyboard
-  bindings, the cursor visibility rules, the window fit, the GPU tile layouts, the GPU device-lost handling, the
+  bindings, the cursor visibility rules, the gamepad mappings and unmapped joystick log on virtual joysticks, the window fit, the GPU tile layouts, the GPU device-lost handling, the
   swapchain policy and vblank clock, the low video memory fallbacks and sampler lifetime, the shader stage interface,
   the pipeline cache invalidation, the runtime locks, thread cancellation, broken connections, the save data mounts, the Windows guest memory backing, the
   MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
@@ -23,14 +23,15 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
     'cfb-tests'                = 'game, settings and keys tests'
     'cfb-window-tests'         = 'window fit tests'
-    'cfb-cursor-tests'         = 'cursor visibility tests'
+    'cfb-cursor-tests'         = 'cursor visibility tests (last device: mouse move, click, wheel, keyboard, controller; key repeat and host shortcuts ignored; stick and trigger thresholds match the runtime''s conversion, so drift and trigger noise the game ignores never hide it; held input on several controllers never overrides the mouse; connection alone changes nothing and a reconnected controller starts fresh; overlay, focus loss, minimize and restore keep the previous state without flicker; window moves and Windowed/Borderless switches under a still pointer are not mouse activity; one Show/Hide per real change)'
+    'cfb-pad-tests'            = 'gamepad tests on SDL virtual joysticks in headless child processes (user gamecontrollerdb.txt beside cfb.ini: missing is silent, empty, malformed, directory and locked files are one line and startup goes on; a valid file is read once before the first enumeration, makes unmapped devices gamepads in slot order, replaces an automatic mapping, keeps every built-in mapping, a repeated GUID takes the later line, SDL_GAMECONTROLLERCONFIG keeps priority, the file is never written; unmapped joysticks logged once per identity with name, GUID, VID:PID and virtual flag, never for mapped pads, missing name or IDs, duplicates, reconnects; default layout, CFB_PAD_MAP rebinding, stick dead zone, trigger L2/R2 threshold, vibration, hotplug and keyboard player 1 unchanged)'
     'cfb-runtime-tests'        = 'runtime lock and guest memory table tests'
     'cfb-thread-cancel-tests'  = 'thread cancellation tests (deferred: the request returns at once and the target leaves at its next sleep, join, condition, semaphore or event flag wait with PTHREAD_CANCELED; nothing touched after cancel and join; never forced without a cancellation point; a cancel between the pending check and an untimed wait is not lost; a canceller holding the waiter''s mutex never blocks; self, detached, concurrent and racing cancels; key destructors once)'
     'cfb-broken-pipe-tests'    = 'broken connection tests (a write to a closed peer fails without ending the process)'

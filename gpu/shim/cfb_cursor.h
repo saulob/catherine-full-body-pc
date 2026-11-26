@@ -56,9 +56,31 @@ constexpr bool IsGameplayKey(bool repeat, bool host_shortcut) {
     return !repeat && !host_shortcut;
 }
 
+// A minimized window can keep the input focus flag; the cursor is the desktop's then.
+constexpr bool HasGameplayFocus(bool input_focus, bool minimized) {
+    return input_focus && !minimized;
+}
+
+// Motion events also come from the window moving or resizing under a still pointer (F11, focus changes);
+// only a change of the desktop position is mouse activity.
+class PointerMotionFilter {
+public:
+    bool Moved(float desktop_x, float desktop_y) {
+        const bool moved = known_ && (desktop_x != x_ || desktop_y != y_);
+        known_ = true;
+        x_ = desktop_x;
+        y_ = desktop_y;
+        return moved;
+    }
+
+private:
+    bool known_ = false;
+    float x_ = 0, y_ = 0;
+};
+
 // Stick threshold in the gamepad's raw -32768..32767 units.
 inline constexpr int kStickDeadzone = 7849;
-// Trigger threshold in the runtime's 0..255 trigger units.
+// Trigger threshold in the runtime's 0..255 trigger units; above it the game sees L2/R2 pressed.
 inline constexpr int kTriggerThreshold = 30;
 
 struct ControllerState {
@@ -92,7 +114,7 @@ private:
     }
 
     static bool TriggerCrossed(int value, bool& was_active) {
-        const bool active = value / 128 >= kTriggerThreshold; // raw 0..32767 to 0..255
+        const bool active = value / 128 > kTriggerThreshold; // raw 0..32767 to 0..255
         const bool started = active && !was_active;
         was_active = active;
         return started;

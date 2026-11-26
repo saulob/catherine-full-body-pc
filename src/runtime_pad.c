@@ -7,6 +7,8 @@
 #include "runtime.h"
 #include "cfbgpu.h"
 #include "cfb_keys.h"
+#include "cfb_pad_axes.h"
+#include "cfb_pad_mapping.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
@@ -69,16 +71,12 @@ typedef struct {
 static PadSlot slots[MAX_PADS]; /* slots[N-1]: player N, pad handle N */
 
 static uint64_t now_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t); return (uint64_t)t.tv_sec*1000000u+(uint64_t)t.tv_nsec/1000u; }
-#define STICK_DEADZONE 0.10f
-static uint8_t axis(int16_t v) {
-    float f=(float)v/32767.f;
-    if (f>1) f=1;
-    if (f<-1) f=-1;
-    f=fabsf(f)<=STICK_DEADZONE ? 0.f : (f>0 ? f-STICK_DEADZONE : f+STICK_DEADZONE)/(1.f-STICK_DEADZONE);
-    int x=(int)lroundf(f*127.5f+127.5f);
-    return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x);
+static void (*log_sink)(const char *line);
+void runtime_pad_set_log_sink(void (*sink)(const char *line)) { log_sink=sink; }
+static void pad_log(const char *line) {
+    printf("%s\n",line);
+    if (log_sink) log_sink(line);
 }
-static uint8_t trigger(int16_t v) { int x=v>>7; return (uint8_t)(x<0 ? 0 : x>255 ? 255 : x); }
 static uint16_t touch_axis(float v, int max) {
     return (uint16_t)(v<=0.0f ? 0 : v>=1.0f ? max : (int)(v*max+0.5f));
 }
@@ -96,19 +94,57 @@ static int free_slot(void) {
     for (int i=0;i<MAX_PADS;++i) if (!slots[i].gamepad) return i;
     return -1;
 }
+static char keys_file[4200];
+/* The player's own mappings, added to SDL's. SDL_GAMECONTROLLERCONFIG, read by SDL at init, keeps priority over them. */
+static void load_user_gamepad_mappings(void) {
+    char path[4300], line[4500];
+    if (!cfb_gamepad_db_path(keys_file,path,sizeof(path)) || !SDL_GetPathInfo(path,NULL)) return;
+    const int added=SDL_AddGamepadMappingsFromFile(path);
+    if (added<0) snprintf(line,sizeof(line),"Runtime: gamepad mappings not read from %s: %s",path,SDL_GetError());
+    else snprintf(line,sizeof(line),"Runtime: %d gamepad mappings read from %s",added,path);
+    pad_log(line);
+}
+/* SDL offers a joystick as a gamepad only with a mapping: says once per execution which devices have none. */
+static void log_unmapped_joysticks(void) {
+    static CfbUnmappedSeen seen;
+    int count=0;
+    SDL_JoystickID *ids=SDL_GetJoysticks(&count);
+    for (int j=0;ids && j<count;++j) {
+        if (SDL_IsGamepad(ids[j])) continue;
+        char guid[33], line[400];
+        SDL_GUIDToString(SDL_GetJoystickGUIDForID(ids[j]),guid,sizeof(guid));
+        if (!cfb_unmapped_first_sight(&seen,guid)) continue;
+        char *mapping=SDL_GetGamepadMappingForID(ids[j]);
+        const CfbJoystickIdentity identity={SDL_GetJoystickNameForID(ids[j]),guid,SDL_GetJoystickVendorForID(ids[j]),
+                                            SDL_GetJoystickProductForID(ids[j]),SDL_IsJoystickVirtual(ids[j]),mapping!=NULL};
+        SDL_free(mapping);
+        cfb_unmapped_line(&identity,line,sizeof(line));
+        pad_log(line);
+    }
+    SDL_free(ids);
+}
 /* Gives new gamepads, in SDL's order, the lowest slots without one; called under lock. A disconnected
  * gamepad frees its slot, but the player stays logged in, as on the PS4. */
 static void refresh_gamepads(void) {
-    if (!sdl_ready) sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
+    if (!sdl_ready) {
+        sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
+        if (sdl_ready>0) load_user_gamepad_mappings();
+    }
     if (sdl_ready<0) return;
+    char line[256];
     for (int i=0;i<MAX_PADS;++i) {
         if (!slots[i].gamepad || SDL_GamepadConnected(slots[i].gamepad)) continue;
-        printf("Runtime: gamepad %d disconnected\n",i+1);
+        snprintf(line,sizeof(line),"Runtime: gamepad %d disconnected",i+1);
+        pad_log(line);
         SDL_CloseGamepad(slots[i].gamepad);
         slots[i].gamepad=NULL;
     }
-    static uint64_t last_scan;
+    static uint64_t last_scan, last_unmapped_scan;
     const uint64_t now=now_us();
+    if (!last_unmapped_scan || now-last_unmapped_scan>=250000) {
+        last_unmapped_scan=now;
+        log_unmapped_joysticks();
+    }
     if (free_slot()<0 || (last_scan && now-last_scan<250000)) return;
     last_scan=now;
     int count=0;
@@ -120,7 +156,8 @@ static void refresh_gamepads(void) {
         const int slot=free_slot();
         slots[slot].gamepad=g;
         ++slots[slot].connected_count;
-        printf("Runtime: gamepad %d connected: %s\n",slot+1,SDL_GetGamepadName(g));
+        snprintf(line,sizeof(line),"Runtime: gamepad %d connected: %s",slot+1,SDL_GetGamepadName(g));
+        pad_log(line);
         runtime_user_login(slot+1);
     }
     SDL_free(ids);
@@ -150,7 +187,6 @@ static ButtonMap pad_map={{
 },15};
 static ButtonMap key_map;
 static CfbKeyMap keys;
-static char keys_file[4200];
 void runtime_pad_set_settings(const char *settings_file) { snprintf(keys_file,sizeof(keys_file),"%s",settings_file ? settings_file : ""); }
 
 static const struct { CfbKeyAction action; uint32_t ps; } key_buttons[]={
@@ -240,11 +276,11 @@ static void sample_host(int slot, PadData *d) {
         for (size_t i=0;i<pad_map.count;++i)
             if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
         const uint32_t mapped=d->buttons;
-        d->left_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
-        d->right_x=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
-        d->l2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=trigger(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
-        if (d->l2>30) d->buttons|=BTN_L2;
-        if (d->r2>30) d->buttons|=BTN_R2;
+        d->left_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
+        d->right_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
+        d->l2=cfb_trigger_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=cfb_trigger_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
+        if (d->l2>CFB_TRIGGER_PRESS) d->buttons|=BTN_L2;
+        if (d->r2>CFB_TRIGGER_PRESS) d->buttons|=BTN_R2;
         if (mapped & BTN_L2) d->l2=255;
         if (mapped & BTN_R2) d->r2=255;
         if (SDL_GetNumGamepadTouchpads(g)>0) {
