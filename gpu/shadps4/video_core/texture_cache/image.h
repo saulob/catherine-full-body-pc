@@ -11,6 +11,7 @@
 #include "video_core/texture_cache/image_view.h"
 
 #include <deque>
+#include <functional>
 #include <optional>
 #include <boost/container/small_vector.hpp>
 #include <boost/container/static_vector.hpp>
@@ -23,7 +24,14 @@ class Runtime;
 VK_DEFINE_HANDLE(VmaAllocation)
 VK_DEFINE_HANDLE(VmaAllocator)
 
+struct VmaAllocationCreateInfo;
+
 namespace VideoCore {
+
+/// Allocates an image through `attempt`: within the memory budget, then over it, then in system
+/// memory. Only VK_ERROR_OUT_OF_DEVICE_MEMORY moves on to the next attempt.
+VkResult AllocateImageWithFallback(const vk::ImageCreateInfo& image_ci,
+                                   const std::function<VkResult(const VmaAllocationCreateInfo&)>& attempt);
 
 enum ImageFlagBits : u32 {
     Empty = 0,

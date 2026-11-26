@@ -26,3 +26,6 @@ Backported from upstream after a808e762 (2026-10-28 audit up to b6f0c58d): ca36c
 dimension (#5524), 7ea677e56 packet size read before the packet runs (#5541), c64a1e0af Constant Engine type-2 and Rewind
 packets (#5486), c1b265583 coarse derivatives in IMAGE_SAMPLE_CD (#5468), fec7684d7 remapped compute queue offset (#5463).
 Also from dragons-crown-pro-pc 6494934: the overlay's ImGui log file is disabled.
+Adapted from alienation-pc (generic GPU robustness): graceful device lost (7925301e, with 939161f and 5abc484:
+shim/common/device_lost.{h,cpp}), arena backing across every accepted memory type (05c4c061),
+in-flight samplers kept from collection (a2d183fb), NVIDIA clip-distance emulation decided per pipeline (67a28094).

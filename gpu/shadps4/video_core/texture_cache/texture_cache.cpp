@@ -21,6 +21,7 @@
 #include "video_core/renderer_vulkan/vk_wait_diagnostics.h"
 #include "video_core/texture_cache/aliasing.h"
 #include "video_core/texture_cache/host_compatibility.h"
+#include "video_core/texture_cache/sampler_gc.h"
 #include "video_core/texture_cache/texture_cache.h"
 #include "video_core/texture_cache/tile_manager.h"
 
@@ -1319,10 +1320,11 @@ vk::Sampler TextureCache::GetSampler(const AmdGpu::Sampler& sampler,
     const auto [it, new_sampler] = samplers.try_emplace(hash, instance, sampler, border_color_base,
                                                         is_depth, extra_lod_bias);
     if (new_sampler) {
-        samplers.at(hash).lru_id = sampler_lru_cache.Insert(hash, gc_tick);
+        it.value().lru_id = sampler_lru_cache.Insert(hash, gc_tick);
     } else {
         sampler_lru_cache.Touch(it->second.lru_id, gc_tick);
     }
+    it.value().last_use_tick = scheduler.CurrentTick();
 
     return it->second.Handle();
 }
@@ -1615,28 +1617,28 @@ void TextureCache::GarbageCollectSamplers() {
         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
     };
-    const auto clean_up = [&](u64 hash) {
-        if (num_deletions == 0) {
-            return true;
-        }
-        --num_deletions;
-        auto& sampler = samplers.at(hash);
-        const size_t lru_id = sampler.lru_id;
-        // Submitted commands may still use the sampler: destroyed once the GPU passed them.
-        scheduler.DeferOperation([doomed = std::make_shared<Sampler>(std::move(sampler))] {});
-        samplers.erase(hash);
-        sampler_lru_cache.Free(lru_id);
-        return false;
+    // A sampler a recorded draw still uses stays until the GPU has finished that draw.
+    const auto in_flight = [this](u64 hash) {
+        return !scheduler.IsFree(samplers.at(hash).last_use_tick);
+    };
+    const auto retire = [this](u64 hash) {
+        const auto it = samplers.find(hash);
+        sampler_lru_cache.Free(it->second.lru_id);
+        // A draw stamped before a submit can be recorded into a later tick: destroyed once the GPU passed it.
+        scheduler.DeferOperation([doomed = std::make_shared<Sampler>(std::move(it.value()))] {});
+        samplers.erase(it);
+        --total_used_samplers;
     };
 
     // Try to remove anything old enough and not high priority.
     configure(false);
-    sampler_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
+    CollectSamplers(sampler_lru_cache, gc_tick - ticks_to_destroy, num_deletions, in_flight, retire);
 
     if (total_used_samplers >= critical_gc_samplers) {
         // If we are still over the critical limit, run an aggressive GC
         configure(true);
-        sampler_lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
+        CollectSamplers(sampler_lru_cache, gc_tick - ticks_to_destroy, num_deletions, in_flight,
+                        retire);
     }
 }
 

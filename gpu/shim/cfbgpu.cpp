@@ -11,6 +11,7 @@
 #include <vector>
 #include <SDL3/SDL.h>
 #include <boost/asio/io_context.hpp>
+#include "common/device_lost.h"
 #include "common/polyfill_thread.h"
 #include "cfb_copy_pool.h"
 #include "cfb_overlay.h"
@@ -212,6 +213,10 @@ extern "C" int cfbgpu_init(const CfbGpuConfig* config) {
         g_window_cv.notify_all();
         while (window->PollEvents()) {
             SDL_Delay(2);
+        }
+        // A clean exit here would cut short the device-lost report being written.
+        if (Common::DeviceLost::IsLost()) {
+            Common::DeviceLost::Global().Observe("closing the window");
         }
         LOG_INFO(Frontend, "Window closed by user");
         runtime_log_mark_clean_exit();

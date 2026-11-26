@@ -19,6 +19,10 @@ class WindowSDL;
 struct WindowSystemInfo;
 }
 
+namespace Common::DeviceLost {
+struct FaultInfo;
+}
+
 VK_DEFINE_HANDLE(VmaAllocator)
 
 namespace Vulkan {
@@ -29,7 +33,7 @@ bool IsDeviceUsable(vk::PhysicalDevice physical);
 /// launcher's Graphics card list and the game's default card both follow it.
 std::vector<std::size_t> RankPhysicalDevices(const std::vector<vk::PhysicalDevice>& devices);
 
-/// Names the resource behind a faulting device address in Instance::ReportDeviceLost.
+/// Names the resource behind a faulting device address in Instance::QueryDeviceFault.
 void SetDeviceAddressDescriber(std::function<std::string(vk::DeviceAddress)> describer);
 
 class Instance {
@@ -518,8 +522,10 @@ public:
     /// Determines if a format is supported for a set of feature flags.
     [[nodiscard]] bool IsFormatSupported(vk::Format format, vk::FormatFeatureFlags2 flags) const;
 
-    /// Logs the driver's report of a lost device (VK_EXT_device_fault) and the heap budgets, once.
+    /// Logs the device and its heap budgets; called once by the device-lost monitor.
     void ReportDeviceLost() const;
+    /// The driver's fault report (VK_EXT_device_fault), bounded; called once by the device-lost monitor.
+    void QueryDeviceFault(Common::DeviceLost::FaultInfo& info) const;
 
 private:
     Instance(const Frontend::WindowSystemInfo&, s32, bool, bool);

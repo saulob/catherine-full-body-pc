@@ -1,9 +1,10 @@
 <#
 .SYNOPSIS
   Builds and runs the focused tests: the game profile and the package identity, the settings file, the keyboard
-  bindings, the cursor visibility rules, the window fit, the GPU tile layouts, the runtime locks, the Windows guest
-  memory backing, the MOVBE/BMI1 emulation and the patch workflow. They use synthetic data in a temporary folder: no
-  window, no game files.
+  bindings, the cursor visibility rules, the window fit, the GPU tile layouts, the GPU device-lost handling, the low
+  video memory fallbacks and sampler lifetime, the shader stage interface, the pipeline cache invalidation, the
+  runtime locks, the Windows guest memory backing, the MOVBE/BMI1 emulation and the patch workflow. They use synthetic
+  data in a temporary folder: no window, no game files.
 .DESCRIPTION
   Needs the build configured once by tools\build.ps1. The tests are not part of the default build.
 #>
@@ -22,7 +23,7 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
@@ -32,6 +33,10 @@ $tests = [ordered]@{
     'cfb-cursor-tests'         = 'cursor visibility tests'
     'cfb-runtime-tests'        = 'runtime lock and guest memory table tests'
     'cfb-tiling-tests'         = 'tiling tests (GPU tile layouts and addresses)'
+    'cfb-device-lost-tests'    = 'device lost tests (first fault owns the stop, no submission or wait past it, one fault query; exit code 25 from submit, present, fence, semaphore and swapchain losses in child processes)'
+    'cfb-render-lifetime-tests' = 'render lifetime tests (low video memory fallbacks, samplers kept until the GPU is done)'
+    'cfb-shader-interface-tests' = 'shader interface tests (NVIDIA clip-distance emulation on both sides of the fragment inputs)'
+    'cfb-pipeline-cache-tests' = 'pipeline cache tests (shaders and pipeline keys of earlier builds are stale and removed one by one)'
     'cfb-isa-tests'            = 'MOVBE and BMI1 emulation tests'
     'cfb-videodec-tests'       = 'Videodec2 structure size and NV12 layout tests'
     'cfb-savedata-tests'       = 'save data mount tests (the modes the game passes)'

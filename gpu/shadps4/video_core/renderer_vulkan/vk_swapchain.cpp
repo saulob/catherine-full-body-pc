@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <limits>
 #include "common/assert.h"
+#include "common/device_lost.h"
 #include "common/logging/log.h"
 #include "core/emulator_settings.h"
 #include "cfb_settings.h"
@@ -20,9 +21,12 @@ namespace Vulkan {
 // submitting while the window changes size (F11, display mode, VSync).
 static void WaitDeviceIdle(const Instance& instance, const char* why) {
     std::scoped_lock lock{Scheduler::submit_mutex};
-    if (const auto result = instance.GetDevice().waitIdle(); result != vk::Result::eSuccess) {
+    const s32 result = Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::DeviceWaitIdle, "idle", 0,
+        [&] { return instance.GetDevice().waitIdle(); });
+    if (result != Common::DeviceLost::Success) {
         LOG_WARNING(Render_Vulkan, "Failed to wait for the device to become idle {}: {}", why,
-                    vk::to_string(result));
+                    vk::to_string(vk::Result(result)));
     }
 }
 
@@ -83,16 +87,23 @@ void Swapchain::Create(u32 width_, u32 height_) {
         .oldSwapchain = nullptr,
     };
 
-    auto [swapchain_result, chain] = instance.GetDevice().createSwapchainKHR(swapchain_info);
-    if (swapchain_result != vk::Result::eSuccess) {
+    vk::SwapchainKHR chain{};
+    const s32 swapchain_result = Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::CreateSwapchain, "swapchain", 0,
+        [&] {
+            auto [result, created] = instance.GetDevice().createSwapchainKHR(swapchain_info);
+            chain = created;
+            return result;
+        });
+    if (swapchain_result != Common::DeviceLost::Success) {
         LOG_CRITICAL(Render_Vulkan,
                      "Swapchain {}x{}, {} images, {} {}, {}, transform {}, alpha {} refused",
                      extent.width, extent.height, image_count, vk::to_string(format.format),
                      vk::to_string(format.colorSpace), vk::to_string(present_mode),
                      vk::to_string(transform), vk::to_string(composite_alpha));
     }
-    ASSERT_MSG(swapchain_result == vk::Result::eSuccess, "Failed to create swapchain: {}",
-               vk::to_string(swapchain_result));
+    ASSERT_MSG(swapchain_result == Common::DeviceLost::Success, "Failed to create swapchain: {}",
+               vk::to_string(vk::Result(swapchain_result)));
     swapchain = chain;
 
     SetupImages();
@@ -119,9 +130,13 @@ void Swapchain::SetHDR(bool hdr) {
 
 bool Swapchain::AcquireNextImage() {
     vk::Device device = instance.GetDevice();
-    vk::Result result =
-        device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
-                                   image_acquired[frame_index], VK_NULL_HANDLE, &image_index);
+    const vk::Result result = vk::Result(Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::AcquireNextImage, "acquire", 0,
+        [&] {
+            return device.acquireNextImageKHR(swapchain, std::numeric_limits<u64>::max(),
+                                              image_acquired[frame_index], VK_NULL_HANDLE,
+                                              &image_index);
+        }));
 
     switch (result) {
     case vk::Result::eSuccess:
@@ -151,7 +166,9 @@ bool Swapchain::Present() {
         .pImageIndices = &image_index,
     };
 
-    auto result = instance.GetPresentQueue().presentKHR(present_info);
+    const vk::Result result = vk::Result(Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::QueuePresent, "present", 0,
+        [&] { return instance.GetPresentQueue().presentKHR(present_info); }));
     if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
         needs_recreation = true;
     } else {

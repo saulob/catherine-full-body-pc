@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -14,6 +15,7 @@
 
 #include "common/assert.h"
 #include "common/debug.h"
+#include "common/device_lost.h"
 #include "common/types.h"
 #include "imgui/renderer/imgui_core.h"
 #include "cfb_graphics.h"
@@ -178,6 +180,35 @@ std::vector<std::size_t> RankPhysicalDevices(const std::vector<vk::PhysicalDevic
     return order;
 }
 
+namespace {
+std::atomic<const Instance*> device_lost_instance{};
+
+void CaptureRegisteredInstance(const Common::DeviceLost::RootCause&) {
+    if (const Instance* instance = device_lost_instance.load(std::memory_order_acquire)) {
+        instance->ReportDeviceLost();
+    }
+}
+
+void QueryFaultOfRegisteredInstance(Common::DeviceLost::FaultInfo& info) {
+    if (const Instance* instance = device_lost_instance.load(std::memory_order_acquire)) {
+        instance->QueryDeviceFault(info);
+    }
+}
+
+void RegisterDeviceLostReporter(const Instance* instance, const std::string& identity) {
+    device_lost_instance.store(instance, std::memory_order_release);
+    auto& monitor = Common::DeviceLost::Global();
+    monitor.SetDeviceIdentity(identity.c_str());
+    monitor.SetCapture(&CaptureRegisteredInstance);
+    monitor.SetFaultQuery(&QueryFaultOfRegisteredInstance);
+}
+
+void UnregisterDeviceLostReporter(const Instance* instance) {
+    const Instance* expected = instance;
+    device_lost_instance.compare_exchange_strong(expected, nullptr);
+}
+} // namespace
+
 Instance::Instance(s32 index, bool validation)
     : Instance(Frontend::WindowSystemInfo{}, index, validation, false) {}
 
@@ -230,9 +261,13 @@ Instance::Instance(const Frontend::WindowSystemInfo& window_info, s32 physical_d
     CollectPhysicalMemoryInfo();
     CollectImageFormatInfo();
     CollectToolingInfo();
+    RegisterDeviceLostReporter(this, fmt::format("{} ({} {}, Vulkan {})", GetModelName(), vendor_name,
+                                                 GetDriverVersionName(),
+                                                 GetReadableVersion(properties.apiVersion)));
 }
 
 Instance::~Instance() {
+    UnregisterDeviceLostReporter(this);
     ImGui::Core::Shutdown(GetDevice());
     vmaDestroyAllocator(allocator);
 }
@@ -969,21 +1004,6 @@ void SetDeviceAddressDescriber(std::function<std::string(vk::DeviceAddress)> des
 }
 
 void Instance::ReportDeviceLost() const {
-    // 0: not reported, 1: being reported, 2: done. Other threads that see the lost device wait
-    // for the report before they stop the process.
-    static std::atomic<int> report_state{0};
-    int expected = 0;
-    if (!report_state.compare_exchange_strong(expected, 1)) {
-        for (int waited = 0; waited < 500 && report_state.load() != 2; ++waited) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        return;
-    }
-    struct Done {
-        ~Done() {
-            report_state.store(2);
-        }
-    } done;
     LOG_CRITICAL(Render_Vulkan, "Vulkan device lost: {}, driver {:#x}", GetModelName(),
                  properties.driverVersion);
     if (supports_memory_budget) {
@@ -996,37 +1016,59 @@ void Instance::ReportDeviceLost() const {
                          props.memoryProperties.memoryHeaps[heap].size >> 20);
         }
     }
+}
+
+void Instance::QueryDeviceFault(Common::DeviceLost::FaultInfo& info) const {
+    using namespace Common::DeviceLost;
     if (!device_fault) {
+        info.status = FaultStatus::Unsupported;
         return;
     }
     vk::DeviceFaultCountsEXT counts{};
-    if (device->getFaultInfoEXT(&counts, nullptr) != vk::Result::eSuccess) {
+    if (const vk::Result result = device->getFaultInfoEXT(&counts, nullptr);
+        result != vk::Result::eSuccess) {
+        info.status = FaultStatus::Failed;
+        info.result = s32(result);
         return;
     }
-    std::vector<vk::DeviceFaultAddressInfoEXT> addresses(counts.addressInfoCount);
-    std::vector<vk::DeviceFaultVendorInfoEXT> vendor_infos(counts.vendorInfoCount);
+    info.address_count = counts.addressInfoCount;
+    info.vendor_count = counts.vendorInfoCount;
+    info.vendor_binary_size = counts.vendorBinarySize;
+    std::array<vk::DeviceFaultAddressInfoEXT, MaxFaultAddresses> addresses{};
+    std::array<vk::DeviceFaultVendorInfoEXT, MaxVendorFaults> vendor_infos{};
+    counts.addressInfoCount = std::min<u32>(counts.addressInfoCount, MaxFaultAddresses);
+    counts.vendorInfoCount = std::min<u32>(counts.vendorInfoCount, MaxVendorFaults);
     counts.vendorBinarySize = 0;
-    vk::DeviceFaultInfoEXT info{
+    vk::DeviceFaultInfoEXT fault{
         .pAddressInfos = addresses.data(),
         .pVendorInfos = vendor_infos.data(),
     };
-    const vk::Result result = device->getFaultInfoEXT(&counts, &info);
+    const vk::Result result = device->getFaultInfoEXT(&counts, &fault);
     if (result != vk::Result::eSuccess && result != vk::Result::eIncomplete) {
+        info.status = FaultStatus::Failed;
+        info.result = s32(result);
         return;
     }
-    LOG_CRITICAL(Render_Vulkan, "Device fault: {}", info.description.data());
+    info.status = FaultStatus::Captured;
+    info.result = s32(result);
+    CopyDriverText(info.description, sizeof(info.description), fault.description.data(),
+                   fault.description.size());
     std::scoped_lock lock{describer_mutex};
-    for (u32 i = 0; i < counts.addressInfoCount; ++i) {
-        const auto& address = addresses[i];
-        LOG_CRITICAL(Render_Vulkan, "{} at {:#x} (precision {:#x}) {}",
-                     vk::to_string(address.addressType), address.reportedAddress,
-                     address.addressPrecision,
-                     address_describer ? address_describer(address.reportedAddress) : "");
+    for (u32 i = 0; i < std::min<u32>(counts.addressInfoCount, MaxFaultAddresses); ++i) {
+        info.addresses[i] = {u32(addresses[i].addressType), addresses[i].reportedAddress,
+                             addresses[i].addressPrecision};
+        if (address_describer) {
+            LOG_CRITICAL(Render_Vulkan, "Device fault address {:#x}: {}",
+                         addresses[i].reportedAddress,
+                         address_describer(addresses[i].reportedAddress));
+        }
     }
-    for (u32 i = 0; i < counts.vendorInfoCount; ++i) {
-        const auto& vendor = vendor_infos[i];
-        LOG_CRITICAL(Render_Vulkan, "Vendor fault {:#x} data {:#x}: {}", vendor.vendorFaultCode,
-                     vendor.vendorFaultData, vendor.description.data());
+    for (u32 i = 0; i < std::min<u32>(counts.vendorInfoCount, MaxVendorFaults); ++i) {
+        auto& vendor = info.vendors[i];
+        vendor.code = vendor_infos[i].vendorFaultCode;
+        vendor.data = vendor_infos[i].vendorFaultData;
+        CopyDriverText(vendor.description, sizeof(vendor.description),
+                       vendor_infos[i].description.data(), vendor_infos[i].description.size());
     }
 }
 

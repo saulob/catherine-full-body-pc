@@ -104,9 +104,8 @@ void UniqueImage::Destroy() {
     }
 }
 
-void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
-    this->image_ci = image_ci;
-    ASSERT(!image);
+VkResult AllocateImageWithFallback(const vk::ImageCreateInfo& image_ci,
+                                   const std::function<VkResult(const VmaAllocationCreateInfo&)>& attempt) {
     VmaAllocationCreateInfo alloc_ci = {
         .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
         .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
@@ -115,28 +114,35 @@ void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
         .pool = VK_NULL_HANDLE,
         .pUserData = nullptr,
     };
-
-    const VkImageCreateInfo image_ci_unsafe = static_cast<VkImageCreateInfo>(image_ci);
-    VkImage unsafe_image{};
-    VmaAllocationInfo alloc_info{};
-    const auto start = std::chrono::steady_clock::now();
-    VkResult result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
-                                     &allocation, &alloc_info);
+    VkResult result = attempt(alloc_ci);
     if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         alloc_ci.flags &= ~VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT;
         LOG_WARNING(Render_Vulkan, "Allocating image {}x{}x{} over budget",
                     image_ci.extent.width, image_ci.extent.height, image_ci.extent.depth);
-        result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
-                                &allocation, &alloc_info);
+        result = attempt(alloc_ci);
     }
     if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY) {
         // A full card keeps the image in system memory instead of the game ending.
         alloc_ci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
         LOG_WARNING(Render_Vulkan, "Out of video memory: image {}x{}x{} in system memory",
                     image_ci.extent.width, image_ci.extent.height, image_ci.extent.depth);
-        result = vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
-                                &allocation, &alloc_info);
+        result = attempt(alloc_ci);
     }
+    return result;
+}
+
+void UniqueImage::Create(const vk::ImageCreateInfo& image_ci) {
+    this->image_ci = image_ci;
+    ASSERT(!image);
+    const VkImageCreateInfo image_ci_unsafe = static_cast<VkImageCreateInfo>(image_ci);
+    VkImage unsafe_image{};
+    VmaAllocationInfo alloc_info{};
+    const auto start = std::chrono::steady_clock::now();
+    const VkResult result =
+        AllocateImageWithFallback(image_ci, [&](const VmaAllocationCreateInfo& alloc_ci) {
+            return vmaCreateImage(allocator, &image_ci_unsafe, &alloc_ci, &unsafe_image,
+                                  &allocation, &alloc_info);
+        });
     ASSERT_MSG(result == VK_SUCCESS, "Failed allocating image with error {}",
                vk::to_string(vk::Result{result}));
     image = vk::Image{unsafe_image};

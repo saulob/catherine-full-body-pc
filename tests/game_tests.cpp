@@ -70,20 +70,6 @@ std::string ReadFile(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-uint32_t Little32(const std::string& data, size_t at) {
-    return static_cast<uint32_t>(static_cast<unsigned char>(data[at])) |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 1])) << 8 |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 2])) << 16 |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 3])) << 24;
-}
-
-uint32_t Big32(const std::string& data, size_t at) {
-    return static_cast<uint32_t>(static_cast<unsigned char>(data[at])) << 24 |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 1])) << 16 |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 2])) << 8 |
-           static_cast<uint32_t>(static_cast<unsigned char>(data[at + 3]));
-}
-
 void WriteSfo(const std::filesystem::path& path, const std::vector<std::pair<std::string, std::string>>& values) {
     std::vector<char> keys, data;
     std::vector<std::array<uint32_t, 4>> entries; // key_offset|format packed, length, capacity, data_offset

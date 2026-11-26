@@ -11,6 +11,13 @@
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 
+namespace Serialization {
+/* You should increment versions below once corresponding serialization scheme is changed. */
+inline constexpr u32 ShaderBinaryVersion = 9u; // cfb: NVIDIA clip-distance outputs per stage
+inline constexpr u32 ShaderMetaVersion = 9u; // cfb: RuntimeInfo, sharp and resource layouts; sealed blobs
+inline constexpr u32 PipelineKeyVersion = 7u; // cfb: discard FS decided from the pipeline's own registers
+} // namespace Serialization
+
 namespace Vulkan {
 
 namespace PipelineBinaryCache {

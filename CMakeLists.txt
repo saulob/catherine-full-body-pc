@@ -119,6 +119,45 @@ target_include_directories(cfb-tiling-tests PRIVATE gpu/shim gpu/shadps4 tests s
 target_compile_options(cfb-tiling-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-tiling-tests PRIVATE cfbgpu)
 
+# Focused tests of the graceful device-lost path: first-fault ownership, stopped submissions and waits, the stop
+# reason (tools\test.ps1); no Vulkan device. Not part of the default build.
+add_executable(cfb-device-lost-tests EXCLUDE_FROM_ALL tests/device_lost_tests.cpp)
+set_target_properties(cfb-device-lost-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-device-lost-tests PRIVATE gpu/shim gpu/shadps4 tests src ${CMAKE_BINARY_DIR}/gpu/include
+    gpu/third_party/gcn/include gpu/third_party/half/include gpu/third_party/xbyak)
+target_compile_definitions(cfb-device-lost-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-device-lost-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-device-lost-tests PRIVATE cfbgpu)
+
+# Focused tests of the low video memory fallbacks and sampler lifetime (tools\test.ps1); not part of the default build.
+add_executable(cfb-render-lifetime-tests EXCLUDE_FROM_ALL tests/render_lifetime_tests.cpp)
+set_target_properties(cfb-render-lifetime-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-render-lifetime-tests PRIVATE gpu/shim gpu/shadps4 tests src
+    ${CMAKE_BINARY_DIR}/gpu/include gpu/third_party/gcn/include gpu/third_party/half/include gpu/third_party/xbyak)
+target_compile_options(cfb-render-lifetime-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-render-lifetime-tests PRIVATE cfbgpu)
+
+# Focused tests of the interface between shader stages (tools\test.ps1); not part of the default build.
+add_executable(cfb-shader-interface-tests EXCLUDE_FROM_ALL tests/shader_interface_tests.cpp)
+set_target_properties(cfb-shader-interface-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-shader-interface-tests PRIVATE gpu/shim tests src ${CMAKE_BINARY_DIR}/gpu/include)
+# Vendored headers: their own warnings are not this test's.
+target_include_directories(cfb-shader-interface-tests SYSTEM PRIVATE gpu/shadps4 gpu/third_party/gcn/include
+    gpu/third_party/half/include gpu/third_party/xbyak)
+target_compile_options(cfb-shader-interface-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-shader-interface-tests PRIVATE cfbgpu)
+
+# Focused tests of the pipeline cache invalidation after shader-interface changes (tools\test.ps1); not part of
+# the default build.
+add_executable(cfb-pipeline-cache-tests EXCLUDE_FROM_ALL tests/pipeline_cache_tests.cpp)
+set_target_properties(cfb-pipeline-cache-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-pipeline-cache-tests PRIVATE gpu/shim tests src ${CMAKE_BINARY_DIR}/gpu/include)
+target_include_directories(cfb-pipeline-cache-tests SYSTEM PRIVATE gpu/shadps4 gpu/third_party/gcn/include
+    gpu/third_party/half/include gpu/third_party/xbyak)
+target_compile_definitions(cfb-pipeline-cache-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-pipeline-cache-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-pipeline-cache-tests PRIVATE cfbgpu)
+
 # Focused tests of the runtime's locks and guest memory table (tools\test.ps1); not part of the default build.
 add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src/runtime_rwlock.c src/runtime_mutex.c)
 target_include_directories(cfb-runtime-tests PRIVATE src)

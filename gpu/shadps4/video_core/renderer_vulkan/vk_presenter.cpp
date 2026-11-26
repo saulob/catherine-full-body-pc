@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "common/debug.h"
+#include "common/device_lost.h"
 #include "common/elf_info.h"
 #include "common/io_file.h"
 #include "common/path_util.h"
@@ -222,20 +223,14 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
                  vk::ImageUsageFlagBits::eTransferSrc | vk::ImageUsageFlagBits::eSampled,
     };
 
-    const VmaAllocationCreateInfo alloc_info = {
-        .flags = VMA_ALLOCATION_CREATE_WITHIN_BUDGET_BIT,
-        .usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
-        .requiredFlags = 0,
-        .preferredFlags = 0,
-        .pool = VK_NULL_HANDLE,
-        .pUserData = nullptr,
-    };
-
     VkImage unsafe_image{};
     VkImageCreateInfo unsafe_image_info = static_cast<VkImageCreateInfo>(image_info);
 
-    VkResult result = vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
-                                     &unsafe_image, &frame->allocation, nullptr);
+    const VkResult result = VideoCore::AllocateImageWithFallback(
+        image_info, [&](const VmaAllocationCreateInfo& alloc_info) {
+            return vmaCreateImage(instance.GetAllocator(), &unsafe_image_info, &alloc_info,
+                                  &unsafe_image, &frame->allocation, nullptr);
+        });
     if (result != VK_SUCCESS) [[unlikely]] {
         LOG_CRITICAL(Render_Vulkan, "Failed allocating texture with error {}",
                      vk::to_string(vk::Result{result}));
@@ -264,6 +259,17 @@ void Presenter::RecreateFrame(Frame* frame, u32 width, u32 height) {
     frame->is_hdr = swapchain.GetHDR();
 }
 
+void Presenter::WaitFrameFence(Frame* frame, const char* site) {
+    const vk::Device device = instance.GetDevice();
+    const s32 result = Common::DeviceLost::WaitWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::WaitForFences, site, 0, [&] {
+            return device.waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
+        });
+    if (result != Common::DeviceLost::Success) {
+        UNREACHABLE_MSG("Frame fence wait failed ({}): {}", site, vk::to_string(vk::Result(result)));
+    }
+}
+
 Frame* Presenter::PrepareLastFrame() {
     // cfb: the last frame is already back in the free queue. It is taken out while it is shown again, or the GPU
     // thread could draw into it or recreate it (a window size change) under the present thread. When the GPU
@@ -279,21 +285,7 @@ Frame* Presenter::PrepareLastFrame() {
         frame = last_submit_frame;
     }
 
-    while (true) {
-        vk::Result result = instance.GetDevice().waitForFences(frame->present_done, false,
-                                                               std::numeric_limits<u64>::max());
-        if (result == vk::Result::eSuccess) {
-            break;
-        }
-        if (result == vk::Result::eTimeout) {
-            continue;
-        }
-        if (result == vk::Result::eErrorDeviceLost) {
-            instance.ReportDeviceLost();
-        }
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost,
-                   "Device lost during waiting for a frame");
-    }
+    WaitFrameFence(frame, "frmfence");
 
     auto& scheduler = flip_scheduler;
     scheduler.EndRendering();
@@ -768,26 +760,8 @@ Frame* Presenter::GetRenderFrame() {
         free_queue.pop_front();
     }
 
-    const vk::Device device = instance.GetDevice();
-    vk::Result result{};
-
-    const auto wait = [&]() {
-        result = device.waitForFences(frame->present_done, false, std::numeric_limits<u64>::max());
-        return result;
-    };
-
     // Wait for the presentation to be finished so all frame resources are free
-    while (wait() != vk::Result::eSuccess) {
-        if (result == vk::Result::eErrorDeviceLost) {
-            instance.ReportDeviceLost();
-        }
-        ASSERT_MSG(result != vk::Result::eErrorDeviceLost,
-                   "Device lost during waiting for a frame");
-        // Retry if the waiting times out
-        if (result == vk::Result::eTimeout) {
-            continue;
-        }
-    }
+    WaitFrameFence(frame, "prsfence");
 
     const u64 expected_size = expected_frame_size.load(std::memory_order_relaxed);
     const u32 expected_width = u32(expected_size), expected_height = u32(expected_size >> 32);

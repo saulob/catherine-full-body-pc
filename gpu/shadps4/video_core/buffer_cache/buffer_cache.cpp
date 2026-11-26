@@ -13,8 +13,10 @@
 #include "cfb_copy_pool.h"
 #include "cfb_toggles.h"
 #include "common/alignment.h"
+#include "common/device_lost.h"
 #include "core/memory.h"
 #include "video_core/amdgpu/liverpool.h"
+#include "video_core/buffer_cache/backing_memory.h"
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/buffer_cache/buffer_cache.h"
 #include "video_core/buffer_cache/memory_tracker.h"
@@ -109,14 +111,8 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
         FindMemoryType(instance.GetMemoryProperties(), vk::MemoryPropertyFlagBits::eDeviceLocal,
                        reqs.memoryTypeBits)
             .value();
-    const auto& memory_props = instance.GetMemoryProperties();
-    for (u32 i = 0; i < memory_props.memoryTypeCount; ++i) {
-        const auto flags = memory_props.memoryTypes[i].propertyFlags;
-        if ((reqs.memoryTypeBits & (1u << i)) && !(flags & vk::MemoryPropertyFlagBits::eDeviceLocal)) {
-            spill_memory_type_index = i;
-            break;
-        }
-    }
+    backing_memory_types = BackingMemoryTypes(instance.GetMemoryProperties(), reqs.memoryTypeBits,
+                                              arena_memory_type_index);
 
     const u64 bda_pagetable_size =
         (blocks_per_arena_page * num_arena_pages) * sizeof(vk::DeviceAddress);
@@ -442,23 +438,32 @@ void BufferCache::EnsureResident(const Buffer* arena, u64 first_block, u64 last_
     const vk::MemoryAllocateFlagsInfo alloc_flags = {
         .flags = vk::MemoryAllocateFlagBits::eDeviceAddress,
     };
-    const vk::MemoryAllocateInfo alloc_info = {
+    vk::MemoryAllocateInfo alloc_info = {
         .pNext = &alloc_flags,
         .allocationSize = resident_blocks << block_shift,
-        .memoryTypeIndex = arena_memory_type_index,
     };
-    auto allocated = instance.GetDevice().allocateMemory(alloc_info);
-    if (allocated.result == vk::Result::eErrorOutOfDeviceMemory && spill_memory_type_index != ~0u) {
-        // A full card keeps guest buffer pages in system memory, reached over the bus.
-        static std::atomic<bool> warned{false};
-        if (!warned.exchange(true, std::memory_order_relaxed)) {
-            LOG_WARNING(Render_Vulkan, "Out of video memory: buffer pages in system memory");
+    vk::DeviceMemory device_memory{};
+    const BackingAllocation allocation = AllocateBacking(backing_memory_types, [&](u32 type) {
+        alloc_info.memoryTypeIndex = type;
+        const auto [result, memory] = instance.GetDevice().allocateMemory(alloc_info);
+        device_memory = memory;
+        return result;
+    });
+    Vulkan::Check<"allocate buffer arena backing">(allocation.result);
+    if (allocation.type != arena_memory_type_index) {
+        // A full card keeps guest buffer pages in another memory type the arena accepts.
+        static std::atomic<u32> fallbacks{0};
+        if (fallbacks.fetch_add(1, std::memory_order_relaxed) == 0) {
+            LOG_WARNING(Render_Vulkan,
+                        "Out of video memory: buffer pages of {} KiB placed in memory type {} ({}) "
+                        "instead of {}; later fallbacks are not logged",
+                        alloc_info.allocationSize >> 10, allocation.type,
+                        vk::to_string(instance.GetMemoryProperties()
+                                          .memoryTypes[allocation.type]
+                                          .propertyFlags),
+                        arena_memory_type_index);
         }
-        vk::MemoryAllocateInfo spill_info = alloc_info;
-        spill_info.memoryTypeIndex = spill_memory_type_index;
-        allocated = instance.GetDevice().allocateMemory(spill_info);
     }
-    const auto device_memory = Vulkan::Check(allocated);
 
     boost::container::small_vector<vk::BufferCopy, 8> copies;
     const auto staging =
@@ -718,11 +723,11 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     };
 
     info.AddWait(signal_sema, signal_tick);
-    auto submit_result = instance.GetSparseQueue().bindSparse(sparse_info);
-    if (submit_result == vk::Result::eErrorDeviceLost) {
-        instance.ReportDeviceLost();
-    }
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    const s32 submit_result = Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::QueueBindSparse, "sparse",
+        signal_tick, [&] { return instance.GetSparseQueue().bindSparse(sparse_info); });
+    ASSERT_MSG(submit_result == Common::DeviceLost::Success, "Sparse bind failed: {}",
+               vk::to_string(vk::Result(submit_result)));
 
     pending_binds.clear();
 }

@@ -35,13 +35,6 @@
 #include "video_core/renderer_vulkan/vk_shader_util.h"
 #include "video_core/renderer_vulkan/vk_warmup_inbox.h"
 
-namespace Serialization {
-/* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 8u; // cfb: recompiler modernization (SPIR-V changes)
-static constexpr u32 ShaderMetaVersion = 9u; // cfb: RuntimeInfo, sharp and resource layouts; sealed blobs
-static constexpr u32 PipelineKeyVersion = 6u; // cfb: sealed keys with stage hashes and the discard FS
-} // namespace Serialization
-
 namespace Vulkan {
 
 namespace PipelineBinaryCache {

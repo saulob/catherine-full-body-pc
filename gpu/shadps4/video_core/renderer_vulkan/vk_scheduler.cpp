@@ -18,6 +18,7 @@
 #include "video_core/renderer_vulkan/vk_wait_diagnostics.h"
 #include "common/assert.h"
 #include "common/debug.h"
+#include "common/device_lost.h"
 #include "common/thread.h"
 #include "imgui/renderer/texture_manager.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -465,6 +466,9 @@ void Scheduler::AllocateWorkerCommandBuffers() {
 }
 
 void Scheduler::SubmitExecution(SubmitInfo& info) {
+    if (Common::DeviceLost::IsLost()) {
+        Common::DeviceLost::Global().Observe("vkQueueSubmit");
+    }
     std::scoped_lock lk{submit_mutex};
     const u64 signal_value = work_semaphore.NextTick();
 
@@ -527,7 +531,9 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
 
     ImGui::Core::TextureManager::Submit();
     const auto submit_start = std::chrono::steady_clock::now();
-    auto submit_result = instance.GetGraphicsQueue().submit(submit_info, info.fence);
+    const s32 submit_result = Common::DeviceLost::CallWhileHealthy(
+        Common::DeviceLost::Global(), Common::DeviceLost::Operation::QueueSubmit, "submit",
+        signal_value, [&] { return instance.GetGraphicsQueue().submit(submit_info, info.fence); });
     // Driver-side submission stalls (residency, paging) are invisible in the GPU timings.
     if (const auto elapsed = std::chrono::steady_clock::now() - submit_start;
         elapsed >= std::chrono::milliseconds(8)) {
@@ -537,10 +543,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
                      std::chrono::duration<double, std::milli>(elapsed).count());
         }
     }
-    if (submit_result == vk::Result::eErrorDeviceLost) {
-        instance.ReportDeviceLost();
-    }
-    ASSERT_MSG(submit_result != vk::Result::eErrorDeviceLost, "Device lost during submit");
+    ASSERT_MSG(submit_result == Common::DeviceLost::Success, "Queue submit failed: {}",
+               vk::to_string(vk::Result(submit_result)));
 
     work_semaphore.Refresh();
     AllocateWorkerCommandBuffers();

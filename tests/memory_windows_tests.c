@@ -29,11 +29,25 @@ static HANDLE WINAPI test_create_section(HANDLE file, SECURITY_ATTRIBUTES *secur
 #undef VirtualAlloc
 static int checks, failures;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; printf("FAIL %d: %s (WinError %lu)\n",__LINE__,#x,GetLastError()); } } while(0)
-static uint64_t system_commit(void) {
-    PERFORMANCE_INFORMATION info;
-    memset(&info,0,sizeof(info)); info.cb=sizeof(info);
-    K32GetPerformanceInfo(&info,sizeof(info));
-    return (uint64_t)info.CommitTotal*info.PageSize;
+/* Exactly the commit this process holds for guest memory: the committed pages of the section. */
+static uint64_t section_committed(void) {
+    uint64_t total=0;
+    for (unsigned char *at=backing_base, *end=backing_base+POOL_SIZE+FLEX_SPAN; at<end;) {
+        MEMORY_BASIC_INFORMATION m;
+        if (!VirtualQuery(at,&m,sizeof(m))) break;
+        unsigned char *next=(unsigned char *)m.BaseAddress+m.RegionSize;
+        if (next>end) next=end;
+        if (m.State==MEM_COMMIT) total+=(uint64_t)(next-at);
+        at=next;
+    }
+    return total;
+}
+/* This process's private commit: an alias backed by its own memory would show here. */
+static uint64_t private_commit(void) {
+    PROCESS_MEMORY_COUNTERS_EX counters;
+    memset(&counters,0,sizeof(counters));
+    GetProcessMemoryInfo(GetCurrentProcess(),(PROCESS_MEMORY_COUNTERS *)&counters,sizeof(counters));
+    return counters.PrivateUsage;
 }
 static DWORD state_at(const void *address) {
     MEMORY_BASIC_INFORMATION info;
@@ -48,14 +62,13 @@ int main(void) {
     fail_section_creation=1;
     CHECK(runtime_memory_prepare()!=0);
     CHECK(backing_base==NULL && section==NULL);
-    fail_section_creation=0;
-    const uint64_t commit_before_pool=system_commit();
+    fail_section_creation=0; SetLastError(ERROR_SUCCESS);
     fail_commit=1;
     CHECK(runtime_memory_prepare()!=0);
-    fail_commit=0;
+    fail_commit=0; SetLastError(ERROR_SUCCESS);
     CHECK(backing_base!=NULL);
     if (!backing_base) return 1;
-    CHECK(system_commit()-commit_before_pool<(POOL_SIZE+FLEX_SPAN)/4);
+    CHECK(section_committed()<(POOL_SIZE+FLEX_SPAN)/4);
     CHECK(state_at(backing_base)==MEM_RESERVE);
     CHECK(runtime_memory_prepare()==0);
     CHECK(state_at(backing_base)==MEM_COMMIT);
@@ -113,13 +126,15 @@ int main(void) {
     const uint64_t charged=128u<<20;
     CHECK(direct_allocate(0,INT64_MAX,charged,0,3,&phys)==0);
     void *first=NULL,*second=NULL;
-    const uint64_t commit_before=system_commit();
+    const uint64_t commit_before=section_committed(), private_before=private_commit();
     CHECK(direct_map(&first,charged,3,0,phys,0)==0);
-    const uint64_t commit_first=system_commit();
+    const uint64_t commit_first=section_committed(), private_first=private_commit();
     CHECK(direct_map(&second,charged,3,0,phys,0)==0);
-    const uint64_t commit_second=system_commit();
-    CHECK(commit_first-commit_before>=charged*3/4);
-    CHECK(commit_second-commit_first<charged/2);
+    const uint64_t commit_second=section_committed(), private_second=private_commit();
+    CHECK((int64_t)(commit_first-commit_before)>=(int64_t)(charged*3/4));
+    CHECK((int64_t)(commit_second-commit_first)<(int64_t)(charged/2));
+    CHECK((int64_t)(private_first-private_before)<(int64_t)(charged/2));
+    CHECK((int64_t)(private_second-private_first)<(int64_t)(charged/2));
     CHECK(direct_unmap(first,charged)==0); CHECK(direct_unmap(second,charged)==0); CHECK(direct_release(phys,charged)==0);
 
     CHECK(direct_allocate(0,INT64_MAX,8*PAGE,0,3,&phys)==0);
@@ -133,13 +148,13 @@ int main(void) {
 
     void *failed=NULL; fail_commit=1;
     CHECK(map_flexible(&failed,PAGE,3,0)==NO_MEMORY);
-    fail_commit=0;
+    fail_commit=0; SetLastError(ERROR_SUCCESS);
     CHECK(((uint64_t *)first)[3]==UINT64_C(0x1122334455667788));
     void *replacement=first; fail_commit=1;
     CHECK(map_flexible(&replacement,PAGE,3,MAP_FIXED_FLAG)==NO_MEMORY);
     replacement=first;
     CHECK(direct_map(&replacement,PAGE,3,MAP_FIXED_FLAG,phys,0)==NO_MEMORY);
-    fail_commit=0;
+    fail_commit=0; SetLastError(ERROR_SUCCESS);
     CHECK(((uint64_t *)first)[3]==UINT64_C(0x1122334455667788));
     CHECK(((uint64_t *)second)[3]==UINT64_C(0x1122334455667788));
     void *start=NULL,*end=NULL; uint32_t prot=0;
