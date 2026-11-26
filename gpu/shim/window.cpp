@@ -375,6 +375,10 @@ bool WindowSDL::PollEvents() {
             break;
         }
     }
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window);
+    visibility.store(CfbPresent::WindowVisibility{(flags & SDL_WINDOW_MINIMIZED) != 0, (flags & SDL_WINDOW_HIDDEN) != 0}
+                         .Pack(),
+                     std::memory_order_relaxed);
     UpdateCursor();
     if (is_open) {
         IdleInBackground(window);

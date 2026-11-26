@@ -502,15 +502,13 @@ Frame* Presenter::PrepareBlankFrame(bool present_thread) {
     return frame;
 }
 
+CfbPresent::FrameStart Presenter::StartFrame() {
+    return CfbPresent::StartFrame(present_gate, swapchain, window.Visibility(), window.GetWidth(),
+                                  window.GetHeight());
+}
+
 void Presenter::PresentLoadingFrame() {
-    if (window.GetWidth() == 0 || window.GetHeight() == 0) {
-        return;
-    }
-    swapchain.UpdateVsync();
-    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight()) {
-        swapchain.Recreate(window.GetWidth(), window.GetHeight());
-    }
-    if (!swapchain.AcquireNextImage()) {
+    if (StartFrame() != CfbPresent::FrameStart::Acquired) {
         return;
     }
     const vk::Image image = swapchain.Image();
@@ -569,27 +567,13 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         free_cv.notify_one();
     };
 
-    // A minimized window has no pixels on Windows (0x0): keep the swapchain and skip presenting
-    // until the window is restored.
-    if (window.GetWidth() == 0 || window.GetHeight() == 0) {
+    // Nothing is acquired or presented while minimized, hidden or without surface area; the guest keeps running.
+    if (const CfbPresent::FrameStart start = StartFrame(); start != CfbPresent::FrameStart::Acquired) {
+        if (start == CfbPresent::FrameStart::Skipped) {
+            LOG_WARNING(Render_Vulkan, "Skipping frame!");
+        }
         free_frame();
         return;
-    }
-
-    // Recreate the swapchain if the window was resized.
-    swapchain.UpdateVsync();
-    if (window.GetWidth() != swapchain.GetWidth() || window.GetHeight() != swapchain.GetHeight()) {
-        swapchain.Recreate(window.GetWidth(), window.GetHeight());
-    }
-
-    if (!swapchain.AcquireNextImage()) {
-        swapchain.Recreate(window.GetWidth(), window.GetHeight());
-        if (!swapchain.AcquireNextImage()) {
-            // User resizes the window too fast and GPU can't keep up. Skip this frame.
-            LOG_WARNING(Render_Vulkan, "Skipping frame!");
-            free_frame();
-            return;
-        }
     }
 
     // Reset fence for queue submission. Do it here instead of GetRenderFrame() because we may
@@ -733,14 +717,10 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     info.AddSignal(frame->present_done);
     scheduler.Flush(info);
 
-    // Present to swapchain. Recreation takes the submit lock itself (Swapchain::Destroy).
-    bool presented;
+    // A recreation the present asks for happens before the next acquire (StartFrame).
     {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
-        presented = swapchain.Present();
-    }
-    if (!presented && window.GetWidth() != 0 && window.GetHeight() != 0) {
-        swapchain.Recreate(window.GetWidth(), window.GetHeight());
+        swapchain.Present();
     }
 
     free_frame();

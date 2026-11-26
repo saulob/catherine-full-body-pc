@@ -661,7 +661,8 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadName("shadPS4:PresentThread");
     Common::SetCurrentThreadRealtime(vblank_period);
 
-    Common::AccurateTimer timer{vblank_period};
+    // A stall is not repaid with vblanks back to back: the game would run those frames faster than real time.
+    Common::AccurateTimer timer{EmulatorSettings.GetVblankFrequency(), 2};
     std::printf("VideoOut: vblank %u Hz\n", EmulatorSettings.GetVblankFrequency());
 
     const auto receive_request = [this] -> Request {

@@ -112,6 +112,8 @@ private:
 
     void SetExpectedGameSize(s32 width, s32 height);
 
+    CfbPresent::FrameStart StartFrame();
+
 private:
     std::atomic<float> expected_ratio{1920.0f / 1080.0f};
     std::atomic<u64> expected_frame_size{1920 | u64(1080) << 32}; ///< width | height << 32
@@ -129,6 +131,7 @@ private:
     Scheduler present_scheduler;
     Scheduler flip_scheduler;
     Swapchain swapchain;
+    CfbPresent::PresentGate present_gate; ///< swap thread
     Runtime runtime;
     std::unique_ptr<Rasterizer> rasterizer;
     VideoCore::TextureCache& texture_cache;

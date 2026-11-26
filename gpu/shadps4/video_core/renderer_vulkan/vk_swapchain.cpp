@@ -35,12 +35,20 @@ static constexpr vk::SurfaceFormatKHR SURFACE_FORMAT_HDR = {
     .colorSpace = vk::ColorSpaceKHR::eHdr10St2084EXT,
 };
 
+static_assert(CfbPresent::kVkSuccess == int(vk::Result::eSuccess) &&
+              CfbPresent::kVkSuboptimal == int(vk::Result::eSuboptimalKHR) &&
+              CfbPresent::kVkErrorOutOfDate == int(vk::Result::eErrorOutOfDateKHR) &&
+              CfbPresent::kVkErrorSurfaceLost == int(vk::Result::eErrorSurfaceLostKHR) &&
+              CfbPresent::kVkErrorDeviceLost == Common::DeviceLost::DeviceLostResult &&
+              CfbPresent::kVkErrorUnknown == int(vk::Result::eErrorUnknown));
+
 Swapchain::Swapchain(const Instance& instance_, const Frontend::WindowSDL& window_)
     : instance{instance_}, window{window_}, surface{CreateSurface(instance.GetInstance(), window)} {
     FindPresentFormat();
     FindPresentMode();
 
-    Create(window.GetWidth(), window.GetHeight());
+    const bool created = Create(window.GetWidth(), window.GetHeight());
+    ASSERT_MSG(created, "The window surface has no area at start-up");
     ImGui::Core::Initialize(instance, window, image_count, surface_format.format);
 }
 
@@ -49,14 +57,27 @@ Swapchain::~Swapchain() {
     instance.GetInstance().destroySurfaceKHR(surface);
 }
 
-void Swapchain::Create(u32 width_, u32 height_) {
+bool Swapchain::Create(u32 width_, u32 height_) {
+    const auto [capabilities_result, capabilities] =
+        instance.GetPhysicalDevice().getSurfaceCapabilitiesKHR(surface);
+    ASSERT_MSG(capabilities_result == vk::Result::eSuccess,
+               "Failed to query surface capabilities: {}", vk::to_string(capabilities_result));
+    const auto to_extent = [](vk::Extent2D e) { return CfbPresent::Extent{e.width, e.height}; };
+    const CfbPresent::Extent new_extent = CfbPresent::SwapchainExtent(
+        to_extent(capabilities.currentExtent), to_extent(capabilities.minImageExtent),
+        to_extent(capabilities.maxImageExtent), {width_, height_});
+    if (!new_extent.HasArea()) {
+        health.RequestRecreation();
+        return false;
+    }
+
     width = width_;
     height = height_;
-    needs_recreation = false;
+    health.Recreated();
 
     Destroy();
 
-    SetSurfaceProperties();
+    SetSurfaceProperties(capabilities, {new_extent.width, new_extent.height});
 
     const std::array queue_family_indices = {
         instance.GetGraphicsQueueFamilyIndex(),
@@ -108,12 +129,14 @@ void Swapchain::Create(u32 width_, u32 height_) {
 
     SetupImages();
     RefreshSemaphores();
+    frame_index = 0; // the semaphores are new and sized for the returned image count
+    return true;
 }
 
-void Swapchain::Recreate(u32 width_, u32 height_) {
+bool Swapchain::Recreate(u32 width_, u32 height_) {
     LOG_DEBUG(Render_Vulkan, "Recreate the swapchain: width={} height={} HDR={}", width_, height_,
               needs_hdr);
-    Create(width_, height_);
+    return Create(width_, height_);
 }
 
 void Swapchain::SetHDR(bool hdr) {
@@ -138,23 +161,15 @@ bool Swapchain::AcquireNextImage() {
                                               &image_index);
         }));
 
-    switch (result) {
-    case vk::Result::eSuccess:
-        break;
-    case vk::Result::eSuboptimalKHR:
-    case vk::Result::eErrorSurfaceLostKHR:
-    case vk::Result::eErrorOutOfDateKHR:
-    case vk::Result::eErrorUnknown:
-        needs_recreation = true;
-        break;
-    default:
+    const CfbPresent::SwapResult kind = CfbPresent::ClassifyAcquire(int(result));
+    if (kind == CfbPresent::SwapResult::Failure) {
         LOG_CRITICAL(Render_Vulkan, "Swapchain acquire returned unknown result {}",
                      vk::to_string(result));
         UNREACHABLE();
-        break;
     }
-
-    return !needs_recreation;
+    const CfbPresent::SwapStep step = health.Acquire(kind);
+    LogKeptSuboptimal(kind, step);
+    return step.usable;
 }
 
 bool Swapchain::Present() {
@@ -169,16 +184,23 @@ bool Swapchain::Present() {
     const vk::Result result = vk::Result(Common::DeviceLost::CallWhileHealthy(
         Common::DeviceLost::Global(), Common::DeviceLost::Operation::QueuePresent, "present", 0,
         [&] { return instance.GetPresentQueue().presentKHR(present_info); }));
-    if (result == vk::Result::eErrorOutOfDateKHR || result == vk::Result::eSuboptimalKHR) {
-        needs_recreation = true;
-    } else {
-        ASSERT_MSG(result == vk::Result::eSuccess, "Swapchain presentation failed: {}",
-                   vk::to_string(result));
-    }
+    const CfbPresent::SwapResult kind = CfbPresent::ClassifyPresent(int(result));
+    ASSERT_MSG(kind != CfbPresent::SwapResult::Failure, "Swapchain presentation failed: {}",
+               vk::to_string(result));
+    LogKeptSuboptimal(kind, health.Present(kind));
 
     frame_index = (frame_index + 1) % image_count;
 
-    return !needs_recreation;
+    return !health.NeedsRecreation();
+}
+
+void Swapchain::LogKeptSuboptimal(CfbPresent::SwapResult kind, CfbPresent::SwapStep step) {
+    if (kind != CfbPresent::SwapResult::Suboptimal || step.recreate || logged_kept_suboptimal) {
+        return;
+    }
+    logged_kept_suboptimal = true;
+    std::printf("Swapchain: the surface stays suboptimal after recreation; presenting with it (%ux%u)\n",
+                extent.width, extent.height);
 }
 
 void Swapchain::FindPresentFormat() {
@@ -245,24 +267,13 @@ void Swapchain::UpdateVsync() {
     if (CfbSettings::Get().vsync == vsync) {
         return;
     }
-    WaitDeviceIdle(instance, "before a VSync change");
     FindPresentMode();
-    Recreate(width, height);
+    health.RequestRecreation();
 }
 
-void Swapchain::SetSurfaceProperties() {
-    const auto [capabilities_result, capabilities] =
-        instance.GetPhysicalDevice().getSurfaceCapabilitiesKHR(surface);
-    ASSERT_MSG(capabilities_result == vk::Result::eSuccess,
-               "Failed to query surface capabilities: {}", vk::to_string(capabilities_result));
-
-    extent = capabilities.currentExtent;
-    if (capabilities.currentExtent.width == std::numeric_limits<u32>::max()) {
-        extent.width = std::max(capabilities.minImageExtent.width,
-                                std::min(capabilities.maxImageExtent.width, width));
-        extent.height = std::max(capabilities.minImageExtent.height,
-                                 std::min(capabilities.maxImageExtent.height, height));
-    }
+void Swapchain::SetSurfaceProperties(const vk::SurfaceCapabilitiesKHR& capabilities,
+                                     vk::Extent2D new_extent) {
+    extent = new_extent;
 
     // Select number of images in swap chain, we prefer one buffer in the background to work on
     image_count = capabilities.minImageCount + 1;
@@ -294,6 +305,7 @@ void Swapchain::Destroy() {
 
     if (swapchain) {
         device.destroySwapchainKHR(swapchain);
+        swapchain = nullptr;
     }
 
     for (const auto& sem : image_acquired) {

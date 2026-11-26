@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include "common/types.h"
 #include "cfb_cursor.h"
+#include "cfb_present.h"
 
 struct SDL_Window;
 union SDL_Event;
@@ -28,6 +29,10 @@ public:
     ~WindowSDL();
     s32 GetWidth() const { return width.load(std::memory_order_relaxed); }
     s32 GetHeight() const { return height.load(std::memory_order_relaxed); }
+    /// Minimized or hidden as of the window thread's last event pass; any thread.
+    CfbPresent::WindowVisibility Visibility() const {
+        return CfbPresent::WindowVisibility::Unpack(visibility.load(std::memory_order_relaxed));
+    }
     SDL_Window* GetSDLWindow() const { return window; }
     WindowSystemInfo GetWindowInfo() const { return window_info; }
     bool IsOpen() const { return is_open.load(std::memory_order_relaxed); }
@@ -40,6 +45,7 @@ public:
 
 private:
     std::atomic<s32> width, height;
+    std::atomic<u8> visibility{0};
     std::atomic<bool> is_open{true};
     std::mutex text_mutex;
     bool text_requested{}, text_active{};

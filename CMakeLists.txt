@@ -129,6 +129,13 @@ target_compile_definitions(cfb-device-lost-tests PRIVATE CFB_SOURCE_DIR="${CMAKE
 target_compile_options(cfb-device-lost-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-device-lost-tests PRIVATE cfbgpu)
 
+# Focused tests of the swapchain policy and the vblank clock (tools\test.ps1); not part of the default build.
+add_executable(cfb-present-tests EXCLUDE_FROM_ALL tests/present_tests.cpp)
+set_target_properties(cfb-present-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-present-tests PRIVATE gpu/shim gpu/shadps4)
+target_compile_definitions(cfb-present-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-present-tests PRIVATE -Wall -Wextra -Werror)
+
 # Focused tests of the low video memory fallbacks and sampler lifetime (tools\test.ps1); not part of the default build.
 add_executable(cfb-render-lifetime-tests EXCLUDE_FROM_ALL tests/render_lifetime_tests.cpp)
 set_target_properties(cfb-render-lifetime-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

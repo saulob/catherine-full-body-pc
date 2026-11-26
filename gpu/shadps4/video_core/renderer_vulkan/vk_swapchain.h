@@ -5,6 +5,7 @@
 
 #include <mutex>
 #include <vector>
+#include "cfb_present.h"
 #include "common/types.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
@@ -22,11 +23,19 @@ public:
     explicit Swapchain(const Instance& instance, const Frontend::WindowSDL& window);
     ~Swapchain();
 
-    /// Creates (or recreates) the swapchain with a given size.
-    void Create(u32 width, u32 height);
+    /// Creates (or recreates) the swapchain with a given size. False, with the old swapchain kept and a recreation
+    /// pending, while the surface has no area (minimized window).
+    bool Create(u32 width, u32 height);
 
-    /// Recreates the swapchain with a given size and current surface.
-    void Recreate(u32 width, u32 height);
+    bool Recreate(u32 width, u32 height);
+
+    bool NeedsRecreation() const {
+        return health.NeedsRecreation();
+    }
+
+    void RequestRecreation() {
+        health.RequestRecreation();
+    }
 
     /// Acquires the next image in the swapchain.
     bool AcquireNextImage();
@@ -88,8 +97,7 @@ public:
 
     void SetHDR(bool hdr);
 
-    /// VSync from the settings (CfbSettings::vsync); recreates the swapchain when it changed.
-    /// Present thread only.
+    /// VSync from the settings (CfbSettings::vsync); a change asks for a recreation. Present thread only.
     void UpdateVsync();
 
     bool GetHDR() const {
@@ -104,7 +112,9 @@ private:
     void FindPresentMode();
 
     /// Sets the surface properties according to device capabilities
-    void SetSurfaceProperties();
+    void SetSurfaceProperties(const vk::SurfaceCapabilitiesKHR& capabilities, vk::Extent2D new_extent);
+
+    void LogKeptSuboptimal(CfbPresent::SwapResult kind, CfbPresent::SwapStep step);
 
     /// Destroys current swapchain resources
     void Destroy();
@@ -136,7 +146,8 @@ private:
     u32 image_count = 0;
     u32 image_index = 0;
     u32 frame_index = 0;
-    bool needs_recreation = true;
+    CfbPresent::SwapchainHealth health;
+    bool logged_kept_suboptimal = false;
     bool needs_hdr = false;    // The game requested HDR swapchain
     bool supports_hdr = false; // SC supports HDR output
 };

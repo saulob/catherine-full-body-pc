@@ -249,22 +249,21 @@ void SetThreadName(void* thread, const char* name) {
 
 #endif
 
-AccurateTimer::AccurateTimer(std::chrono::nanoseconds target_interval)
-    : target_interval(target_interval) {}
+AccurateTimer::AccurateTimer(u32 frequency_hz, u32 max_lag_ticks)
+    : schedule(frequency_hz, max_lag_ticks) {}
 
 void AccurateTimer::Start() {
-    const auto begin_sleep = std::chrono::high_resolution_clock::now();
-    if (total_wait.count() > 0) {
-        AccurateSleep(total_wait, nullptr, false);
+    const auto begin_sleep = std::chrono::steady_clock::now();
+    if (const auto owed = schedule.SleepBeforeTick(); owed.count() > 0) {
+        AccurateSleep(owed, nullptr, false);
     }
-    start_time = std::chrono::high_resolution_clock::now();
-    total_wait -= std::chrono::duration_cast<std::chrono::nanoseconds>(start_time - begin_sleep);
+    start_time = std::chrono::steady_clock::now();
+    schedule.TickStarted(std::chrono::duration_cast<std::chrono::nanoseconds>(start_time - begin_sleep));
 }
 
 void AccurateTimer::End() {
-    auto now = std::chrono::high_resolution_clock::now();
-    total_wait +=
-        target_interval - std::chrono::duration_cast<std::chrono::nanoseconds>(now - start_time);
+    const auto now = std::chrono::steady_clock::now();
+    schedule.TickEnded(std::chrono::duration_cast<std::chrono::nanoseconds>(now - start_time));
 }
 
 std::string GetCurrentThreadName() {
