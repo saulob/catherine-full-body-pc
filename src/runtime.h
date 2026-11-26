@@ -81,6 +81,14 @@ int64_t runtime_file_stat(const char *path, void *guest_stat);
 int64_t runtime_file_fstat(int fd, void *guest_stat);
 int64_t runtime_file_getdents(int fd, char *buffer, uint64_t size, int64_t *base);
 void runtime_thread_keys_cleanup(void);
+/* Cancellation points (runtime_thread.c). With `mutex` held, a blocking pthread_cond wait calls wait_enter, which
+ * returns nonzero when a cancellation is already pending, then wait_end once the wait returned, and test_cancel once
+ * it no longer holds runtime state. */
+int runtime_thread_cancel_pending(void);
+void runtime_thread_test_cancel(const char *point);
+int runtime_thread_wait_enter(void *cond, void *mutex);
+void runtime_thread_wait_end(void);
+void runtime_thread_sleep_ns(uint64_t ns);
 /* Guest-visible errno values are FreeBSD's. */
 int32_t runtime_guest_errno(int host_errno);
 void *runtime_low_map(size_t size, int prot);

@@ -218,6 +218,10 @@ void Monitor::PrintFault() {
     }
 }
 
+void Monitor::PrintTimeline() noexcept {
+    GpuTrace::Print(hooks.print);
+}
+
 void Monitor::QueryFaultOnce() {
     if (fault_claimed.exchange(true, std::memory_order_acq_rel)) {
         return;
@@ -263,8 +267,9 @@ void Monitor::BuildSummary() {
 }
 
 void Monitor::Report(Operation operation, const char* site, s32 result, u64 tick) {
-    Phase expected = Phase::Healthy;
-    if (!phase.compare_exchange_strong(expected, Phase::Detected, std::memory_order_acq_rel)) {
+    const bool owner = ClaimFatalReport();
+    AdvanceTo(Phase::Detected);
+    if (!owner) {
         NoteSecondary(OperationName(operation));
         Park();
     }
@@ -278,6 +283,8 @@ void Monitor::Report(Operation operation, const char* site, s32 result, u64 tick
     BuildRootLine();
     root_ready.store(true, std::memory_order_release);
     Print(root_line);
+    // Before the device state capture, which may hang in the driver.
+    PrintTimeline();
 
     if (auto* const capture_state = capture.load(std::memory_order_acquire)) {
         capture_state(root);

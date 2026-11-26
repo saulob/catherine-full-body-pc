@@ -14,6 +14,7 @@
 #include "crash_report.h"
 #include "hang_watchdog.h"
 #include "isa_emulate.h"
+#include "broken_pipe.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -677,6 +678,7 @@ int main(int argc, char **argv) {
     sigemptyset(&dump.sa_mask); sigaction(SIGUSR2, &dump, NULL);
     struct sigaction alarm_action = {0}; alarm_action.sa_sigaction = watchdog; alarm_action.sa_flags = SA_SIGINFO;
     sigemptyset(&alarm_action.sa_mask); sigaction(SIGALRM, &alarm_action, NULL);
+    ignore_broken_pipe();
     alarm(timeout_seconds); /* 0 disables the watchdog */
 #endif
     FILE *f = fopen(boot, "rb");

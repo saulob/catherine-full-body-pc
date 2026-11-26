@@ -5,6 +5,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstddef>
+#include "common/gpu_trace.h"
 #include "common/types.h"
 
 namespace Common {
@@ -123,6 +124,11 @@ public:
     }
     void SetDeviceIdentity(const char* identity) noexcept;
     void QueryFaultOnce();
+    // The first fatal report, a device loss or a GPU assertion, owns the timeline and the process stop.
+    [[nodiscard]] bool ClaimFatalReport() noexcept {
+        return !fatal_claimed.exchange(true, std::memory_order_acq_rel);
+    }
+    void PrintTimeline() noexcept;
 
     // Valid once the root cause is recorded.
     [[nodiscard]] const RootCause& Root() const noexcept {
@@ -162,6 +168,7 @@ private:
     std::atomic<bool> fault_claimed{};
     std::atomic<bool> fault_ready{};
     std::atomic<bool> shutdown_issued{};
+    std::atomic<bool> fatal_claimed{};
     std::atomic<u32> secondary_reports{};
     RootCause root{};
     FaultInfo fault{};
@@ -179,11 +186,16 @@ Monitor& Global() noexcept;
 
 // A Vulkan call that must not reach a lost device. Its own VK_ERROR_DEVICE_LOST does not return.
 template <typename Call>
-s32 CallWhileHealthy(Monitor& monitor, Operation operation, const char* site, u64 tick, Call&& call) {
+s32 CallWhileHealthy(Monitor& monitor, Operation operation, const char* site, u64 tick, Call&& call,
+                     GpuTrace::Timeline timeline = GpuTrace::Timeline::None) {
     if (monitor.IsLost()) {
         monitor.Observe(OperationName(operation));
     }
     const s32 result = static_cast<s32>(call());
+    // Successful counter reads are too frequent for the timeline; their progress is the completed tick.
+    if (operation != Operation::GetSemaphoreCounterValue || result != Success) {
+        GpuTrace::RecordCall(operation, site, result, tick, timeline);
+    }
     monitor.OnResult(operation, site, result, tick);
     return result;
 }
@@ -191,16 +203,19 @@ s32 CallWhileHealthy(Monitor& monitor, Operation operation, const char* site, u6
 // A wait with a timeout, repeated until it is no longer a timeout.
 template <typename WaitOnce>
 s32 WaitWhileHealthy(Monitor& monitor, Operation operation, const char* site, u64 tick,
-                     WaitOnce&& wait_once) {
+                     WaitOnce&& wait_once, GpuTrace::Timeline timeline = GpuTrace::Timeline::None) {
+    u64 timeouts = 0;
     for (;;) {
         if (monitor.IsLost()) {
             monitor.Observe(OperationName(operation));
         }
         const s32 result = static_cast<s32>(wait_once());
         if (result != Timeout) {
+            GpuTrace::RecordCall(operation, site, result, tick, timeline, timeouts);
             monitor.OnResult(operation, site, result, tick);
             return result;
         }
+        ++timeouts;
     }
 }
 

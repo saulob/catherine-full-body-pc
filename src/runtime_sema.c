@@ -64,6 +64,7 @@ static int32_t wait_count(uint32_t id,int32_t need,uint32_t *timeout,int block) 
     pthread_mutex_lock(&lock);
     Sema *s=find(id);
     int32_t result=0;
+    int cancelled=0;
     if (!s) result=ERR(3);
     else if (need<=0 || need>s->maximum) result=ERR(22);
     else if (s->count>=need) { s->count-=need; ++acquired; }
@@ -87,7 +88,16 @@ static int32_t wait_count(uint32_t id,int32_t need,uint32_t *timeout,int block) 
         uint64_t deadline=timeout ? now_ns()+(uint64_t)*timeout*1000 : 0;
         struct timespec end={.tv_sec=(time_t)(deadline/1000000000),.tv_nsec=(long)(deadline%1000000000)};
         while (!w.done) {
+            if (runtime_thread_wait_enter(&w.event,&lock)) {
+                runtime_thread_wait_end();
+                if (w.done) break; /* granted meanwhile: the count is kept, the cancellation acts at the next point */
+                Waiter **p=&s->first;
+                while (*p!=&w) p=&(*p)->next;
+                *p=w.next; w.result=ERR(60); w.done=1; cancelled=1;
+                break;
+            }
             int e=timeout ? pthread_cond_timedwait(&w.event,&lock,&end) : pthread_cond_wait(&w.event,&lock);
+            runtime_thread_wait_end();
             if (e==ETIMEDOUT && !w.done) {
                 Waiter **p=&s->first;
                 while (*p!=&w) p=&(*p)->next;
@@ -104,6 +114,7 @@ static int32_t wait_count(uint32_t id,int32_t need,uint32_t *timeout,int block) 
         if (!--s->active && s->deleted) free(s);
     }
     pthread_mutex_unlock(&lock);
+    if (cancelled) runtime_thread_test_cancel("semaphore wait");
     return result;
 }
 static ABI int32_t sem_wait(uint32_t id,int32_t need,uint32_t *timeout) { return wait_count(id,need,timeout,1); }

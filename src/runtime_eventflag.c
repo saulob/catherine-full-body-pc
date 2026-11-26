@@ -116,13 +116,25 @@ static ABI int32_t ef_wait(EventFlag *ef,uint64_t pattern,uint32_t mode,uint64_t
         deadline.tv_sec=start.tv_sec+(time_t)(ns/1000000000); deadline.tv_nsec=(long)(ns%1000000000);
     }
     int32_t r=0;
+    int thread_cancelled=0;
     const int generation=ef->cancel_generation;
     ++ef->waiters;
     while (!ef->deleted && ef->cancel_generation==generation && !ef_match(ef->bits,pattern,mode)) {
+        if (runtime_thread_wait_enter(&ef->cond,&ef->lock)) {
+            runtime_thread_wait_end();
+            thread_cancelled=1;
+            break;
+        }
         int e=timeout_us ? pthread_cond_timedwait(&ef->cond,&ef->lock,&deadline) : pthread_cond_wait(&ef->cond,&ef->lock);
+        runtime_thread_wait_end();
         if (e==ETIMEDOUT) { r=KERR_ETIMEDOUT; break; }
     }
     --ef->waiters;
+    if (thread_cancelled) {
+        pthread_mutex_unlock(&ef->lock);
+        runtime_thread_test_cancel("event flag wait");
+        return KERR_ECANCELED;
+    }
     if (ef->deleted) r=KERR_ESRCH;
     else if (ef->cancel_generation!=generation) { r=KERR_ECANCELED; if (result) *result=ef->bits; }
     else if (!r) ef_consume(ef,pattern,mode,result);

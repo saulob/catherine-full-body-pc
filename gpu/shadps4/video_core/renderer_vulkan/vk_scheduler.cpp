@@ -29,8 +29,10 @@ namespace Vulkan {
 
 std::mutex Scheduler::submit_mutex;
 
-Scheduler::Scheduler(const Instance& instance, bool threaded_recording)
-    : instance{instance}, work_semaphore{instance}, command_pool{instance, &work_semaphore} {
+Scheduler::Scheduler(const Instance& instance, bool threaded_recording,
+                     Common::GpuTrace::Timeline timeline)
+    : instance{instance}, work_semaphore{instance, timeline},
+      command_pool{instance, &work_semaphore} {
     if (threaded_recording) {
         record_chunk = AcquireChunk();
         recorder_thread = std::jthread([this](std::stop_token stop) { RecorderThread(stop); });
@@ -533,7 +535,8 @@ void Scheduler::SubmitExecution(SubmitInfo& info) {
     const auto submit_start = std::chrono::steady_clock::now();
     const s32 submit_result = Common::DeviceLost::CallWhileHealthy(
         Common::DeviceLost::Global(), Common::DeviceLost::Operation::QueueSubmit, "submit",
-        signal_value, [&] { return instance.GetGraphicsQueue().submit(submit_info, info.fence); });
+        signal_value, [&] { return instance.GetGraphicsQueue().submit(submit_info, info.fence); },
+        work_semaphore.GetTimeline());
     // Driver-side submission stalls (residency, paging) are invisible in the GPU timings.
     if (const auto elapsed = std::chrono::steady_clock::now() - submit_start;
         elapsed >= std::chrono::milliseconds(8)) {

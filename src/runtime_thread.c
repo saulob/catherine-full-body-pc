@@ -14,6 +14,7 @@
 #include <sched.h>
 #include <setjmp.h>
 #include <errno.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -28,6 +29,8 @@
 #define MIN_STACK (64*1024)
 #define DEFAULT_STACK (1024*1024)
 #define DEFAULT_PRIO 700
+#define CANCELED_RESULT ((void *)1) /* FreeBSD PTHREAD_CANCELED */
+#define SLEEP_SLICE_NS UINT64_C(20000000)
 
 typedef void *(ABI *GuestEntry)(void *);
 typedef struct ThreadAttr {
@@ -46,6 +49,12 @@ typedef struct GuestThread {
     ThreadAttr attr;
     char name[32];
     int detached, finished, joined, host_owned;
+    int cancel_pending;
+    pthread_mutex_t wait_lock;     /* guards wait_cond/wait_mutex, the wait a cancellation must wake */
+    pthread_cond_t *wait_cond;
+    pthread_mutex_t *wait_mutex;
+    int wakes_in_flight;
+    pthread_cond_t wake_done;      /* with *wait_mutex: a wake in flight finished */
 #ifdef _WIN32
     cfb_jmp_buf exit_jump; /* no SEH unwinding through guest frames */
 #else
@@ -59,13 +68,14 @@ typedef struct GuestThread {
 } GuestThread;
 
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t changed=PTHREAD_COND_INITIALIZER; /* with `lock`: a thread finished or a cancellation was requested */
 static ThreadAttr *attributes;
 static GuestThread *threads;
 static _Thread_local GuestThread *current;
 static _Thread_local int32_t guest_errno;
 static const unsigned char *tls_template;
 static uint64_t tls_filesz, tls_memsz, tls_align=16;
-static size_t created, joined_count, exited;
+static size_t created, joined_count, exited, cancelled;
 #ifndef _WIN32
 /* Detached threads whose stacks can be reused once they have exited; the host threads stay joinable for that. */
 static GuestThread *to_reap;
@@ -135,6 +145,8 @@ static void attach(GuestThread *t) {
 static GuestThread *new_thread(void) {
     GuestThread *t=calloc(1,sizeof(*t));
     if (!t) return NULL;
+    pthread_mutex_init(&t->wait_lock,NULL);
+    pthread_cond_init(&t->wake_done,NULL);
     t->attr=(ThreadAttr){.magic=ATTR_MAGIC,.policy=1,.prio=DEFAULT_PRIO,.stack=DEFAULT_STACK,.affinity=0x7f};
     return t;
 }
@@ -309,6 +321,98 @@ static __attribute__((noinline)) void scrub_stack(void) {
     memset(buffer,0,sizeof(buffer));
     __asm__ volatile("" :: "r"(buffer) : "memory");
 }
+/* Deferred cancellation: a requested cancellation takes effect at the thread's next cancellation point (join,
+ * condition, semaphore or event flag wait, sleep). The thread leaves through the same longjmp as scePthreadExit. */
+static int cancel_requested(const GuestThread *t) {
+    return __atomic_load_n(&t->cancel_pending,__ATOMIC_ACQUIRE);
+}
+static __attribute__((noreturn)) void cancel_exit(GuestThread *t,const char *point) {
+    printf("Runtime: thread '%s' exited by cancellation at %s\n",t->name,point);
+    __atomic_add_fetch(&cancelled,1,__ATOMIC_RELAXED);
+    t->result=CANCELED_RESULT;
+    exit_longjmp(t);
+}
+int runtime_thread_cancel_pending(void) {
+    GuestThread *t=current;
+    return t && !t->host_owned && cancel_requested(t);
+}
+void runtime_thread_test_cancel(const char *point) {
+    if (runtime_thread_cancel_pending()) cancel_exit(current,point);
+}
+int runtime_thread_wait_enter(void *cond,void *mutex) {
+    GuestThread *t=current;
+    if (!t || t->host_owned) return 0;
+    pthread_mutex_lock(&t->wait_lock);
+    t->wait_cond=cond; t->wait_mutex=mutex;
+    pthread_mutex_unlock(&t->wait_lock);
+    return cancel_requested(t);
+}
+void runtime_thread_wait_end(void) {
+    GuestThread *t=current;
+    if (!t || t->host_owned) return;
+    pthread_mutex_lock(&t->wait_lock);
+    pthread_mutex_t *mutex=t->wait_mutex;
+    t->wait_cond=NULL; t->wait_mutex=NULL;
+    pthread_mutex_unlock(&t->wait_lock);
+    /* A wake still in flight uses the condition and mutex of this wait: they must outlive it. */
+    while (__atomic_load_n(&t->wakes_in_flight,__ATOMIC_ACQUIRE)) pthread_cond_wait(&t->wake_done,mutex);
+}
+/* With the waiter's mutex held the waiter is blocked in its wait, not on its way in, so the broadcast reaches it. */
+static void finish_wake(GuestThread *t,pthread_cond_t *cond,pthread_mutex_t *mutex) {
+    pthread_cond_broadcast(cond);
+    __atomic_sub_fetch(&t->wakes_in_flight,1,__ATOMIC_RELEASE);
+    pthread_cond_broadcast(&t->wake_done);
+    pthread_mutex_unlock(mutex);
+}
+typedef struct { GuestThread *thread; pthread_cond_t *cond; pthread_mutex_t *mutex; } PendingWake;
+static void *wake_when_waiting(void *p) {
+    PendingWake wake=*(PendingWake *)p;
+    free(p);
+    pthread_mutex_lock(wake.mutex);
+    finish_wake(wake.thread,wake.cond,wake.mutex);
+    return NULL;
+}
+/* The canceller may hold the waiter's mutex itself, so it never blocks on it: a helper thread takes it instead. */
+static void wake_waiter(GuestThread *t) {
+    pthread_mutex_lock(&t->wait_lock);
+    pthread_cond_t *cond=t->wait_cond;
+    pthread_mutex_t *mutex=t->wait_mutex;
+    if (cond) __atomic_add_fetch(&t->wakes_in_flight,1,__ATOMIC_ACQ_REL);
+    pthread_mutex_unlock(&t->wait_lock);
+    if (!cond) return;
+    if (!pthread_mutex_trylock(mutex)) { finish_wake(t,cond,mutex); return; }
+    PendingWake *wake=malloc(sizeof(*wake));
+    int e=ENOMEM;
+    if (wake) {
+        *wake=(PendingWake){t,cond,mutex};
+        pthread_t helper;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr,PTHREAD_CREATE_DETACHED);
+        e=pthread_create(&helper,&attr,wake_when_waiting,wake);
+        pthread_attr_destroy(&attr);
+    }
+    if (e) { fprintf(stderr,"STOP: cannot wake a cancelled thread: %d\n",e); exit(21); }
+}
+static void host_sleep(uint64_t ns) {
+#ifdef _WIN32
+    compat_sleep_ns(ns);
+#else
+    struct timespec t={.tv_sec=(time_t)(ns/1000000000),.tv_nsec=(long)(ns%1000000000)};
+    while (nanosleep(&t,&t) && errno==EINTR) {}
+#endif
+}
+/* Sleeps in slices so a cancellation request is seen within one slice. */
+void runtime_thread_sleep_ns(uint64_t ns) {
+    runtime_thread_test_cancel("sleep");
+    while (ns>SLEEP_SLICE_NS) {
+        host_sleep(SLEEP_SLICE_NS);
+        ns-=SLEEP_SLICE_NS;
+        runtime_thread_test_cancel("sleep");
+    }
+    host_sleep(ns);
+    runtime_thread_test_cancel("sleep");
+}
 static void *host_start(void *p) {
     GuestThread *t=p;
     attach(t);
@@ -320,6 +424,7 @@ static void *host_start(void *p) {
 #ifndef _WIN32
     queue_for_reap_locked(t);
 #endif
+    pthread_cond_broadcast(&changed);
     pthread_mutex_unlock(&lock);
     return t->result;
 }
@@ -366,9 +471,19 @@ static ABI int32_t thread_create(GuestThread **out,ThreadAttr **attr,GuestEntry 
 }
 static ABI int32_t thread_join(GuestThread *t,void **result) {
     if (!find_thread(t) || t->host_owned) return ERR(3);
-    if (t==current) return ERR(11);
-    if (t->detached || t->joined) return ERR(22);
+    GuestThread *self=current;
+    if (t==self) return ERR(11);
+    runtime_thread_test_cancel("join");
+    pthread_mutex_lock(&lock);
+    if (t->detached || t->joined) { pthread_mutex_unlock(&lock); return ERR(22); }
     t->joined=1;
+    while (!t->finished && !(self && !self->host_owned && cancel_requested(self))) pthread_cond_wait(&changed,&lock);
+    if (!t->finished) {
+        t->joined=0;
+        pthread_mutex_unlock(&lock);
+        cancel_exit(self,"join");
+    }
+    pthread_mutex_unlock(&lock);
     void *value=NULL;
     int e=pthread_join(t->host,&value);
     if (e) { fprintf(stderr,"STOP: host pthread_join failed: %d\n",e); exit(21); }
@@ -381,24 +496,41 @@ static ABI int32_t thread_join(GuestThread *t,void **result) {
 }
 static ABI int32_t thread_detach(GuestThread *t) {
     if (!find_thread(t)) return ERR(3);
-    if (t->detached) return ERR(22);
-#ifdef _WIN32
-    t->detached=1;
-    if (!t->host_owned) pthread_detach(t->host);
-#else
-    /* A joined host thread must not reach the reaper, which joins it again. */
-    if (t->joined) return ERR(22);
     pthread_mutex_lock(&lock);
-    t->detached=1;
-    queue_for_reap_locked(t);
-    pthread_mutex_unlock(&lock);
+    /* A joined or joining host thread is released by its join: detaching (or, on Linux, reaping) it too would
+     * release it twice. */
+    const int refused=t->detached || t->joined;
+    if (!refused) {
+        t->detached=1;
+#ifdef _WIN32
+        if (!t->host_owned) pthread_detach(t->host);
+#else
+        queue_for_reap_locked(t);
 #endif
-    return 0;
+    }
+    pthread_mutex_unlock(&lock);
+    return refused ? ERR(22) : 0;
 }
+/* Returns at once, as FreeBSD's does: the request is acted on at the target's next cancellation point. Host-owned
+ * threads never reach one, so they refuse the request instead of reporting it accepted. */
 static ABI int32_t thread_cancel(GuestThread *t) {
-    if (!find_thread(t) || t->finished) return ERR(3);
-    fputs("STOP: scePthreadCancel of a running thread is not supported\n",stderr);
-    exit(21);
+    if (!find_thread(t)) return ERR(3);
+    if (t->host_owned) return ERR(1);
+    int32_t result=0;
+    int newly=0;
+    pthread_mutex_lock(&lock);
+    if (t->finished) result=ERR(3);
+    else if (!t->cancel_pending) {
+        __atomic_store_n(&t->cancel_pending,1,__ATOMIC_RELEASE);
+        newly=1;
+        pthread_cond_broadcast(&changed);
+    }
+    pthread_mutex_unlock(&lock);
+    if (newly) {
+        printf("Runtime: thread '%s' cancellation requested\n",t->name);
+        wake_waiter(t);
+    }
+    return result;
 }
 static ABI __attribute__((noreturn)) void thread_exit(void *value) {
     GuestThread *t=runtime_thread_current();
@@ -475,6 +607,7 @@ uintptr_t runtime_thread_resolve(const char *name) {
 }
 void runtime_thread_report(void) {
     pthread_mutex_lock(&lock);
-    printf("Runtime: guest threads created=%zu, exited=%zu, joined=%zu\n",created,exited,joined_count);
+    printf("Runtime: guest threads created=%zu, exited=%zu, joined=%zu, cancelled=%zu\n",created,exited,joined_count,
+           __atomic_load_n(&cancelled,__ATOMIC_RELAXED));
     pthread_mutex_unlock(&lock);
 }

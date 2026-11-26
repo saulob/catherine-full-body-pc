@@ -21,12 +21,12 @@ static ABI int32_t not_found(void) { return ERR(E_SRCH); }
 /* ---- libc.prx start-up (SDK 5.x): thread-exit and sanitizer hooks the runtime does not need ---- */
 static ABI int32_t kernel_nanosleep(const struct timespec *request, struct timespec *remain) {
     if (!request) return ERR(E_INVAL);
-    compat_sleep_ns((uint64_t)request->tv_sec*1000000000u+(uint64_t)request->tv_nsec);
+    runtime_thread_sleep_ns((uint64_t)request->tv_sec*1000000000u+(uint64_t)request->tv_nsec);
     if (remain) remain->tv_sec=remain->tv_nsec=0;
     return 0;
 }
 static ABI int32_t kernel_sleep(uint32_t seconds) {
-    compat_sleep_ns((uint64_t)seconds*1000000000u);
+    runtime_thread_sleep_ns((uint64_t)seconds*1000000000u);
     return 0;
 }
 static ABI int32_t thread_name(void *thread, char *name) {

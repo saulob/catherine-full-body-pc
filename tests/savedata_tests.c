@@ -2,14 +2,14 @@
  * compiled in directly and called through its export names, as the guest calls it. No game files, no window. */
 #include "runtime_savedata.c"
 #include <dirent.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#ifndef CFB_SAVEDATA_TEST_ROOT
-#define CFB_SAVEDATA_TEST_ROOT "savedata-tests"
+#ifdef _WIN32
+#include <windows.h>
 #endif
 
 #define TITLE "CUSA14836"
@@ -91,9 +91,57 @@ static size_t count_entries(const char *path) {
     return count;
 }
 
+/* Every test folder lives in one folder of its own under the system temporary folder, never in the source tree. */
+static char test_root[1024];
+static void normalize(char *path) {
+    for (char *p = path; *p; ++p) if (*p == '\\') *p = '/';
+    size_t n = strlen(path);
+    while (n > 1 && path[n - 1] == '/') path[--n] = 0;
+}
+static int path_starts_with(const char *path, const char *prefix) {
+    const size_t n = strlen(prefix);
+#ifdef _WIN32
+    return !_strnicmp(path, prefix, n) && (path[n] == '/' || !path[n]);
+#else
+    return !strncmp(path, prefix, n) && (path[n] == '/' || !path[n]);
+#endif
+}
+static int make_test_root(void) {
+    char temp[1024];
+#ifdef _WIN32
+    char raw[MAX_PATH];
+    const DWORD n = GetTempPathA(sizeof(raw), raw);
+    if (!n || n >= sizeof(raw) || !_fullpath(temp, raw, sizeof(temp))) return 0;
+#else
+    const char *raw = getenv("TMPDIR");
+    if (!realpath(raw && *raw ? raw : "/tmp", temp)) return 0;
+#endif
+    normalize(temp);
+    char source[1024];
+    snprintf(source, sizeof(source), "%s", CFB_SOURCE_DIR);
+    normalize(source);
+    if (strlen(temp) < 4 || !strcmp(temp, ".") || strstr(temp, "/..") || path_starts_with(temp, source) ||
+        path_starts_with(source, temp))
+        return 0;
+    snprintf(test_root, sizeof(test_root), "%s/cfb-savedata-tests-%d", temp, (int)getpid());
+    mkdir(test_root, 0755);
+    return is_dir(test_root);
+}
+/* Only folders inside test_root are ever removed. */
+static int removable(const char *path) {
+    return test_root[0] && path_starts_with(path, test_root) && !strstr(path, "/..") &&
+           !strstr(path, "/.git") && !strstr(path, "/.claude");
+}
+static void remove_test_root(void) {
+    const char *base = strrchr(test_root, '/');
+    if (!removable(test_root) || !base || strncmp(base + 1, "cfb-savedata-tests-", 19)) return;
+    wipe(test_root);
+}
+
 static char root_dir[1024];
 static void begin(const char *name) {
-    snprintf(root_dir, sizeof(root_dir), "%s/%s", CFB_SAVEDATA_TEST_ROOT, name);
+    snprintf(root_dir, sizeof(root_dir), "%s/%s", test_root, name);
+    if (!removable(root_dir) || !strcmp(root_dir, test_root)) { printf("FAIL: unsafe test folder %s\n", root_dir); exit(1); }
     wipe(root_dir);
     tree_mkdir(root_dir);
     snprintf(user_dir, sizeof(user_dir), "%s/user", root_dir);
@@ -250,7 +298,124 @@ static void test_create_failure_propagates(void) {
     end();
 }
 
+typedef int32_t (ABI *Mount1Fn)(const Mount1 *, MountResult *);
+
+static int saved_stdout = -1;
+static char capture_path[1200];
+static void capture_begin(void) {
+    snprintf(capture_path, sizeof(capture_path), "%s/stdout.log", test_root);
+    fflush(stdout);
+    saved_stdout = dup(1);
+    const int fd = open(capture_path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    dup2(fd, 1);
+    close(fd);
+}
+static char captured[16384];
+static const char *capture_end(void) {
+    fflush(stdout);
+    dup2(saved_stdout, 1);
+    close(saved_stdout);
+    if (!read_text(capture_path, captured, sizeof(captured))) captured[0] = 0;
+    char *to = captured;
+    for (const char *from = captured; *from; ++from) if (*from != '\r') *to++ = *from;
+    *to = 0;
+    return captured;
+}
+static int occurrences(const char *text, const char *needle) {
+    int n = 0;
+    for (const char *p = strstr(text, needle); p; p = strstr(p + 1, needle)) ++n;
+    return n;
+}
+static int32_t mount1_save(const char *title, const DirName *dir, uint32_t mode, MountResult *out) {
+    TitleId id;
+    memset(&id, 0, sizeof(id));
+    snprintf(id.data, sizeof(id.data), "%s", title);
+    Mount1 request;
+    memset(&request, 0, sizeof(request));
+    request.user = 1;
+    request.title = &id;
+    request.dir = dir;
+    request.blocks = 96;
+    request.mode = mode;
+    return ((Mount1Fn)guest("sceSaveDataMount"))(&request, out);
+}
+
+/* A failed mount logs its name, call, error, mode and reason without changing the error; first-run probes for a save
+ * that does not exist yet log one line, and a run of failures stops logging. No host path reaches the log. */
+static void test_mount_failure_diagnostics(void) {
+    begin("diagnostics");
+    missing_probes = failed_mounts = 0;
+    MountResult mounted, other;
+    const char *log;
+
+    capture_begin();
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &other) == ERR_NOT_FOUND);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &other) == ERR_NOT_FOUND);
+    CHECK(mount_save("SAVEDATA01", GAME_LOAD_MODE, &other) == ERR_NOT_FOUND);
+    log = capture_end();
+    CHECK(occurrences(log, "Runtime: save data ") == 1);
+    CHECK(strstr(log, "Runtime: save data 'SAVEDATA00' not found (sceSaveDataMount2, mode=0x2): no save yet\n") != NULL);
+    CHECK(!strstr(log, "failed"));
+    CHECK(missing_probes == 3 && failed_mounts == 0 && mount_calls == 0);
+
+    capture_begin();
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &mounted) == 0);
+    log = capture_end();
+    CHECK(strstr(log, "Runtime: save data 'SAVEDATA00' mounted at /savedata0 (created)") != NULL);
+    CHECK(!strstr(log, "failed") && !strstr(log, "not found"));
+
+    DirName unterminated;
+    memset(&unterminated, 'A', sizeof(unterminated));
+    DirName save00;
+    memset(&save00, 0, sizeof(save00));
+    snprintf(save00.data, sizeof(save00.data), "SAVEDATA00");
+    char parent[1200], blocker[1300];
+    snprintf(parent, sizeof(parent), "%s/savedata/1", user_dir);
+    snprintf(blocker, sizeof(blocker), "%s/CUSA00000", parent);
+    write_text(blocker, "not a directory");
+    capture_begin();
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &other) == ERR_BAD_MOUNTED);
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &other) == ERR_EXISTS);
+    CHECK(mount1_save(TITLE, &unterminated, MODE_RDONLY, &other) == ERR_PARAMETER);
+    CHECK(mount1_save("CUSA00000", &save00, GAME_CREATE_MODE, &other) == ERR_INTERNAL);
+    log = capture_end();
+    CHECK(strstr(log, "Runtime: save data mount 'SAVEDATA00' failed (sceSaveDataMount2, error=0x809f000d, mode=0x2): "
+                      "already mounted\n") != NULL);
+    CHECK(strstr(log, "Runtime: save data mount 'SAVEDATA00' failed (sceSaveDataMount2, error=0x809f0007, mode=0x6): "
+                      "it already exists\n") != NULL);
+    CHECK(strstr(log, "Runtime: save data mount '(invalid name)' failed (sceSaveDataMount, error=0x809f0000, mode=0x1): "
+                      "invalid request or directory name\n") != NULL);
+    CHECK(strstr(log, "Runtime: save data mount 'SAVEDATA00' failed (sceSaveDataMount, error=0x809f000b, mode=0x6): "
+                      "cannot create its folder (host error ") != NULL);
+    CHECK(!strstr(log, "AAAA") && !strstr(log, test_root) && !strstr(log, "not found"));
+    CHECK(occurrences(log, " failed (") == 4 && failed_mounts == 4 && missing_probes == 3);
+    CHECK(is_file(blocker));
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+
+    capture_begin();
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &other) == ERR_NOT_INITIALIZED);
+    log = capture_end();
+    CHECK(strstr(log, "failed (sceSaveDataMount2, error=0x809f0001, mode=0x1): save data is not initialized\n") != NULL);
+
+    begin("diagnostics_bounded");
+    failed_mounts = 0;
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &mounted) == 0);
+    capture_begin();
+    for (int i = 0; i < MAX_LOGGED_FAILURES + 8; ++i) CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &other) == ERR_BAD_MOUNTED);
+    runtime_savedata_report();
+    log = capture_end();
+    CHECK(occurrences(log, " failed (") == MAX_LOGGED_FAILURES);
+    CHECK(occurrences(log, "Runtime: further save data mount failures are only counted\n") == 1);
+    CHECK(strstr(log, "not-found probes=3, failed mounts=40\n") != NULL);
+    CHECK(unmount_save(&mounted) == 0);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0 && mounted.status == 0);
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
 int main(void) {
+    if (!make_test_root()) { printf("FAIL: no isolated temporary folder\n"); return 1; }
     test_abi_layouts();
     test_first_run_probe_then_create();
     test_create_if_not_exist_bit();
@@ -258,6 +423,9 @@ int main(void) {
     test_nothing_is_written_outside_the_user_directory();
     test_names_slots_and_state();
     test_create_failure_propagates();
+    test_mount_failure_diagnostics();
+    remove_test_root();
+    CHECK(!is_dir(test_root));
     printf("%s (%d checks, %d failures)\n", failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;
 }

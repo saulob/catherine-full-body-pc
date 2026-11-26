@@ -74,7 +74,8 @@ static char title_id[16]="UNKNOWN";
 static struct { int used; char host[700], meta[700]; uint64_t blocks; } slots[SLOTS];
 static char memory_path[720];
 static uint64_t memory_size;
-static size_t mounts_done, memory_writes;
+static size_t mounts_done, memory_writes, missing_probes, failed_mounts;
+#define MAX_LOGGED_FAILURES 32
 
 void runtime_savedata_configure(const char *title) {
     if (title && *title) snprintf(title_id,sizeof(title_id),"%s",title);
@@ -140,26 +141,40 @@ static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     initialized=0; return 0;
 }
-static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64_t blocks, uint32_t mode, MountResult *result) {
-    if (!initialized) return ERR_NOT_INITIALIZED;
-    if (user<0) return ERR_INVALID_USER;
-    if (!dir || !result || !valid_name(dir->data,sizeof(dir->data))) return ERR_PARAMETER;
+typedef struct { const char *reason; int host_error; } MountFailure;
+static int32_t mount_failed(MountFailure *why, int32_t error, const char *reason, int host_error) {
+    why->reason=reason; why->host_error=host_error;
+    return error;
+}
+static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64_t blocks, uint32_t mode, MountResult *result,
+                     MountFailure *why) {
+    if (!initialized) return mount_failed(why,ERR_NOT_INITIALIZED,"save data is not initialized",0);
+    if (user<0) return mount_failed(why,ERR_INVALID_USER,"invalid user",0);
+    if (!dir || !result || !valid_name(dir->data,sizeof(dir->data)))
+        return mount_failed(why,ERR_PARAMETER,"invalid request or directory name",0);
     char base[600], host[640], meta[680];
     root(user,title,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
     struct stat st;
     int exists=!stat(host,&st) && S_ISDIR(st.st_mode);
-    if ((mode & MODE_CREATE) && exists) return ERR_EXISTS;
-    if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return ERR_NOT_FOUND;
+    if ((mode & MODE_CREATE) && exists) return mount_failed(why,ERR_EXISTS,"it already exists",0);
+    if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return mount_failed(why,ERR_NOT_FOUND,"it does not exist",0);
     pthread_mutex_lock(&lock);
     int slot=-1;
     for (int i=0;i<SLOTS;++i) {
-        if (slots[i].used && !strcmp(slots[i].host,host)) { pthread_mutex_unlock(&lock); return ERR_BAD_MOUNTED; }
+        if (slots[i].used && !strcmp(slots[i].host,host)) {
+            pthread_mutex_unlock(&lock);
+            return mount_failed(why,ERR_BAD_MOUNTED,"already mounted",0);
+        }
         if (!slots[i].used && slot<0) slot=i;
     }
-    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_MOUNT_FULL; }
-    if (!exists && (make_dirs(host) || make_dirs(meta))) { pthread_mutex_unlock(&lock); return ERR_INTERNAL; }
+    if (slot<0) { pthread_mutex_unlock(&lock); return mount_failed(why,ERR_MOUNT_FULL,"every mount point is in use",0); }
+    if (!exists && (make_dirs(host) || make_dirs(meta))) {
+        const int e=errno;
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_INTERNAL,"cannot create its folder",e);
+    }
     if (!exists) { Param empty={0}; write_param(meta,&empty); }
     slots[slot].used=1;
     slots[slot].blocks=blocks;
@@ -177,13 +192,46 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
            exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
     return 0;
 }
+/* The guest's name is logged only when it is a valid save name, and only as printable ASCII. */
+static void loggable_name(const DirName *dir, char out[33]) {
+    if (!dir || !valid_name(dir->data,sizeof(dir->data))) { snprintf(out,33,"(invalid name)"); return; }
+    size_t i=0;
+    for (;i<32 && dir->data[i];++i) out[i]=dir->data[i]>=0x20 && dir->data[i]<0x7f ? dir->data[i] : '?';
+    out[i]=0;
+}
+/* A first run probes for saves that do not exist yet: the first probe is logged, the rest only counted. */
+static int expected_probe(int32_t error, uint32_t mode) {
+    return error==ERR_NOT_FOUND && !(mode & (MODE_CREATE|MODE_CREATE2));
+}
+static int32_t mount_logged(const char *api, int32_t user, const char *title, const DirName *dir, uint64_t blocks,
+                            uint32_t mode, MountResult *result) {
+    MountFailure why={0};
+    const int32_t r=mount(user,title,dir,blocks,mode,result,&why);
+    if (!r) return 0;
+    char name[33];
+    loggable_name(dir,name);
+    if (expected_probe(r,mode)) {
+        if (__atomic_fetch_add(&missing_probes,1,__ATOMIC_RELAXED)==0)
+            printf("Runtime: save data '%s' not found (%s, mode=%#x): no save yet\n",name,api,mode);
+        return r;
+    }
+    const size_t logged=__atomic_fetch_add(&failed_mounts,1,__ATOMIC_RELAXED);
+    if (logged>=MAX_LOGGED_FAILURES) {
+        if (logged==MAX_LOGGED_FAILURES) puts("Runtime: further save data mount failures are only counted");
+        return r;
+    }
+    char host[128]="";
+    if (why.host_error) snprintf(host,sizeof(host)," (host error %d: %s)",why.host_error,strerror(why.host_error));
+    printf("Runtime: save data mount '%s' failed (%s, error=%#x, mode=%#x): %s%s\n",name,api,(unsigned)r,mode,why.reason,host);
+    return r;
+}
 static ABI int32_t save_mount(const Mount1 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
-    return mount(m->user,m->title ? m->title->data : NULL,m->dir,m->blocks,m->mode,result);
+    return mount_logged("sceSaveDataMount",m->user,m->title ? m->title->data : NULL,m->dir,m->blocks,m->mode,result);
 }
 static ABI int32_t save_mount2(const Mount2 *m, MountResult *result) {
     if (!m) return ERR_PARAMETER;
-    return mount(m->user,NULL,m->dir,m->blocks,m->mode,result);
+    return mount_logged("sceSaveDataMount2",m->user,NULL,m->dir,m->blocks,m->mode,result);
 }
 static int slot_of(const MountPoint *point) {
     if (!point || strncmp(point->data,"/savedata",9)) return -1;
@@ -406,4 +454,7 @@ static const RuntimeExport exports[]={
     {"sceSaveDataSetSaveDataMemory",memory_set},
 };
 uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
-void runtime_savedata_report(void) { printf("Runtime: save data mounts=%zu, memory writes=%zu\n",mounts_done,memory_writes); }
+void runtime_savedata_report(void) {
+    printf("Runtime: save data mounts=%zu, memory writes=%zu, not-found probes=%zu, failed mounts=%zu\n",mounts_done,
+           memory_writes,__atomic_load_n(&missing_probes,__ATOMIC_RELAXED),__atomic_load_n(&failed_mounts,__ATOMIC_RELAXED));
+}

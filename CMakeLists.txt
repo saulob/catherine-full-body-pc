@@ -159,11 +159,12 @@ target_compile_options(cfb-pipeline-cache-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pipeline-cache-tests PRIVATE cfbgpu)
 
 # Focused tests of the runtime's locks and guest memory table (tools\test.ps1); not part of the default build.
-add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src/runtime_rwlock.c src/runtime_mutex.c)
+add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src/runtime_rwlock.c src/runtime_mutex.c
+    src/runtime_thread.c src/compat_win.c)
 target_include_directories(cfb-runtime-tests PRIVATE src)
 target_compile_options(cfb-runtime-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(cfb-runtime-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-runtime-tests PRIVATE onecore -pthread)
+target_link_libraries(cfb-runtime-tests PRIVATE onecore bcrypt -pthread)
 
 # Focused tests of the sparse Windows guest memory backing (tools\test.ps1); not part of the default build.
 add_executable(cfb-memory-windows-tests EXCLUDE_FROM_ALL tests/memory_windows_tests.c)
@@ -182,9 +183,24 @@ target_compile_options(cfb-isa-tests PRIVATE -Wall -Wextra -Werror)
 add_executable(cfb-savedata-tests EXCLUDE_FROM_ALL tests/savedata_tests.c)
 target_include_directories(cfb-savedata-tests PRIVATE src)
 target_compile_definitions(cfb-savedata-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
-    CFB_SAVEDATA_TEST_ROOT="${CMAKE_BINARY_DIR}/savedata-tests")
+    CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-savedata-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-savedata-tests PRIVATE -pthread)
+
+# Focused tests of scePthreadCancel and its cancellation points (tools\test.ps1); not part of the default build.
+add_executable(cfb-thread-cancel-tests EXCLUDE_FROM_ALL tests/thread_cancel_tests.c src/runtime_thread.c src/runtime_kernel.c
+    src/runtime_mutex.c src/runtime_sema.c src/runtime_eventflag.c src/compat_win.c)
+target_include_directories(cfb-thread-cancel-tests PRIVATE src)
+target_compile_definitions(cfb-thread-cancel-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-thread-cancel-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-thread-cancel-tests PRIVATE bcrypt -pthread)
+target_link_options(cfb-thread-cancel-tests PRIVATE -Wl,--wrap=runtime_thread_wait_enter)
+
+# Focused test of the broken-connection handling (tools\test.ps1); not part of the default build.
+add_executable(cfb-broken-pipe-tests EXCLUDE_FROM_ALL tests/broken_pipe_tests.c)
+target_include_directories(cfb-broken-pipe-tests PRIVATE src)
+target_compile_options(cfb-broken-pipe-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-broken-pipe-tests PRIVATE ws2_32)
 
 # Focused tests of the Videodec2 structure sizes and NV12 frame buffer layout (tools\test.ps1); not part of the default build.
 add_executable(cfb-videodec-tests EXCLUDE_FROM_ALL tests/videodec_tests.cpp gpu/shadps4/core/libraries/videodec/video_utils.cpp)

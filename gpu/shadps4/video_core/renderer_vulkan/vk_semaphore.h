@@ -25,6 +25,7 @@ class Scheduler;
 struct TimelineTicks {
     std::atomic<u64> gpu_tick{0};     ///< Current known GPU tick.
     std::atomic<u64> current_tick{1}; ///< Current logical tick.
+    Common::GpuTrace::Timeline timeline = Common::GpuTrace::Timeline::None;
 };
 
 /// The known GPU tick only takes values the device reported, so nothing counts as completed on a lost device.
@@ -37,8 +38,9 @@ void RefreshKnownTick(TimelineTicks& ticks, Common::DeviceLost::Monitor& monitor
     u64 counter{};
     do {
         known = ticks.gpu_tick.load(std::memory_order_acquire);
-        const s32 result = CallWhileHealthy(monitor, Operation::GetSemaphoreCounterValue, "semread",
-                                            known, [&] { return read_counter(counter); });
+        const s32 result = CallWhileHealthy(
+            monitor, Operation::GetSemaphoreCounterValue, "semread", known,
+            [&] { return read_counter(counter); }, ticks.timeline);
         if (result != Success) {
             fail("semread", result, known);
         }
@@ -46,10 +48,13 @@ void RefreshKnownTick(TimelineTicks& ticks, Common::DeviceLost::Monitor& monitor
             return;
         }
         if (IsPayloadNeverSignalled(counter, ticks.current_tick.load(std::memory_order_acquire))) {
+            Common::GpuTrace::RecordCall(Operation::GetSemaphoreCounterValue, "semread", result, counter,
+                                         ticks.timeline);
             monitor.Report(Operation::GetSemaphoreCounterValue, "semread", DeviceLostResult, known);
         }
     } while (!ticks.gpu_tick.compare_exchange_weak(known, counter, std::memory_order_release,
                                                    std::memory_order_relaxed));
+    Common::GpuTrace::SetCompletedTick(ticks.timeline, counter);
 }
 
 /// Returns once the device has reached `tick`. `wait_once()` is one bounded wait for it.
@@ -64,7 +69,8 @@ void WaitForTick(TimelineTicks& ticks, Common::DeviceLost::Monitor& monitor, u64
     if (ticks.gpu_tick.load(std::memory_order_acquire) >= tick) {
         return;
     }
-    const s32 result = WaitWhileHealthy(monitor, Operation::WaitSemaphores, "semwait", tick, wait_once);
+    const s32 result =
+        WaitWhileHealthy(monitor, Operation::WaitSemaphores, "semwait", tick, wait_once, ticks.timeline);
     if (result != Success) {
         fail("semwait", result, tick);
     }
@@ -73,8 +79,13 @@ void WaitForTick(TimelineTicks& ticks, Common::DeviceLost::Monitor& monitor, u64
 
 class Semaphore {
 public:
-    explicit Semaphore(const Instance& instance_);
+    explicit Semaphore(const Instance& instance_,
+                       Common::GpuTrace::Timeline timeline = Common::GpuTrace::Timeline::Draw);
     ~Semaphore();
+
+    [[nodiscard]] Common::GpuTrace::Timeline GetTimeline() const noexcept {
+        return ticks.timeline;
+    }
 
     [[nodiscard]] u64 CurrentTick() const noexcept {
         return ticks.current_tick.load(std::memory_order_acquire);

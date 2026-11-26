@@ -11,7 +11,9 @@ namespace Vulkan {
 
 constexpr u64 WAIT_STEP_NS = 1'000'000'000;
 
-Semaphore::Semaphore(const Instance& instance_) : instance{instance_} {
+Semaphore::Semaphore(const Instance& instance_, Common::GpuTrace::Timeline timeline)
+    : instance{instance_} {
+    ticks.timeline = timeline;
     const vk::StructureChain semaphore_chain = {
         vk::SemaphoreCreateInfo{},
         vk::SemaphoreTypeCreateInfo{

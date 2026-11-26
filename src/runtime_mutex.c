@@ -188,19 +188,28 @@ static ABI int32_t cond_destroy(GuestCond **cond) {
     }
     return 0;
 }
+/* A cancellation point: as on FreeBSD, a cancelled waiter leaves holding the mutex again. */
+static int cond_block(GuestCond *c, GuestMutex *m, const struct timespec *end) {
+    int e = 0;
+    if (!runtime_thread_wait_enter(&c->native, &m->native))
+        e = end ? pthread_cond_timedwait(&c->native, &m->native, end) : pthread_cond_wait(&c->native, &m->native);
+    runtime_thread_wait_end();
+    runtime_thread_test_cancel("condition wait");
+    return e;
+}
 static ABI int32_t cond_wait(GuestCond **cond, GuestMutex **mutex) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3) return orbis_error(EINVAL);
     ++waits;
-    return orbis_error(pthread_cond_wait(&(*cond)->native, &(*mutex)->native));
+    return orbis_error(cond_block(*cond, *mutex, NULL));
 }
 static int32_t cond_wait_until(GuestCond **cond, GuestMutex **mutex, const struct timespec *end) {
     int32_t e = ensure_cond(cond);
     if (e) return e;
     if (!mutex || (uintptr_t)*mutex < 3 || !end) return orbis_error(EINVAL);
     ++waits;
-    return timed_error(pthread_cond_timedwait(&(*cond)->native, &(*mutex)->native, end));
+    return timed_error(cond_block(*cond, *mutex, end));
 }
 static ABI int32_t cond_timedwait(GuestCond **cond, GuestMutex **mutex, uint32_t usec) {
     struct timespec end;

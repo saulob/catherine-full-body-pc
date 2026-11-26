@@ -19,10 +19,8 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
     (void)table; (void)count; (void)nid;
     return 0;
 }
-int32_t *runtime_errno(void) {
-    static __thread int32_t value;
-    return &value;
-}
+/* Condition waits are cancellation points in runtime_thread.c, linked for them; runtime_kernel.c is not. */
+void runtime_thread_keys_cleanup(void) {}
 #ifdef _WIN32
 void runtime_log_flush(void) {}
 #endif

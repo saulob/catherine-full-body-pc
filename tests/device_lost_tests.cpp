@@ -318,6 +318,7 @@ void SimultaneousFirstReportsElectOneOwner() {
     }
     CHECK(rec.captures == 1 && rec.shutdowns == 1);
     CHECK(Count(rec.output, "GPU device lost: first detected") == 1);
+    CHECK(Count(rec.output, "GPU timeline: last ") == 1);
     CHECK(monitor.SecondaryReports() == std::size(operations) - 1);
 }
 
@@ -709,6 +710,208 @@ void RetirementWaitsForRealCompletion() {
     CHECK((pending == std::vector<u64>{4, 5, 6}));
 }
 
+namespace Trace = Common::GpuTrace;
+
+std::vector<Trace::Event> Newest(size_t count) {
+    std::vector<Trace::Event> events(count);
+    events.resize(Trace::Snapshot(events.data(), count));
+    return events;
+}
+
+bool SameCall(const Trace::Event& event, Operation operation, const char* site, s32 result, u64 tick,
+              Trace::Timeline timeline, u64 timeouts = 0) {
+    return event.operation == operation && event.site == site && event.result == result && event.tick == tick &&
+           event.timeline == timeline && event.timeouts == timeouts && event.thread == CurrentThreadId();
+}
+
+// Guarded calls and waits land in the timeline with their timeline, tick, result and timeouts; successful counter
+// reads only advance the completed tick.
+void TimelineRecordsGuardedCalls() {
+    ResetRecorder();
+    Monitor monitor{TestHooks};
+    const char* submit = "submit";
+    const char* present = "present";
+    const char* fence = "frmfence";
+    CHECK(CallWhileHealthy(monitor, Operation::QueueSubmit, submit, 41, [] { return Success; },
+                           Trace::Timeline::Flip) == Success);
+    CHECK(CallWhileHealthy(monitor, Operation::QueuePresent, present, 0, [] { return Suboptimal; }) == Suboptimal);
+    int polls = 0;
+    CHECK(WaitWhileHealthy(monitor, Operation::WaitForFences, fence, 0,
+                           [&] { return ++polls < 3 ? Timeout : Success; }) == Success);
+    auto events = Newest(3);
+    CHECK(events.size() == 3);
+    if (events.size() == 3) {
+        CHECK(SameCall(events[0], Operation::QueueSubmit, submit, Success, 41, Trace::Timeline::Flip));
+        CHECK(SameCall(events[1], Operation::QueuePresent, present, Suboptimal, 0, Trace::Timeline::None));
+        CHECK(SameCall(events[2], Operation::WaitForFences, fence, Success, 0, Trace::Timeline::None, 2));
+        CHECK(events[0].seq + 1 == events[1].seq && events[1].seq + 1 == events[2].seq);
+    }
+    CHECK(Trace::TimelineTicks(Trace::Timeline::Flip).submitted == 41);
+    CHECK(CallWhileHealthy(monitor, Operation::QueueSubmit, submit, 42, [] { return OutOfDeviceMemory; },
+                           Trace::Timeline::Flip) == OutOfDeviceMemory);
+    CHECK(Trace::TimelineTicks(Trace::Timeline::Flip).submitted == 41);
+
+    const u64 before = Newest(1).at(0).seq;
+    FakeTimeline timeline{10, 20};
+    timeline.ticks.timeline = Trace::Timeline::Present;
+    timeline.device_counter = 14;
+    timeline.Refresh(monitor);
+    CHECK(Newest(1).at(0).seq == before);
+    CHECK(Trace::TimelineTicks(Trace::Timeline::Present).completed == 14);
+    timeline.Wait(monitor, 16);
+    events = Newest(1);
+    CHECK(SameCall(events.at(0), Operation::WaitSemaphores, events.at(0).site, Success, 16,
+                   Trace::Timeline::Present));
+    CHECK(std::string{events.at(0).site} == "semwait");
+    CHECK(Trace::TimelineTicks(Trace::Timeline::Present).completed == 16);
+    CHECK(!monitor.IsLost() && rec.output.empty());
+}
+
+// The ring keeps the newest Capacity calls, in order, whatever was recorded before them.
+void TimelineRingWrapsAround() {
+    const char* site = "ring";
+    const u32 total = Trace::Capacity + 77;
+    for (u32 i = 0; i < total; ++i) {
+        Trace::RecordCall(Operation::QueueBindSparse, site, Success, 5'000'000 + i, Trace::Timeline::None);
+    }
+    const auto events = Newest(Trace::Capacity * 2);
+    CHECK(events.size() == Trace::Capacity);
+    bool ordered = true;
+    for (size_t i = 0; i < events.size(); ++i) {
+        ordered = ordered && events[i].site == site && events[i].tick == 5'000'000 + 77 + i &&
+                  (i == 0 || events[i].seq == events[i - 1].seq + 1);
+    }
+    CHECK(ordered);
+    const auto newest = Newest(5);
+    CHECK(newest.size() == 5 && newest.back().tick == 5'000'000 + total - 1 &&
+          newest.front().tick == 5'000'000 + total - 5);
+}
+
+// Writers on many threads never leave a torn entry in a snapshot taken while they write.
+void TimelineConcurrentRecording() {
+    constexpr u32 Writers = 8;
+    constexpr u32 PerWriter = 20'000;
+    static const char* const sites[Writers] = {"w0", "w1", "w2", "w3", "w4", "w5", "w6", "w7"};
+    const auto consistent = [](const Trace::Event& event) {
+        const u64 writer = event.tick >> 32;
+        return writer < Writers && event.site == sites[writer] && event.timeouts == (event.tick ^ 0x5a5a5a5aull) &&
+               event.result == s32(event.tick & 0xffff) && event.operation == Operation::QueueSubmit;
+    };
+    const u64 first_seq = Newest(1).at(0).seq + 1;
+    std::atomic<bool> writing{true};
+    std::atomic<int> torn{0};
+    std::atomic<int> unordered{0};
+    std::atomic<int> snapshots{0};
+    std::thread reader([&] {
+        std::vector<Trace::Event> events(Trace::Capacity);
+        while (writing.load()) {
+            const size_t count = Trace::Snapshot(events.data(), events.size());
+            for (size_t i = 0; i < count; ++i) {
+                if (events[i].seq >= first_seq && !consistent(events[i])) {
+                    ++torn;
+                }
+                if (i > 0 && events[i].seq <= events[i - 1].seq) {
+                    ++unordered;
+                }
+            }
+            ++snapshots;
+        }
+    });
+    std::vector<std::thread> writers;
+    for (u32 w = 0; w < Writers; ++w) {
+        writers.emplace_back([w] {
+            for (u32 i = 0; i < PerWriter; ++i) {
+                const u64 tick = u64(w) << 32 | i;
+                Trace::RecordCall(Operation::QueueSubmit, sites[w], s32(tick & 0xffff), tick, Trace::Timeline::None,
+                                  tick ^ 0x5a5a5a5aull);
+            }
+        });
+    }
+    for (auto& writer : writers) {
+        writer.join();
+    }
+    writing = false;
+    reader.join();
+    CHECK(snapshots.load() > 0);
+    CHECK(torn.load() == 0);
+    CHECK(unordered.load() == 0);
+    // A writer that finds its slot still claimed by a stalled one drops its event instead of waiting.
+    const auto events = Newest(Trace::Capacity);
+    CHECK(events.size() >= Trace::Capacity / 2);
+    bool all_consistent = true;
+    for (const auto& event : events) {
+        all_consistent = all_consistent && consistent(event);
+    }
+    CHECK(all_consistent);
+    const char* marker = "marker";
+    Trace::RecordCall(Operation::QueuePresent, marker, Success, 0, Trace::Timeline::None);
+    const auto last = Newest(1);
+    CHECK(last.size() == 1 && last[0].site == marker && last[0].seq == first_seq + Writers * PerWriter);
+}
+
+// The owner prints the timeline once, from memory: after its root line, before the state capture, the fault query
+// and the stop, with the failing call last; the failing thread may hold a renderer lock.
+void TimelinePrintedOnceByTheOwner() {
+    ResetRecorder();
+    Monitor monitor{TestHooks};
+    const char* submit = "submit";
+    CHECK(CallWhileHealthy(monitor, Operation::QueueSubmit, submit, 90, [] { return Success; },
+                           Trace::Timeline::Draw) == Success);
+    std::mutex renderer;
+    int calls = 0;
+    {
+        std::scoped_lock held{renderer};
+        CHECK(Run([&] {
+                  CallWhileHealthy(
+                      monitor, Operation::QueueSubmit, submit, 91,
+                      [&] {
+                          ++calls;
+                          return DeviceLostResult;
+                      },
+                      Trace::Timeline::Draw);
+              }) == Outcome::Stopped);
+    }
+    CHECK(calls == 1);
+    CHECK(Count(rec.output, "GPU timeline: last ") == 1);
+    CHECK(Has(rec.output, "GPU timeline: draw submitted tick "));
+    const size_t root = rec.output.find("GPU device lost: first detected in vkQueueSubmit");
+    const size_t header = rec.output.find("GPU timeline: last ");
+    const size_t failing = rec.output.find("vkQueueSubmit (submit) draw tick 91: VK_ERROR_DEVICE_LOST (-4)");
+    const size_t healthy = rec.output.find("vkQueueSubmit (submit) draw tick 90: VK_SUCCESS (0)");
+    CHECK(root < header && header < healthy && healthy < failing && failing != std::string::npos);
+    CHECK(Has(rec.output, "GPU timeline: thread " + std::to_string(CurrentThreadId()) + " is "));
+    CHECK(rec.captures == 1 && rec.fault_queries == 1 && rec.shutdowns == 1);
+
+    CHECK(CallSite(monitor, Operation::QueuePresent, DeviceLostResult) == Outcome::Parked);
+    CHECK(Run([&] { monitor.Report(Operation::WaitSemaphores, "semwait", DeviceLostResult, 3); }) == Outcome::Parked);
+    CHECK(Count(rec.output, "GPU timeline: last ") == 1);
+}
+
+// A fatal GPU assertion that claimed the report first owns it: a later loss is a consequence that captures, queries and
+// prints nothing, and only takes the stop over once the owner wait runs out.
+void AssertionOwnerKeepsTheReport() {
+    ResetRecorder();
+    Monitor monitor{TestHooks, std::chrono::milliseconds(100)};
+    CHECK(monitor.ClaimFatalReport());
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(CallSite(monitor, Operation::QueueSubmit, DeviceLostResult) == Outcome::Stopped);
+    CHECK(std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(90));
+    CHECK(monitor.IsLost());
+    CHECK(!Has(rec.output, "first detected") && !Has(rec.output, "GPU timeline: last "));
+    CHECK(Has(rec.output, "GPU device lost: vkQueueSubmit on thread"));
+    CHECK(rec.captures == 0 && rec.fault_queries == 0 && rec.shutdowns == 1);
+    CHECK(rec.summary == "GPU device lost" && rec.status == ExitStatus);
+}
+
+// The loss that claimed the report first owns it: a fatal assertion's claim fails.
+void LossOwnerRefusesTheAssertion() {
+    ResetRecorder();
+    Monitor monitor{TestHooks};
+    LoseDevice(monitor);
+    CHECK(!monitor.ClaimFatalReport());
+    CHECK(Count(rec.output, "GPU timeline: last ") == 1 && rec.shutdowns == 1);
+}
+
 void DriverTextIsBounded() {
     char out[8];
     CopyDriverText(out, sizeof(out), "abc\r\ndefghij", 12);
@@ -787,6 +990,12 @@ void CallSitesGoThroughTheMonitor() {
                              "buffer_cache/buffer_cache.cpp"}) {
         CHECK(!Has(ReadSource(root + file), "eErrorDeviceLost"));
     }
+    CHECK(Has(scheduler, "work_semaphore.GetTimeline());"));
+    CHECK(Has(buffer_cache, "memory_semaphore.GetTimeline());"));
+    // The timeline is printed from memory: nothing in it talks to the device or takes a lock.
+    const std::string trace = ReadSource("gpu/shim/common/gpu_trace.cpp");
+    CHECK(!trace.empty() && !Has(trace, "vulkan") && !Has(trace, "vk::") && !Has(trace, "Vk") &&
+          !Has(trace, "mutex") && !Has(trace, "lock("));
     const std::string assert_shim = ReadSource("gpu/shim/common/assert.cpp");
     const size_t fail = assert_shim.find("void assert_fail_impl() {");
     CHECK(fail != std::string::npos &&
@@ -809,6 +1018,7 @@ void WindowCloseLeavesTheReportToTheOwner() {
 void NoTemporaryDiagnostics() {
     for (const char* file :
          {"gpu/shim/common/device_lost.h", "gpu/shim/common/device_lost.cpp", "gpu/shim/common/assert.cpp",
+          "gpu/shim/common/gpu_trace.h", "gpu/shim/common/gpu_trace.cpp",
           "gpu/shadps4/video_core/renderer_vulkan/vk_semaphore.h",
           "gpu/shadps4/video_core/renderer_vulkan/vk_semaphore.cpp",
           "gpu/shadps4/video_core/renderer_vulkan/vk_scheduler.cpp",
@@ -849,7 +1059,9 @@ s32 Lost() {
 void ChildSubmit() {
     Global().SetDeviceIdentity("Child GPU (driver 2.0, Vulkan 1.3)");
     Global().SetFaultQuery(ChildQuery);
-    CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 77, Lost);
+    CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 76, [] { return Success; },
+                     Common::GpuTrace::Timeline::Draw);
+    CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 77, Lost, Common::GpuTrace::Timeline::Draw);
 }
 
 void ChildPresent() {
@@ -952,11 +1164,55 @@ void ChildStuckOwner() {
     CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 1, Lost);
 }
 
+// A fatal GPU assertion with a healthy device: one timeline, one stop with exit code 23.
+void ChildAssertion() {
+    CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 5, [] { return Success; },
+                     Common::GpuTrace::Timeline::Draw);
+    ASSERT_MSG(false, "a fatal GPU assertion");
+}
+
+void ChildConcurrentAssertions() {
+    std::atomic<bool> go{false};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+        threads.emplace_back([&go] {
+            while (!go.load()) {
+            }
+            ASSERT(false);
+        });
+    }
+    go = true;
+    for (auto& thread : threads) {
+        thread.join();
+    }
+}
+
+// A fatal assertion and a device loss at the same moment: whichever claims the report first owns the stop.
+void ChildAssertionAndLoss() {
+    std::atomic<bool> go{false};
+    std::thread assertion([&go] {
+        while (!go.load()) {
+        }
+        ASSERT(false);
+    });
+    std::thread loss([&go] {
+        while (!go.load()) {
+        }
+        CallWhileHealthy(Global(), Operation::QueueSubmit, "submit", 1, Lost);
+    });
+    go = true;
+    assertion.join();
+    loss.join();
+}
+
 struct ChildScenario {
     const char* name;
     void (*run)();
     const char* stop;
+    int status = ExitStatus;
 };
+constexpr int AssertionStatus = 23;
+constexpr int EitherStatus = -1;
 
 constexpr ChildScenario ChildScenarios[] = {
     {"submit", ChildSubmit, "vkQueueSubmit (submit)"},
@@ -968,6 +1224,9 @@ constexpr ChildScenario ChildScenarios[] = {
     {"rejected", ChildRejected, "vkQueueSubmit (submit)"},
     {"cascade", ChildCascade, "vkQueuePresentKHR (present)"},
     {"stuck-owner", ChildStuckOwner, "vkQueueSubmit (submit)"},
+    {"assertion", ChildAssertion, "", AssertionStatus},
+    {"concurrent-assertions", ChildConcurrentAssertions, "", AssertionStatus},
+    {"assertion-and-loss", ChildAssertionAndLoss, "", EitherStatus},
 };
 
 const ChildScenario* FindScenario(const std::string& name) {
@@ -1062,11 +1321,51 @@ void CheckStop(const ChildScenario& scenario, const ChildRun& run) {
     // The root line, then the stop that repeats it as its reason.
     CHECK(Count(run.text, "GPU device lost: first detected in ") == 2);
     CHECK(Count(run.text, "STOP: ") == 1);
+    CHECK(Count(run.text, "GPU timeline: last ") == 1);
+    CHECK(run.text.find("GPU device lost: first detected in ") < run.text.find("GPU timeline: last "));
+    CHECK(run.text.find("GPU timeline: last ") < run.text.find("STOP: "));
     CHECK(Has(run.text, std::string{"STOP: GPU device lost: first detected in "} + scenario.stop));
     CHECK(Has(run.text, "(exit code 25)"));
     CHECK(!Has(run.text, "GPU library assertion failed"));
     if (g_failures.load() != failures) {
         std::printf("---- %s child output ----\n%s\n", scenario.name, run.text.c_str());
+    }
+}
+
+// A fatal GPU assertion without a device loss: the timeline once, then a single assertion stop with exit code 23.
+void CheckAssertionStop(const ChildScenario& scenario, const ChildRun& run) {
+    const int failures = g_failures.load();
+    CHECK(run.status == AssertionStatus);
+    CHECK(Count(run.text, "GPU timeline: last ") == 1);
+    CHECK(Count(run.text, "STOP: ") == 1);
+    CHECK(Has(run.text, "STOP: GPU library assertion failed"));
+    CHECK(run.text.find("GPU timeline: last ") < run.text.find("STOP: "));
+    CHECK(!Has(run.text, "GPU device lost"));
+    if (std::string{scenario.name} == "assertion") {
+        CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 5: VK_SUCCESS (0)"));
+    }
+    if (g_failures.load() != failures) {
+        std::printf("---- %s child output ----\n%s\n", scenario.name, run.text.c_str());
+    }
+}
+
+// One owner: one timeline and one stop, and the exit code is the owner's (23 assertion, 25 device loss).
+void CheckSingleFatalOwner(const ChildRun& run) {
+    const int failures = g_failures.load();
+    CHECK(run.status == AssertionStatus || run.status == ExitStatus);
+    CHECK(Count(run.text, "STOP: ") == 1);
+    CHECK(Count(run.text, "GPU timeline: last ") == 1);
+    CHECK(run.text.find("GPU timeline: last ") < run.text.find("STOP: "));
+    if (run.status == AssertionStatus) {
+        CHECK(Has(run.text, "STOP: GPU library assertion failed"));
+        CHECK(!Has(run.text, "first detected"));
+    } else {
+        CHECK(Has(run.text, "STOP: GPU device lost: first detected in vkQueueSubmit (submit)"));
+        CHECK(!Has(run.text, "GPU library assertion failed"));
+    }
+    CHECK(run.elapsed < std::chrono::seconds(10));
+    if (g_failures.load() != failures) {
+        std::printf("---- assertion-and-loss child output (exit %d) ----\n%s\n", run.status, run.text.c_str());
     }
 }
 
@@ -1089,13 +1388,27 @@ void ProductionMonitorStopsTheProcess(const std::string& self) {
         if (&scenario == &stuck) {
             continue;
         }
+        if (scenario.status == EitherStatus) {
+            for (int i = 0; i < 8; ++i) {
+                CheckSingleFatalOwner(RunScenario(self, dir, scenario));
+            }
+            continue;
+        }
         const ChildRun run = RunScenario(self, dir, scenario);
+        if (scenario.status == AssertionStatus) {
+            CheckAssertionStop(scenario, run);
+            continue;
+        }
         CheckStop(scenario, run);
         const std::string name = scenario.name;
         if (name == "submit") {
             CHECK(Has(run.text, "tick 77; device Child GPU (driver 2.0, Vulkan 1.3); device fault: child fault, 1 "
                                 "addresses, first invalid execute at 0xabc000 (exit code 25)"));
             CHECK(run.text.find("Device fault: child fault") < run.text.find("STOP: "));
+            CHECK(Has(run.text, "GPU timeline: draw submitted tick 76, completed tick 0"));
+            CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 76: VK_SUCCESS (0)"));
+            CHECK(Has(run.text, "vkQueueSubmit (submit) draw tick 77: VK_ERROR_DEVICE_LOST (-4)"));
+            CHECK(run.text.find("GPU timeline: last ") < run.text.find("Device fault: child fault"));
         } else if (name == "concurrent") {
             CHECK(Count(run.text, "a consequence of the first report") >= 1);
         } else if (name == "rejected") {
@@ -1147,6 +1460,12 @@ int main(int argc, char** argv) {
     NoFakeCompletion();
     CounterBoundaryIsExact();
     RetirementWaitsForRealCompletion();
+    TimelineRecordsGuardedCalls();
+    TimelineRingWrapsAround();
+    TimelineConcurrentRecording();
+    TimelinePrintedOnceByTheOwner();
+    AssertionOwnerKeepsTheReport();
+    LossOwnerRefusesTheAssertion();
     DriverTextIsBounded();
     CallSitesGoThroughTheMonitor();
     WindowCloseLeavesTheReportToTheOwner();
