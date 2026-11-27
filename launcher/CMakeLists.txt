@@ -30,7 +30,7 @@ target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} 
 # Hashes and ciphers: Windows CNG.
 target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup PRIVATE ZLIB::ZLIB bcrypt)
 
-add_library(cfb_launcher STATIC host.cpp launcher.cpp package_browser.cpp problem_dialog.cpp shift_key.cpp)
+add_library(cfb_launcher STATIC gpu_probe_process.cpp host.cpp launcher.cpp package_browser.cpp problem_dialog.cpp shift_key.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
 target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl)

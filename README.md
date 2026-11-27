@@ -35,6 +35,25 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Controls**: Xbox controllers without setup; every keyboard binding and the window-mode hotkey
 - **About**: version, folders, Reset all settings, Detailed logging and the logs folder
 
+The launcher does not need Vulkan to open. Its window is drawn with Direct3D 11 on Windows (SDL's software renderer if
+Direct3D 11 cannot present a first frame) and with SDL's first working renderer, then software, on Linux. The graphics
+card list is detected in the background after the window appears; until then the saved card is shown. If Vulkan cannot
+run the game, **PLAY** explains why and the launcher stays open.
+
+**Software recovery mode.** If the launcher window does not open, start it with SDL's software renderer only:
+
+```
+catherine_full_body.exe --launcher --launcher-renderer software
+```
+
+`--launcher-renderer` takes `auto` (the default order above) or `software`. It applies to that run's launcher windows only
+and is never saved. Recovery mode only changes how the launcher draws: it does not detect graphics cards on its own, but
+**PLAY** still checks that Vulkan can run the game and explains why when it cannot.
+
+Graphics card detection runs in a separate background process, so a driver that hangs or crashes there cannot freeze or
+close the launcher; it is stopped after 15 seconds or when the launcher closes. If it hung or crashed, later starts do not
+detect on their own (`user\gpu_probe.pending` records why) until a **PLAY** check succeeds.
+
 ## Your data
 
 Everything stays next to the program: `user\cfb.ini` (settings), `user\savedata\`, the shader cache under `user\`,

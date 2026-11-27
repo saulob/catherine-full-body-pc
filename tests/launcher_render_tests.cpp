@@ -1,19 +1,23 @@
-// Launcher renderer and loop tests: renderer order, open and release order with fake SDL calls, the 60 Hz frame cap,
-// minimized behavior and loop telemetry on a simulated clock. No window, no SDL, no renderer.
+// Launcher renderer and loop tests: renderer order and fallback, module pinning, each attempt's synthetic and real first
+// frame, startup stages per attempt, open and release order with fake SDL calls, the 60 Hz frame cap, minimized behavior
+// and loop telemetry on a simulated clock. No window, no SDL, no renderer, no Direct3D.
 #include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <initializer_list>
 #include <limits>
 #include <map>
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include "frame_pacer.h"
 #include "launcher_renderer.h"
+#include "launcher_startup.h"
 
 namespace {
 
@@ -54,47 +58,137 @@ bool Contains(const std::string& text, const std::string& needle) {
     return text.find(needle) != std::string::npos;
 }
 
+std::string Between(const std::string& text, const std::string& from, const std::string& to) {
+    const size_t begin = text.find(from);
+    if (begin == std::string::npos) {
+        return {};
+    }
+    const size_t end = text.find(to, begin + from.size());
+    return text.substr(begin, end == std::string::npos ? std::string::npos : end - begin);
+}
+
+bool InOrder(const std::string& text, std::initializer_list<const char*> needles) {
+    size_t at = 0;
+    for (const char* needle : needles) {
+        at = text.find(needle, at);
+        if (at == std::string::npos) {
+            return false;
+        }
+        at += std::string_view(needle).size();
+    }
+    return true;
+}
+
 // ---- Renderer selection and lifetime ----
 
+// Every SDL, Dear ImGui, module and launcher content call the selection makes, in order, with the resources each one
+// needs alive. Startup stages go through the host's own StartupRecorder at the points the host reaches them.
 class FakeGraphics final : public LauncherGraphicsOps {
 public:
     std::vector<std::string> calls;
+    // "<step>" fails on every attempt, "<step>@<renderer>" on that renderer's, "<step>#<n>" on its n-th call only.
+    // The real frame's steps are "upload_textures", "clear", "draw" and "present"; the synthetic ones "probe_*".
     std::set<std::string> failing;
     std::map<std::string, int> live;
+    std::vector<std::string> pinned;
+    std::vector<std::string> written;  // startup lines as the host writes them
+    StartupRecorder startup;
     int misuse = 0;
+    int shown = 0;
+    std::string current;  // the renderer being attempted
+    int presents = 0;
 
-    // What the host opens before the renderer.
-    void OpenWindow(LauncherGraphics& open) {
+    void StartSdl(LauncherGraphics& open) {
         Acquire("sdl");
-        Acquire("window");
-        open.sdl = open.window = true;
+        open.sdl = true;
     }
 
-    bool CreateRenderer(std::string_view name) override {
-        const std::string call = "create:" + RendererAttemptLabel(name);
-        calls.push_back(call);
-        Require("window");
+    void BeginAttempt(std::string_view name) override {
+        calls.push_back("begin:" + RendererAttemptLabel(name));
+        current = RendererAttemptLabel(name);
+        presents = 0;
+        startup.BeginAttempt();
+    }
+    void EndAttempt(bool accepted) override {
+        calls.push_back(accepted ? "accepted" : "rejected");
+        for (const std::string& line : startup.EndAttempt(accepted, presents, 0)) {
+            written.push_back(line);
+        }
+    }
+    bool PinModule(std::string_view module) override {
+        calls.push_back("pin:" + std::string(module));
+        if (live["renderer"] != 0 || live["window"] != 0) {
+            ++misuse;  // pinned after something of the attempt exists
+        }
+        if (Fails("pin")) {
+            return false;
+        }
+        pinned.emplace_back(module);
+        return true;
+    }
+    bool OpenWindow() override {
+        if (!Step("open_window", "window", "sdl")) {
+            return false;
+        }
+        Write(startup.Reached(LauncherStage::kWindow, 0));
+        return true;
+    }
+    bool CreateRenderer(std::string_view) override {
         if (live["renderer"] != 0) {
             ++misuse;
         }
-        return Step(call, "renderer");
+        return Step("create:" + current, "renderer", "window", "create");
     }
     bool CreateImGuiContext() override { return Step("imgui_context", "imgui", "renderer"); }
     bool InitImGuiPlatform() override { return Step("imgui_platform", "imgui_platform", "imgui"); }
     bool InitImGuiRenderer() override { return Step("imgui_renderer", "imgui_renderer", "imgui"); }
+    bool CreateProbeTexture() override { return Step("probe_texture", "probe_texture", "imgui_renderer"); }
+    bool UploadProbeTexture() override { return Use("probe_upload", "probe_texture"); }
+    bool DrawProbeTexture() override { return Use("probe_draw", "probe_texture"); }
+    void DestroyProbeTexture() override { Release("destroy_probe_texture", "probe_texture", {"renderer"}); }
+    bool LoadResources() override {
+        Forbid({"probe_texture"});
+        Write(startup.Reached(LauncherStage::kRenderer, 0, "renderer=" + current));
+        Write(startup.Reached(LauncherStage::kImGui, 0));
+        Write(startup.Reached(LauncherStage::kVsync, 0));
+        if (!Step("load_resources", "resources", "imgui_renderer")) {
+            return false;
+        }
+        Write(startup.Reached(LauncherStage::kFonts, 0));
+        Write(startup.Reached(LauncherStage::kTextures, 0));
+        Write(startup.Reached(LauncherStage::kPages, 0));
+        return true;
+    }
+    void BuildFrame() override {
+        calls.push_back("build");
+        Require("resources");
+    }
+    bool UploadFrameTextures() override { return Use("upload_textures", "resources"); }
+    bool DrawFrame() override { return Use("draw", "resources"); }
+    void ReleaseResources() override { Release("release_resources", "resources", {"renderer", "imgui", "imgui_renderer"}); }
+    bool ClearFrame() override { return Use(live["resources"] ? "clear" : "probe_clear", "renderer"); }
+    bool PresentFrame() override {
+        const bool frame = live["resources"] != 0;
+        presents += frame ? 1 : 0;
+        return Use(frame ? "present" : "probe_present", "renderer");
+    }
 
     void DestroyTextures() override {
         calls.push_back("destroy_textures");
         Require("renderer");
+        Forbid({"probe_texture", "resources"});
     }
-    void ShutdownImGuiRenderer() override { Release("shutdown_imgui_renderer", "imgui_renderer", {"imgui", "renderer"}); }
+    void ShutdownImGuiRenderer() override {
+        Forbid({"resources"});
+        Release("shutdown_imgui_renderer", "imgui_renderer", {"imgui", "renderer"});
+    }
     void ShutdownImGuiPlatform() override { Release("shutdown_imgui_platform", "imgui_platform", {"imgui"}); }
     void DestroyImGuiContext() override {
-        Forbid({"imgui_platform", "imgui_renderer"});
+        Forbid({"imgui_platform", "imgui_renderer", "resources"});
         Release("destroy_imgui_context", "imgui", {});
     }
     void DestroyRenderer() override {
-        Forbid({"imgui", "imgui_platform", "imgui_renderer"});
+        Forbid({"imgui", "imgui_platform", "imgui_renderer", "probe_texture", "resources"});
         Release("destroy_renderer", "renderer", {"window"});
     }
     void DestroyWindow() override {
@@ -105,7 +199,7 @@ public:
         Forbid({"window", "renderer", "imgui"});
         Release("quit_sdl", "sdl", {});
     }
-    std::string LastError() override { return "fake failure"; }
+    std::string LastError() override { return "fake " + last_failed_; }
 
     bool AllReleased() const {
         for (const auto& [name, count] : live) {
@@ -115,20 +209,57 @@ public:
         }
         return true;
     }
+    size_t Calls(const std::string& call) const {
+        size_t count = 0;
+        for (const std::string& c : calls) {
+            count += c == call ? 1 : 0;
+        }
+        return count;
+    }
+    size_t IndexOf(const std::string& call, size_t from = 0) const {
+        for (size_t i = from; i < calls.size(); ++i) {
+            if (calls[i] == call) {
+                return i;
+            }
+        }
+        return calls.size();
+    }
+    bool Written(const std::string& part) const {
+        for (const std::string& line : written) {
+            if (Contains(line, part)) {
+                return true;
+            }
+        }
+        return false;
+    }
 
 private:
-    bool Step(const std::string& call, const std::string& resource, const std::string& needs = "") {
-        if (call.rfind("create:", 0) != 0) {
-            calls.push_back(call);
+    void Write(const std::optional<std::string>& line) {
+        if (line) {
+            written.push_back(*line);
         }
-        if (!needs.empty()) {
-            Require(needs);
+    }
+    bool Fails(const std::string& step) {
+        const int call = ++steps_[step];
+        if (failing.count(step) || failing.count(step + "@" + current) || failing.count(step + "#" + std::to_string(call))) {
+            last_failed_ = step;
+            return true;
         }
-        if (failing.count(call)) {
+        return false;
+    }
+    bool Step(const std::string& call, const std::string& resource, const std::string& needs, const std::string& step = "") {
+        calls.push_back(call);
+        Require(needs);
+        if (Fails(step.empty() ? call : step)) {
             return false;
         }
         Acquire(resource);
         return true;
+    }
+    bool Use(const std::string& call, const std::string& needs) {
+        calls.push_back(call);
+        Require(needs);
+        return !Fails(call);
     }
     void Acquire(const std::string& resource) {
         if (live[resource]++ != 0) {
@@ -156,171 +287,308 @@ private:
             ++misuse;
         }
     }
+    std::string last_failed_;
+    std::map<std::string, int> steps_;
 };
 
-const std::vector<std::string> kFullRelease = {"destroy_textures",      "shutdown_imgui_renderer", "shutdown_imgui_platform",
-                                               "destroy_imgui_context", "destroy_renderer",        "destroy_window",
-                                               "quit_sdl"};
+const std::vector<std::string> kProbeFrame = {"probe_texture", "probe_upload", "probe_clear", "probe_draw", "probe_present",
+                                              "destroy_probe_texture"};
+const std::vector<std::string> kRealFrame = {"load_resources", "build", "upload_textures", "clear", "draw", "present"};
+
+std::vector<std::string> Attempt(const std::string& renderer, bool pins) {
+    std::vector<std::string> calls = {"begin:" + renderer};
+    if (pins) {
+        calls.insert(calls.end(), {"pin:d3d11.dll", "pin:dxgi.dll"});
+    }
+    calls.insert(calls.end(), {"open_window", "create:" + renderer, "imgui_context", "imgui_platform", "imgui_renderer"});
+    calls.insert(calls.end(), kProbeFrame.begin(), kProbeFrame.end());
+    calls.insert(calls.end(), kRealFrame.begin(), kRealFrame.end());
+    calls.push_back("accepted");
+    return calls;
+}
+
+const std::vector<std::string> kFullRelease = {"release_resources",       "destroy_textures",      "shutdown_imgui_renderer",
+                                               "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer",
+                                               "destroy_window",          "quit_sdl"};
 
 std::vector<std::string> CallsFrom(const FakeGraphics& fake, size_t first) {
     return {fake.calls.begin() + static_cast<long>(first), fake.calls.end()};
 }
 
 void TestRendererOrder() {
-    const std::vector<std::string_view> windows = LauncherRendererOrder(true);
-    CHECK(windows.size() == 1);
-    CHECK(windows.front() == "software");
-    for (const std::string_view name : windows) {
-        CHECK(name.find("direct3d") == std::string_view::npos);
-        CHECK(!name.empty());
-    }
+    CHECK((LauncherRendererOrder(true) == std::vector<std::string_view>{"direct3d11", "software"}));
+    CHECK((LauncherRendererOrder(true, kAutoRenderer) == std::vector<std::string_view>{"direct3d11", "software"}));
     const std::vector<std::string_view> elsewhere = LauncherRendererOrder(false);
-    CHECK(elsewhere.size() == 2);
-    CHECK(elsewhere.front().empty());
-    CHECK(elsewhere.back() == "software");
+    CHECK(elsewhere.size() == 2 && elsewhere.front().empty() && elsewhere.back() == "software");
+    // Software recovery mode: one attempt, nothing accelerated, on every platform.
+    for (const bool windows : {true, false}) {
+        CHECK((LauncherRendererOrder(windows, kSoftwareRenderer) == std::vector<std::string_view>{"software"}));
+    }
+    CHECK(ParseLauncherRenderer("auto") == kAutoRenderer && ParseLauncherRenderer("software") == kSoftwareRenderer);
+    for (const char* bad : {"", "Software", "direct3d11", "opengl", "vulkan", "auto ", "soft"}) {
+        CHECK(!ParseLauncherRenderer(bad));
+    }
+    CHECK((RendererModulesToPin("direct3d11") == std::vector<std::string_view>{"d3d11.dll", "dxgi.dll"}));
+    CHECK(RendererModulesToPin("software").empty() && RendererModulesToPin("").empty() && RendererModulesToPin("opengl").empty());
     CHECK(RendererAttemptLabel("") == "accelerated");
     CHECK(RendererAttemptLabel("software") == "software");
 }
 
-void TestWindowsDefaultOpensSoftwareOnly() {
+void TestWindowsPrefersDirect3D11() {
     FakeGraphics fake;
     LauncherGraphics open;
-    fake.OpenWindow(open);
+    fake.StartSdl(open);
     const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(true));
-    CHECK(opened.ok());
-    CHECK(opened.renderer == "software");
-    CHECK(!opened.fallback);
-    CHECK(opened.failed.empty());
-    CHECK((fake.calls == std::vector<std::string>{"create:software", "imgui_context", "imgui_platform", "imgui_renderer"}));
-    for (const std::string& call : fake.calls) {
-        CHECK(call.find("direct3d") == std::string::npos);
-        CHECK(call != "create:accelerated");
-    }
-    CHECK(open.renderer && open.imgui && open.imgui_platform && open.imgui_renderer);
+    CHECK(opened.ok() && opened.renderer == "direct3d11" && !opened.fallback && opened.failed.empty());
+    CHECK(opened.pinned == 2 && opened.presents == 1);
+    // Accepted only after the launcher's own resources and real first frame were presented.
+    CHECK(fake.calls == Attempt("direct3d11", true));
+    CHECK(fake.Calls("create:software") == 0);
+    CHECK(fake.IndexOf("pin:dxgi.dll") < fake.IndexOf("open_window"));
+    CHECK(fake.IndexOf("pin:d3d11.dll") < fake.IndexOf("create:direct3d11"));
+    CHECK(open.window && open.renderer && open.imgui && open.imgui_platform && open.imgui_renderer && open.resources &&
+          !open.probe_texture);
+    CHECK(fake.written.size() == 9 && fake.Written("stage=first_present status=ok") && fake.Written("attempts=1"));
 
     const size_t before = fake.calls.size();
     ReleaseLauncherGraphics(open, fake);
     CHECK(CallsFrom(fake, before) == kFullRelease);
-    CHECK(fake.AllReleased());
-    CHECK(fake.misuse == 0);
-    CHECK(!open.sdl && !open.window && !open.renderer && !open.imgui && !open.imgui_platform && !open.imgui_renderer);
+    CHECK(fake.AllReleased() && fake.misuse == 0);
+    // Teardown never unloads them: they stay pinned for the rest of the process.
+    CHECK((fake.pinned == std::vector<std::string>{"d3d11.dll", "dxgi.dll"}));
 }
 
-void TestAcceleratedFailureFallsBackToSoftware() {
-    FakeGraphics fake;
-    fake.failing.insert("create:accelerated");
-    LauncherGraphics open;
-    fake.OpenWindow(open);
-    const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(false));
-    CHECK(opened.ok());
-    CHECK(opened.renderer == "software");
-    CHECK(opened.fallback);
-    CHECK(opened.failed.size() == 1);
-    CHECK(opened.failed.size() == 1 && opened.failed[0].name == "accelerated" && opened.failed[0].error == "fake failure");
-    CHECK((fake.calls == std::vector<std::string>{"create:accelerated", "create:software", "imgui_context", "imgui_platform",
-                                                   "imgui_renderer"}));
-    const std::string line = RendererSelectedLine("software", LauncherRendererOrder(false), opened);
-    CHECK(line == "Launcher telemetry: renderer_selected renderer=software order=accelerated,software fallback=1 "
-                  "fallback_from=accelerated");
-    ReleaseLauncherGraphics(open, fake);
-    CHECK(fake.AllReleased());
-    CHECK(fake.misuse == 0);
+// Each step of the Direct3D 11 attempt failing, the synthetic probe and the real first frame alike: its own resources
+// released in order, once, the modules still pinned, nothing of it in the startup log, and software opened on a new
+// window with the launcher's content loaded again.
+void TestEveryDirect3D11FailureFallsBackToSoftware() {
+    const std::vector<std::string> context = {"release_resources",       "destroy_textures",      "shutdown_imgui_renderer",
+                                              "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer",
+                                              "destroy_window"};
+    const std::vector<std::string> probe = {"destroy_probe_texture",   "destroy_textures",      "shutdown_imgui_renderer",
+                                            "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer",
+                                            "destroy_window"};
+    struct Case {
+        std::string step;
+        GraphicsStage stage;
+        std::vector<std::string> discard;
+    };
+    const std::vector<Case> cases = {
+        {"open_window", GraphicsStage::kWindow, {}},
+        {"create", GraphicsStage::kRenderer, {"destroy_window"}},
+        {"imgui_context", GraphicsStage::kImGuiContext, {"destroy_textures", "destroy_renderer", "destroy_window"}},
+        {"imgui_platform",
+         GraphicsStage::kImGuiPlatform,
+         {"destroy_textures", "destroy_imgui_context", "destroy_renderer", "destroy_window"}},
+        {"imgui_renderer",
+         GraphicsStage::kImGuiRenderer,
+         {"destroy_textures", "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer", "destroy_window"}},
+        {"probe_texture",
+         GraphicsStage::kProbeTexture,
+         {"destroy_textures", "shutdown_imgui_renderer", "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer",
+          "destroy_window"}},
+        {"probe_upload", GraphicsStage::kProbeTexture, probe},
+        {"probe_clear", GraphicsStage::kProbeClear, probe},
+        {"probe_draw", GraphicsStage::kProbeDraw, probe},
+        {"probe_present", GraphicsStage::kProbePresent, probe},
+        // The synthetic frame worked; the launcher's real resources or first frame did not.
+        {"load_resources", GraphicsStage::kResources, std::vector<std::string>(context.begin() + 1, context.end())},
+        {"upload_textures", GraphicsStage::kFontAtlas, context},
+        {"clear", GraphicsStage::kClear, context},
+        {"draw", GraphicsStage::kDraw, context},
+        {"present", GraphicsStage::kPresent, context},
+    };
+    for (const Case& c : cases) {
+        FakeGraphics fake;
+        // The window opens before the renderer is named: the first window is Direct3D 11's.
+        fake.failing.insert(c.step == "open_window" ? "open_window#1" : c.step + "@direct3d11");
+        LauncherGraphics open;
+        fake.StartSdl(open);
+        const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(true));
+        CHECK(opened.ok() && opened.renderer == "software" && opened.fallback);
+        CHECK(opened.failed.size() == 1);
+        if (opened.failed.size() == 1) {
+            CHECK(opened.failed[0].name == "direct3d11" && opened.failed[0].stage == c.stage);
+            CHECK(opened.failed[0].error == "fake " + c.step);
+        }
+        // The failed step (the last of three presents), exactly what that attempt opened, its rejection, then software.
+        const size_t failed_at = fake.IndexOf("rejected") - c.discard.size() - 1;
+        const std::string failed_call = c.step == "create" ? "create:direct3d11" : c.step;
+        CHECK(fake.calls[failed_at] == failed_call);
+        const std::vector<std::string> discard(fake.calls.begin() + static_cast<long>(failed_at) + 1,
+                                               fake.calls.begin() + static_cast<long>(fake.IndexOf("rejected")));
+        CHECK(discard == c.discard);
+        const std::vector<std::string> software(fake.calls.begin() + static_cast<long>(fake.IndexOf("rejected")) + 1,
+                                                fake.calls.end());
+        CHECK(software == Attempt("software", false));
+        CHECK(fake.Calls("open_window") == 2 && fake.Calls("accepted") == 1 && fake.Calls("rejected") == 1);
+        if (c.step == "present") {
+            CHECK(fake.Calls("present") == size_t(kFirstFrameAttempts) + 1 && fake.Calls("build") == size_t(kFirstFrameAttempts) + 1);
+        }
+        CHECK(fake.misuse == 0);
+        CHECK((fake.pinned == std::vector<std::string>{"d3d11.dll", "dxgi.dll"}) && opened.pinned == 2);
+        // Only the accepted attempt reached the startup log, each stage once, in order.
+        CHECK(fake.written.size() == 9 && fake.Written("renderer=software") && !fake.Written("renderer=direct3d11"));
+        CHECK(Contains(fake.written.front(), "stage=window") && Contains(fake.written.back(), "stage=first_present"));
+        const std::string line = RendererSelectedLine("software", LauncherRendererOrder(true), opened);
+        CHECK(line == "Launcher telemetry: renderer_selected renderer=software requested=auto order=direct3d11,software "
+                      "fallback=1 pinned_modules=2 fallback_from=direct3d11 fallback_stage=" +
+                          std::string(GraphicsStageName(c.stage)));
+        ReleaseLauncherGraphics(open, fake);
+        CHECK(fake.AllReleased() && fake.misuse == 0);
+        CHECK(fake.Calls("quit_sdl") == 1 && fake.Calls("release_resources") == fake.Calls("load_resources") -
+                                                                                   (c.step == "load_resources" ? 1 : 0));
+    }
 }
 
-void TestAcceleratedSuccessHasNoFallback() {
+// A present that fails once is drawn again and recovers inside the same attempt; no fallback.
+void TestFirstFramePresentRetried() {
     FakeGraphics fake;
+    fake.failing.insert("present#1");
     LauncherGraphics open;
-    fake.OpenWindow(open);
-    const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(false));
-    CHECK(opened.ok() && !opened.fallback && opened.renderer == "accelerated");
-    CHECK(Count([&] {
-              std::string all;
-              for (const std::string& call : fake.calls) {
-                  all += call + ";";
-              }
-              return all;
-          }(),
-              "create:") == 1);
+    fake.StartSdl(open);
+    const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(true));
+    CHECK(opened.ok() && opened.renderer == "direct3d11" && !opened.fallback && opened.presents == 2);
+    CHECK(fake.Calls("build") == 2 && fake.Calls("present") == 2 && fake.Calls("load_resources") == 1);
+    CHECK(fake.Written("stage=first_present status=ok") && fake.Written("attempts=2"));
     ReleaseLauncherGraphics(open, fake);
     CHECK(fake.AllReleased() && fake.misuse == 0);
 }
 
-void TestNoRendererReleasesWindowAndSdlOnly() {
+void TestPinFailureSkipsDirect3D11() {
+    FakeGraphics fake;
+    fake.failing.insert("pin");
+    LauncherGraphics open;
+    fake.StartSdl(open);
+    const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(true));
+    CHECK(opened.ok() && opened.renderer == "software" && opened.fallback && opened.pinned == 0);
+    CHECK(opened.failed.size() == 1 && opened.failed[0].stage == GraphicsStage::kPin &&
+          opened.failed[0].error == "cannot keep d3d11.dll loaded");
+    // Nothing of Direct3D 11 was created: no window, no renderer, no device to tear down.
+    CHECK(fake.Calls("create:direct3d11") == 0 && fake.Calls("open_window") == 1);
+    std::vector<std::string> expected = {"begin:direct3d11", "pin:d3d11.dll", "rejected"};
+    const std::vector<std::string> software = Attempt("software", false);
+    expected.insert(expected.end(), software.begin(), software.end());
+    CHECK(fake.calls == expected);
+    ReleaseLauncherGraphics(open, fake);
+    CHECK(fake.AllReleased() && fake.misuse == 0);
+}
+
+void TestSoftwareRecoverySkipsDirect3D11() {
     for (const bool windows : {true, false}) {
         FakeGraphics fake;
-        fake.failing = {"create:accelerated", "create:software"};
         LauncherGraphics open;
-        fake.OpenWindow(open);
-        const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(windows));
-        CHECK(!opened.ok());
-        CHECK(opened.failure == GraphicsStage::kRenderer);
-        CHECK(opened.failed.size() == LauncherRendererOrder(windows).size());
-        CHECK(!open.renderer && !open.imgui);
-        const size_t before = fake.calls.size();
+        fake.StartSdl(open);
+        const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(windows, kSoftwareRenderer));
+        CHECK(opened.ok() && opened.renderer == "software" && !opened.fallback && opened.pinned == 0);
+        CHECK(fake.calls == Attempt("software", false));
+        for (const std::string& call : fake.calls) {
+            CHECK(call.find("pin:") == std::string::npos && call != "create:direct3d11" && call != "create:accelerated");
+        }
         ReleaseLauncherGraphics(open, fake);
-        CHECK((CallsFrom(fake, before) == std::vector<std::string>{"destroy_window", "quit_sdl"}));
-        CHECK(fake.AllReleased());
-        CHECK(fake.misuse == 0);
+        CHECK(fake.AllReleased() && fake.misuse == 0);
     }
 }
 
-void TestPartialInitFailureReleasesOnlyWhatOpened() {
-    struct Case {
-        std::string failing;
-        GraphicsStage stage;
-        std::vector<std::string> release;
-    };
-    const std::vector<Case> cases = {
-        {"imgui_context", GraphicsStage::kImGuiContext, {"destroy_textures", "destroy_renderer", "destroy_window", "quit_sdl"}},
-        {"imgui_platform",
-         GraphicsStage::kImGuiPlatform,
-         {"destroy_textures", "destroy_imgui_context", "destroy_renderer", "destroy_window", "quit_sdl"}},
-        {"imgui_renderer",
-         GraphicsStage::kImGuiRenderer,
-         {"destroy_textures", "shutdown_imgui_platform", "destroy_imgui_context", "destroy_renderer", "destroy_window",
-          "quit_sdl"}},
-    };
-    for (const Case& c : cases) {
-        FakeGraphics fake;
-        fake.failing.insert(c.failing);
-        LauncherGraphics open;
-        fake.OpenWindow(open);
-        const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(true));
-        CHECK(!opened.ok());
-        CHECK(opened.failure == c.stage);
-        CHECK(std::string(GraphicsStageName(c.stage)) == c.failing);
-        CHECK(fake.calls.back() == c.failing);
-        const size_t before = fake.calls.size();
-        ReleaseLauncherGraphics(open, fake);
-        CHECK(CallsFrom(fake, before) == c.release);
-        CHECK(fake.AllReleased());
-        CHECK(fake.misuse == 0);
+void TestLinuxAcceleratedThenSoftware() {
+    FakeGraphics fake;
+    fake.failing.insert("present@accelerated");
+    LauncherGraphics open;
+    fake.StartSdl(open);
+    GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(false));
+    CHECK(opened.ok() && opened.renderer == "software" && opened.fallback && opened.pinned == 0);
+    CHECK(fake.Calls("create:accelerated") == 1 && fake.Calls("create:software") == 1);
+    CHECK(fake.Calls("pin:d3d11.dll") == 0);
+    opened.requested = "auto";
+    CHECK(RendererSelectedLine("software", LauncherRendererOrder(false), opened) ==
+          "Launcher telemetry: renderer_selected renderer=software requested=auto order=accelerated,software fallback=1 "
+          "pinned_modules=0 fallback_from=accelerated fallback_stage=present");
+    ReleaseLauncherGraphics(open, fake);
+    CHECK(fake.AllReleased() && fake.misuse == 0);
+
+    FakeGraphics first;
+    LauncherGraphics first_open;
+    first.StartSdl(first_open);
+    const GraphicsOpen accelerated = OpenLauncherGraphics(first_open, first, LauncherRendererOrder(false));
+    CHECK(accelerated.ok() && accelerated.renderer == "accelerated" && !accelerated.fallback);
+    CHECK(first.calls == Attempt("accelerated", false));
+    ReleaseLauncherGraphics(first_open, first);
+    CHECK(first.AllReleased() && first.misuse == 0);
+}
+
+// No renderer presents: every attempt released, SDL alone left for the host to quit, nothing claimed in the log, and the
+// host's failure line names the last step.
+void TestBothRenderersFail() {
+    for (const bool windows : {true, false}) {
+        for (const char* step : {"create", "imgui_platform", "probe_upload", "load_resources", "upload_textures", "draw",
+                                 "present"}) {
+            FakeGraphics fake;
+            fake.failing.insert(step);
+            LauncherGraphics open;
+            fake.StartSdl(open);
+            const GraphicsOpen opened = OpenLauncherGraphics(open, fake, LauncherRendererOrder(windows));
+            CHECK(!opened.ok() && opened.renderer.empty() && !opened.fallback && opened.presents == 0);
+            CHECK(opened.failed.size() == 2);
+            CHECK(!open.window && !open.renderer && !open.imgui && !open.imgui_platform && !open.imgui_renderer &&
+                  !open.probe_texture && !open.resources && open.sdl);
+            CHECK(fake.live["window"] == 0 && fake.live["renderer"] == 0 && fake.live["imgui"] == 0 && fake.live["resources"] == 0);
+            CHECK(fake.written.empty() && fake.Calls("accepted") == 0);
+            const std::optional<std::string> failure = RendererStartupFailure(fake.startup.committed(), opened, 0);
+            CHECK(failure && Contains(*failure, "stage=renderer status=failed") && Contains(*failure, "attempts=2 step="));
+            const size_t before = fake.calls.size();
+            ReleaseLauncherGraphics(open, fake);
+            CHECK((CallsFrom(fake, before) == std::vector<std::string>{"quit_sdl"}));
+            CHECK(fake.AllReleased() && fake.misuse == 0);
+            CHECK(fake.pinned.size() == (windows ? 2u : 0u));
+        }
     }
+    FakeGraphics nothing;
+    LauncherGraphics nothing_open;
+    const GraphicsOpen none = OpenLauncherGraphics(nothing_open, nothing, {});
+    CHECK(!none.ok() && none.failure == GraphicsStage::kRenderer && nothing.calls.empty());
+}
+
+void TestStartupRecorder() {
+    StartupRecorder recorder(0);
+    CHECK(recorder.Reached(LauncherStage::kVideo, 1) && recorder.Reached(LauncherStage::kDisplays, 2));
+    // Held back during an attempt, dropped when it is rejected.
+    recorder.BeginAttempt();
+    CHECK(!recorder.Reached(LauncherStage::kWindow, 3) && !recorder.Reached(LauncherStage::kRenderer, 4));
+    CHECK(recorder.in_attempt());
+    CHECK(recorder.EndAttempt(false, 0, 5).empty() && !recorder.in_attempt());
+    CHECK(recorder.committed().last() == LauncherStage::kDisplays);
+    // The next attempt logs the same stages, written all at once with its first frame when accepted.
+    recorder.BeginAttempt();
+    CHECK(!recorder.Reached(LauncherStage::kWindow, 6) && !recorder.Reached(LauncherStage::kRenderer, 7));
+    const std::vector<std::string> lines = recorder.EndAttempt(true, 2, 8);
+    CHECK(lines.size() == 4 && Contains(lines[0], "stage=window status=ok") && Contains(lines[1], "stage=renderer") &&
+          Contains(lines[2], "stage=first_frame") && Contains(lines[3], "stage=first_present status=ok") &&
+          Contains(lines[3], "attempts=2"));
+    // Afterwards stages are written at once again, never repeated.
+    CHECK(recorder.Reached(LauncherStage::kShown, 9) && !recorder.Reached(LauncherStage::kShown, 10));
+    CHECK(!recorder.Reached(LauncherStage::kWindow, 11));
 }
 
 void TestReleaseIsNotRepeated() {
     FakeGraphics fake;
     LauncherGraphics open;
-    fake.OpenWindow(open);
+    fake.StartSdl(open);
     CHECK(OpenLauncherGraphics(open, fake, LauncherRendererOrder(true)).ok());
     ReleaseLauncherGraphics(open, fake);
     const size_t after_first = fake.calls.size();
     ReleaseLauncherGraphics(open, fake);
     ReleaseLauncherGraphics(open, fake);
     CHECK(fake.calls.size() == after_first);
-    CHECK(fake.misuse == 0);
+    CHECK(fake.misuse == 0 && fake.Calls("release_resources") == 1);
 
-    // Nothing opened (SDL video failed): nothing released.
     FakeGraphics none;
     LauncherGraphics closed;
     ReleaseLauncherGraphics(closed, none);
     CHECK(none.calls.empty());
 
-    // SDL without a window (no display found): only SDL.
     FakeGraphics sdl_only;
     LauncherGraphics sdl;
-    sdl.sdl = true;
-    sdl_only.live["sdl"] = 1;
+    sdl_only.StartSdl(sdl);
     ReleaseLauncherGraphics(sdl, sdl_only);
     CHECK((sdl_only.calls == std::vector<std::string>{"quit_sdl"}));
     CHECK(sdl_only.AllReleased() && sdl_only.misuse == 0);
@@ -329,20 +597,39 @@ void TestReleaseIsNotRepeated() {
 void TestHostWiring() {
     const std::string host = ReadSource("launcher/host.cpp");
     CHECK(!host.empty());
-    CHECK(Contains(host, "LauncherRendererOrder(kWindows)"));
+    CHECK(Contains(host, "LauncherRendererOrder(kWindows, options.renderer)"));
     CHECK(Contains(host, "OpenLauncherGraphics(graphics_, ops, order)"));
     CHECK(Contains(host, "ReleaseLauncherGraphics(graphics_, ops)"));
     CHECK(Count(host, "SDL_CreateRenderer(") == 1);
     CHECK(Count(host, "SDL_DestroyRenderer(") == 1);
+    CHECK(Count(host, "SDL_CreateWindowWithProperties(") == 1);
     CHECK(Count(host, "SDL_DestroyWindow(") == 1);
     CHECK(Count(host, "SDL_Quit()") == 1);
     CHECK(Count(host, "ImGui_ImplSDLRenderer3_Shutdown()") == 1);
-    CHECK(!Contains(host, "direct3d"));
     CHECK(!Contains(host, "SDL_HINT_RENDER_DRIVER"));
-    CHECK(!Contains(host, "LoadLibrary"));
     CHECK(!Contains(host, "getenv"));
     CHECK(Contains(host, "SDL_SetHintWithPriority(SDL_HINT_FRAMEBUFFER_ACCELERATION, \"0\", SDL_HINT_OVERRIDE)"));
     CHECK(Contains(host, "kWindows && name == kSoftwareRenderer"));
+    // Pinned with the loader's own pin flag and never released by the launcher.
+    CHECK(InOrder(Between(host, "bool PinSystemModule(std::string_view name) {", "#else"),
+                  {"LoadLibraryW(wide.c_str())", "GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, wide.c_str(), &pinned)"}));
+    CHECK(Contains(host, "bool PinModule(std::string_view module) override { return PinSystemModule(module); }"));
+    CHECK(!Contains(host, "FreeLibrary") && !Contains(host, "SDL_UnloadObject"));
+    // The real first frame: the content's own frame, each new texture uploaded and checked, draw commands flushed.
+    CHECK(InOrder(Between(host, "void BuildFrame() override {", "void ReleaseResources() override"),
+                  {"host_.BeginFrame();", "host_.content_->draw();", "host_.PrepareDrawData();",
+                   "return host_.UploadTextures();", "ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), host_.renderer_);",
+                   "return SDL_FlushRenderer(host_.renderer_);"}));
+    CHECK(InOrder(Between(host, "bool LauncherHost::UploadTextures() {", "bool LauncherHost::PresentFrame() {"),
+                  {"ImTextureStatus_WantCreate", "ImGui_ImplSDLRenderer3_UpdateTexture(texture);",
+                   "texture->TexID == ImTextureID_Invalid", "return false;"}));
+    CHECK(Contains(host, "return host_.content_->load(host_);") && Contains(host, "host_.content_->unload();"));
+    CHECK(Count(host, "SDL_RenderPresent(") == 2);
+    // Shown once, after a renderer was accepted.
+    const std::string open = Between(host, "bool LauncherHost::Open(", "bool LauncherHost::OpenWindow() {");
+    CHECK(InOrder(open, {"OpenLauncherGraphics(graphics_, ops, order)", "if (!opened.ok()) {", "Close();", "return false;",
+                         "Show();", "return true;"}));
+    CHECK(Count(host, "SDL_ShowWindow(") == 1 && Count(host, "Show();") == 1);
 
     // One limiter: the loop's sleep. Simulated VSync is turned off by DecideVsync.
     CHECK(Count(host, "SDL_Delay") == 1);
@@ -352,14 +639,20 @@ void TestHostWiring() {
     CHECK(Contains(host, "loop_.WaitForFrame(ops)"));
     CHECK(Contains(host, "loop_.FrameDrawn(ops, presented,"));
     CHECK(Contains(host, "GetThreadTimes(GetCurrentThread()"));
+    CHECK(Contains(host, "clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)"));
     CHECK(!Contains(host, "GetProcessTimes"));
 
     const std::string launcher = ReadSource("launcher/launcher.cpp");
     CHECK(Contains(launcher, "if (!host_.WaitForFrame()) {"));
     CHECK(Contains(launcher, "while (dialog.open() && host.WaitForFrame()) {"));
+    CHECK(Count(launcher, "options.renderer = RequestedRenderer(config") == 2);
     CHECK(!Contains(launcher, "PumpEvents"));
     CHECK(!Contains(launcher, "Minimized()"));
     CHECK(!Contains(launcher, "SDL_Delay"));
+    // --launcher-renderer is checked before anything starts and reaches the launcher only.
+    const std::string loader = ReadSource("src/loader.c");
+    CHECK(InOrder(loader, {"!strcmp(argv[i], \"--launcher-renderer\")", "cfb_launcher_renderer_known(argv[i+1])", "return 1;",
+                           "launcher_renderer=argv[++i];", "log_path[0] ? log_path : NULL,launcher_renderer};"}));
 
     // The game's window and Vulkan presenter are not paced by the launcher.
     for (const char* path : {"gpu/shim/window.cpp", "gpu/shim/cfbgpu.cpp"}) {
@@ -646,6 +939,42 @@ void TestBlockingPresentation() {
     CHECK(NoBurst(run.starts));
 }
 
+// Direct3D 11 keeps VSync on and blocks in present until the display's next refresh; the 60 Hz cap is the only limiter
+// above it. Fast presents (VSync off) and the software renderer's slower ones are capped the same way.
+void TestDisplayRefreshRates() {
+    CHECK(DecideVsync(true, 1, false, false).effective && !DecideVsync(true, 1, false, false).turn_off);
+    for (const int hz : {60, 120, 144, 165, 240, 360}) {
+        const int64_t period = kNsPerSecond / hz;
+        struct Mode {
+            const char* renderer;
+            std::function<int64_t(int64_t, int64_t)> present;
+        };
+        const std::vector<Mode> modes = {
+            {"direct3d11", [period](int64_t, int64_t start) { return BlockUntilVsync(start, period, 2 * kMs); }},
+            {"direct3d11", [](int64_t, int64_t) { return 200'000; }},
+            {"software", [](int64_t, int64_t) { return 4 * kMs; }},
+        };
+        for (const Mode& mode : modes) {
+            SimPlatform platform;
+            LauncherLoop loop;
+            loop.SetRenderer(mode.renderer);
+            FrameCost cost;
+            cost.present = mode.present;
+            const RunResult run = Run(loop, platform, 30 * kSecond, cost);
+            const double rate = double(run.starts.size()) / 30.0;
+            CHECK(rate <= 60.05);
+            CHECK(rate >= (hz == 60 ? double(kNsPerSecond) / double(period) - 0.1 : 59.9));
+            CHECK(NoBurst(run.starts));
+            CHECK(MinGap(run.starts) >= kT - period);
+            CHECK(platform.bad_sleeps == 0);
+            CHECK(platform.LogsWith("launcher_frame_pacing_excessive") == 0);
+            CHECK(platform.LogsWith("launcher_present_stall") == 0);
+            const std::string sample = platform.FirstLogWith("loop_sample");
+            CHECK(Contains(sample, std::string("renderer=") + mode.renderer) && Contains(sample, "effective_hz="));
+        }
+    }
+}
+
 void TestShortAndLongStalls() {
     for (const int64_t stall : {int64_t(5 * kMs), int64_t(30 * kMs), int64_t(500 * kMs), int64_t(3 * kSecond)}) {
         SimPlatform platform;
@@ -928,20 +1257,36 @@ void TestRendererLabels() {
     CHECK(RendererLabel("") == "unknown");
     CHECK(RendererLabel("a/b\\c\"d") == "a_b_c_d");
     GraphicsOpen opened;
+    opened.renderer = "direct3d11";
+    opened.pinned = 2;
+    CHECK(RendererSelectedLine("direct3d11", LauncherRendererOrder(true), opened) ==
+          "Launcher telemetry: renderer_selected renderer=direct3d11 requested=auto order=direct3d11,software fallback=0 "
+          "pinned_modules=2");
+    opened.requested = "software";
     opened.renderer = "software";
-    CHECK(RendererSelectedLine("software", LauncherRendererOrder(true), opened) ==
-          "Launcher telemetry: renderer_selected renderer=software order=software fallback=0");
+    opened.pinned = 0;
+    CHECK(RendererSelectedLine("software", LauncherRendererOrder(true, kSoftwareRenderer), opened) ==
+          "Launcher telemetry: renderer_selected renderer=software requested=software order=software fallback=0 "
+          "pinned_modules=0");
+    CHECK(RendererRequestLine("auto", LauncherRendererOrder(false)) == "Launcher: renderer requested=auto order=accelerated,software");
+    const RendererAttempt failed{"direct3d11", GraphicsStage::kPresent, "DXGI_ERROR_DEVICE_REMOVED\nline two"};
+    CHECK(RendererAttemptLine(failed) ==
+          "Launcher: renderer attempt=direct3d11 result=failed stage=present reason=DXGI_ERROR_DEVICE_REMOVED line two");
+    CHECK(LogText(std::string(500, 'x')).size() == 200 && LogText("") == "unknown error");
 }
 
 } // namespace
 
 int main() {
     TestRendererOrder();
-    TestWindowsDefaultOpensSoftwareOnly();
-    TestAcceleratedFailureFallsBackToSoftware();
-    TestAcceleratedSuccessHasNoFallback();
-    TestNoRendererReleasesWindowAndSdlOnly();
-    TestPartialInitFailureReleasesOnlyWhatOpened();
+    TestWindowsPrefersDirect3D11();
+    TestEveryDirect3D11FailureFallsBackToSoftware();
+    TestPinFailureSkipsDirect3D11();
+    TestSoftwareRecoverySkipsDirect3D11();
+    TestLinuxAcceleratedThenSoftware();
+    TestFirstFramePresentRetried();
+    TestBothRenderersFail();
+    TestStartupRecorder();
     TestReleaseIsNotRepeated();
     TestHostWiring();
     TestVsyncDecision();
@@ -951,6 +1296,7 @@ int main() {
     TestLongTermDriftWithTimerOvershoot();
     TestSlowRendererNeverSleeps();
     TestBlockingPresentation();
+    TestDisplayRefreshRates();
     TestShortAndLongStalls();
     TestMinimizedStopsRenderingAndKeepsEvents();
     TestRestoreResumesAtOnceWithoutCatchUp();

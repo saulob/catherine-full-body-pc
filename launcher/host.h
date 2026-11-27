@@ -32,6 +32,18 @@ struct HostOptions {
     int min_height = 560;
     std::optional<WindowPlacement> restore;  // its rectangle is used when it lies on a display
     bool hidden = false;                     // page screenshots without showing the window
+    std::string renderer{kAutoRenderer};     // --launcher-renderer
+    ImVec4 clear{0.0f, 0.0f, 0.0f, 1.0f};
+};
+
+class LauncherHost;
+
+// What the launcher draws, loaded again on each renderer attempt: its fonts, textures and pages belong to that attempt's
+// Dear ImGui context and renderer.
+struct LauncherContent {
+    std::function<bool(LauncherHost&)> load;  // false when a required part could not be made
+    std::function<void()> draw;
+    std::function<void()> unload;             // before the attempt's textures and context are destroyed
 };
 
 class LauncherHost {
@@ -41,14 +53,12 @@ public:
     LauncherHost(const LauncherHost&) = delete;
     LauncherHost& operator=(const LauncherHost&) = delete;
 
-    // False when no window or renderer could be created; nothing is left open then.
-    bool Open(const HostOptions& options);
-    // Draws the first frame with `draw` while the window is still hidden, then shows it (RevealAfterFirstFrame). False
-    // when no frame could be presented: the window was never shown and the caller closes the host.
-    bool RevealFirstFrame(const ImVec4& clear, const std::function<void()>& draw);
+    // Loads `content` and presents its first frame on the first renderer that can, then shows the window once. False
+    // when no renderer could: the window was never shown and nothing is left open. `content` must outlive the host.
+    bool Open(const HostOptions& options, LauncherContent& content);
     void Close();
 
-    // Logs a launcher startup stage reached after Open.
+    // Logs a launcher startup stage; during a renderer attempt, only once that attempt is accepted.
     void StartupReached(LauncherStage stage, std::string_view detail = {});
     // One "Launcher placement:" line for the placement, with the display that holds its rectangle.
     void LogPlacement(std::string_view stage, const WindowPlacement& placement) const;
@@ -77,24 +87,31 @@ public:
 private:
     class GraphicsOps;
     class LoopOps;
-    class FirstFrame;
 
+    bool OpenWindow();
     void Show();
-    void SubmitFrame(const ImVec4& clear, const char* capture_path);
+    void PrepareDrawData();
+    bool ClearFrame(const ImVec4& clear);
+    bool UploadTextures();
     bool PresentFrame();
     bool PumpEvents();
     bool Idle() const;
     void ConfigureVsync();
-    void LogStartup(const std::optional<std::string>& line) const;
+    void LogStartup(const std::optional<std::string>& line);
     WindowMetrics Metrics() const;
     void NoteDisplayChange();
 
     HostOptions size_;
-    LauncherStartup startup_;
+    LauncherContent* content_ = nullptr;
+    StartupRecorder startup_;
+    int attempt_index_ = 0;
+    int attempt_presents_ = 0;
     std::optional<WindowPlacement> restored_;
+    LauncherWindowPlan plan_;
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
     ImGuiContext* imgui_ = nullptr;
+    SDL_Texture* probe_texture_ = nullptr;
     std::vector<SDL_Texture*> textures_;
     LauncherGraphics graphics_;
     bool hidden_ = false;
@@ -105,7 +122,6 @@ private:
     int display_changes_ = 0;
     LauncherLoop loop_;
     std::string renderer_name_;
-    std::string present_error_;
     int64_t frame_begin_ns_ = 0;
     int64_t submit_begin_ns_ = 0;
     int64_t submit_end_ns_ = 0;

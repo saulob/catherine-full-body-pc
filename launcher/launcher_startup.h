@@ -1,4 +1,4 @@
-// The launcher window's startup steps, logged once each when they end, and the hidden first frame before it is shown.
+// The launcher window's startup steps, logged once each when they end, and those of one renderer attempt.
 #pragma once
 
 #include <algorithm>
@@ -99,75 +99,70 @@ private:
     bool failed_ = false;
 };
 
-// The renderer and Dear ImGui stages of one OpenLauncherGraphics result: the one that failed and none after it.
-inline std::vector<std::string> GraphicsStartupLines(LauncherStartup& startup, const GraphicsOpen& opened, int64_t now_ns) {
-    std::vector<std::string> lines;
-    const auto add = [&](const std::optional<std::string>& line) {
-        if (line) {
-            lines.push_back(*line);
+// The launcher's startup stages, with those of a renderer attempt held back until it is accepted: a failed attempt
+// leaves no success marker behind, and the next attempt logs the same stages again.
+class StartupRecorder {
+public:
+    explicit StartupRecorder(int64_t start_ns = 0) : committed_(start_ns) {}
+
+    // The line to write now; none while an attempt runs.
+    std::optional<std::string> Reached(LauncherStage stage, int64_t now_ns, std::string_view detail = {}) {
+        return Hold(Current().Reached(stage, now_ns, detail));
+    }
+    std::optional<std::string> Failed(LauncherStage stage, int64_t now_ns, std::string_view detail = {}) {
+        return Hold(Current().Failed(stage, now_ns, detail));
+    }
+
+    void BeginAttempt() {
+        attempt_.emplace(committed_);
+        held_.clear();
+    }
+
+    // An accepted attempt's stages, ending with its first frame and present, to write now; nothing for a rejected one.
+    std::vector<std::string> EndAttempt(bool accepted, int presents, int64_t now_ns) {
+        std::vector<std::string> lines;
+        if (attempt_ && accepted) {
+            Keep(attempt_->Reached(LauncherStage::kFirstFrame, now_ns));
+            Keep(attempt_->Reached(LauncherStage::kFirstPresent, now_ns, "attempts=" + std::to_string(presents)));
+            committed_ = *attempt_;
+            lines = std::move(held_);
         }
-    };
-    if (opened.failure == GraphicsStage::kRenderer) {
-        add(startup.Failed(LauncherStage::kRenderer, now_ns, "attempts=" + std::to_string(opened.failed.size())));
+        attempt_.reset();
+        held_.clear();
         return lines;
     }
-    add(startup.Reached(LauncherStage::kRenderer, now_ns, "renderer=" + RendererLabel(opened.renderer)));
-    if (opened.failure) {
-        add(startup.Failed(LauncherStage::kImGui, now_ns, std::string("part=") + GraphicsStageName(*opened.failure)));
-    } else {
-        add(startup.Reached(LauncherStage::kImGui, now_ns));
+
+    bool in_attempt() const { return attempt_.has_value(); }
+    LauncherStartup& committed() { return committed_; }
+
+private:
+    LauncherStartup& Current() { return attempt_ ? *attempt_ : committed_; }
+    void Keep(const std::optional<std::string>& line) {
+        if (line) {
+            held_.push_back(*line);
+        }
     }
-    return lines;
-}
+    std::optional<std::string> Hold(const std::optional<std::string>& line) {
+        if (!attempt_) {
+            return line;
+        }
+        Keep(line);
+        return std::nullopt;
+    }
 
-inline constexpr int kFirstFrameAttempts = 3;
-
-// The host's side of the first frame; the tests fake it.
-class FirstFrameOps {
-public:
-    virtual ~FirstFrameOps() = default;
-    virtual void Build() = 0;    // the caller's frame, drawn and submitted to the renderer
-    virtual bool Present() = 0;  // false when it could not be presented
-    virtual std::string PresentError() = 0;
-    virtual void Show() = 0;
-    virtual int64_t NowNs() = 0;
-    virtual void Log(const std::string& line) = 0;
+    LauncherStartup committed_;
+    std::optional<LauncherStartup> attempt_;
+    std::vector<std::string> held_;
 };
 
-// Drawn while the window is hidden, outside the frame loop and its idle gate, and shown once only after a frame was
-// presented, so no unpainted window ever appears. False when every attempt failed: the window stays hidden and the
-// caller releases it.
-inline bool RevealAfterFirstFrame(LauncherStartup& startup, FirstFrameOps& ops, bool show) {
-    const auto log = [&](const std::optional<std::string>& line) {
-        if (line) {
-            ops.Log(*line);
-        }
-    };
-    bool presented = false;
-    int attempts = 0;
-    std::string error;
-    while (!presented && attempts < kFirstFrameAttempts) {
-        ops.Build();
-        if (attempts++ == 0) {
-            log(startup.Reached(LauncherStage::kFirstFrame, ops.NowNs()));
-        }
-        presented = ops.Present();
-        if (!presented) {
-            error = ops.PresentError();
-        }
+// When no attempt presented the launcher's first frame: the renderer stage failed at the last attempt's step.
+inline std::optional<std::string> RendererStartupFailure(LauncherStartup& startup, const GraphicsOpen& opened,
+                                                         int64_t now_ns) {
+    if (opened.ok()) {
+        return std::nullopt;
     }
-    const std::string detail = "attempts=" + std::to_string(attempts);
-    if (!presented) {
-        ops.Log("Launcher: cannot present the first frame (" + (error.empty() ? std::string("unknown error") : error) + ")");
-        log(startup.Failed(LauncherStage::kFirstPresent, ops.NowNs(), detail));
-        return false;
-    }
-    log(startup.Reached(LauncherStage::kFirstPresent, ops.NowNs(), detail));
-    if (show) {
-        ops.Show();
-        log(startup.Reached(LauncherStage::kShown, ops.NowNs()));
-    }
-    return true;
+    return startup.Failed(LauncherStage::kRenderer, now_ns,
+                          "attempts=" + std::to_string(opened.failed.size()) + " step=" + GraphicsStageName(*opened.failure));
 }
 
 } // namespace cfb

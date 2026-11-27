@@ -8,6 +8,7 @@
 #include <inttypes.h>
 #include "runtime.h"
 #include "cfbgpu.h"
+#include "cfb_gpu_probe.h"
 #include "cfb_launcher.h"
 #include "cfb_version.h"
 #include "runtime_log.h"
@@ -545,6 +546,9 @@ static const char *command_line(int argc, char **argv) {
 int main(int argc, char **argv) {
     start_ms = monotonic_ms();
     setvbuf(stdout, NULL, _IONBF, 0);
+    /* The launcher's graphics card probe, in a process of its own so that a driver that hangs or crashes cannot take the
+       launcher with it. Nothing else starts. */
+    if (argc == 3 && !strcmp(argv[1], CFB_GPU_PROBE_OPTION)) return cfb_gpu_probe_child(argv[2]);
     /* tools\build.ps1: the launcher's boot image builder on a prepared game folder, without starting anything. */
     if (argc == 4 && !strcmp(argv[1], "--prepare-image")) {
         char error[1024];
@@ -598,7 +602,7 @@ int main(int argc, char **argv) {
     int cpu_only = 0, strict_imports = 0, check_imports = 0;
     unsigned timeout_seconds = 0;
     int skip_launcher = 0, force_launcher = 0;
-    const char *boot=NULL, *app0=NULL, *user_dir=NULL, *logs_dir=NULL, *log_file=NULL;
+    const char *boot=NULL, *app0=NULL, *user_dir=NULL, *logs_dir=NULL, *log_file=NULL, *launcher_renderer=NULL;
     int first_option = 1;
     if (argc > 1 && strncmp(argv[1], "--", 2)) { boot = argv[1]; first_option = 2; }
     for (int i = first_option; i < argc; ++i) {
@@ -611,9 +615,16 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--log") && i+1<argc) log_file=argv[++i];
         else if (!strcmp(argv[i], "--cfb-skip-launcher")) skip_launcher = 1;
         else if (!strcmp(argv[i], "--launcher")) force_launcher = 1;
+        else if (!strcmp(argv[i], "--launcher-renderer")) {
+            if (i+1>=argc || !cfb_launcher_renderer_known(argv[i+1])) {
+                fprintf(stderr, "--launcher-renderer needs one of: auto|software\n");
+                return 1;
+            }
+            launcher_renderer=argv[++i];
+        }
         else if (!strcmp(argv[i], "--timeout") && i+1<argc) timeout_seconds=(unsigned)strtoul(argv[++i],NULL,10);
         else {
-            fprintf(stderr, "Unknown option: %s\nUsage: %s [boot.bin] [--cpu-only] [--strict-imports] [--check-imports] [--app0 dir] [--user dir] [--logs dir] [--log file] [--cfb-skip-launcher] [--launcher] [--timeout seconds]\n", argv[i], argv[0]);
+            fprintf(stderr, "Unknown option: %s\nUsage: %s [boot.bin] [--cpu-only] [--strict-imports] [--check-imports] [--app0 dir] [--user dir] [--logs dir] [--log file] [--cfb-skip-launcher] [--launcher] [--launcher-renderer auto|software] [--timeout seconds]\n", argv[i], argv[0]);
             return 1;
         }
     }
@@ -646,7 +657,7 @@ int main(int argc, char **argv) {
     if (!cpu_only && !check_imports) {
         CfbGraphicsCheck check_graphics=cpu_usable;
         CfbLauncherConfig launcher={app0,paths.image_dir,user_dir,settings_file,log_folder,skip_launcher,force_launcher,check_graphics,
-                                    log_path[0] ? log_path : NULL};
+                                    log_path[0] ? log_path : NULL,launcher_renderer};
         CfbLauncherResult launched=cfb_launcher_run(&launcher);
         runtime_log_set_detailed(cfb_detailed_logging(settings_file));
         if (launched==CFB_LAUNCHER_QUIT) { runtime_log_mark_clean_exit(); exit(0); }

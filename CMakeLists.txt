@@ -247,8 +247,9 @@ target_compile_definitions(cfb-pad-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSI
 target_compile_options(cfb-pad-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pad-tests PRIVATE cfb_keys SDL3::SDL3 -pthread)
 
-# Focused tests of the launcher window's renderer order, open and release order, frame cap, minimized behavior and loop
-# telemetry on a simulated clock (tools\test.ps1); no window, no SDL. Not part of the default build.
+# Focused tests of the launcher window's renderer order and fallback, module pinning, open and release order, frame cap,
+# minimized behavior and loop telemetry on a simulated clock (tools\test.ps1); no window, no SDL. Not part of the default
+# build.
 add_executable(cfb-launcher-render-tests EXCLUDE_FROM_ALL tests/launcher_render_tests.cpp)
 set_target_properties(cfb-launcher-render-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-launcher-render-tests PRIVATE launcher)
@@ -256,11 +257,11 @@ target_compile_definitions(cfb-launcher-render-tests PRIVATE CFB_SOURCE_DIR="${C
 target_compile_options(cfb-launcher-render-tests PRIVATE -Wall -Wextra -Werror)
 
 # Focused tests of the launcher window's placement per display and scale, startup stages and hang notes, the hidden
-# first frame and Escape precedence, on Dear ImGui and TRG's launcher without a window (tools\test.ps1); no SDL calls.
-# Not part of the default build.
+# first frame, Escape precedence, the deferred Vulkan probe and the scrolling sidebar, on Dear ImGui and TRG's launcher
+# without a window (tools\test.ps1); no SDL calls, no Vulkan. Not part of the default build.
 add_executable(cfb-launcher-ui-tests EXCLUDE_FROM_ALL tests/launcher_ui_tests.cpp launcher/problem_dialog.cpp)
 set_target_properties(cfb-launcher-ui-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src)
+target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-launcher-ui-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launcher)

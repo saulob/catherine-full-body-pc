@@ -1,19 +1,35 @@
-// Launcher window tests: placement and size per display and scale, startup stages and hang notes, the hidden first frame
-// and Escape precedence. Dear ImGui and TRG's launcher run without a window or renderer; no SDL call is made.
+// Launcher window tests: placement and size per display and scale, startup stages and hang notes, the hidden first frame,
+// Escape precedence, the launcher without Vulkan and its deferred graphics card probe, and the scrolling sidebar at 100,
+// 150 and 225 percent. Dear ImGui and TRG's launcher run without a window or renderer; no SDL call is made and Vulkan is
+// never loaded.
+#include <algorithm>
 #include <atomic>
+#include <cfloat>
 #include <chrono>
+#include <cmath>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
+#include <mutex>
 #include <optional>
+#include <random>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
+
+#include "cfb_vulkan_probe.h"
+#include "graphics_cards.h"
 
 #include "launcher_quit.h"
 #include "launcher_startup.h"
@@ -25,6 +41,7 @@
 #include "startup_stage.h"
 #include "trg/launcher.h"
 #include "trg/platform.h"
+#include "trg/sidebar.h"
 
 namespace {
 
@@ -272,15 +289,16 @@ void TestHostPlacementWiring() {
     const std::string open = Between(host, "bool LauncherHost::Open(", "void LauncherHost::LogStartup(");
     CHECK(InOrder(open, {"ListDisplays()", "DisplayLine(", "ChooseOpenPlacement(options.restore, UsableAreas(displays))",
                          "PlanLauncherWindow(displays, open,", "PlacementLine(plan.moved ? \"moved\" : OpenPlacementStage(plan.source)",
-                         "SDL_PROP_WINDOW_CREATE_X_NUMBER, plan.rect.left", "SDL_CreateWindowWithProperties(props)",
-                         "SDL_SetWindowMinimumSize(window_, plan.min_width, plan.min_height)",
+                         "plan_ = plan;", "OpenLauncherGraphics(graphics_, ops, order)",
+                         "SDL_PROP_WINDOW_CREATE_X_NUMBER, plan_.rect.left", "SDL_CreateWindowWithProperties(props)",
+                         "SDL_SetWindowMinimumSize(window_, plan_.min_width, plan_.min_height)",
                          "WindowMetricsLine(\"created\", Metrics())"}));
     CHECK(!Contains(host, "SDL_GetDisplayForPoint"));
     // A display or scale change updates the minimum once per wait and tells the launcher to list the displays again.
     const std::string pump = Between(host, "bool LauncherHost::PumpEvents() {", "bool LauncherHost::Idle()");
     CHECK(InOrder(pump, {"case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:", "display_event_ = true;",
                          "SDL_EVENT_DISPLAY_FIRST", "display_event_ = true;"}));
-    CHECK(InOrder(Between(host, "void LauncherHost::NoteDisplayChange() {", "class LauncherHost::FirstFrame"),
+    CHECK(InOrder(Between(host, "void LauncherHost::NoteDisplayChange() {", "void LauncherHost::ConfigureVsync() {"),
                   {"SDL_GetDisplayForWindow(window_)", "MinimumSizeOn(display,", "SDL_SetWindowMinimumSize(window_,",
                    "displays_changed_ = true;"}));
     const std::string app = ReadSource("launcher/launcher.cpp");
@@ -342,69 +360,44 @@ void TestStartupOrder() {
     CHECK(back && Contains(*back, "step_ms=0 total_ms=0"));
 }
 
-class FakeGraphics final : public LauncherGraphicsOps {
-public:
-    explicit FakeGraphics(int fail_at) : fail_at_(fail_at) {}
-    bool CreateRenderer(std::string_view) override { return fail_at_ != 0; }
-    bool CreateImGuiContext() override { return fail_at_ != 1; }
-    bool InitImGuiPlatform() override { return fail_at_ != 2; }
-    bool InitImGuiRenderer() override { return fail_at_ != 3; }
-    void DestroyTextures() override {}
-    void ShutdownImGuiRenderer() override {}
-    void ShutdownImGuiPlatform() override {}
-    void DestroyImGuiContext() override {}
-    void DestroyRenderer() override {}
-    void DestroyWindow() override {}
-    void QuitSdl() override {}
-    std::string LastError() override { return "fake"; }
-
-private:
-    int fail_at_;
-};
-
+// Fails one step of every attempt; -1 fails none.
 void TestStartupFailures() {
-    // The window steps the host takes itself: one failed line, and the host returns after it.
-    for (const LauncherStage stage : {LauncherStage::kVideo, LauncherStage::kDisplays, LauncherStage::kWindow}) {
+    // The steps the host takes before any renderer: one failed line, and the host returns after it.
+    for (const LauncherStage stage : {LauncherStage::kVideo, LauncherStage::kDisplays}) {
         LauncherStartup startup(0);
         const std::optional<std::string> line = startup.Failed(stage, 3 * kMs);
         CHECK(line && Contains(*line, std::string("stage=") + LauncherStageName(stage) + " status=failed") && startup.failed());
     }
     const std::string host = ReadSource("launcher/host.cpp");
     CHECK(InOrder(host, {"startup_.Failed(LauncherStage::kVideo", "return false;", "startup_.Failed(LauncherStage::kDisplays",
-                         "Close();", "return false;", "startup_.Failed(LauncherStage::kWindow", "Close();", "return false;"}));
-    CHECK(InOrder(host, {"GraphicsStartupLines(startup_, opened, MonotonicNs())", "if (!opened.ok()) {", "Close();",
-                         "return false;", "startup_.Reached(LauncherStage::kVsync"}));
+                         "Close();", "return false;"}));
+    // The window, renderer, Dear ImGui, vsync, fonts, textures, pages and first frame stages belong to an attempt: they
+    // are written through the recorder, once that attempt is accepted.
+    CHECK(Contains(Between(host, "bool LauncherHost::OpenWindow() {", "void LauncherHost::LogStartup("),
+                   "StartupReached(LauncherStage::kWindow);"));
+    CHECK(InOrder(Between(host, "bool LoadResources() override {", "void BuildFrame() override {"),
+                  {"StartupReached(LauncherStage::kRenderer", "StartupReached(LauncherStage::kImGui);", "ConfigureVsync();",
+                   "StartupReached(LauncherStage::kVsync);", "return host_.content_->load(host_);"}));
+    CHECK(InOrder(Between(host, "void BeginAttempt(std::string_view name) override {", "bool PinModule("),
+                  {"host_.startup_.BeginAttempt();", "renderer trying=", "std::fflush(stdout);",
+                   "host_.startup_.EndAttempt(accepted, host_.attempt_presents_, MonotonicNs())"}));
 
-    // The renderer and each part of Dear ImGui, through the real open sequence: the failed stage and nothing after it.
-    const std::vector<std::string_view> order = LauncherRendererOrder(true);
-    struct Case {
-        int fail_at;
-        std::vector<std::string> expect;
-    };
-    for (const Case& c : {Case{0, {"stage=renderer status=failed step_ms=0 total_ms=0 attempts=1"}},
-                          Case{1, {"stage=renderer status=ok step_ms=0 total_ms=0 renderer=software",
-                                   "stage=imgui status=failed step_ms=0 total_ms=0 part=imgui_context"}},
-                          Case{2, {"stage=renderer status=ok step_ms=0 total_ms=0 renderer=software",
-                                   "stage=imgui status=failed step_ms=0 total_ms=0 part=imgui_platform"}},
-                          Case{3, {"stage=renderer status=ok step_ms=0 total_ms=0 renderer=software",
-                                   "stage=imgui status=failed step_ms=0 total_ms=0 part=imgui_renderer"}},
-                          Case{-1, {"stage=renderer status=ok step_ms=0 total_ms=0 renderer=software",
-                                    "stage=imgui status=ok step_ms=0 total_ms=0"}}}) {
-        LauncherGraphics open;
-        open.sdl = open.window = true;
-        FakeGraphics ops(c.fail_at);
-        const GraphicsOpen opened = OpenLauncherGraphics(open, ops, order);
+    // Every attempt failing at one step: the renderer stage failed there, after both attempts, and nothing else written.
+    for (const GraphicsStage step : {GraphicsStage::kWindow, GraphicsStage::kResources, GraphicsStage::kFontAtlas,
+                                     GraphicsStage::kPresent}) {
+        GraphicsOpen opened;
+        opened.failed = {{"direct3d11", step, "a"}, {"software", step, "b"}};
+        opened.failure = step;
         LauncherStartup startup(0);
-        CHECK(startup.Reached(LauncherStage::kWindow, 0));
-        const std::vector<std::string> lines = GraphicsStartupLines(startup, opened, 0);
-        CHECK(lines.size() == c.expect.size());
-        for (size_t i = 0; i < lines.size() && i < c.expect.size(); ++i) {
-            CHECK(lines[i] == "Launcher startup: " + c.expect[i]);
-        }
-        CHECK(startup.failed() == (c.fail_at >= 0));
-        // No later success after a failure: the vsync stage is never reached when the host returns.
-        CHECK(opened.ok() == (c.fail_at < 0));
+        CHECK(startup.Reached(LauncherStage::kDisplays, 0));
+        const std::optional<std::string> line = RendererStartupFailure(startup, opened, 0);
+        CHECK(line && *line == "Launcher startup: stage=renderer status=failed step_ms=0 total_ms=0 attempts=2 step=" +
+                                   std::string(GraphicsStageName(step)));
+        CHECK(startup.failed() && startup.last() == LauncherStage::kRenderer);
     }
+    GraphicsOpen accepted;
+    LauncherStartup startup(0);
+    CHECK(!RendererStartupFailure(startup, accepted, 0));
 }
 
 void TestHangNotes() {
@@ -458,119 +451,155 @@ void TestHangNotes() {
 
 // ---- Hidden first frame ----
 
-class FakeFirstFrame final : public FirstFrameOps {
+// A renderer whose real first frame presents as scripted; every resource counted so that releases are exact and single.
+class ScriptedWindow final : public LauncherGraphicsOps {
 public:
-    std::vector<std::string> events;
-    std::vector<std::string> lines;
-    std::vector<bool> presents;  // results in order; true when exhausted
-    bool visible = false;
-    bool hidden_at_present = true;
-    int64_t now = 0;
-    int64_t build_ns = kMs;
-    bool errors = true;
+    std::map<std::string, int> live{{"sdl", 1}};
+    std::map<std::string, int> released;
+    std::vector<bool> presents;  // the real first frame's present results in order, true once exhausted
+    std::vector<std::string> written;
+    std::vector<std::string> attempts;
+    StartupRecorder startup;
 
-    void Build() override {
-        events.push_back("build");
-        now += build_ns;
+    void BeginAttempt(std::string_view name) override {
+        attempts.push_back(RendererAttemptLabel(name));
+        attempt_presents_ = 0;
+        startup.BeginAttempt();
     }
-    bool Present() override {
-        events.push_back("present");
-        hidden_at_present = hidden_at_present && !visible;
-        const size_t index = Count("present") - 1;
+    void EndAttempt(bool accepted) override {
+        for (const std::string& line : startup.EndAttempt(accepted, attempt_presents_, 0)) {
+            written.push_back(line);
+        }
+    }
+    bool PinModule(std::string_view) override { return true; }
+    bool OpenWindow() override {
+        Write(startup.Reached(LauncherStage::kWindow, 0));
+        return Open("window");
+    }
+    bool CreateRenderer(std::string_view) override { return Open("renderer"); }
+    bool CreateImGuiContext() override { return Open("imgui"); }
+    bool InitImGuiPlatform() override { return Open("imgui_platform"); }
+    bool InitImGuiRenderer() override { return Open("imgui_renderer"); }
+    bool CreateProbeTexture() override { return Open("probe_texture"); }
+    bool UploadProbeTexture() override { return true; }
+    bool DrawProbeTexture() override { return true; }
+    void DestroyProbeTexture() override { Release("probe_texture"); }
+    bool LoadResources() override {
+        Write(startup.Reached(LauncherStage::kRenderer, 0, "renderer=" + attempts.back()));
+        for (const LauncherStage stage : {LauncherStage::kImGui, LauncherStage::kVsync, LauncherStage::kFonts,
+                                          LauncherStage::kTextures, LauncherStage::kPages}) {
+            Write(startup.Reached(stage, 0));
+        }
+        return Open("resources");
+    }
+    void BuildFrame() override { ++builds; }
+    bool UploadFrameTextures() override { return true; }
+    bool DrawFrame() override { return true; }
+    void ReleaseResources() override { Release("resources"); }
+    bool ClearFrame() override { return true; }
+    bool PresentFrame() override {
+        if (live["resources"] == 0) {
+            return true;  // the synthetic frame
+        }
+        ++attempt_presents_;
+        const size_t index = frame_presents_++;
         return index < presents.size() ? presents[index] : true;
     }
-    std::string PresentError() override {
-        return errors ? "present failed " + std::to_string(Count("present")) : std::string();
-    }
-    void Show() override {
-        events.push_back("show");
-        visible = true;
-    }
-    int64_t NowNs() override { return now; }
-    void Log(const std::string& line) override { lines.push_back(line); }
+    void DestroyTextures() override { ++released["textures"]; }
+    void ShutdownImGuiRenderer() override { Release("imgui_renderer"); }
+    void ShutdownImGuiPlatform() override { Release("imgui_platform"); }
+    void DestroyImGuiContext() override { Release("imgui"); }
+    void DestroyRenderer() override { Release("renderer"); }
+    void DestroyWindow() override { Release("window"); }
+    void QuitSdl() override { Release("sdl"); }
+    std::string LastError() override { return "Window surface is invalid"; }
 
-    size_t Count(const std::string& event) const {
-        size_t count = 0;
-        for (const std::string& e : events) {
-            count += e == event ? 1 : 0;
-        }
-        return count;
-    }
-    bool Logged(const std::string& part) const {
-        for (const std::string& line : lines) {
+    int builds = 0;
+    bool Written(const std::string& part) const {
+        for (const std::string& line : written) {
             if (Contains(line, part)) {
                 return true;
             }
         }
         return false;
     }
+    bool AllReleased() const {
+        for (const auto& [name, count] : live) {
+            if (count != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    void Write(const std::optional<std::string>& line) {
+        if (line) {
+            written.push_back(*line);
+        }
+    }
+    bool Open(const std::string& name) {
+        ++live[name];
+        return true;
+    }
+    void Release(const std::string& name) {
+        --live[name];
+        ++released[name];
+    }
+    int attempt_presents_ = 0;
+    size_t frame_presents_ = 0;
 };
 
-LauncherStartup AfterPages() {
-    LauncherStartup startup(0);
-    for (int i = 0; i <= static_cast<int>(LauncherStage::kPages); ++i) {
-        startup.Reached(static_cast<LauncherStage>(i), 0);
-    }
-    return startup;
-}
-
 void TestFirstFrameBeforeShow() {
-    LauncherStartup startup = AfterPages();
-    FakeFirstFrame ops;
-    CHECK(RevealAfterFirstFrame(startup, ops, true));
-    CHECK((ops.events == std::vector<std::string>{"build", "present", "show"}));
-    CHECK(ops.hidden_at_present && ops.visible && ops.Count("show") == 1);
-    CHECK(ops.lines.size() == 3);
-    CHECK(ops.Logged("stage=first_frame status=ok") && ops.Logged("stage=first_present status=ok") &&
-          ops.Logged("attempts=1") && ops.Logged("stage=shown status=ok"));
+    // The launcher's own first frame is presented before the attempt counts; the window is shown by the host after it.
+    ScriptedWindow window;
+    LauncherGraphics open;
+    open.sdl = true;
+    GraphicsOpen opened = OpenLauncherGraphics(open, window, LauncherRendererOrder(true));
+    CHECK(opened.ok() && opened.renderer == "direct3d11" && opened.presents == 1 && window.builds == 1);
+    CHECK(window.Written("stage=first_frame status=ok") && window.Written("stage=first_present status=ok") &&
+          window.Written("attempts=1") && !window.Written("stage=shown"));
+    CHECK(window.startup.Reached(LauncherStage::kShown, 0) && !window.startup.Reached(LauncherStage::kShown, 0));
+    ReleaseLauncherGraphics(open, window);
 
-    // A present that fails once is drawn again hidden; the window appears after the one that worked.
-    LauncherStartup retry_startup = AfterPages();
-    FakeFirstFrame retry;
-    retry.presents = {false, true};
-    CHECK(RevealAfterFirstFrame(retry_startup, retry, true));
-    CHECK((retry.events == std::vector<std::string>{"build", "present", "build", "present", "show"}));
-    CHECK(retry.hidden_at_present && retry.Count("show") == 1 && retry.Logged("attempts=2"));
-    CHECK(retry.lines.size() == 3);
+    // A present that fails is drawn and presented again on the same renderer, up to three presents.
+    for (const std::vector<bool>& presents : {std::vector<bool>{false, true}, std::vector<bool>{false, false, true}}) {
+        ScriptedWindow retry;
+        retry.presents = presents;
+        LauncherGraphics retry_open;
+        retry_open.sdl = true;
+        opened = OpenLauncherGraphics(retry_open, retry, LauncherRendererOrder(true));
+        CHECK(opened.ok() && opened.renderer == "direct3d11" && !opened.fallback);
+        CHECK(opened.presents == int(presents.size()) && retry.builds == int(presents.size()));
+        CHECK(retry.Written("attempts=" + std::to_string(presents.size())) && retry.attempts.size() == 1);
+        ReleaseLauncherGraphics(retry_open, retry);
+        CHECK(retry.AllReleased());
+    }
 
-    // Recovered on the last attempt: still shown, once.
-    LauncherStartup last_startup = AfterPages();
-    FakeFirstFrame last;
-    last.presents = {false, false, true};
-    CHECK(RevealAfterFirstFrame(last_startup, last, true));
-    CHECK(last.Count("present") == size_t(kFirstFrameAttempts) && last.Count("show") == 1 && last.hidden_at_present);
-    CHECK(last.Logged("stage=first_present status=ok") && last.Logged("attempts=3") && !last_startup.failed());
+    // Three failed presents: Direct3D 11 is given up hidden, with its error, and software presents the frame instead.
+    ScriptedWindow fallback;
+    fallback.presents = {false, false, false};
+    LauncherGraphics fallback_open;
+    fallback_open.sdl = true;
+    opened = OpenLauncherGraphics(fallback_open, fallback, LauncherRendererOrder(true));
+    CHECK(opened.ok() && opened.renderer == "software" && opened.fallback && opened.presents == 1);
+    CHECK(opened.failed.size() == 1 && opened.failed[0].stage == GraphicsStage::kPresent &&
+          opened.failed[0].error == "Window surface is invalid");
+    CHECK(RendererAttemptLine(opened.failed[0]) ==
+          "Launcher: renderer attempt=direct3d11 result=failed stage=present reason=Window surface is invalid");
+    CHECK(fallback.Written("renderer=software") && !fallback.Written("renderer=direct3d11"));
+    CHECK(fallback.released["resources"] == 1 && fallback.released["window"] == 1 && fallback.live["window"] == 1);
+    ReleaseLauncherGraphics(fallback_open, fallback);
+    CHECK(fallback.AllReleased());
 
-    // Never presented: never shown, the renderer's error logged, the stage failed and nothing claimed after it.
-    LauncherStartup failing_startup = AfterPages();
-    FakeFirstFrame failing;
-    failing.presents = {false, false, false, true};
-    CHECK(!RevealAfterFirstFrame(failing_startup, failing, true));
-    CHECK(failing.Count("build") == size_t(kFirstFrameAttempts) && failing.Count("present") == size_t(kFirstFrameAttempts));
-    CHECK(failing.Count("show") == 0 && !failing.visible);
-    CHECK(failing.Logged("Launcher: cannot present the first frame (present failed 3)"));
-    CHECK(failing.Logged("stage=first_present status=failed") && !failing.Logged("stage=first_present status=ok"));
-    CHECK(failing.Logged("attempts=3") && !failing.Logged("stage=shown") && failing_startup.failed());
-    CHECK(failing_startup.last() == LauncherStage::kFirstPresent);
-    FakeFirstFrame silent;
-    silent.presents = {false, false, false};
-    silent.errors = false;
-    LauncherStartup silent_startup = AfterPages();
-    CHECK(!RevealAfterFirstFrame(silent_startup, silent, false));
-    CHECK(silent.Logged("cannot present the first frame (unknown error)"));
-
-    // Page screenshots: drawn, never shown.
-    LauncherStartup hidden_startup = AfterPages();
-    FakeFirstFrame hidden;
-    CHECK(RevealAfterFirstFrame(hidden_startup, hidden, false));
-    CHECK(hidden.Count("show") == 0 && !hidden.visible && !hidden.Logged("stage=shown"));
-
-    // A slow first frame is reported as slow, not failed.
-    LauncherStartup slow_startup = AfterPages();
-    FakeFirstFrame slow;
-    slow.build_ns = 3 * kNsPerSecond;
-    CHECK(RevealAfterFirstFrame(slow_startup, slow, true));
-    CHECK(slow.Logged("stage=first_frame status=ok step_ms=3000") && slow.Logged("slow=1") && !slow_startup.failed());
+    // The host shows the window once, only after a renderer was accepted, and the page screenshots never.
+    const std::string host = ReadSource("launcher/host.cpp");
+    CHECK(InOrder(Between(host, "bool LauncherHost::Open(", "bool LauncherHost::OpenWindow() {"),
+                  {"hidden_ = options.hidden;", "OpenLauncherGraphics(graphics_, ops, order)", "if (!opened.ok()) {",
+                   "return false;", "Show();"}));
+    CHECK(InOrder(Between(host, "void LauncherHost::Show() {", "ImTextureID LauncherHost::CreateTexture("),
+                  {"if (!window_ || hidden_ || shown_) {", "shown_ = true;", "SDL_ShowWindow(window_);",
+                   "StartupReached(LauncherStage::kShown);"}));
 }
 
 class FakeLoop final : public LoopPlatform {
@@ -610,106 +639,67 @@ void TestHiddenGateInteraction() {
     CHECK(InOrder(Between(host, "void LauncherHost::Show() {", "ImTextureID LauncherHost::CreateTexture("),
                   {"if (!window_ || hidden_ || shown_) {", "shown_ = true;", "SDL_MaximizeWindow(window_);",
                    "SDL_SetWindowFullscreen(window_, true);", "SDL_ShowWindow(window_);", "SDL_RaiseWindow(window_);"}));
-    CHECK(Contains(host, "RevealAfterFirstFrame(startup_, ops, !hidden_);"));
-    const std::string first = Between(host, "class LauncherHost::FirstFrame final", "bool LauncherHost::RevealFirstFrame(");
-    CHECK(InOrder(first, {"host_.BeginFrame();", "draw_();", "host_.SubmitFrame(clear_, nullptr);",
-                          "return host_.PresentFrame();", "host_.Show();"}));
-    CHECK(!Contains(first, "WaitForFrame") && !Contains(first, "Minimized"));
+    // The first frame is the content's own, drawn by the attempt outside WaitForFrame and its idle gate.
+    const std::string first = Between(host, "void BuildFrame() override {", "void ReleaseResources() override");
+    CHECK(InOrder(first, {"host_.BeginFrame();", "host_.content_->draw();", "host_.PrepareDrawData();"}));
+    CHECK(!Contains(first, "WaitForFrame") && !Contains(first, "Minimized") && !Contains(first, "Idle"));
     CHECK(Contains(Between(host, "bool LauncherHost::PresentFrame() {", "bool LauncherHost::Fullscreen()"),
                    "const bool ok = SDL_RenderPresent(renderer_);"));
-    CHECK(!Contains(app, ".Show()") && Count(app, "RevealFirstFrame(") == 2);
-    const std::string run = Between(app, "bool Run(Outcome& outcome) {", "Outcome Frame() {");
-    CHECK(InOrder(run, {"if (!host_.Open(options)) {", "LoadSystemFonts(", "StartupReached(LauncherStage::kFonts",
-                        "LoadHeaderArt(host_)", "StartupReached(LauncherStage::kTextures",
-                        "std::make_unique<trg::Launcher>(MakeConfig())", "StartupReached(LauncherStage::kPages",
-                        "host_.RevealFirstFrame(", "while (outcome == Outcome::kRunning) {", "host_.WaitForFrame()",
+    CHECK(!Contains(app, ".Show()") && Count(app, "host_.Open(options, content_)") == 1);
+    const std::string run = Between(app, "bool Run(Outcome& outcome) {", "private:");
+    CHECK(InOrder(run, {"PrepareGraphicsCards();", "content_ = {", "if (!host_.Open(options, content_)) {",
+                        "outcome = first_outcome_;", "while (outcome == Outcome::kRunning) {", "host_.WaitForFrame()",
                         "host_.Close();"}));
+    // Loaded again on each attempt, the page kept across them; header art stays optional.
+    CHECK(InOrder(Between(app, "bool LoadContent(LauncherHost& host) {", "void UnloadContent() {"),
+                  {"LoadSystemFonts(", "StartupReached(LauncherStage::kFonts", "LoadHeaderArt(host)",
+                   "StartupReached(LauncherStage::kTextures", "std::make_unique<trg::Launcher>(MakeConfig())",
+                   "launcher_->GoToPage(page_);", "StartupReached(LauncherStage::kPages", "return true;"}));
+    CHECK(InOrder(Between(app, "void UnloadContent() {", "Outcome Frame() {"),
+                  {"page_ = launcher_->page();", "launcher_.reset();", "header_art_ = {};", "fonts_ = {};"}));
     const std::string explain = Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession(");
-    CHECK(InOrder(explain, {"if (!host.Open(options)) {", "host.RevealFirstFrame(", "while (dialog.open() && host.WaitForFrame())"}));
-    // Software only on Windows, released in order: Lote 6 is unchanged.
-    CHECK(Contains(host, "LauncherRendererOrder(kWindows)") && Contains(host, "ReleaseLauncherGraphics(graphics_, ops)"));
-    CHECK((LauncherRendererOrder(true) == std::vector<std::string_view>{kSoftwareRenderer}));
+    CHECK(InOrder(explain, {"LauncherContent content{", "if (!host.Open(options, content)) {",
+                            "while (dialog.open() && host.WaitForFrame())"}));
+    // Direct3D 11, then software, on Windows; each attempt's window is created hidden and its probe frame never shows it.
+    CHECK(Contains(host, "LauncherRendererOrder(kWindows, options.renderer)") &&
+          Contains(host, "ReleaseLauncherGraphics(graphics_, ops)"));
+    CHECK((LauncherRendererOrder(true) == std::vector<std::string_view>{kDirect3D11Renderer, kSoftwareRenderer}));
+    CHECK(!Contains(Between(host, "class LauncherHost::GraphicsOps final", "class LauncherHost::LoopOps final"), "Show("));
 }
 
-// A window whose first frame never presents is released like any failed start: everything opened, once, never shown.
-class FailingWindow final : public LauncherGraphicsOps, public FirstFrameOps {
-public:
-    std::map<std::string, int> live{{"sdl", 1}, {"window", 1}};
-    std::map<std::string, int> released;
-    std::vector<std::string> lines;
-    bool visible = false;
-    int presents = 0;
-
-    bool CreateRenderer(std::string_view) override { return Open("renderer"); }
-    bool CreateImGuiContext() override { return Open("imgui"); }
-    bool InitImGuiPlatform() override { return Open("imgui_platform"); }
-    bool InitImGuiRenderer() override { return Open("imgui_renderer"); }
-    void DestroyTextures() override { ++released["textures"]; }
-    void ShutdownImGuiRenderer() override { Release("imgui_renderer"); }
-    void ShutdownImGuiPlatform() override { Release("imgui_platform"); }
-    void DestroyImGuiContext() override { Release("imgui"); }
-    void DestroyRenderer() override { Release("renderer"); }
-    void DestroyWindow() override { Release("window"); }
-    void QuitSdl() override { Release("sdl"); }
-    std::string LastError() override { return "fake"; }
-
-    void Build() override {}
-    bool Present() override {
-        ++presents;
-        return false;
-    }
-    std::string PresentError() override { return "Window surface is invalid"; }
-    void Show() override { visible = true; }
-    int64_t NowNs() override { return 0; }
-    void Log(const std::string& line) override { lines.push_back(line); }
-
-private:
-    bool Open(const std::string& name) {
-        ++live[name];
-        return true;
-    }
-    void Release(const std::string& name) {
-        --live[name];
-        ++released[name];
-    }
-};
-
+// A launcher whose first frame never presents on any renderer is released like any failed start: everything opened, once
+// per attempt, never shown, then the existing window failure path.
 void TestPermanentPresentFailureCleanup() {
-    FailingWindow window;
+    ScriptedWindow window;
+    window.presents = std::vector<bool>(size_t(kFirstFrameAttempts) * 2, false);
     LauncherGraphics open;
-    open.sdl = open.window = true;
-    CHECK(OpenLauncherGraphics(open, window, LauncherRendererOrder(true)).ok());
-    LauncherStartup startup = AfterPages();
-    CHECK(!RevealAfterFirstFrame(startup, window, true));
+    open.sdl = true;
+    const GraphicsOpen opened = OpenLauncherGraphics(open, window, LauncherRendererOrder(true));
+    CHECK(!opened.ok() && opened.failed.size() == 2 && opened.failure == GraphicsStage::kPresent);
+    CHECK(window.written.empty());
     ReleaseLauncherGraphics(open, window);
     ReleaseLauncherGraphics(open, window);
-    CHECK(!window.visible && window.presents == kFirstFrameAttempts);
-    for (const auto& [name, count] : window.live) {
-        CHECK(count == 0);
+    CHECK(window.AllReleased());
+    for (const char* name : {"probe_texture", "resources", "imgui_renderer", "imgui_platform", "imgui", "renderer", "window",
+                             "textures"}) {
+        CHECK(window.released[name] == 2);
     }
-    for (const char* name : {"imgui_renderer", "imgui_platform", "imgui", "renderer", "window", "sdl", "textures"}) {
-        CHECK(window.released[name] == 1);
-    }
-    bool error_logged = false;
-    for (const std::string& line : window.lines) {
-        error_logged = error_logged || line == "Launcher: cannot present the first frame (Window surface is invalid)";
-    }
-    CHECK(error_logged);
+    CHECK(window.released["sdl"] == 1);
+    const std::optional<std::string> failure = RendererStartupFailure(window.startup.committed(), opened, 0);
+    CHECK(failure && Contains(*failure, "stage=renderer status=failed") && Contains(*failure, "attempts=2 step=present"));
 
-    // The launcher releases its pages and the host, then takes the existing window failure path; so does the
-    // explanation window. Nothing stays hidden and running.
+    // The launcher takes the existing window failure path; so does the explanation window. Nothing stays hidden and running.
     const std::string app = ReadSource("launcher/launcher.cpp");
     CHECK(InOrder(Between(app, "bool Run(Outcome& outcome) {", "Outcome Frame() {"),
-                  {"if (!host_.RevealFirstFrame(", "launcher_.reset();", "host_.Close();", "return false;",
-                   "while (outcome == Outcome::kRunning) {"}));
+                  {"if (!host_.Open(options, content_)) {", "return false;", "while (outcome == Outcome::kRunning) {"}));
     CHECK(InOrder(app, {"if (!app.Run(outcome)) {", "could not open its window",
                         "return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;"}));
     CHECK(InOrder(Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession("),
-                  {"if (!host.RevealFirstFrame(", "host.Close();", "return CFB_LAUNCHER_BLOCKED;"}));
+                  {"if (!host.Open(options, content)) {", "return CFB_LAUNCHER_BLOCKED;"}));
     const std::string host = ReadSource("launcher/host.cpp");
-    CHECK(InOrder(Between(host, "bool LauncherHost::PresentFrame() {", "bool LauncherHost::Fullscreen()"),
-                  {"SDL_ClearError();", "SDL_RenderPresent(renderer_);", "if (!ok) {", "present_error_ ="}));
-    CHECK(Contains(host, "return RevealAfterFirstFrame(startup_, ops, !hidden_);"));
+    CHECK(InOrder(Between(host, "bool LauncherHost::Open(", "bool LauncherHost::OpenWindow() {"),
+                  {"if (!opened.ok()) {", "RendererStartupFailure(startup_.committed(), opened, MonotonicNs())", "Close();",
+                   "return false;"}));
 }
 
 class IdleLoop final : public LoopPlatform {
@@ -1044,6 +1034,937 @@ void TestEscapeKeepsInstallation() {
 
 } // namespace
 
+// ---- Launcher without Vulkan: the probe's steps on a scripted system ----
+
+class ScriptedVulkan final : public CfbVulkanProbe::Source {
+public:
+    bool loader = true, entry_points = true, version_query = true;
+    uint32_t version = CfbVulkanProbe::MakeVersion(1, 3);
+    CfbVulkanProbe::InstanceOutcome instance = CfbVulkanProbe::InstanceOutcome::Created;
+    bool enumerate = true;
+    std::vector<CfbVulkanProbe::Device> devices{{"Card A", true}};
+    std::vector<std::string> calls;
+
+    bool OpenLoader() override { return Call("loader", loader); }
+    bool LoadEntryPoints() override { return Call("entry_points", entry_points); }
+    bool QueryInstanceVersion(uint32_t& out, int& code) override {
+        out = version;
+        code = version_query ? 0 : -3;
+        return Call("version", version_query);
+    }
+    CfbVulkanProbe::InstanceOutcome CreateInstance(int& code) override {
+        calls.push_back("instance");
+        code = instance == CfbVulkanProbe::InstanceOutcome::Created ? 0 : -9;
+        return instance;
+    }
+    bool EnumerateDevices(std::vector<CfbVulkanProbe::Device>& out, int& code) override {
+        out = devices;
+        code = enumerate ? 0 : -2;
+        return Call("enumerate", enumerate);
+    }
+
+private:
+    bool Call(const char* name, bool result) {
+        calls.push_back(name);
+        return result;
+    }
+};
+
+void TestVulkanProbeSteps() {
+    using CfbVulkanProbe::Status;
+    const uint32_t required = CfbVulkanProbe::MakeVersion(1, 3);
+    struct Case {
+        std::function<void(ScriptedVulkan&)> setup;
+        Status status;
+        size_t calls;
+    };
+    const std::vector<Case> cases = {
+        {[](ScriptedVulkan& v) { v.loader = false; }, Status::LoaderMissing, 1},
+        {[](ScriptedVulkan& v) { v.entry_points = false; }, Status::EntryPointMissing, 2},
+        {[](ScriptedVulkan& v) { v.version_query = false; }, Status::VersionQueryFailed, 3},
+        {[](ScriptedVulkan& v) { v.version = CfbVulkanProbe::MakeVersion(1, 2); }, Status::ApiTooOld, 3},
+        {[](ScriptedVulkan& v) { v.instance = CfbVulkanProbe::InstanceOutcome::IncompatibleDriver; }, Status::NoDriver, 4},
+        {[](ScriptedVulkan& v) { v.instance = CfbVulkanProbe::InstanceOutcome::Failed; }, Status::InstanceFailed, 4},
+        {[](ScriptedVulkan& v) { v.enumerate = false; }, Status::EnumerationFailed, 5},
+        {[](ScriptedVulkan& v) { v.devices.clear(); }, Status::NoDriver, 5},
+        {[](ScriptedVulkan& v) { v.devices = {{"Old", false}}; }, Status::NoUsableDevice, 5},
+        {[](ScriptedVulkan&) {}, Status::Available, 5},
+    };
+    for (const Case& c : cases) {
+        ScriptedVulkan vulkan;
+        c.setup(vulkan);
+        const CfbVulkanProbe::Report report = CfbVulkanProbe::Run(vulkan, required);
+        CHECK(report.status == c.status);
+        // Nothing is asked after the step that failed.
+        CHECK(vulkan.calls.size() == c.calls);
+        const CfbVulkanProbe::Problem problem = CfbVulkanProbe::Describe(report, required);
+        CHECK(report.available() == problem.cause.empty());
+        CHECK(report.available() || !problem.advice.empty());
+        const std::string line = CfbVulkanProbe::SummaryLine(report);
+        CHECK(Contains(line, std::string("status=") + CfbVulkanProbe::StatusName(c.status)));
+        CHECK(!Contains(line, "Card A") && !Contains(line, "Old"));
+        if (c.status == Status::EnumerationFailed) {
+            CHECK(report.devices.empty());
+        }
+    }
+    ScriptedVulkan old;
+    old.version = CfbVulkanProbe::MakeVersion(1, 1);
+    CHECK(CfbVulkanProbe::Describe(CfbVulkanProbe::Run(old, required), required).cause ==
+          "This system's Vulkan runtime supports only 1.1, but Vulkan 1.3 or newer is required.");
+
+    // Usable cards only, each once, in the order the source ranked them, at most `max`.
+    CfbVulkanProbe::Report report;
+    report.devices = {{"B", true}, {"Old", false}, {"A", true}, {"B", true}, {"", true}, {"C", true}};
+    CHECK((CfbVulkanProbe::UsableNames(report, 16) == std::vector<std::string>{"B", "A", "C"}));
+    CHECK((CfbVulkanProbe::UsableNames(report, 2) == std::vector<std::string>{"B", "A"}));
+
+    // The shim asks Vulkan one step at a time and never through the asserting renderer instance.
+    const std::string shim = ReadSource("gpu/shim/cfb_gpu_list.cpp");
+    CHECK(Contains(shim, "CfbVulkanProbe::Run(source, Vulkan::TargetVulkanApiVersion)"));
+    CHECK(Contains(shim, "Vulkan::CreateProbeInstance()") && !Contains(shim, "CreateInstance(Frontend"));
+    CHECK(Contains(shim, "VULKAN_HPP_DEFAULT_DISPATCHER = saved_;") && Contains(shim, "const std::lock_guard guard(lock);"));
+    CHECK(!Contains(shim, "cfb_gpu_names"));
+}
+
+// ---- Deferred graphics card probe ----
+
+GpuProbeOutcome Found(std::vector<std::string> names) {
+    GpuProbeOutcome outcome;
+    outcome.status = CfbVulkanProbe::Status::Available;
+    outcome.names = std::move(names);
+    return outcome;
+}
+
+GpuProbeOutcome Missing(CfbVulkanProbe::Status status = CfbVulkanProbe::Status::LoaderMissing) {
+    GpuProbeOutcome outcome;
+    outcome.status = status;
+    outcome.cause = "Vulkan is not installed on this system.";
+    outcome.advice = "Install your graphics driver's Vulkan support and try again.";
+    return outcome;
+}
+
+void TestProbeAnswerFormat() {
+    CfbVulkanProbe::Answer answer;
+    answer.status = CfbVulkanProbe::Status::Available;
+    answer.api_version = CfbVulkanProbe::MakeVersion(1, 3);
+    answer.names = {"Card A", "Card\nB"};
+    const std::string text = CfbVulkanProbe::FormatAnswer(answer);
+    const std::optional<CfbVulkanProbe::Answer> read = CfbVulkanProbe::ParseAnswer(text);
+    CHECK(read && read->status == CfbVulkanProbe::Status::Available && read->api_version == answer.api_version);
+    CHECK(read && (read->names == std::vector<std::string>{"Card A", "Card B"}));
+    CfbVulkanProbe::Answer missing;
+    missing.status = CfbVulkanProbe::Status::ApiTooOld;
+    missing.code = -9;
+    missing.cause = "old";
+    missing.advice = "update";
+    const std::optional<CfbVulkanProbe::Answer> old = CfbVulkanProbe::ParseAnswer(CfbVulkanProbe::FormatAnswer(missing));
+    CHECK(old && old->status == CfbVulkanProbe::Status::ApiTooOld && old->code == -9 && old->cause == "old" && old->names.empty());
+    // A cut, foreign or contradictory file is no answer.
+    CHECK(!CfbVulkanProbe::ParseAnswer(text.substr(0, text.size() - 4)));
+    CHECK(!CfbVulkanProbe::ParseAnswer(""));
+    CHECK(!CfbVulkanProbe::ParseAnswer("hello\nend\n"));
+    CHECK(!CfbVulkanProbe::ParseAnswer("cfb-gpu-probe 1\nstatus=42\nend\n"));
+    CHECK(!CfbVulkanProbe::ParseAnswer("cfb-gpu-probe 1\nstatus=x\nend\n"));
+    CHECK(!CfbVulkanProbe::ParseAnswer("cfb-gpu-probe 1\nstatus=0\nend\n"));            // available without a card
+    CHECK(!CfbVulkanProbe::ParseAnswer("cfb-gpu-probe 1\nstatus=1\nname=A\nend\n"));    // missing with a card
+    CHECK(!CfbVulkanProbe::ParseAnswer("cfb-gpu-probe 1\nname=A\nend\n"));              // no status
+}
+
+// The probe process on a simulated clock: it may answer, crash, hang or never start, and it is ended within bounds.
+class FakeProbeProcess final : public ProbeProcess {
+public:
+    int64_t now = 0;
+    bool starts = true;
+    std::optional<int64_t> exits_at;  // never exits by itself when empty
+    int exit_code = 0;
+    std::optional<CfbVulkanProbe::Answer> answer;
+    bool dies_when_killed = true;
+    CancelFlag* cancel_at_time = nullptr;
+    int64_t cancel_at = -1;
+    int kills = 0;
+    int waits = 0;
+    int64_t max_wait = 0;
+    bool result_read = false;
+    std::optional<int64_t> killed_at;
+
+    bool Start() override { return starts; }
+    std::optional<int> WaitExit(int64_t ns) override {
+        ++waits;
+        max_wait = std::max(max_wait, ns);
+        const int64_t until = now + ns;
+        const std::optional<int64_t> ends = killed_at && dies_when_killed ? killed_at : exits_at;
+        if (cancel_at_time && cancel_at >= now && cancel_at < until) {
+            *cancel_at_time = true;
+        }
+        if (ends && *ends <= until) {
+            now = std::max(now, *ends);
+            return killed_at && dies_when_killed ? 1 : exit_code;
+        }
+        now = until;
+        return std::nullopt;
+    }
+    void Kill() override {
+        ++kills;
+        killed_at = now;
+    }
+    std::optional<CfbVulkanProbe::Answer> Result() override {
+        result_read = true;
+        return answer;
+    }
+    int64_t NowNs() override { return now; }
+};
+
+CfbVulkanProbe::Answer UsableAnswer() {
+    CfbVulkanProbe::Answer answer;
+    answer.status = CfbVulkanProbe::Status::Available;
+    answer.names = {"Card A"};
+    return answer;
+}
+
+void TestProbeProcessBounds() {
+    const int64_t second = kNsPerSecond;
+    // Answers: read once it exits cleanly.
+    {
+        FakeProbeProcess process;
+        process.exits_at = 2 * second;
+        process.answer = UsableAnswer();
+        CancelFlag cancel{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel);
+        CHECK(outcome.available() && outcome.names.size() == 1 && process.kills == 0 && process.max_wait == kProbePollNs);
+    }
+    // Vulkan missing is an answer, not a failure of the probe.
+    {
+        FakeProbeProcess process;
+        process.exits_at = second;
+        CfbVulkanProbe::Answer missing;
+        missing.status = CfbVulkanProbe::Status::LoaderMissing;
+        missing.cause = "Vulkan is not installed on this system.";
+        process.answer = missing;
+        CancelFlag cancel{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel);
+        CHECK(outcome.answered() && !outcome.available() && outcome.cause == missing.cause);
+    }
+    // A driver that crashes the process, or a clean exit without a readable answer: crashed, never usable.
+    for (const int code : {int(0xC0000005u), 0}) {
+        FakeProbeProcess process;
+        process.exits_at = second;
+        process.exit_code = code;
+        CancelFlag cancel{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel);
+        CHECK(outcome.end == ProbeEnd::kCrashed && !outcome.available() && !outcome.cause.empty());
+        CHECK(process.result_read == (code == 0));
+    }
+    // A probe that never completes: killed at the timeout, waited for at most the kill wait, timed out.
+    {
+        FakeProbeProcess process;
+        CancelFlag cancel{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel);
+        CHECK(outcome.end == ProbeEnd::kTimedOut && !outcome.available() && process.kills == 1);
+        CHECK(process.now >= kProbeTimeoutNs && process.now <= kProbeTimeoutNs + kProbePollNs + kProbeKillWaitNs);
+        CHECK(!process.result_read);
+    }
+    // Even a process the system cannot end at once: the wait stays bounded and the result is never read.
+    {
+        FakeProbeProcess process;
+        process.dies_when_killed = false;
+        CancelFlag cancel{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel, 3 * second);
+        CHECK(outcome.end == ProbeEnd::kTimedOut && process.now <= 3 * second + kProbePollNs + kProbeKillWaitNs);
+        CHECK(!process.result_read);
+    }
+    // Closing the launcher while it hangs: cancelled within one poll, killed, bounded.
+    {
+        FakeProbeProcess process;
+        process.dies_when_killed = false;
+        CancelFlag cancel{false};
+        process.cancel_at_time = &cancel;
+        process.cancel_at = 4 * second + 7;
+        const GpuProbeOutcome outcome = RunProbeProcess(process, cancel);
+        CHECK(outcome.end == ProbeEnd::kCancelled && process.kills == 1 && !process.result_read);
+        CHECK(process.now - process.cancel_at <= kProbePollNs + kProbeKillWaitNs);
+    }
+    // Cancelled before it started, or unable to start: nothing is run.
+    {
+        FakeProbeProcess process;
+        CancelFlag cancel{true};
+        CHECK(RunProbeProcess(process, cancel).end == ProbeEnd::kCancelled && process.waits == 0);
+        FakeProbeProcess broken;
+        broken.starts = false;
+        CancelFlag go{false};
+        const GpuProbeOutcome outcome = RunProbeProcess(broken, go);
+        CHECK(outcome.end == ProbeEnd::kNotStarted && !outcome.available() && broken.waits == 0);
+    }
+}
+
+void TestProbeWaitsForFirstFrames() {
+    using AutoProbe = GraphicsCards::AutoProbe;
+    CHECK(!GraphicsProbeDue(2, 10.0) && !GraphicsProbeDue(100, 0.49) && GraphicsProbeDue(3, 0.5));
+    // Frames at 60 Hz: nothing is asked before the third frame and half a second on screen, then exactly once.
+    GraphicsCards cards("Card A");
+    int begun = 0;
+    int frame_begun = 0;
+    for (int frame = 1; frame <= 120; ++frame) {
+        const double seconds = frame / 60.0;
+        cards.FrameShown(frame, seconds);
+        if (cards.Begin(seconds)) {
+            ++begun;
+            frame_begun = frame;
+        }
+    }
+    CHECK(begun == 1 && frame_begun == 30 && cards.state() == GraphicsCards::State::kPending);
+    GraphicsCards slow("Card A");
+    slow.FrameShown(1, 2.0);
+    slow.FrameShown(2, 2.1);
+    CHECK(!slow.Begin(2.1));
+    slow.FrameShown(3, 2.2);
+    CHECK(slow.Begin(2.2) == uint64_t(1));
+    // Recovery mode and an interrupted earlier probe never ask on their own, on every start; only Play asks.
+    for (const AutoProbe why : {AutoProbe::kRecovery, AutoProbe::kInterrupted}) {
+        for (int start = 0; start < 3; ++start) {
+            GraphicsCards skipped("Card A");
+            skipped.DisableAutoProbe(why);
+            for (int frame = 1; frame <= 600; ++frame) {
+                skipped.FrameShown(frame, frame / 60.0);
+                CHECK(!skipped.Begin(frame / 60.0));
+            }
+            CHECK(skipped.state() == GraphicsCards::State::kCached && !std::string(GraphicsCardsProblem(skipped)).empty());
+            CHECK(skipped.CheckForPlay() == GraphicsCards::Play::kWait && skipped.Begin(11.0) == uint64_t(1));
+        }
+    }
+    CHECK(ProbeSkippedLine(AutoProbe::kRecovery, ProbeMarker::kNone) ==
+          "Launcher startup: probe=graphics_cards status=skipped reason=software_recovery");
+    CHECK(ProbeSkippedLine(AutoProbe::kInterrupted, ProbeMarker::kTimedOut) ==
+          "Launcher startup: probe=graphics_cards status=skipped reason=interrupted_last_time last=timed_out");
+}
+
+void TestProbeResultsAndCache() {
+    using State = GraphicsCards::State;
+    GraphicsCards cards("Saved Card");
+    GraphicsCardRow row = DescribeGraphicsCardRow(cards, "Saved Card", 0.0);
+    CHECK(row.preview == "Saved Card" && !row.enabled && row.note.empty());
+    cards.Want();
+    const std::optional<uint64_t> run = cards.Begin(10.0);
+    CHECK(run == uint64_t(1) && cards.state() == State::kPending && !cards.Begin(10.0));
+    cards.Want();
+    CHECK(!cards.Begin(10.1) && !cards.wanted());
+    CHECK(!cards.PlaceholderDue(10.74) && cards.PlaceholderDue(10.75));
+    CHECK(DescribeGraphicsCardRow(cards, "Saved Card", 11.0).preview == "Saved Card");
+    GraphicsCards blank;
+    blank.Want();
+    CHECK(blank.Begin(0.0));
+    CHECK(DescribeGraphicsCardRow(blank, "", 0.5).preview.empty());
+    CHECK(DescribeGraphicsCardRow(blank, "", 0.8).preview == "Detecting graphics cards...");
+
+    CHECK(cards.Accept(*run, Found({"Card B", "Saved Card"})));
+    CHECK(cards.state() == State::kAvailable && cards.names().size() == 2 && cards.answers() == 1);
+    row = DescribeGraphicsCardRow(cards, "Saved Card", 12.0);
+    CHECK(row.enabled && row.preview == "Saved Card" && row.note.empty());
+
+    // Failed refreshes, answered or not, keep the list found earlier and the saved card, and say so.
+    for (const GpuProbeOutcome& failure : {Missing(), Unanswered(ProbeEnd::kTimedOut), Unanswered(ProbeEnd::kCrashed)}) {
+        cards.Want();
+        CHECK(cards.Accept(*cards.Begin(20.0), failure));
+        CHECK(cards.state() == State::kUnavailable && cards.names().size() == 2 && cards.saved() == "Saved Card");
+        row = DescribeGraphicsCardRow(cards, "Saved Card", 21.0);
+        CHECK(row.enabled && row.preview == "Saved Card" && !row.note.empty());
+    }
+    CHECK(std::string(GraphicsCardsProblem(cards)) == "Graphics card detection did not finish.");
+
+    GraphicsCards failed("Saved Card");
+    failed.Want();
+    CHECK(failed.Accept(*failed.Begin(0.0), Missing(CfbVulkanProbe::Status::ApiTooOld)));
+    row = DescribeGraphicsCardRow(failed, "Saved Card", 1.0);
+    CHECK(!row.enabled && row.preview == "Saved Card" && Contains(row.note, "Vulkan version"));
+    CHECK(DescribeGraphicsCardRow(failed, "", 1.0).preview == "None found");
+
+    CHECK(ProbeStartedLine(1, 3, 0.5) == "Launcher startup: probe=graphics_cards status=started run=1 after_frames=3 after_ms=500");
+    CHECK(ProbeFinishedLine(1, Found({"X"}), 0.25) ==
+          "Launcher startup: probe=graphics_cards status=ok run=1 vulkan=available cards=1 step_ms=250");
+    CHECK(ProbeFinishedLine(2, Missing(), 0.1) ==
+          "Launcher startup: probe=graphics_cards status=failed run=2 vulkan=loader_missing cards=0 step_ms=100");
+    CHECK(ProbeFinishedLine(3, Unanswered(ProbeEnd::kTimedOut), 15.0) ==
+          "Launcher startup: probe=graphics_cards status=timed_out run=3 vulkan=unknown cards=0 step_ms=15000");
+    CHECK(ProbeCancelledLine(4) == "Launcher startup: probe=graphics_cards status=cancelled run=4 reason=launcher_closed");
+    CHECK(!Contains(ProbeFinishedLine(1, Found({"Secret Card"}), 0.1), "Secret"));
+}
+
+void TestStaleProbeResults() {
+    GraphicsCards cards("A");
+    CHECK(!cards.Accept(1, Found({"A"})));
+    cards.Want();
+    const uint64_t first = *cards.Begin(0.0);
+    CHECK(!cards.Accept(first + 1, Found({"Stale"})));
+    CHECK(!cards.Accept(first - 1, Found({"Stale"})));
+    CHECK(cards.state() == GraphicsCards::State::kPending && cards.names().empty());
+    CHECK(cards.Accept(first, Found({"A", "B"})));
+    CHECK(!cards.Accept(first, Found({"Stale"})));
+    cards.Want();
+    const uint64_t second = *cards.Begin(1.0);
+    CHECK(!cards.Accept(first, Missing()));
+    CHECK(cards.Accept(second, Found({"B"})));
+    CHECK((cards.names() == std::vector<std::string>{"B"}) && cards.answers() == 2);
+    cards.Want();
+    const uint64_t third = *cards.Begin(2.0);
+    cards.Abandon(third);
+    CHECK(cards.state() == GraphicsCards::State::kAvailable);
+    CHECK(!cards.Accept(third, Missing()));
+}
+
+// Play starts the game only after a probe found Vulkan usable, in every mode; anything else is explained and the
+// launcher stays open and drawing.
+void TestPlayValidatesVulkan() {
+    using Play = GraphicsCards::Play;
+    using AutoProbe = GraphicsCards::AutoProbe;
+    struct Case {
+        const char* name;
+        std::optional<AutoProbe> auto_probe;
+        GpuProbeOutcome answer;
+        Play expected;
+    };
+    const std::vector<Case> cases = {
+        {"usable", std::nullopt, Found({"A"}), Play::kReady},
+        {"missing vulkan", std::nullopt, Missing(), Play::kRefuse},
+        {"incompatible card", std::nullopt, Missing(CfbVulkanProbe::Status::NoUsableDevice), Play::kRefuse},
+        {"old vulkan", std::nullopt, Missing(CfbVulkanProbe::Status::ApiTooOld), Play::kRefuse},
+        {"hung probe", std::nullopt, Unanswered(ProbeEnd::kTimedOut), Play::kRefuse},
+        {"crashed probe", std::nullopt, Unanswered(ProbeEnd::kCrashed), Play::kRefuse},
+        {"probe not started", std::nullopt, Unanswered(ProbeEnd::kNotStarted), Play::kRefuse},
+        {"recovery, usable", AutoProbe::kRecovery, Found({"A"}), Play::kReady},
+        {"recovery, no vulkan", AutoProbe::kRecovery, Missing(), Play::kRefuse},
+        {"interrupted, usable", AutoProbe::kInterrupted, Found({"A"}), Play::kReady},
+        {"interrupted, hangs again", AutoProbe::kInterrupted, Unanswered(ProbeEnd::kTimedOut), Play::kRefuse},
+    };
+    for (const Case& c : cases) {
+        GraphicsCards cards("A");
+        if (c.auto_probe) {
+            cards.DisableAutoProbe(*c.auto_probe);
+        }
+        // Unknown is never ready: Play asks and waits, the launcher drawing meanwhile.
+        CHECK(cards.CheckForPlay() == Play::kWait && cards.wanted() && cards.play_waiting());
+        const uint64_t run = *cards.Begin(0.1);
+        for (int frame = 0; frame < 100; ++frame) {
+            CHECK(!cards.TakePlayAnswer());
+            CHECK(cards.CheckForPlay() == Play::kWait && !cards.wanted());  // a second press waits for the same probe
+            DescribeGraphicsCardRow(cards, "A", 0.1 + frame / 60.0);
+        }
+        CHECK(cards.Accept(run, c.answer));
+        CHECK(cards.TakePlayAnswer() == c.expected && !cards.TakePlayAnswer());
+        if (c.expected == Play::kRefuse) {
+            CHECK(!cards.last().cause.empty() && !cards.last().advice.empty());
+            // The next Play asks again: a driver installed meanwhile is found.
+            CHECK(cards.CheckForPlay() == Play::kWait && cards.wanted());
+            CHECK(cards.Accept(*cards.Begin(5.0), Found({"A"})));
+            CHECK(cards.TakePlayAnswer() == Play::kReady);
+        }
+        CHECK(cards.CheckForPlay() == Play::kReady);
+    }
+
+    // Without a Play waiting, a probe answering gives no Play answer.
+    GraphicsCards quiet("A");
+    quiet.Want();
+    CHECK(quiet.Accept(*quiet.Begin(0.0), Found({"A"})) && !quiet.TakePlayAnswer());
+
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    const std::string usable = Between(app, "bool GraphicsUsable() {", "void ShowVulkanProblem() {");
+    CHECK(InOrder(usable, {"config_.check_graphics(cause,", "return false;", "switch (cards_.CheckForPlay()) {",
+                           "case GraphicsCards::Play::kReady:", "return true;", "case GraphicsCards::Play::kWait:",
+                           "return false;", "case GraphicsCards::Play::kRefuse:", "ShowVulkanProblem();", "return false;"}));
+    CHECK(Count(usable, "return true;") == 1 && !Contains(app, "kUnchecked") && !Contains(app, "SoftwareRecovery(config_) &&"));
+    CHECK(InOrder(Between(app, "void PollGraphicsForPlay() {", "void PrepareGraphicsCards() {"),
+                  {"cards_.TakePlayAnswer()", "GraphicsCards::Play::kRefuse", "ShowVulkanProblem();", "RequestPlay();"}));
+    CHECK(InOrder(Between(app, "void RequestPlay() {", "bool GraphicsUsable() {"),
+                  {"Recheck();", "!GraphicsUsable()", "return;", "play_.Request("}));
+}
+
+// One probe on a worker thread while the UI keeps drawing; results reach the UI thread only through Take, and closing
+// cancels a probe that never completes within a bound.
+void TestProbeTaskThreads() {
+    const std::thread::id ui = std::this_thread::get_id();
+    std::atomic<bool> on_ui_thread{false};
+    std::atomic<bool> finished_after_cancel{false};
+    // Never completes on its own; stops only when cancelled, like RunProbeProcess.
+    const auto endless = [&](const CancelFlag& cancel) {
+        on_ui_thread = on_ui_thread || std::this_thread::get_id() == ui;
+        while (!cancel) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        finished_after_cancel = true;
+        return Found({"Late Card"});
+    };
+
+    {
+        GpuProbeTask task;
+        GraphicsCards cards("Card A");
+        cards.Want();
+        const uint64_t run = *cards.Begin(0.0);
+        CHECK(task.Start(run, endless));
+        CHECK(!task.Start(run + 1, endless));  // no second probe while one runs
+        const auto begin = std::chrono::steady_clock::now();
+        for (int frames = 0; frames < 2000; ++frames) {
+            CHECK(!task.Take() && task.running());
+            DescribeGraphicsCardRow(cards, "Card A", frames / 60.0);
+        }
+        CHECK(std::chrono::steady_clock::now() - begin < std::chrono::seconds(2));
+        // Closing while it is pending: cancelled, bounded, and its late result never reaches the launcher.
+        const auto closing = std::chrono::steady_clock::now();
+        CHECK(task.Shutdown());
+        CHECK(std::chrono::steady_clock::now() - closing < std::chrono::seconds(1));
+        CHECK(finished_after_cancel && !task.Take() && !task.running());
+        CHECK(cards.state() == GraphicsCards::State::kPending && cards.names().empty());
+        CHECK(!task.Start(run + 1, endless) && !on_ui_thread);
+        CHECK(!task.Shutdown());  // a second close has nothing to cancel
+    }
+
+    // A probe that answers: taken once, on the UI thread, then the next one can start.
+    {
+        GpuProbeTask task;
+        CHECK(task.Start(1, [](const CancelFlag&) { return Found({"A"}); }));
+        std::optional<GpuProbeTask::Finished> finished;
+        for (int i = 0; i < 2000 && !finished; ++i) {
+            finished = task.Take();
+            if (!finished) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+        }
+        CHECK(finished && finished->generation == 1 && finished->outcome.available());
+        CHECK(!task.Take() && task.Start(2, [](const CancelFlag&) { return Missing(); }));
+        task.Shutdown();
+        CHECK(!task.Take());
+    }
+    // Destroyed with a finished, untaken probe, or a running one: joined, nothing leaks.
+    {
+        GpuProbeTask task;
+        CHECK(task.Start(1, [](const CancelFlag&) { return Found({"A"}); }));
+    }
+    {
+        GpuProbeTask task;
+        CHECK(task.Start(1, endless));
+    }
+    // A probe that throws is a crashed probe, not a crash of the launcher.
+    GpuProbeTask throwing;
+    CHECK(throwing.Start(1, [](const CancelFlag&) -> GpuProbeOutcome { throw std::runtime_error("driver"); }));
+    std::optional<GpuProbeTask::Finished> failed;
+    for (int i = 0; i < 2000 && !failed; ++i) {
+        failed = throwing.Take();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(failed && failed->outcome.end == ProbeEnd::kCrashed && !failed->outcome.available());
+}
+
+// A fresh folder under the system temporary folder; removed afterwards only when it is still that folder and lies
+// outside the repository.
+class TempDir {
+public:
+    TempDir() {
+        const std::filesystem::path temp = Canonical(std::filesystem::temp_directory_path());
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const std::filesystem::path candidate =
+            temp / ("cfb-launcher-ui-tests-" + std::to_string(std::random_device{}()) + "-" + std::to_string(stamp));
+        const std::filesystem::path source = Canonical(std::filesystem::path(CFB_SOURCE_DIR));
+        std::error_code ec;
+        if (!temp.empty() && !source.empty() && IsWithin(candidate, temp) && !IsWithin(candidate, source) &&
+            !IsWithin(source, candidate) && std::filesystem::create_directory(candidate, ec) && !ec) {
+            path = candidate;
+        }
+    }
+    ~TempDir() {
+        std::error_code ec;
+        if (!path.empty() && path.filename().string().rfind("cfb-launcher-ui-tests-", 0) == 0 &&
+            IsWithin(path, Canonical(std::filesystem::temp_directory_path())) && !std::filesystem::is_symlink(path, ec)) {
+            std::filesystem::remove_all(path, ec);
+        }
+    }
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    std::filesystem::path path;
+
+private:
+    static std::filesystem::path Canonical(const std::filesystem::path& path) {
+        std::error_code ec;
+        const std::filesystem::path canonical = std::filesystem::weakly_canonical(path, ec);
+        return ec ? std::filesystem::path() : canonical;
+    }
+    static bool IsWithin(const std::filesystem::path& path, const std::filesystem::path& root) {
+        const std::filesystem::path relative = path.lexically_relative(root);
+        return !root.empty() && !relative.empty() && *relative.begin() != ".." && relative != ".";
+    }
+};
+
+void TestProbeMarker() {
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    const std::filesystem::path marker = temp.path / kGpuProbeMarker;
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kNone && ReadProbeMarker({}) == ProbeMarker::kNone);
+    CancelFlag go{false};
+    // "started" while the probe runs; an answer, Vulkan missing included, clears it.
+    for (const GpuProbeOutcome& answer : {Found({"A"}), Missing()}) {
+        ProbeMarker during = ProbeMarker::kNone;
+        ProbeWithMarker(marker, go, [&](const CancelFlag&) {
+            during = ReadProbeMarker(marker);
+            return answer;
+        });
+        CHECK(during == ProbeMarker::kStarted && ReadProbeMarker(marker) == ProbeMarker::kNone);
+    }
+    // Closing the launcher is intentional: no marker, and the next start probes as usual.
+    CancelFlag closing{true};
+    ProbeWithMarker(marker, closing, [](const CancelFlag& cancel) {
+        return cancel ? Unanswered(ProbeEnd::kCancelled) : Found({"A"});
+    });
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kNone && !ProbeInterrupted(ReadProbeMarker(marker)));
+    // A probe that crashed or hung leaves its reason, and later starts do not probe on their own.
+    ProbeWithMarker(marker, go, [](const CancelFlag&) { return Unanswered(ProbeEnd::kCrashed); });
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kCrashed && ProbeInterrupted(ProbeMarker::kCrashed));
+    ProbeWithMarker(marker, go, [](const CancelFlag&) { return Unanswered(ProbeEnd::kTimedOut); });
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kTimedOut);
+    // A Play check that answers clears it, so a healthy system probes on its own again.
+    ProbeWithMarker(marker, go, [](const CancelFlag&) { return Found({"A"}); });
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kNone);
+    // A run that stopped during a probe left "started"; the earlier launcher's text counts the same way.
+    WriteProbeMarker(marker, "started");
+    CHECK(ProbeInterrupted(ReadProbeMarker(marker)));
+    std::ofstream(marker, std::ios::trunc) << "graphics card detection started\n";
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kStarted);
+    // Anything else is stale: it does not disable probing, and the launcher removes it.
+    for (const char* text : {"", "garbage\n", "state=answered\n", "state=cancelled\n"}) {
+        std::ofstream(marker, std::ios::trunc) << text;
+        CHECK(ReadProbeMarker(marker) == ProbeMarker::kStale && !ProbeInterrupted(ProbeMarker::kStale));
+    }
+    RemoveProbeMarker(marker);
+    CHECK(ReadProbeMarker(marker) == ProbeMarker::kNone);
+
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    CHECK(InOrder(Between(app, "void PrepareGraphicsCards() {", "void PumpGraphicsProbe("),
+                  {"ReadProbeMarker(marker)", "if (last == ProbeMarker::kStale) {", "RemoveProbeMarker(marker);",
+                   "SoftwareRecovery(config_)", "DisableAutoProbe(GraphicsCards::AutoProbe::kRecovery);",
+                   "ProbeInterrupted(last)", "DisableAutoProbe(GraphicsCards::AutoProbe::kInterrupted);"}));
+}
+
+// The launcher draws, presents and shows before anything asks Vulkan; Vulkan is asked by a child process that a worker
+// waits for, and the worker is cancelled before the launcher hands over to the game.
+void TestStartupProbeWiring() {
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    const std::string run = Between(app, "bool Run(Outcome& outcome) {", "private:");
+    CHECK(InOrder(run, {"options.renderer = RequestedRenderer(config_);", "PrepareGraphicsCards();",
+                        "host_.Open(options, content_)", "shown_at_ = ImGui::GetTime();", "host_.WaitForFrame()",
+                        "host_.EndFrame(", "PumpGraphicsProbe(++frames_shown_);", "probe_task_.Shutdown()",
+                        "ProbeCancelledLine(cards_.generation())", "host_.Close();"}));
+    CHECK(!Contains(app, "cfb_gpu_probe") && !Contains(app, "AskVulkan") && !Contains(app, "cfb_check_vulkan"));
+    const std::string pump = Between(app, "void PumpGraphicsProbe(int frames_shown) {", "void Recheck() {");
+    CHECK(InOrder(pump, {"cards_.FrameShown(frames_shown, now - shown_at_);", "probe_task_.Take()",
+                         "cards_.Accept(finished->generation, finished->outcome)", "SelectListedGpu();",
+                         "if (probe_task_.running()) {", "cards_.Begin(now)", "ProbeWithMarker(marker, cancel,",
+                         "ProbeInChildProcess(id, stop)", "probe_task_.Start(id, probe)", "cards_.Abandon(*run);"}));
+    CHECK(Contains(app, "CfbGraphics::ResolveGpu(cards_.names(), settings_.Get(kGraphicsCardKey))"));
+    CHECK(Contains(app, "DescribeGraphicsCardRow(cards_, current, ImGui::GetTime())"));
+    // The child process: started suspended in a job that ends it with the launcher, killed through the job, never a thread.
+    const std::string process = ReadSource("launcher/gpu_probe_process.cpp");
+    CHECK(InOrder(process, {"JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE", "CREATE_SUSPENDED | CREATE_NO_WINDOW",
+                            "AssignProcessToJobObject(job_, process_)", "ResumeThread(info.hThread);"}));
+    CHECK(Contains(process, "void Kill() override { TerminateJobObject(job_, 1); }"));
+    CHECK(Contains(process, "return RunProbeProcess(process, cancel);"));
+    CHECK(!Contains(process, "TerminateThread") && !Contains(process, ".detach()"));
+    const std::string header = ReadSource("launcher/graphics_cards.h");
+    CHECK(!Contains(header, "SDL_") && !Contains(header, "#include <SDL") && !Contains(header, "ImGui::") &&
+          !Contains(header, "windows.h") && !Contains(header, "vulkan.h") && !Contains(header, ".detach()"));
+    // The probe process starts nothing else, and never the launcher or the game.
+    const std::string loader = ReadSource("src/loader.c");
+    CHECK(InOrder(loader, {"setvbuf(stdout, NULL, _IONBF, 0);",
+                           "if (argc == 3 && !strcmp(argv[1], CFB_GPU_PROBE_OPTION)) return cfb_gpu_probe_child(argv[2]);",
+                           "--prepare-image", "runtime_memory_reserve();", "cfb_launcher_run(&launcher)"}));
+    const std::string shim = ReadSource("gpu/shim/cfb_gpu_list.cpp");
+    CHECK(InOrder(Between(shim, "extern \"C\" int cfb_gpu_probe_child(", "\n}\n"),
+                  {"SEM_NOGPFAULTERRORBOX", "ProbeVulkan()", "FormatAnswer(answer)", "std::filesystem::rename(part, file, ec);"}));
+    const std::string host = ReadSource("launcher/host.cpp");
+    CHECK(!Contains(host, "ulkan") && !Contains(host, "cfb_gpu") && !Contains(host, "cfbgpu"));
+    CHECK(InOrder(app, {"if (!app.Run(outcome)) {", "return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;"}));
+    CHECK(Contains(app, "extern \"C\" int cfb_launcher_renderer_known(const char* value) {"));
+}
+
+// ---- Sidebar scrolling, on real Dear ImGui and TRG's launcher ----
+
+void TestSidebarScrollRange() {
+    using namespace trg::sidebar;
+    CHECK(RowTop(0) == kPadding && RowTop(3) == kPadding + 3 * kStep);
+    CHECK(ContentHeight(4) == kPadding + 3 * kStep + kRow + kPadding && ContentHeight(0) == 0.0f);
+    CHECK(ScrollMax(4, 1000.0f) == 0.0f && ScrollMax(4, 200.0f) == ContentHeight(4) - 200.0f);
+    CHECK(RowWidth(200.0f, 0.0f) == 180.0f && RowWidth(200.0f, 10.0f) == 180.0f && RowWidth(200.0f, 22.5f) == 167.5f);
+    const float view = 150.0f;
+    for (int page = 0; page < 4; ++page) {
+        for (const float from : {0.0f, 40.0f, ScrollMax(4, view)}) {
+            const float scroll = ScrollToShow(page, 4, view, from);
+            CHECK(scroll >= 0.0f && scroll <= ScrollMax(4, view));
+            CHECK(RowTop(page) - kPadding >= scroll - 0.01f && RowTop(page) + kRow + kPadding <= scroll + view + 0.01f);
+        }
+    }
+    // A row already in view keeps the scroll as it is.
+    CHECK(ScrollToShow(1, 4, view, 50.0f) == 50.0f);
+    // Fits: never scrolled.
+    CHECK(ScrollToShow(3, 4, 1000.0f, 30.0f) == 0.0f);
+}
+
+struct Box {
+    float x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    bool empty() const { return x0 > x1; }
+};
+
+// The bounds of the vertices of one colour drawn between two heights.
+Box ColorBox(const ImDrawList* list, ImU32 color, float top, float bottom) {
+    Box box;
+    for (const ImDrawVert& v : list->VtxBuffer) {
+        if (v.col == color && v.pos.y >= top && v.pos.y <= bottom) {
+            box.x0 = std::min(box.x0, v.pos.x);
+            box.y0 = std::min(box.y0, v.pos.y);
+            box.x1 = std::max(box.x1, v.pos.x);
+            box.y1 = std::max(box.y1, v.pos.y);
+        }
+    }
+    return box;
+}
+
+class HeadlessSidebar {
+public:
+    HeadlessSidebar(float scale, float width, float height) : scale_(scale) {
+        context_ = ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_HasGamepad;
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+        fonts_.regular = io.Fonts->AddFontDefault();
+        fonts_.size = 13.0f;
+        Resize(width, height);
+        trg::LauncherConfig config;
+        config.settings = &settings_;
+        config.fonts = fonts_;
+        config.save_on_play = false;
+        config.theme = trg::Theme::Midnight();
+        for (const char* name : {"Play", "Display", "Controls", "About"}) {
+            const std::string page = name;
+            config.pages.push_back({page, "", [this, page](trg::Ui& ui) { Page(ui, page); },
+                                    page == "Play" ? std::function<bool()>([] { return true; }) : nullptr});
+        }
+        launcher_ = std::make_unique<trg::Launcher>(std::move(config));
+    }
+    ~HeadlessSidebar() {
+        launcher_.reset();
+        ImGui::DestroyContext(context_);
+    }
+    HeadlessSidebar(const HeadlessSidebar&) = delete;
+    HeadlessSidebar& operator=(const HeadlessSidebar&) = delete;
+
+    void Resize(float width, float height) { ImGui::GetIO().DisplaySize = ImVec2(width * scale_, height * scale_); }
+
+    void Frames(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            ImGuiIO& io = ImGui::GetIO();
+            io.DeltaTime = 1.0f / 60.0f;
+            ImGui::GetStyle().FontScaleDpi = scale_;
+            ImGui::NewFrame();
+            // TRG's own scale: Dear ImGui rounds the scaled font size.
+            ImGui::PushFont(fonts_.regular, fonts_.size);
+            s_ = ImGui::GetFontSize() / fonts_.size;
+            ImGui::PopFont();
+            launcher_->Frame();
+            ImGui::Render();
+        }
+    }
+    void Key(ImGuiKey key) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        Frames();
+        ImGui::GetIO().AddKeyEvent(key, false);
+        Frames(2);
+    }
+    void Click(ImVec2 at) {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        Frames(2);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        Frames();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        Frames(2);
+    }
+    void Wheel(ImVec2 at, float steps) {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        Frames(2);
+        ImGui::GetIO().AddMouseWheelEvent(0.0f, steps);
+        Frames(2);
+        ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        Frames();
+    }
+
+    static ImGuiWindow* Window(const char* part) {
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+            if (std::strstr(window->Name, part) && window->Active) {
+                return window;
+            }
+        }
+        return nullptr;
+    }
+    ImGuiWindow* sidebar() const { return Window("##sidebar"); }
+    ImGuiWindow* body() const { return Window("##page_body"); }
+    float s() const { return s_; }
+    int page() const { return launcher_->page(); }
+    void GoTo(int page) { launcher_->GoToPage(page); }
+
+    // Screen rectangle of a row as the layout places it, at the current scroll.
+    ImRect Row(int index) const {
+        const ImGuiWindow* w = sidebar();
+        const float top = w->Pos.y + trg::sidebar::RowTop(index) * s_ - w->Scroll.y;
+        const float scrollbar = w->ScrollMax.y > 0.0f ? 10.0f * s_ : 0.0f;
+        const float width = trg::sidebar::RowWidth(w->Size.x / s_, scrollbar / s_) * s_;
+        const float left = w->Pos.x + trg::sidebar::kPadding * s_;
+        return ImRect(left, top, left + width, top + trg::sidebar::kRow * s_);
+    }
+    bool RowVisible(int index) const {
+        const ImRect row = Row(index);
+        const ImRect inner = sidebar()->InnerRect;
+        return row.Min.y >= inner.Min.y - 1.0f && row.Max.y <= inner.Max.y + 1.0f;
+    }
+
+private:
+    void Page(trg::Ui& ui, const std::string& name) {
+        ui.Info("Page", name.c_str());
+        ImGui::Dummy(ImVec2(10.0f, 3000.0f * scale_));  // a long page that scrolls on its own
+        ui.EndRows();
+    }
+
+    float scale_;
+    float s_ = 1.0f;
+    ImGuiContext* context_ = nullptr;
+    trg::Fonts fonts_;
+    MemorySettings settings_;
+    std::unique_ptr<trg::Launcher> launcher_;
+};
+
+void TestSidebarFrames() {
+    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+        // Every page fits: no scrollbar, never scrolled.
+        {
+            HeadlessSidebar tall(scale, 1280.0f, 720.0f);
+            tall.Frames(3);
+            CHECK(tall.sidebar() && tall.sidebar()->ScrollMax.y == 0.0f && !tall.sidebar()->ScrollbarY);
+            tall.GoTo(3);
+            tall.Frames(3);
+            CHECK(tall.sidebar()->Scroll.y == 0.0f && tall.RowVisible(3));
+        }
+
+        // A short window (a restricted work area at this scale): only the page list scrolls.
+        HeadlessSidebar ui(scale, 900.0f, 400.0f);
+        ui.Frames(3);
+        ImGuiWindow* sidebar = ui.sidebar();
+        CHECK(sidebar && ui.body());
+        if (!sidebar || !ui.body()) {
+            continue;
+        }
+        const float s = ui.s();
+        CHECK(s >= scale * 0.95f && s <= scale * 1.05f);
+        const float view = sidebar->InnerRect.GetHeight() / s;
+        CHECK(sidebar->ScrollMax.y > 0.0f && sidebar->ScrollbarY);
+        CHECK(std::fabs(sidebar->ScrollMax.y - trg::sidebar::ScrollMax(4, view) * s) <= 1.0f);
+        CHECK(sidebar->Scroll.y == 0.0f && ui.RowVisible(0));
+
+        // Clipping and spacing: rows end before the scrollbar, the badge sits inside its row after the label, and
+        // nothing is drawn outside the sidebar.
+        const trg::Theme theme = trg::Theme::Midnight();
+        ui.GoTo(1);
+        ui.Frames(3);
+        const ImRect scrollbar = ImGui::GetWindowScrollbarRect(sidebar, ImGuiAxis_Y);
+        for (int row = 0; row < 4; ++row) {
+            CHECK(ui.Row(row).Max.x <= scrollbar.Min.x + 0.5f);
+            CHECK(ui.Row(row).Min.x >= sidebar->Pos.x);
+        }
+        const ImRect play = ui.Row(0);
+        const Box badge = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.warn_dot), play.Min.y, play.Max.y);
+        const Box label = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.text), play.Min.y, play.Max.y);
+        const Box selected = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.accent), ui.Row(1).Min.y - 1.0f,
+                                      ui.Row(1).Max.y + 1.0f);
+        CHECK(!badge.empty() && !label.empty() && !selected.empty());
+        CHECK(badge.x0 >= play.Min.x && badge.x1 <= play.Max.x && badge.y0 >= play.Min.y && badge.y1 <= play.Max.y);
+        CHECK(label.x1 < badge.x0 && label.x0 >= play.Min.x);
+        CHECK(selected.x1 <= scrollbar.Min.x + 0.5f && selected.x0 >= ui.Row(1).Min.x - 0.5f);
+        for (const ImDrawCmd& cmd : sidebar->DrawList->CmdBuffer) {
+            CHECK(cmd.ClipRect.x >= sidebar->Pos.x - 0.5f && cmd.ClipRect.y >= sidebar->Pos.y - 0.5f &&
+                  cmd.ClipRect.z <= sidebar->Pos.x + sidebar->Size.x + 0.5f &&
+                  cmd.ClipRect.w <= sidebar->Pos.y + sidebar->Size.y + 0.5f);
+        }
+
+        // The current page is brought into view when it changes.
+        ui.GoTo(3);
+        ui.Frames(3);
+        CHECK(ui.page() == 3 && ui.RowVisible(3) && sidebar->Scroll.y > 0.0f);
+
+        // The wheel over the sidebar scrolls only the sidebar; the scroll then stays where it was left.
+        const float body_scroll = ui.body()->Scroll.y;
+        ui.Wheel(ImVec2(sidebar->Pos.x + sidebar->Size.x * 0.5f, sidebar->Pos.y + sidebar->Size.y * 0.5f), 5.0f);
+        CHECK(sidebar->Scroll.y == 0.0f && ui.body()->Scroll.y == body_scroll);
+        ui.Frames(10);
+        CHECK(sidebar->Scroll.y == 0.0f && !ui.RowVisible(3) && ui.page() == 3);
+        // The wheel over the page scrolls only the page.
+        ImGuiWindow* body = ui.body();
+        ui.Wheel(ImVec2(body->Pos.x + body->Size.x * 0.5f, body->Pos.y + body->Size.y * 0.5f), -3.0f);
+        CHECK(body->Scroll.y > body_scroll && sidebar->Scroll.y == 0.0f);
+
+        // A resize brings the current page back into view.
+        ui.Resize(900.0f, 390.0f);
+        ui.Frames(3);
+        CHECK(ui.RowVisible(3));
+        ui.Resize(900.0f, 400.0f);
+        ui.Frames(3);
+
+        // A click on a scrolled row opens its page.
+        ui.Wheel(ImVec2(sidebar->Pos.x + sidebar->Size.x * 0.5f, sidebar->Pos.y + sidebar->Size.y * 0.5f), -10.0f);
+        CHECK(sidebar->Scroll.y == sidebar->ScrollMax.y);
+        ui.Click(ui.Row(2).GetCenter());
+        CHECK(ui.page() == 2);
+
+        // Keyboard: from a clicked row the arrows walk the list, keeping the focused row in view; Space opens it.
+        ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
+        ui.Click(ui.Row(0).GetCenter());
+        CHECK(ui.page() == 0 && sidebar->Scroll.y == 0.0f);
+        for (int i = 0; i < 3; ++i) {
+            ui.Key(ImGuiKey_DownArrow);
+        }
+        CHECK(ui.RowVisible(3) && ui.page() == 0);
+        ui.Key(ImGuiKey_Space);
+        CHECK(ui.page() == 3 && ui.RowVisible(3));
+        ui.Key(ImGuiKey_UpArrow);
+        ui.Key(ImGuiKey_Space);
+        CHECK(ui.page() == 2 && ui.RowVisible(2));
+
+        // Tab moves through the rows in order.
+        ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
+        ui.Click(ui.Row(0).GetCenter());
+        CHECK(ui.page() == 0);
+        // After a click the first Tab shows the keyboard focus on the clicked row; the next one moves on.
+        ui.Key(ImGuiKey_Tab);
+        CHECK(ui.page() == 0);
+        ui.Key(ImGuiKey_Tab);
+        ui.Key(ImGuiKey_Space);
+        CHECK(ui.page() == 1 && ui.RowVisible(1));
+
+        // Controller: the D-pad walks the rows and A opens one, the row kept in view.
+        ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
+        ui.Click(ui.Row(0).GetCenter());
+        CHECK(ui.page() == 0);
+        for (int i = 0; i < 3; ++i) {
+            ui.Key(ImGuiKey_GamepadDpadDown);
+        }
+        ui.Key(ImGuiKey_GamepadFaceDown);
+        CHECK(ui.page() == 3 && ui.RowVisible(3));
+        ui.Key(ImGuiKey_GamepadDpadUp);
+        ui.Key(ImGuiKey_GamepadFaceDown);
+        CHECK(ui.page() == 2 && ui.RowVisible(2));
+
+        // The smallest window the launcher allows keeps a usable list.
+        ui.Resize(360.0f, 220.0f);
+        ui.GoTo(3);
+        ui.Frames(3);
+        CHECK(ui.sidebar()->InnerRect.GetHeight() > 0.0f && ui.RowVisible(3));
+    }
+}
+
 int main() {
     TestOpenPlacement();
     TestWindowPlan();
@@ -1062,6 +1983,18 @@ int main() {
     TestEscapeCancelsRebinding();
     TestEscapeClosesPopupsOnly();
     TestEscapeKeepsInstallation();
+    TestVulkanProbeSteps();
+    TestProbeAnswerFormat();
+    TestProbeProcessBounds();
+    TestProbeWaitsForFirstFrames();
+    TestProbeResultsAndCache();
+    TestStaleProbeResults();
+    TestPlayValidatesVulkan();
+    TestProbeTaskThreads();
+    TestProbeMarker();
+    TestStartupProbeWiring();
+    TestSidebarScrollRange();
+    TestSidebarFrames();
     std::printf("launcher ui tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

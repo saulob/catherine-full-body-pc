@@ -14,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -29,6 +30,8 @@
 #include "crash_session.h"
 #include "game_files.h"
 #include "game_install.h"
+#include "gpu_probe_process.h"
+#include "graphics_cards.h"
 #include "host.h"
 #include "launcher_quit.h"
 #include "options.h"
@@ -98,10 +101,12 @@ constexpr char kMonitorHelp[] = "The display the game opens on.";
 constexpr char kVSyncHelp[] = "On prevents tearing. Off allows it, for the lowest latency and G-Sync/FreeSync.";
 constexpr char kWindowModeKeyHelp[] = "Switches between Windowed and Borderless Fullscreen while playing.";
 
-std::vector<std::string> ListGpuNames() {
-    char names[16][256] = {};
-    const int count = cfb_gpu_names(names, 16);
-    return {names, names + count};
+std::string RequestedRenderer(const CfbLauncherConfig& config) {
+    return config.launcher_renderer && *config.launcher_renderer ? config.launcher_renderer : std::string(kAutoRenderer);
+}
+
+bool SoftwareRecovery(const CfbLauncherConfig& config) {
+    return RequestedRenderer(config) == kSoftwareRenderer;
 }
 
 trg::Theme LauncherTheme() {
@@ -222,6 +227,10 @@ public:
                 std::optional<PreviousSession> previous)
         : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build),
           previous_(std::move(previous)) {}
+    // The content's unload reaches members destroyed before the host.
+    ~LauncherApp() { host_.Close(); }
+    LauncherApp(const LauncherApp&) = delete;
+    LauncherApp& operator=(const LauncherApp&) = delete;
 
     // Runs the launcher window until Play or Quit. False when no window could be opened.
     bool Run(Outcome& outcome) {
@@ -231,26 +240,16 @@ public:
         // CFB_LAUNCHER_SHOTS=<folder>: every page into the folder, hidden, then quit (development aid).
         const char* shots = std::getenv("CFB_LAUNCHER_SHOTS");
         options.hidden = shots != nullptr;
-        if (!host_.Open(options)) {
+        options.renderer = RequestedRenderer(config_);
+        options.clear = LauncherTheme().bg;
+        PrepareGraphicsCards();
+        content_ = {[this](LauncherHost& host) { return LoadContent(host); }, [this] { first_outcome_ = Frame(); },
+                    [this] { UnloadContent(); }};
+        if (!host_.Open(options, content_)) {
             return false;
         }
-        displays_ = ListDisplays();
-        gpu_names_ = ListGpuNames();
-        SelectListedGpu();
-        placement_ = PlacementTracker(host_.Restored());
-        fonts_ = trg::LoadSystemFonts(18.0f);
-        host_.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
-        header_art_ = LoadHeaderArt(host_);
-        host_.StartupReached(LauncherStage::kTextures, header_art_.texture != ImTextureID{} ? "header_art=1" : "header_art=0");
-        launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
-        host_.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
-
-        outcome = Outcome::kRunning;
-        if (!host_.RevealFirstFrame(LauncherTheme().bg, [this, &outcome] { outcome = Frame(); })) {
-            launcher_.reset();
-            host_.Close();
-            return false;
-        }
+        outcome = first_outcome_;
+        shown_at_ = ImGui::GetTime();
 
         while (outcome == Outcome::kRunning) {
             if (!host_.WaitForFrame()) {
@@ -276,6 +275,10 @@ public:
                 ++frames_;
             }
             host_.EndFrame(LauncherTheme().bg, shot.empty() ? nullptr : shot.c_str());
+            PumpGraphicsProbe(++frames_shown_);
+        }
+        if (probe_task_.Shutdown()) {
+            std::printf("%s\n", ProbeCancelledLine(cards_.generation()).c_str());
         }
         SavePlacement(placement_.Flush());
         if (placement_.Current()) {
@@ -288,9 +291,33 @@ public:
     }
 
 private:
+    // Everything that lives in one renderer attempt's Dear ImGui context and renderer. Header art is optional.
+    bool LoadContent(LauncherHost& host) {
+        displays_ = ListDisplays();
+        placement_ = PlacementTracker(host.Restored());
+        fonts_ = trg::LoadSystemFonts(18.0f);
+        host.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
+        header_art_ = LoadHeaderArt(host);
+        host.StartupReached(LauncherStage::kTextures, header_art_.texture != ImTextureID{} ? "header_art=1" : "header_art=0");
+        launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
+        launcher_->GoToPage(page_);
+        host.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
+        return true;
+    }
+
+    void UnloadContent() {
+        if (launcher_) {
+            page_ = launcher_->page();
+        }
+        launcher_.reset();
+        header_art_ = {};
+        fonts_ = {};
+    }
+
     Outcome Frame() {
         TrackPlacement();
         PollInstall();
+        PollGraphicsForPlay();
         if (play_.starting() && ImGui::GetTime() - play_started_ >= kPlayFeedbackSeconds) {
             return Outcome::kPlay;
         }
@@ -352,17 +379,101 @@ private:
         }
     }
 
+    // The processor check, then Vulkan as a probe found it; a probe that has not answered, or said no, is asked again and
+    // Play waits for it.
     bool GraphicsUsable() {
-        if (!config_.check_graphics) {
-            return true;
-        }
         char cause[320] = "", advice[320] = "";
-        if (config_.check_graphics(cause, sizeof(cause), advice, sizeof(advice))) {
-            return true;
+        if (config_.check_graphics && !config_.check_graphics(cause, sizeof(cause), advice, sizeof(advice))) {
+            problem_.Show(cause, advice);
+            Log("graphics unavailable, staying open");
+            return false;
         }
-        problem_.Show(cause, advice);
-        Log("graphics unavailable, staying open");
+        switch (cards_.CheckForPlay()) {
+        case GraphicsCards::Play::kReady:
+            return true;
+        case GraphicsCards::Play::kWait:
+            Log("waiting for the graphics card detection before starting");
+            return false;
+        case GraphicsCards::Play::kRefuse:
+            ShowVulkanProblem();
+            return false;
+        }
         return false;
+    }
+
+    void ShowVulkanProblem() {
+        const GpuProbeOutcome& last = cards_.last();
+        problem_.Show(last.cause.empty() ? "Vulkan is not available on this system." : last.cause.c_str(),
+                      last.advice.empty() ? "Update your graphics driver and try again." : last.advice.c_str());
+        Log("graphics compatibility check: %s, staying open",
+            last.answered() ? CfbVulkanProbe::StatusName(last.status) : ProbeEndName(last.end));
+    }
+
+    void PollGraphicsForPlay() {
+        if (cards_.play_waiting() && cards_.PlaceholderDue(ImGui::GetTime()) && !play_check_noted_) {
+            play_check_noted_ = true;
+            launcher_->SetStatus("Checking the graphics card...", 10.0);
+        }
+        const std::optional<GraphicsCards::Play> answer = cards_.TakePlayAnswer();
+        if (!answer) {
+            return;
+        }
+        if (std::exchange(play_check_noted_, false)) {
+            launcher_->SetStatus("", 0.0);
+        }
+        if (*answer == GraphicsCards::Play::kRefuse) {
+            ShowVulkanProblem();
+        } else {
+            RequestPlay();
+        }
+    }
+
+    void PrepareGraphicsCards() {
+        cards_ = GraphicsCards(settings_.Get(kGraphicsCardKey));
+        const std::filesystem::path marker = UserDir() / kGpuProbeMarker;
+        const ProbeMarker last = ReadProbeMarker(marker);
+        if (last == ProbeMarker::kStale) {
+            RemoveProbeMarker(marker);
+        }
+        if (SoftwareRecovery(config_)) {
+            cards_.DisableAutoProbe(GraphicsCards::AutoProbe::kRecovery);
+        } else if (ProbeInterrupted(last)) {
+            cards_.DisableAutoProbe(GraphicsCards::AutoProbe::kInterrupted);
+        }
+        if (cards_.auto_probe() != GraphicsCards::AutoProbe::kOn) {
+            std::printf("%s\n", ProbeSkippedLine(cards_.auto_probe(), last).c_str());
+        }
+    }
+
+    // Once per drawn frame: the startup probe after the first complete frames, then any probe Play asked for.
+    void PumpGraphicsProbe(int frames_shown) {
+        const double now = ImGui::GetTime();
+        cards_.FrameShown(frames_shown, now - shown_at_);
+        if (std::optional<GpuProbeTask::Finished> finished = probe_task_.Take()) {
+            if (cards_.Accept(finished->generation, finished->outcome)) {
+                if (finished->generation <= kLoggedProbeRuns) {
+                    std::printf("%s\n", ProbeFinishedLine(finished->generation, finished->outcome, now - probe_started_).c_str());
+                }
+                SelectListedGpu();
+            }
+        }
+        if (probe_task_.running()) {
+            return;
+        }
+        if (const std::optional<uint64_t> run = cards_.Begin(now)) {
+            probe_started_ = now;
+            if (*run <= kLoggedProbeRuns) {
+                std::printf("%s\n", ProbeStartedLine(*run, frames_shown, now - shown_at_).c_str());
+            }
+            const std::filesystem::path marker = UserDir() / kGpuProbeMarker;
+            const uint64_t id = *run;
+            const auto probe = [marker, id](const CancelFlag& cancel) {
+                return ProbeWithMarker(marker, cancel, [id](const CancelFlag& stop) { return ProbeInChildProcess(id, stop); });
+            };
+            if (!probe_task_.Start(id, probe)) {
+                cards_.Abandon(*run);
+            }
+        }
     }
 
     void Recheck() {
@@ -596,7 +707,7 @@ private:
         ui.Row("Monitor", kMonitorHelp);
         MonitorCombo();
         ui.Row("Graphics card", kGraphicsCardHelp);
-        GraphicsCardCombo();
+        GraphicsCardCombo(ui);
         ui.Toggle("VSync", kVSyncHelp, kVSyncKey, true, "Off", "On");
         ui.EndRows();
     }
@@ -625,18 +736,20 @@ private:
         }
     }
 
+    // Only a list a probe found replaces the saved card.
     void SelectListedGpu() {
-        const std::string card = CfbGraphics::ResolveGpu(gpu_names_, settings_.Get(kGraphicsCardKey));
+        const std::string card = CfbGraphics::ResolveGpu(cards_.names(), settings_.Get(kGraphicsCardKey));
         if (!card.empty() && card != settings_.Get(kGraphicsCardKey)) {
             settings_.Set(kGraphicsCardKey, card);
         }
     }
 
-    void GraphicsCardCombo() {
+    void GraphicsCardCombo(trg::Ui& ui) {
         const std::string current = settings_.Get(kGraphicsCardKey);
-        ImGui::BeginDisabled(gpu_names_.empty());
-        if (ImGui::BeginCombo("##graphics_card", gpu_names_.empty() ? "None found" : current.c_str())) {
-            for (const std::string& name : gpu_names_) {
+        const GraphicsCardRow row = DescribeGraphicsCardRow(cards_, current, ImGui::GetTime());
+        ImGui::BeginDisabled(!row.enabled);
+        if (ImGui::BeginCombo("##graphics_card", row.preview.c_str())) {
+            for (const std::string& name : cards_.names()) {
                 if (ImGui::Selectable(name.c_str(), name == current) && name != current) {
                     settings_.Set(kGraphicsCardKey, name);
                 }
@@ -644,6 +757,9 @@ private:
             ImGui::EndCombo();
         }
         ImGui::EndDisabled();
+        if (!row.note.empty()) {
+            ui.Help(row.note.c_str());
+        }
     }
 
     void MonitorCombo() {
@@ -768,8 +884,16 @@ private:
     GameFileState files_;
     const GameBuild* build_ = nullptr;
     LauncherHost host_;
+    LauncherContent content_;
+    Outcome first_outcome_ = Outcome::kRunning;
+    int page_ = 0;
     std::vector<Display> displays_;
-    std::vector<std::string> gpu_names_;
+    GraphicsCards cards_;
+    GpuProbeTask probe_task_;
+    double shown_at_ = 0.0;
+    double probe_started_ = 0.0;
+    int frames_shown_ = 0;
+    bool play_check_noted_ = false;
     trg::Fonts fonts_;
     HeaderArt header_art_;
     std::unique_ptr<trg::Launcher> launcher_;
@@ -792,24 +916,26 @@ CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
     if (!config.check_graphics || config.check_graphics(cause, sizeof(cause), advice, sizeof(advice))) {
         return CFB_LAUNCHER_PLAY;
     }
+    const trg::Theme theme = LauncherTheme();
+    ProblemDialog dialog;
+    dialog.Show(cause, advice);
+    trg::Fonts fonts;
+    LauncherContent content{[&](LauncherHost& opened) {
+                                fonts = trg::LoadSystemFonts(18.0f);
+                                opened.StartupReached(LauncherStage::kFonts, fonts.regular ? "system=1" : "system=0");
+                                return true;
+                            },
+                            [&] { dialog.Draw(fonts, theme); }, [&] { fonts = {}; }};
     LauncherHost host;
     HostOptions options;
     options.title = kPortTitle;
+    options.renderer = RequestedRenderer(config);
+    options.clear = theme.bg;
     options.width = 640;
     options.height = 300;
     options.min_width = 360;
     options.min_height = 220;
-    if (!host.Open(options)) {
-        std::fprintf(stderr, "Graphics: %s %s\n", cause, advice);
-        return CFB_LAUNCHER_BLOCKED;
-    }
-    const trg::Fonts fonts = trg::LoadSystemFonts(18.0f);
-    host.StartupReached(LauncherStage::kFonts, fonts.regular ? "system=1" : "system=0");
-    const trg::Theme theme = LauncherTheme();
-    ProblemDialog dialog;
-    dialog.Show(cause, advice);
-    if (!host.RevealFirstFrame(theme.bg, [&] { dialog.Draw(fonts, theme); })) {
-        host.Close();
+    if (!host.Open(options, content)) {
         std::fprintf(stderr, "Graphics: %s %s\n", cause, advice);
         return CFB_LAUNCHER_BLOCKED;
     }
@@ -869,6 +995,9 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     Log("settings file %s", Utf8(settings.file()).c_str());
     Log("opening: %s%s%s", ready ? "game ready" : "game files not ready", show_setting ? ", show_launcher on" : "",
         shift ? ", Shift held or --launcher" : "");
+    if (SoftwareRecovery(*config)) {
+        Log("software recovery mode: --launcher-renderer software");
+    }
 
     LauncherApp app(*config, settings, paths, check, std::move(previous));
     Outcome outcome = Outcome::kRunning;
@@ -877,4 +1006,8 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
         return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;
     }
     return outcome == Outcome::kPlay ? CFB_LAUNCHER_PLAY : CFB_LAUNCHER_QUIT;
+}
+
+extern "C" int cfb_launcher_renderer_known(const char* value) {
+    return value && cfb::ParseLauncherRenderer(value) ? 1 : 0;
 }

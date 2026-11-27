@@ -8,6 +8,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <time.h>
 #endif
 
 #include <SDL3/SDL.h>
@@ -37,13 +39,33 @@ int64_t UiThreadCpuNs() {
     };
     return (ticks(kernel) + ticks(user)) * 100;
 }
+
+// Resolved like SDL_LoadObject resolves it, so the pinned module is the one the renderer uses. Never released.
+bool PinSystemModule(std::string_view name) {
+    const std::wstring wide(name.begin(), name.end());
+    if (!LoadLibraryW(wide.c_str())) {
+        return false;
+    }
+    HMODULE pinned = nullptr;
+    return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, wide.c_str(), &pinned) != 0;
+}
 #else
 constexpr bool kWindows = false;
 
 int64_t UiThreadCpuNs() {
-    return -1;
+    timespec time{};
+    if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time) != 0) {
+        return -1;
+    }
+    return static_cast<int64_t>(time.tv_sec) * kNsPerSecond + time.tv_nsec;
+}
+
+bool PinSystemModule(std::string_view) {
+    return false;
 }
 #endif
+
+constexpr int kProbeTextureSize = 256;
 
 int64_t MonotonicNs() {
     return static_cast<int64_t>(SDL_GetTicksNS());
@@ -54,6 +76,25 @@ int64_t MonotonicNs() {
 class LauncherHost::GraphicsOps final : public LauncherGraphicsOps {
 public:
     explicit GraphicsOps(LauncherHost& host) : host_(host) {}
+
+    void BeginAttempt(std::string_view name) override {
+        ++host_.attempt_index_;
+        host_.attempt_presents_ = 0;
+        host_.startup_.BeginAttempt();
+        // Flushed: the next call may be a driver call that ends the process.
+        std::printf("Launcher: renderer trying=%s attempt=%d\n", RendererLabel(RendererAttemptLabel(name)).c_str(),
+                    host_.attempt_index_);
+        std::fflush(stdout);
+    }
+
+    void EndAttempt(bool accepted) override {
+        for (const std::string& line : host_.startup_.EndAttempt(accepted, host_.attempt_presents_, MonotonicNs())) {
+            std::printf("%s\n", line.c_str());
+        }
+    }
+
+    bool PinModule(std::string_view module) override { return PinSystemModule(module); }
+    bool OpenWindow() override { return host_.OpenWindow(); }
 
     bool CreateRenderer(std::string_view name) override {
         const std::string driver(name);
@@ -82,6 +123,67 @@ public:
 
     bool InitImGuiPlatform() override { return ImGui_ImplSDL3_InitForSDLRenderer(host_.window_, host_.renderer_); }
     bool InitImGuiRenderer() override { return ImGui_ImplSDLRenderer3_Init(host_.renderer_); }
+
+    bool CreateProbeTexture() override {
+        SDL_ClearError();
+        host_.probe_texture_ = SDL_CreateTexture(host_.renderer_, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC,
+                                                 kProbeTextureSize, kProbeTextureSize);
+        return host_.probe_texture_ != nullptr;
+    }
+
+    bool UploadProbeTexture() override {
+        const std::vector<uint8_t> pixels(static_cast<size_t>(kProbeTextureSize) * kProbeTextureSize * 4, 255);
+        SDL_ClearError();
+        return SDL_UpdateTexture(host_.probe_texture_, nullptr, pixels.data(), kProbeTextureSize * 4) &&
+               SDL_SetTextureBlendMode(host_.probe_texture_, SDL_BLENDMODE_BLEND);
+    }
+
+    bool DrawProbeTexture() override {
+        const SDL_FRect area{0.0f, 0.0f, float(kProbeTextureSize), float(kProbeTextureSize)};
+        SDL_ClearError();
+        return SDL_RenderTexture(host_.renderer_, host_.probe_texture_, nullptr, &area);
+    }
+
+    bool LoadResources() override {
+        const char* name = SDL_GetRendererName(host_.renderer_);
+        host_.renderer_name_ = name ? name : "";
+        host_.StartupReached(LauncherStage::kRenderer, "renderer=" + RendererLabel(host_.renderer_name_) +
+                                                           " attempt=" + std::to_string(host_.attempt_index_));
+        host_.StartupReached(LauncherStage::kImGui);
+        host_.ConfigureVsync();
+        host_.StartupReached(LauncherStage::kVsync);
+        return host_.content_->load(host_);
+    }
+
+    void BuildFrame() override {
+        host_.BeginFrame();
+        host_.content_->draw();
+        host_.PrepareDrawData();
+    }
+
+    bool UploadFrameTextures() override { return host_.UploadTextures(); }
+
+    // Draw commands are queued until a flush or present, so the flush is what proves they were submitted.
+    bool DrawFrame() override {
+        ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), host_.renderer_);
+        SDL_ClearError();
+        return SDL_FlushRenderer(host_.renderer_);
+    }
+
+    void ReleaseResources() override { host_.content_->unload(); }
+
+    bool ClearFrame() override { return host_.ClearFrame(host_.size_.clear); }
+
+    bool PresentFrame() override {
+        host_.attempt_presents_ += host_.graphics_.resources ? 1 : 0;
+        SDL_ClearError();
+        return SDL_RenderPresent(host_.renderer_);
+    }
+
+    void DestroyProbeTexture() override {
+        SDL_DestroyTexture(host_.probe_texture_);
+        host_.probe_texture_ = nullptr;
+    }
 
     void DestroyTextures() override {
         for (SDL_Texture* texture : host_.textures_) {
@@ -142,9 +244,11 @@ private:
     LauncherHost& host_;
 };
 
-bool LauncherHost::Open(const HostOptions& options) {
+bool LauncherHost::Open(const HostOptions& options, LauncherContent& content) {
     size_ = options;
-    startup_ = LauncherStartup(MonotonicNs());
+    content_ = &content;
+    hidden_ = options.hidden;
+    startup_ = StartupRecorder(MonotonicNs());
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::printf("Launcher: SDL video failed: %s\n", SDL_GetError());
         LogStartup(startup_.Failed(LauncherStage::kVideo, MonotonicNs()));
@@ -183,61 +287,57 @@ bool LauncherHost::Open(const HostOptions& options) {
     std::printf("%s\n", PlacementLine(plan.moved ? "moved" : OpenPlacementStage(plan.source), static_cast<int>(plan.display) + 1, count,
                                       target.scale, plan.rect, maximized, fullscreen).c_str());
 
+    plan_ = plan;
+
+    const std::vector<std::string_view> order = LauncherRendererOrder(kWindows, options.renderer);
+    std::printf("%s\n", RendererRequestLine(options.renderer, order).c_str());
+    GraphicsOps ops(*this);
+    GraphicsOpen opened = OpenLauncherGraphics(graphics_, ops, order);
+    opened.requested = options.renderer;
+    for (const RendererAttempt& attempt : opened.failed) {
+        std::printf("%s\n", RendererAttemptLine(attempt).c_str());
+    }
+    if (!opened.ok()) {
+        LogStartup(RendererStartupFailure(startup_.committed(), opened, MonotonicNs()));
+        std::printf("Launcher: no renderer presented the first frame%s\n",
+                    options.renderer == kSoftwareRenderer ? "" : "; --launcher --launcher-renderer software forces the software one");
+        Close();
+        return false;
+    }
+    std::printf("%s\n", RendererSelectedLine(renderer_name_, order, opened).c_str());
+
+    // The hidden page screenshots are not paced.
+    loop_ = LauncherLoop(hidden_ ? 0 : kLauncherFrameNs);
+    loop_.SetRenderer(renderer_name_);
+    std::printf("Launcher: window %dx%d at %.2fx display scale, %s renderer\n", plan.rect.width(), plan.rect.height(),
+                target.scale, renderer_name_.c_str());
+    Show();
+    return true;
+}
+
+// Hidden until its first frame is presented. A failed renderer attempt destroys it, and the next attempt opens a new one.
+bool LauncherHost::OpenWindow() {
     SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, options.title.c_str());
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, plan.rect.left);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, plan.rect.top);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, plan.rect.width());
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, plan.rect.height());
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, size_.title.c_str());
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, plan_.rect.left);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, plan_.rect.top);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, plan_.rect.width());
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, plan_.rect.height());
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
     window_ = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if (!window_) {
         std::printf("Launcher: cannot create the window: %s\n", SDL_GetError());
-        LogStartup(startup_.Failed(LauncherStage::kWindow, MonotonicNs()));
-        Close();
         return false;
     }
-    graphics_.window = true;
-    SDL_SetWindowMinimumSize(window_, plan.min_width, plan.min_height);
+    SDL_SetWindowMinimumSize(window_, plan_.min_width, plan_.min_height);
     std::printf("%s\n", WindowMetricsLine("created", Metrics()).c_str());
-    LogStartup(startup_.Reached(LauncherStage::kWindow, MonotonicNs()));
-
-    const std::vector<std::string_view> order = LauncherRendererOrder(kWindows);
-    GraphicsOps ops(*this);
-    const GraphicsOpen opened = OpenLauncherGraphics(graphics_, ops, order);
-    for (const RendererAttempt& attempt : opened.failed) {
-        std::printf("Launcher: no %s renderer (%s)\n", attempt.name.c_str(), attempt.error.c_str());
-    }
-    for (const std::string& line : GraphicsStartupLines(startup_, opened, MonotonicNs())) {
-        std::printf("%s\n", line.c_str());
-    }
-    if (!opened.ok()) {
-        if (*opened.failure == GraphicsStage::kRenderer) {
-            std::printf("Launcher: cannot create a renderer\n");
-        } else {
-            std::printf("Launcher: cannot start Dear ImGui (%s)\n", GraphicsStageName(*opened.failure));
-        }
-        Close();
-        return false;
-    }
-    const char* name = SDL_GetRendererName(renderer_);
-    renderer_name_ = name ? name : "";
-    std::printf("%s\n", RendererSelectedLine(renderer_name_, order, opened).c_str());
-
-    hidden_ = options.hidden;
-    // The hidden page screenshots are not paced.
-    loop_ = LauncherLoop(hidden_ ? 0 : kLauncherFrameNs);
-    loop_.SetRenderer(renderer_name_);
-    ConfigureVsync();
-    LogStartup(startup_.Reached(LauncherStage::kVsync, MonotonicNs()));
-    std::printf("Launcher: window %dx%d at %.2fx display scale, %s renderer\n", plan.rect.width(), plan.rect.height(),
-                target.scale, renderer_name_.c_str());
+    StartupReached(LauncherStage::kWindow);
     return true;
 }
 
-void LauncherHost::LogStartup(const std::optional<std::string>& line) const {
+void LauncherHost::LogStartup(const std::optional<std::string>& line) {
     if (line) {
         std::printf("%s\n", line->c_str());
     }
@@ -318,33 +418,6 @@ void LauncherHost::ConfigureVsync() {
     std::printf("%s\n", PacingModeLine(renderer_name_, state).c_str());
 }
 
-class LauncherHost::FirstFrame final : public FirstFrameOps {
-public:
-    FirstFrame(LauncherHost& host, const ImVec4& clear, const std::function<void()>& draw)
-        : host_(host), clear_(clear), draw_(draw) {}
-
-    void Build() override {
-        host_.BeginFrame();
-        draw_();
-        host_.SubmitFrame(clear_, nullptr);
-    }
-    bool Present() override { return host_.PresentFrame(); }
-    std::string PresentError() override { return host_.present_error_; }
-    void Show() override { host_.Show(); }
-    int64_t NowNs() override { return MonotonicNs(); }
-    void Log(const std::string& line) override { std::printf("%s\n", line.c_str()); }
-
-private:
-    LauncherHost& host_;
-    ImVec4 clear_;
-    const std::function<void()>& draw_;
-};
-
-bool LauncherHost::RevealFirstFrame(const ImVec4& clear, const std::function<void()>& draw) {
-    FirstFrame ops(*this, clear, draw);
-    return RevealAfterFirstFrame(startup_, ops, !hidden_);
-}
-
 // Maximized and fullscreen are restored just before the window appears, once.
 void LauncherHost::Show() {
     if (!window_ || hidden_ || shown_) {
@@ -360,6 +433,7 @@ void LauncherHost::Show() {
     SDL_ShowWindow(window_);
     SDL_RaiseWindow(window_);
     std::printf("%s\n", WindowMetricsLine("shown", Metrics()).c_str());
+    StartupReached(LauncherStage::kShown);
 }
 
 ImTextureID LauncherHost::CreateTexture(const uint8_t* rgba, int width, int height) {
@@ -383,6 +457,7 @@ void LauncherHost::Close() {
     GraphicsOps ops(*this);
     ReleaseLauncherGraphics(graphics_, ops);
     renderer_name_.clear();
+    content_ = nullptr;
     shown_ = false;
 }
 
@@ -444,17 +519,8 @@ void LauncherHost::BeginFrame() {
 }
 
 bool LauncherHost::EndFrame(const ImVec4& clear, const char* capture_path) {
-    SubmitFrame(clear, capture_path);
-    return PresentFrame();
-}
-
-void LauncherHost::SubmitFrame(const ImVec4& clear, const char* capture_path) {
-    submit_begin_ns_ = MonotonicNs();
-    ImGui::Render();
-    const ImGuiIO& io = ImGui::GetIO();
-    SDL_SetRenderScale(renderer_, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
-    SDL_SetRenderDrawColorFloat(renderer_, clear.x, clear.y, clear.z, 1.0f);
-    SDL_RenderClear(renderer_);
+    PrepareDrawData();
+    ClearFrame(clear);
     ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer_);
     if (capture_path) {
         if (SDL_Surface* frame = SDL_RenderReadPixels(renderer_, nullptr)) {
@@ -463,17 +529,42 @@ void LauncherHost::SubmitFrame(const ImVec4& clear, const char* capture_path) {
         }
     }
     submit_end_ns_ = MonotonicNs();
+    return PresentFrame();
+}
+
+void LauncherHost::PrepareDrawData() {
+    submit_begin_ns_ = MonotonicNs();
+    ImGui::Render();
+    const ImGuiIO& io = ImGui::GetIO();
+    SDL_SetRenderScale(renderer_, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
+}
+
+bool LauncherHost::ClearFrame(const ImVec4& clear) {
+    SDL_ClearError();
+    return SDL_SetRenderDrawColorFloat(renderer_, clear.x, clear.y, clear.z, 1.0f) && SDL_RenderClear(renderer_);
+}
+
+// The backend marks a texture it could not create as ready, so new and changed ones (the font atlas first) are uploaded
+// here, each checked, before the draw.
+bool LauncherHost::UploadTextures() {
+    for (ImTextureData* texture : ImGui::GetPlatformIO().Textures) {
+        if (texture->Status != ImTextureStatus_WantCreate && texture->Status != ImTextureStatus_WantUpdates) {
+            continue;
+        }
+        SDL_ClearError();
+        ImGui_ImplSDLRenderer3_UpdateTexture(texture);
+        const char* error = SDL_GetError();
+        if (texture->TexID == ImTextureID_Invalid || (error && *error)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool LauncherHost::PresentFrame() {
     const int64_t submitting = submit_begin_ns_, presenting = submit_end_ns_;
-    SDL_ClearError();
     const bool ok = SDL_RenderPresent(renderer_);
     const int64_t presented = MonotonicNs();
-    if (!ok) {
-        const char* error = SDL_GetError();
-        present_error_ = error && *error ? error : "unknown error";
-    }
     LoopOps ops(*this);
     loop_.FrameDrawn(ops, presented, {submitting - frame_begin_ns_, presenting - submitting, presented - presenting});
     return ok;

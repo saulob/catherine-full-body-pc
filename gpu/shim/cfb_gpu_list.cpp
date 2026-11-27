@@ -2,131 +2,182 @@
 // The launcher's list of Vulkan devices the renderer can use, best first (the Graphics card row), and the check that
 // Vulkan can run the renderer at all.
 
-#include <algorithm>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include <fmt/format.h>
-
+#include "cfb_gpu_probe.h"
+#include "cfb_vulkan_probe.h"
 #include "common/types.h"
-#include "cfb_graphics.h"
-#include "sdl_window.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace {
 
-struct VulkanProblem {
-    std::string cause;
-    std::string advice;
+// Kept for the life of the process: the game's own instance loads the same driver modules afterwards.
+std::unique_ptr<vk::detail::DynamicLoader> g_loader;
+
+// The probe loads its commands into the shared dispatcher; it is put back as found so no command of the destroyed probe
+// instance stays in it.
+class VulkanSource final : public CfbVulkanProbe::Source {
+public:
+    VulkanSource() : saved_(VULKAN_HPP_DEFAULT_DISPATCHER) {}
+    ~VulkanSource() override {
+        instance_.reset();
+        VULKAN_HPP_DEFAULT_DISPATCHER = saved_;
+    }
+
+    bool OpenLoader() override {
+        if (!g_loader || !g_loader->success()) {
+            g_loader = std::make_unique<vk::detail::DynamicLoader>();
+        }
+        return g_loader->success();
+    }
+
+    bool LoadEntryPoints() override {
+        const auto get_proc = g_loader->getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr");
+        if (!get_proc) {
+            return false;
+        }
+        VULKAN_HPP_DEFAULT_DISPATCHER.init(get_proc);
+        return true;
+    }
+
+    bool QueryInstanceVersion(u32& version, int& code) override {
+        version = VK_API_VERSION_1_0;
+        if (!VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion) {
+            return true;
+        }
+        const auto [result, value] = vk::enumerateInstanceVersion();
+        code = static_cast<int>(result);
+        if (result != vk::Result::eSuccess) {
+            return false;
+        }
+        version = value;
+        return true;
+    }
+
+    CfbVulkanProbe::InstanceOutcome CreateInstance(int& code) override {
+        auto [result, instance] = Vulkan::CreateProbeInstance();
+        code = static_cast<int>(result);
+        if (result == vk::Result::eErrorIncompatibleDriver) {
+            return CfbVulkanProbe::InstanceOutcome::IncompatibleDriver;
+        }
+        if (result != vk::Result::eSuccess) {
+            return CfbVulkanProbe::InstanceOutcome::Failed;
+        }
+        instance_ = std::move(instance);
+        return CfbVulkanProbe::InstanceOutcome::Created;
+    }
+
+    bool EnumerateDevices(std::vector<CfbVulkanProbe::Device>& devices, int& code) override {
+        const auto [result, physical_devices] = instance_->enumeratePhysicalDevices();
+        code = static_cast<int>(result);
+        if (result != vk::Result::eSuccess) {
+            return false;
+        }
+        for (const std::size_t index : Vulkan::RankPhysicalDevices(physical_devices)) {
+            const vk::PhysicalDevice physical = physical_devices[index];
+            devices.push_back({physical.getProperties().deviceName.data(), Vulkan::IsDeviceUsable(physical)});
+        }
+        return true;
+    }
+
+private:
+    vk::detail::DispatchLoaderDynamic saved_;
+    vk::UniqueInstance instance_;
 };
 
-// The renderer's own requirements, asked without its assertions, which end the process with no word to the player.
-std::optional<VulkanProblem> FindVulkanProblem() {
-    using namespace Vulkan;
-    static std::unique_ptr<vk::detail::DynamicLoader> loader;
-    if (!loader || !loader->success()) {
-        loader = std::make_unique<vk::detail::DynamicLoader>();
-    }
-    if (!loader->success()) {
-        return VulkanProblem{"Vulkan is not installed on this system.",
-                             "Install your graphics driver's Vulkan support and try again."};
-    }
-    VULKAN_HPP_DEFAULT_DISPATCHER.init(loader->getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
-    u32 version = VK_API_VERSION_1_0;
-    if (VULKAN_HPP_DEFAULT_DISPATCHER.vkEnumerateInstanceVersion) {
-        const auto [result, value] = vk::enumerateInstanceVersion();
-        if (result == vk::Result::eSuccess) {
-            version = value;
-        }
-    }
-    const u32 major = VK_VERSION_MAJOR(TargetVulkanApiVersion), minor = VK_VERSION_MINOR(TargetVulkanApiVersion);
-    if (version < TargetVulkanApiVersion) {
-        return VulkanProblem{fmt::format("This system's Vulkan runtime supports only {}.{}, but Vulkan {}.{} or newer "
-                                         "is required.",
-                                         VK_VERSION_MAJOR(version), VK_VERSION_MINOR(version), major, minor),
-                             "Update your graphics driver and Vulkan runtime, and try again."};
-    }
-    const VulkanProblem no_driver{"No Vulkan graphics driver was found.",
-                                  "Install or update your graphics driver and try again."};
-    auto [result, instance] = CreateProbeInstance();
-    if (result == vk::Result::eErrorIncompatibleDriver) {
-        return no_driver;
-    }
-    if (result != vk::Result::eSuccess) {
-        return VulkanProblem{fmt::format("Vulkan could not be started ({}).", vk::to_string(result)),
-                             "Update your graphics driver and try again."};
-    }
-    const auto [devices_result, devices] = instance->enumeratePhysicalDevices();
-    if (devices_result != vk::Result::eSuccess || devices.empty()) {
-        return no_driver;
-    }
-    if (std::ranges::none_of(devices, IsDeviceUsable)) {
-        return VulkanProblem{fmt::format("No graphics card here supports Vulkan {}.{} with the features the game "
-                                         "needs.",
-                                         major, minor),
-                             "Update your graphics driver and try again."};
-    }
-    return std::nullopt;
-}
-
 // A success is remembered; a failure is asked again, as the player may install a driver and press Play again.
-std::optional<VulkanProblem> CheckVulkan() {
-    static bool usable = false;
+CfbVulkanProbe::Report ProbeVulkan() {
+    static std::mutex lock;
+    static std::optional<CfbVulkanProbe::Report> usable;
+    const std::lock_guard guard(lock);
     if (usable) {
-        return std::nullopt;
+        return *usable;
     }
-    auto problem = FindVulkanProblem();
-    usable = !problem;
-    return problem;
+    VulkanSource source;
+    CfbVulkanProbe::Report report = CfbVulkanProbe::Run(source, Vulkan::TargetVulkanApiVersion);
+    if (report.available()) {
+        usable = report;
+    }
+    return report;
 }
 
 } // namespace
 
 extern "C" int cfb_check_vulkan(char* cause, size_t cause_size, char* advice, size_t advice_size) {
-    const auto problem = CheckVulkan();
-    if (!problem) {
+    const CfbVulkanProbe::Report report = ProbeVulkan();
+    if (report.available()) {
         return 1;
     }
-    std::printf("Graphics: %s %s\n", problem->cause.c_str(), problem->advice.c_str());
-    std::snprintf(cause, cause_size, "%s", problem->cause.c_str());
-    std::snprintf(advice, advice_size, "%s", problem->advice.c_str());
+    const CfbVulkanProbe::Problem problem = CfbVulkanProbe::Describe(report, Vulkan::TargetVulkanApiVersion);
+    std::printf("Graphics: %s %s\n", problem.cause.c_str(), problem.advice.c_str());
+    std::snprintf(cause, cause_size, "%s", problem.cause.c_str());
+    std::snprintf(advice, advice_size, "%s", problem.advice.c_str());
     return 0;
 }
 
-extern "C" int cfb_gpu_names(char (*names)[256], int max) {
-    using namespace Vulkan;
-#ifndef _WIN32
-    if (CheckVulkan()) {
-        return 0;
+extern "C" void cfb_gpu_probe(CfbGpuProbe* out) {
+    const CfbVulkanProbe::Report report = ProbeVulkan();
+    std::printf("%s\n", CfbVulkanProbe::SummaryLine(report).c_str());
+    std::memset(out, 0, sizeof(*out));
+    out->status = static_cast<int>(report.status);
+    out->api_version = report.api_version;
+    out->code = report.code;
+    for (const std::string& name : CfbVulkanProbe::UsableNames(report, CFB_GPU_PROBE_MAX)) {
+        std::snprintf(out->names[out->count++], sizeof(out->names[0]), "%s", name.c_str());
     }
+    if (!report.available()) {
+        const CfbVulkanProbe::Problem problem = CfbVulkanProbe::Describe(report, Vulkan::TargetVulkanApiVersion);
+        std::snprintf(out->cause, sizeof(out->cause), "%s", problem.cause.c_str());
+        std::snprintf(out->advice, sizeof(out->advice), "%s", problem.advice.c_str());
+    }
+}
+
+extern "C" int cfb_gpu_probe_child(const char* result_file) {
+#ifdef _WIN32
+    // A driver that crashes here ends this process quietly; the launcher reads the exit code.
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 #endif
-    std::vector<std::string> listed;
+    const CfbVulkanProbe::Report report = ProbeVulkan();
+    CfbVulkanProbe::Answer answer;
+    answer.status = report.status;
+    answer.api_version = report.api_version;
+    answer.code = report.code;
+    answer.names = CfbVulkanProbe::UsableNames(report, CfbVulkanProbe::kAnswerNames);
+    if (!report.available()) {
+        const CfbVulkanProbe::Problem problem = CfbVulkanProbe::Describe(report, Vulkan::TargetVulkanApiVersion);
+        answer.cause = problem.cause;
+        answer.advice = problem.advice;
+    }
+    const std::filesystem::path file = std::filesystem::u8path(result_file);
+    std::filesystem::path part = file;
+    part += ".part";
     {
-        auto instance = CreateInstance(Frontend::WindowSystemType::Headless, false, false);
-        if (!instance) {
-            return 0;
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out << CfbVulkanProbe::FormatAnswer(answer);
+        if (!out.flush()) {
+            return 2;
         }
-        const auto [result, devices] = instance->enumeratePhysicalDevices();
-        if (result != vk::Result::eSuccess) {
-            return 0;
-        }
-        std::vector<std::string> device_names;
-        for (const auto& device : devices) {
-            device_names.push_back(IsDeviceUsable(device) ? std::string(device.getProperties().deviceName.data())
-                                                          : std::string());
-        }
-        listed = CfbGraphics::ListGpus(device_names, RankPhysicalDevices(devices));
     }
-    int count = 0;
-    for (const std::string& name : listed) {
-        if (count == max) {
-            break;
-        }
-        std::snprintf(names[count++], 256, "%s", name.c_str());
-    }
-    return count;
+    std::error_code ec;
+    std::filesystem::rename(part, file, ec);
+    return ec ? 2 : 0;
 }

@@ -21,7 +21,12 @@ typedef struct {
     int force_show;            /* --launcher: show it even when "Show this launcher" is off, like holding Shift */
     CfbGraphicsCheck check_graphics; /* NULL: Play does not check; see cfb_check_vulkan */
     const char *session_log;   /* this run's log, NULL without one: the previous session is the one before it */
+    const char *launcher_renderer; /* --launcher-renderer: "auto" or "software"; NULL is "auto". Only the launcher's own
+                                    * windows of this run; never saved */
 } CfbLauncherConfig;
+
+/* 1 when `value` is a --launcher-renderer value. */
+int cfb_launcher_renderer_known(const char *value);
 
 /* NULL asks for the default, which is relative to the executable (launcher/paths.h). */
 typedef struct {
@@ -48,10 +53,6 @@ int cfb_detailed_logging(const char *settings_file);
 /* The folder holding this run's log: the log_file's parent when one is given, else logs_dir. 0 when
  * neither yields a path. */
 int cfb_logs_directory(const char *logs_dir, const char *log_file, char *out, size_t size);
-
-/* Fills `names` with the distinct names of the Vulkan devices the renderer can use and returns how many (none without a
- * usable Vulkan on Linux); enumerates only, no device is created. */
-int cfb_gpu_names(char (*names)[256], int max);
 
 /* An CfbGraphicsCheck: 1 when Vulkan can run the renderer. Otherwise logs why and returns 0. It asks again on every call
  * until it succeeds, so a driver installed meanwhile is found. */
