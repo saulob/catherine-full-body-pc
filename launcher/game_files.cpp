@@ -155,6 +155,80 @@ std::optional<uint32_t> SfoInteger(const std::string& sfo, const char* key, uint
     return Le32(reinterpret_cast<const unsigned char*>(entry->value.data()));
 }
 
+std::string LogSafe(std::string_view text, size_t limit) {
+    std::string out;
+    const auto escape = [&](unsigned char c) {
+        static const char digits[] = "0123456789abcdef";
+        out += "\\x";
+        out += digits[c >> 4];
+        out += digits[c & 15];
+    };
+    const size_t end = std::min(text.size(), limit);
+    for (size_t i = 0; i < end;) {
+        const auto c = static_cast<unsigned char>(text[i]);
+        if (c < 0x20 || c == 0x7f || c == '\\') {
+            escape(c);
+            ++i;
+            continue;
+        }
+        if (c < 0x80) {
+            out += char(c);
+            ++i;
+            continue;
+        }
+        const size_t length = c >= 0xC2 && c <= 0xDF ? 2 : c >= 0xE0 && c <= 0xEF ? 3 : c >= 0xF0 && c <= 0xF4 ? 4 : 0;
+        bool valid = length != 0 && i + length <= end;
+        for (size_t k = 1; valid && k < length; ++k) {
+            valid = (static_cast<unsigned char>(text[i + k]) & 0xC0) == 0x80;
+        }
+        if (!valid) {
+            escape(c);
+            ++i;
+            continue;
+        }
+        out.append(text.substr(i, length));
+        i += length;
+    }
+    if (text.size() > limit) {
+        out += "...";
+    }
+    return out;
+}
+
+std::vector<SfoField> SfoFields(const std::string& sfo) {
+    std::vector<SfoField> fields;
+    const auto* data = reinterpret_cast<const unsigned char*>(sfo.data());
+    const size_t size = sfo.size();
+    if (size < 20 || std::memcmp(data, "\0PSF", 4) != 0) {
+        return fields;
+    }
+    const uint32_t keys = Le32(data + 8), values = Le32(data + 12), count = Le32(data + 16);
+    for (uint32_t i = 0; i < count && i < 256 && 20 + static_cast<size_t>(i) * 16 + 16 <= size; ++i) {
+        const unsigned char* entry = data + 20 + static_cast<size_t>(i) * 16;
+        const uint16_t key_offset = Le16(entry), format = Le16(entry + 2);
+        const uint32_t length = Le32(entry + 4), offset = Le32(entry + 12);
+        if (static_cast<size_t>(keys) + key_offset >= size || static_cast<size_t>(values) + offset + length > size) {
+            continue;
+        }
+        const char* name = sfo.c_str() + keys + key_offset;
+        SfoField field;
+        field.key = LogSafe(std::string_view(name, strnlen(name, size - keys - key_offset)), 64);
+        const std::string_view raw(sfo.data() + values + offset, length);
+        char text[48];
+        if (format == 0x0204) {
+            field.value = LogSafe(raw.substr(0, raw.find('\0')));
+        } else if (format == 0x0404 && raw.size() == 4) {
+            std::snprintf(text, sizeof(text), "0x%08x", Le32(reinterpret_cast<const unsigned char*>(raw.data())));
+            field.value = text;
+        } else {
+            std::snprintf(text, sizeof(text), "%zu bytes (format 0x%04x)", raw.size(), format);
+            field.value = text;
+        }
+        fields.push_back(std::move(field));
+    }
+    return fields;
+}
+
 std::string JsonString(const std::string& text, const std::string& key) {
     const std::string needle = "\"" + key + "\"";
     size_t at = text.find(needle);

@@ -8,6 +8,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "game_files.h"
 
@@ -31,11 +32,14 @@ enum class InstallStatus {
     kPrepareFailed,
     kUpdateNeedsBase,
     kUpToDate,
+    kUnsupportedBuild, // Catherine: Full Body, but not a supported build: refused, with diagnostics for the log
+    kAnalysisRunning,  // the same source is already being analyzed
 };
 
 struct InstallResult {
     InstallStatus status = InstallStatus::kInstalled;
     std::string detail; // for the log, not the UI
+    std::vector<std::string> diagnostics; // the delimited block for the log, when the source was analyzed
     uint64_t bytes = 0;
     size_t files = 0, linked = 0;
     const GameBuild* build = nullptr; // the build that was installed
@@ -53,7 +57,9 @@ struct InstallHooks {
 
 // The build is the one the source identifies as; it is installed into BuildPaths(roots, build). An update is laid over the
 // installed base build of its title (kUpdateNeedsBase when that is not installed). On any failure or cancellation that
-// build's current installation is left as it was. The source is a .pkg file or a game folder.
+// build's current installation is left as it was. The source is a .pkg file or a game folder. A source that may be
+// Catherine: Full Body in a build that is not supported, or a package whose eboot.bin is not its build's, is analyzed
+// read-only before anything is extracted or written, and refused with kUnsupportedBuild.
 InstallResult InstallGame(const std::filesystem::path& source, const GameRoots& roots, const InstallHooks& hooks = {},
                           std::span<const GameBuild> builds = SupportedBuilds());
 InstallResult InstallFromPackage(const std::filesystem::path& package, const GameRoots& roots,

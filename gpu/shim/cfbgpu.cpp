@@ -237,14 +237,22 @@ extern "C" int cfbgpu_init(const CfbGpuConfig* config) {
 }
 
 namespace Libraries::Kernel { void StartKernelService(); }
+// The launcher's import diagnostics may register first; call_once also orders those writes before any lookup.
+extern "C" void cfbgpu_register_symbols(void) {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        Core::Loader::SymbolsResolver resolver;
+        Libraries::Kernel::RegisterEventQueue(&resolver);
+        Libraries::Videodec2::RegisterLib(&resolver);
+        // Symbol registration alone: also used by --check-imports, which creates no window or presenter.
+        Libraries::GnmDriver::RegisterLibSymbols(&resolver);
+        Libraries::VideoOut::RegisterLibSymbols(&resolver);
+    });
+}
+
 extern "C" void cfbgpu_register_kernel(void) {
     Libraries::Kernel::StartKernelService();
-    Core::Loader::SymbolsResolver resolver;
-    Libraries::Kernel::RegisterEventQueue(&resolver);
-    Libraries::Videodec2::RegisterLib(&resolver);
-    // Symbol registration alone: also used by --check-imports, which creates no window or presenter.
-    Libraries::GnmDriver::RegisterLibSymbols(&resolver);
-    Libraries::VideoOut::RegisterLibSymbols(&resolver);
+    cfbgpu_register_symbols();
 }
 
 extern "C" uintptr_t cfbgpu_resolve(const char* scoped_nid) {

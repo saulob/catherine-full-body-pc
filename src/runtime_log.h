@@ -34,6 +34,12 @@ void runtime_log_mark_clean_exit(void);
 /* Marks a crash or a hang report, so the log is kept even if the process exits through a normal path. */
 void runtime_log_mark_crash(void);
 
+/* Printed once by runtime_log_keep. */
+#define RUNTIME_LOG_KEPT_LINE "Session: log kept (it holds diagnostics)"
+
+/* Keeps this run's log whatever Detailed logging says, without marking a crash: it holds diagnostics. */
+void runtime_log_keep(void);
+
 /* Records the file this run writes; called by runtime_log_start. */
 void runtime_log_set_session_path(const char *path);
 const char *runtime_log_session_path(void);

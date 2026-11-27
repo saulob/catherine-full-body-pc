@@ -116,6 +116,28 @@ target_compile_definitions(cfb-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DI
 target_compile_options(cfb-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-tests PRIVATE cfb_launcher_core SDL3::SDL3)
 
+# Focused tests of the unsupported-build diagnostics (tools\test.ps1): synthetic SELFs, CPKs and fake PKGs in a
+# temporary folder; not part of the default build.
+add_executable(cfb-build-diagnostics-tests EXCLUDE_FROM_ALL tests/build_diagnostics_tests.cpp src/runtime_log.c
+    src/runtime_session_log.c)
+set_target_properties(cfb-build-diagnostics-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-build-diagnostics-tests PRIVATE src launcher)
+target_compile_definitions(cfb-build-diagnostics-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_options(cfb-build-diagnostics-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-build-diagnostics-tests PRIVATE cfb_launcher_core)
+
+# The runtime's import registry as the diagnostics use it: the production runtime and video core linked, only their
+# lookups run (tools\test.ps1); not part of the default build.
+add_executable(cfb-import-registry-tests EXCLUDE_FROM_ALL tests/import_registry_tests.cpp src/crash_report.c
+    src/crash_dump.c src/hang_report.c src/isa_emulate.c src/compat_win.c src/runtime_log.c src/hang_watchdog.c
+    ${CFB_RUNTIME_SOURCES})
+set_target_properties(cfb-import-registry-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-import-registry-tests PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
+target_compile_options(cfb-import-registry-tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(cfb-import-registry-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-import-registry-tests PRIVATE cfb_launcher_core cfbgpu cfb_startup SDL3::SDL3 Freetype::Freetype
+    ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
+
 # Focused tests of the GPU tiling parameters and macro-tiled addresses (tools\test.ps1); not part of the default build.
 add_executable(cfb-tiling-tests EXCLUDE_FROM_ALL tests/tiling_tests.cpp)
 set_target_properties(cfb-tiling-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

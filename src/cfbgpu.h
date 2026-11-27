@@ -18,6 +18,8 @@ typedef struct {
 int cfbgpu_available(void);
 /* Registers kernel event queues (needed with or without graphics). */
 void cfbgpu_register_kernel(void);
+/* The video core's import symbols alone, once: no service thread, window or device. */
+void cfbgpu_register_symbols(void);
 /* Creates window, Vulkan device, presenter and GPU command processor; 0 on success. */
 int cfbgpu_init(const CfbGpuConfig *config);
 /* Function for an imported NID ("NID#lib"), or 0 when the video core does not provide it. */

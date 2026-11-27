@@ -24,8 +24,9 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
-add_library(cfb_launcher_core STATIC boot_image.cpp crash_session.cpp crypto_win.cpp file_browser.cpp game_files.cpp
-    game_install.cpp game_profile.cpp options.cpp paths.cpp pkg_extract.cpp session_diagnostics.cpp settings.cpp)
+add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp cpk_info.cpp crash_session.cpp crypto_win.cpp
+    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp options.cpp paths.cpp pkg_extract.cpp
+    session_diagnostics.cpp settings.cpp)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 # Hashes and ciphers: Windows CNG.
 target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup PRIVATE ZLIB::ZLIB bcrypt)

@@ -9,6 +9,7 @@
 #include "runtime.h"
 #include "cfbgpu.h"
 #include "cfb_gpu_probe.h"
+#include "cfb_boot_format.h"
 #include "cfb_launcher.h"
 #include "cfb_version.h"
 #include "runtime_log.h"
@@ -47,7 +48,7 @@ static uint64_t import_count;
 static unsigned char *image;
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
-static LinkedModule modules[16];
+static LinkedModule modules[CFB_BOOT_MAX_MODULES];
 static uint64_t module_count;
 static int entered_game;
 static int gpu_enabled;
@@ -379,14 +380,15 @@ static void on_pure_call(void) { report_runtime_check("a pure virtual function w
  * the displacement becomes the TEB TLS slot that holds the guest TCB (runtime_thread.c). */
 uint32_t runtime_thread_tcb_offset(void);
 static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
-    static const unsigned char load[]={0x65,0x48,0x8b,0x04,0x25,0,0,0,0};
     uint32_t displacement=runtime_thread_tcb_offset();
     uint64_t patched=0;
     for (uint64_t s=0;s<count;++s) {
-        if (!(segments[s].flags&1) || segments[s].size<sizeof(load)) continue;
-        unsigned char *at=image+segments[s].address, *end=at+segments[s].size-sizeof(load);
-        for (; at<=end; ++at)
-            if (at[0]==0x65 && !memcmp(at,load,sizeof(load))) { memcpy(at+5,&displacement,4); ++patched; at+=sizeof(load)-1; }
+        if (!(segments[s].flags&1)) continue;
+        unsigned char *start=image+segments[s].address, *end=start+segments[s].size;
+        for (const unsigned char *at=start; (at=cfb_next_tcb_load(at,end)); at+=sizeof(CFB_TCB_LOAD)) {
+            memcpy(start+(at-start)+CFB_TCB_LOAD_DISPLACEMENT,&displacement,4);
+            ++patched;
+        }
     }
     return patched;
 }
@@ -543,6 +545,15 @@ static const char *command_line(int argc, char **argv) {
     return line;
 #endif
 }
+/* The launcher's unsupported-build diagnostics look imports up as the runtime will; nothing is started. */
+static int import_provider(const char *name, int is_data) {
+    cfbgpu_register_symbols();
+    switch (runtime_import_provider(name,is_data)) {
+    case RUNTIME_IMPORT_HOST: return CFB_IMPORT_HOST;
+    case RUNTIME_IMPORT_VIDEO_CORE: return CFB_IMPORT_VIDEO_CORE;
+    }
+    return CFB_IMPORT_NONE;
+}
 int main(int argc, char **argv) {
     start_ms = monotonic_ms();
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -658,8 +669,10 @@ int main(int argc, char **argv) {
         CfbGraphicsCheck check_graphics=cpu_usable;
         CfbLauncherConfig launcher={app0,paths.image_dir,user_dir,settings_file,log_folder,skip_launcher,force_launcher,check_graphics,
                                     log_path[0] ? log_path : NULL,launcher_renderer};
+        cfb_set_import_registry(import_provider,runtime_import_symbol);
         CfbLauncherResult launched=cfb_launcher_run(&launcher);
         runtime_log_set_detailed(cfb_detailed_logging(settings_file));
+        if (cfb_launcher_keep_log()) runtime_log_keep();
         if (launched==CFB_LAUNCHER_QUIT) { runtime_log_mark_clean_exit(); exit(0); }
         if (launched==CFB_LAUNCHER_BLOCKED) exit(1);
         cfb_startup_stage(CFB_STARTUP_GAME_FILES,NULL);
@@ -733,7 +746,8 @@ int main(int argc, char **argv) {
     if (capabilities & ~UINT64_C(1)) fail("unknown runtime capabilities");
     runtime_start(strict_imports ? 0 : capabilities);
     cfb_startup_stage(CFB_STARTUP_RUNTIME,NULL);
-    if (!size || size > 512*1024*1024 || entry >= size || !ns || ns > 64 || nr > 1000000 || import_count > 100000)
+    if (!size || size > CFB_BOOT_MAX_IMAGE || entry >= size || !ns || ns > CFB_BOOT_MAX_SEGMENTS ||
+        nr > CFB_BOOT_MAX_RELOCATIONS || import_count > CFB_BOOT_MAX_IMPORTS)
         fail("boot file limits exceeded");
     int native_libc=!strict_imports && (capabilities&1);
     uint64_t main_tls[4]={0};

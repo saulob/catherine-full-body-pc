@@ -50,6 +50,17 @@ int cfb_resolve_paths(const CfbPathRequest *request, CfbPaths *paths);
 /* 1 when the settings file keeps the logs of normal sessions (detailed_logging; 1 by default). */
 int cfb_detailed_logging(const char *settings_file);
 
+/* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
+int cfb_launcher_keep_log(void);
+
+/* Who provides an import ("NID#library") in the host runtime, for the unsupported-build diagnostics. The loader sets
+ * read-only lookups before the launcher runs; without them host coverage is reported as not evaluated. symbol gives
+ * the name src/import_names.inc records for an import of the supported build, NULL for any other. */
+enum { CFB_IMPORT_NONE, CFB_IMPORT_HOST, CFB_IMPORT_VIDEO_CORE };
+typedef int (*CfbImportProvider)(const char *name, int is_data);
+typedef const char *(*CfbImportSymbol)(const char *name);
+void cfb_set_import_registry(CfbImportProvider provider, CfbImportSymbol symbol);
+
 /* The folder holding this run's log: the log_file's parent when one is given, else logs_dir. 0 when
  * neither yields a path. */
 int cfb_logs_directory(const char *logs_dir, const char *log_file, char *out, size_t size);

@@ -26,6 +26,12 @@ boot image builder, and the runtime provides 644 of the game's 661 imports. The 
 3. `.\tools\test.ps1` builds and runs the focused headless tests.
 4. Start the program, choose **Install game...** and select your `.pkg`; then **PLAY**.
 
+Any other build of Catherine: Full Body (another region, version, update or executable revision) is refused before
+anything is unpacked or changed. The launcher reads the package or folder in place and writes a technical report
+between `UNSUPPORTED BUILD DIAGNOSTICS BEGIN` and `END` to the log, which is kept even with Detailed logging off;
+**Open logs folder** shows it. A package encrypted for a console is reported from its metadata alone, and the report
+lists the executable's imports the runtime does not implement.
+
 The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is written.
 
 ## The launcher

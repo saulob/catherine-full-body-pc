@@ -21,6 +21,7 @@
 #endif
 
 #include "boot_image.h"
+#include "build_diagnostics.h"
 #include "pkg_extract.h"
 #include "utf8.h"
 
@@ -209,6 +210,69 @@ InstallStatus FromCheck(const GameCheck& check) {
                    : InstallStatus::kWrongVersion;
     }
     return InstallStatus::kIncomplete;
+}
+
+std::string ReadSfo(const GameSource& source) {
+    const SourceEntry* entry = source.Find("sce_sys/param.sfo");
+    std::vector<uint8_t> bytes;
+    if (!entry || entry->size > kMaxDiagnosticSfo || !source.ReadRange(entry->path, 0, entry->size, bytes)) {
+        return {};
+    }
+    return std::string(bytes.begin(), bytes.end());
+}
+
+// A source refused as a different version or game is analyzed; one that may be Catherine: Full Body is refused as an
+// unsupported build with its diagnostics, anything else keeps its failure.
+InstallResult DiagnoseRefused(const GameCheck& check, const GameSource& source, const std::string& sfo,
+                              const fs::path& selected, const InstallHooks& hooks, std::span<const GameBuild> builds) {
+    if (hooks.phase) {
+        hooks.phase("Analyzing the game files...");
+    }
+    const AnalysisClaim claim(selected);
+    if (!claim.held()) {
+        return Failure(InstallStatus::kAnalysisRunning, "this source is already being analyzed");
+    }
+    UnsupportedBuildReport report = DiagnoseUnsupportedBuild(source, sfo, builds, hooks.progress);
+    std::string detail = check.detail;
+    if (!report.Reported()) {
+        for (const std::string& line : report.evidence) {
+            detail += "; " + line;
+        }
+    }
+    // Metadata alone does not show the build: the source keeps the refusal it had.
+    const InstallStatus status = report.cancelled          ? InstallStatus::kCancelled
+                                 : !report.Reported() || report.partial ? FromCheck(check)
+                                                                        : InstallStatus::kUnsupportedBuild;
+    InstallResult result = Failure(status, report.cancelled ? "unsupported build analysis cancelled" : detail);
+    result.diagnostics = std::move(report.lines);
+    return result;
+}
+
+// A package of a supported build's identity whose files cannot be read keeps its refusal; its metadata is diagnosed.
+void DiagnoseUnreadablePackage(InstallResult& result, Package& package, const PackageResult& loaded, const fs::path& source,
+                               const InstallHooks& hooks, std::span<const GameBuild> builds) {
+    if (result.ok() || result.status == InstallStatus::kCancelled || loaded.ok()) {
+        return;
+    }
+    if (hooks.phase) {
+        hooks.phase("Analyzing the game files...");
+    }
+    const AnalysisClaim claim(source);
+    if (claim.held()) {
+        result.diagnostics = DiagnoseUnsupportedBuild(*OpenPackageSource(package, loaded), package.sfo(), builds,
+                                                      hooks.progress)
+                                 .lines;
+    }
+}
+
+// A game folder that names a supported build but is incomplete is only analyzed when its eboot.bin is another one.
+bool ForeignExecutable(const GameCheck& check, const fs::path& folder) {
+    if (check.state == GameFileState::kDifferentVersion) {
+        return true;
+    }
+    std::error_code ec;
+    return check.state == GameFileState::kMissing && check.build && fs::is_regular_file(folder / "eboot.bin", ec) &&
+           Sha256Hex(folder / "eboot.bin") != check.build->eboot_sha256;
 }
 
 // The folders the installer writes: the prepared game and the boot image, each with a staging and a backup folder.
@@ -464,8 +528,9 @@ std::optional<InstallResult> ReuseInstalledBuild(const GameRoots& roots, std::sp
 }
 
 // A package that finishes its build by itself: the base package of a build without updates.
-InstallResult InstallBasePackage(const fs::path& source, Package& package, const Layout& layout,
-                                 const InstallHooks& hooks, std::span<const GameBuild> builds, const GameBuild& build) {
+InstallResult InstallBasePackage(const fs::path& source, Package& package, const PackageResult& loaded,
+                                 const Layout& layout, const InstallHooks& hooks, std::span<const GameBuild> builds,
+                                 const GameBuild& build) {
     const auto phase = [&](const char* text) {
         if (hooks.phase) {
             hooks.phase(text);
@@ -474,7 +539,7 @@ InstallResult InstallBasePackage(const fs::path& source, Package& package, const
     if (!IsReplaceable(layout.app0, kPreparedMarker) || !IsReplaceable(layout.image, "boot.bin")) {
         return Failure(InstallStatus::kForeignFolder, Utf8(layout.app0) + " or " + Utf8(layout.image));
     }
-    if (const PackageResult loaded = package.LoadFiles(); !loaded.ok()) {
+    if (!loaded.ok()) {
         return Failure(FromPackage(loaded.code), loaded.detail);
     }
     const uint64_t total = package.total_bytes();
@@ -508,8 +573,9 @@ InstallResult InstallBasePackage(const fs::path& source, Package& package, const
 }
 
 // An update laid over the installed base build of its title, staged and checked like any other installation.
-InstallResult InstallUpdatePackage(const fs::path& source, Package& package, const Layout& layout, const GameRoots& roots,
-                                   const InstallHooks& hooks, std::span<const GameBuild> builds, const GameBuild& build) {
+InstallResult InstallUpdatePackage(const fs::path& source, Package& package, const PackageResult& loaded,
+                                   const Layout& layout, const GameRoots& roots, const InstallHooks& hooks,
+                                   std::span<const GameBuild> builds, const GameBuild& build) {
     const auto phase = [&](const char* text) {
         if (hooks.phase) {
             hooks.phase(text);
@@ -527,7 +593,7 @@ InstallResult InstallUpdatePackage(const fs::path& source, Package& package, con
     if (!IsReplaceable(layout.app0, kPreparedMarker) || !IsReplaceable(layout.image, "boot.bin")) {
         return Failure(InstallStatus::kForeignFolder, Utf8(layout.app0) + " or " + Utf8(layout.image));
     }
-    if (const PackageResult loaded = package.LoadFiles(); !loaded.ok()) {
+    if (!loaded.ok()) {
         return Failure(FromPackage(loaded.code), loaded.detail);
     }
     const uint64_t total = package.total_bytes();
@@ -608,18 +674,39 @@ InstallResult InstallFromPackage(const fs::path& package_file, const GameRoots& 
         return Failure(FromPackage(opened.code), opened.detail);
     }
     const GameCheck identity = CheckPackageIdentity(package.sfo(), builds);
+    if (identity.state == GameFileState::kDifferentVersion) {
+        const PackageResult contents = package.LoadFiles();
+        return DiagnoseRefused(identity, *OpenPackageSource(package, contents), package.sfo(), source, hooks, builds);
+    }
     if (identity.state != GameFileState::kValid) {
         return Failure(FromCheck(identity), identity.detail);
     }
     const GameBuild& build = *identity.build;
+    // The executable decides the build: it is checked inside the package before anything is unpacked.
+    const PackageResult loaded = package.LoadFiles();
+    if (loaded.ok()) {
+        const std::unique_ptr<GameSource> contents = OpenPackageSource(package, loaded);
+        const std::optional<std::string> sha = ExecutableSha256(*contents, hooks.progress);
+        if (hooks.progress && !hooks.progress(0, 0)) {
+            return Failure(InstallStatus::kCancelled);
+        }
+        if (sha && *sha != build.eboot_sha256) {
+            GameCheck foreign = identity;
+            foreign.state = GameFileState::kDifferentVersion;
+            foreign.detail = "eboot.bin is not the supported build";
+            foreign.eboot_sha256 = *sha;
+            return DiagnoseRefused(foreign, *contents, package.sfo(), source, hooks, builds);
+        }
+    }
     if (std::optional<InstallResult> reused = ReuseInstalledBuild(roots, builds, build, hooks.replace_active)) {
         return *reused;
     }
     const Layout layout(BuildPaths(roots, build));
-    if (identity.layer > 0) {
-        return InstallUpdatePackage(source, package, layout, roots, hooks, builds, build);
-    }
-    return InstallBasePackage(source, package, layout, hooks, builds, build);
+    InstallResult result = identity.layer > 0
+                               ? InstallUpdatePackage(source, package, loaded, layout, roots, hooks, builds, build)
+                               : InstallBasePackage(source, package, loaded, layout, hooks, builds, build);
+    DiagnoseUnreadablePackage(result, package, loaded, source, hooks, builds);
+    return result;
 }
 
 InstallResult InstallFromFolder(const fs::path& source_dir, const GameRoots& roots, const InstallHooks& hooks,
@@ -641,6 +728,10 @@ InstallResult InstallFromFolder(const fs::path& source_dir, const GameRoots& roo
     }
     const GameCheck check = CheckGameTree(source, builds);
     if (check.state != GameFileState::kValid) {
+        if (ForeignExecutable(check, source)) {
+            const std::unique_ptr<GameSource> folder = OpenFolderSource(source);
+            return DiagnoseRefused(check, *folder, ReadSfo(*folder), source, hooks, builds);
+        }
         return Failure(FromCheck(check), check.detail);
     }
     const GameBuild& build = *check.build;
@@ -759,6 +850,12 @@ InstallMessage DescribeInstall(InstallStatus status) {
         return {"Game activated", "The selected build is now the active game."};
     case InstallStatus::kUpToDate:
         return {"Already up to date", "This version is already the active game."};
+    case InstallStatus::kUnsupportedBuild:
+        return {"This version of Catherine: Full Body is not supported",
+                "Nothing was installed and the installed game was not changed. Technical diagnostics were written to the "
+                "log: use Open logs folder to find it. This port supports " + SupportedBuildsText() + "."};
+    case InstallStatus::kAnalysisRunning:
+        return {"Already checking these files", "The same game files are still being checked. Wait, then try again."};
     }
     return {"Could not install the game", "An unexpected error occurred."};
 }

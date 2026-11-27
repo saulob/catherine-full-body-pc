@@ -29,6 +29,7 @@
 #include "cfb_png.h"
 #include "crash_session.h"
 #include "game_files.h"
+#include "build_diagnostics.h"
 #include "game_install.h"
 #include "gpu_probe_process.h"
 #include "graphics_cards.h"
@@ -577,6 +578,10 @@ private:
             ImGui::PopStyleColor();
             ui.Help(install_failure_text_.c_str());
             ui.Spacer(4);
+            if (install_failure_logged_ &&
+                ui.ButtonRow("Diagnostics", "The log holds the technical details of this version.", "Open logs folder")) {
+                OpenLogsFolder();
+            }
         }
         DrawPreviousCrash(ui);
         const std::string files_help = GameFilesHelp();
@@ -639,6 +644,7 @@ private:
         }
         install_failure_.clear();
         install_failure_text_.clear();
+        install_failure_logged_ = false;
         outcome_ = std::make_shared<InstallResult>();
         const bool started = install_.Start(
             "Checking the package...",
@@ -655,11 +661,27 @@ private:
                     return !task.cancelled();
                 };
                 *outcome = InstallGame(source, roots, hooks);
+                WriteDiagnostics(outcome->diagnostics);
                 return outcome->ok() ? std::string() : std::string(DescribeInstall(outcome->status).title);
             });
         if (started) {
             Log("installing the game from %s", picked.c_str());
         }
+    }
+
+    // On the install thread, so a block written before a cancelled install or a closing launcher still reaches the
+    // log; one write keeps other threads' lines out of it.
+    static void WriteDiagnostics(const std::vector<std::string>& lines) {
+        if (lines.empty()) {
+            return;
+        }
+        std::string block;
+        for (const std::string& line : lines) {
+            block += line + "\n";
+        }
+        std::fputs(block.c_str(), stdout);
+        std::fflush(stdout);
+        KeepSessionLog();
     }
 
     // Runs every frame so a finished install is picked up whichever page is open.
@@ -691,9 +713,10 @@ private:
             launcher_->SetStatus(std::string(message.title) + ". " + message.text, 6.0);
             return;
         }
-        Log("game install failed: %s (%s)", message.title.c_str(), outcome->detail.c_str());
+        Log("game install failed: %s (%s)", message.title.c_str(), LogSafe(outcome->detail, 600).c_str());
         install_failure_ = message.title;
         install_failure_text_ = message.text;
+        install_failure_logged_ = !outcome->diagnostics.empty();
         launcher_->SetStatus(std::string("Install failed: ") + install_failure_, 8.0);
     }
 
@@ -907,6 +930,7 @@ private:
     PackageBrowser browser_;
     std::string install_failure_;
     std::string install_failure_text_;
+    bool install_failure_logged_ = false;
     std::optional<PreviousSession> previous_;
 };
 

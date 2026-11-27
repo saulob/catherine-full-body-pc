@@ -8,9 +8,11 @@
 #include <map>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
+#include "cfb_boot_format.h"
 #include "crypto.h"
 #include "cfb_launcher.h"
 #include "game_files.h"
@@ -25,7 +27,11 @@ using Bytes = std::vector<uint8_t>;
 constexpr uint32_t PT_LOAD = 1, PT_DYNAMIC = 2, PT_TLS = 7;
 constexpr uint32_t PT_SCE_DYNLIBDATA = 0x61000000, PT_SCE_PROCPARAM = 0x61000001, PT_SCE_RELRO = 0x61000010;
 constexpr uint64_t DT_NEEDED = 1, DT_INIT = 12;
-constexpr uint64_t kMaxImage = 512ull << 20;
+constexpr uint64_t kMaxImage = CFB_BOOT_MAX_IMAGE;
+constexpr uint16_t kMaxSelfSegments = 1024;
+constexpr size_t kMaxDynamicEntries = 1u << 16;
+constexpr uint64_t kMaxSymbols = 1u << 20, kMaxRelocations = 1u << 22;
+constexpr uint64_t kModuleAlignment = 65536;
 constexpr uint64_t kKindCode = 1, kKindData = 2;
 constexpr uint8_t kSelfMagic[] = {'O', 0x15, '=', 0x1d};
 // mov rax, fs:[0]: initial-exec TLS loads are rewritten to GS because the host owns FS.
@@ -51,6 +57,23 @@ void CheckSpan(size_t size, uint64_t offset, uint64_t length) {
     }
 }
 
+uint64_t Add(uint64_t a, uint64_t b, const char* what) {
+    uint64_t sum;
+    if (__builtin_add_overflow(a, b, &sum)) {
+        Fail(std::string(what) + " overflows: " + Hex(a) + "+" + Hex(b));
+    }
+    return sum;
+}
+
+// [address, address + length) lies inside [start, start + size).
+bool Within(uint64_t start, uint64_t size, uint64_t address, uint64_t length) {
+    return address >= start && address - start <= size && length <= size - (address - start);
+}
+
+uint64_t AlignModule(uint64_t address) {
+    return (Add(address, kModuleAlignment - 1, "module base")) & ~(kModuleAlignment - 1);
+}
+
 template <typename T> T Read(const Bytes& data, uint64_t offset) {
     CheckSpan(data.size(), offset, sizeof(T));
     T value;
@@ -74,6 +97,20 @@ Bytes ReadFile(const std::filesystem::path& path) {
         Fail("cannot read " + path.filename().string());
     }
     return Bytes(std::istreambuf_iterator<char>(in), {});
+}
+
+std::string HexDigest(const Bytes& data) {
+    uint8_t digest[32];
+    if (!crypto::Sha256(data.data(), data.size(), digest)) {
+        Fail("SHA-256 failed");
+    }
+    static const char digits[] = "0123456789abcdef";
+    std::string hex;
+    for (const uint8_t byte : digest) {
+        hex += digits[byte >> 4];
+        hex += digits[byte & 15];
+    }
+    return hex;
 }
 
 std::string Base64(const uint8_t* data, size_t size) {
@@ -180,63 +217,89 @@ const ProgramHeader& RequireHeader(const Module& module, uint32_t type) {
 
 bool IsLoadable(const ProgramHeader& p) { return p.type == PT_LOAD || p.type == PT_SCE_RELRO; }
 
-// A plaintext PS4 SELF (fake-signed or decrypted dump) back to its ELF image.
-void ParseSelf(const Bytes& data, Module& module) {
-    if (data.size() < 4 || std::memcmp(data.data(), kSelfMagic, 4) != 0) {
+// A plaintext PS4 SELF (fake-signed or decrypted dump) back to its ELF image; `layout` keeps what was read.
+void ParseSelf(const Bytes& data, Module& module, ExecutableLayout& layout) {
+    layout.file_size = data.size();
+    if (data.size() < 32 || std::memcmp(data.data(), kSelfMagic, 4) != 0) {
         Fail("expected PS4 SELF");
     }
+    layout.self = true;
+    layout.self_version = data[4];
+    layout.self_mode = data[5];
+    layout.self_endian = data[6];
+    layout.self_attributes = data[7];
+    layout.key_type = Read<uint32_t>(data, 8);
+    layout.header_size = Read<uint16_t>(data, 12);
+    layout.meta_size = Read<uint16_t>(data, 14);
+    layout.self_file_size = Read<uint64_t>(data, 16);
     const uint16_t count = Read<uint16_t>(data, 24);
+    layout.self_segment_count = count;
+    layout.self_flags = Read<uint16_t>(data, 26);
+    if (count > kMaxSelfSegments) {
+        Fail("too many SELF segments: " + std::to_string(count));
+    }
     const uint64_t base = 32 + uint64_t(count) * 32;
     CheckSpan(data.size(), base, 64);
+    layout.elf_offset = base;
+    layout.elf_class = data[base + 4];
+    layout.elf_data = data[base + 5];
+    layout.elf_type = Read<uint16_t>(data, base + 16);
+    layout.machine = Read<uint16_t>(data, base + 18);
     static const uint8_t elf_ident[] = {0x7f, 'E', 'L', 'F', 2, 1, 1};
-    if (std::memcmp(data.data() + base, elf_ident, sizeof(elf_ident)) != 0 || Read<uint16_t>(data, base + 18) != 62) {
+    if (std::memcmp(data.data() + base, elf_ident, sizeof(elf_ident)) != 0 || layout.machine != 62) {
         Fail("expected little-endian x86-64 ELF");
     }
-    module.entry = Read<uint64_t>(data, base + 24);
-    const uint64_t phoff = Read<uint64_t>(data, base + 32);
+    layout.elf = true;
+    module.entry = layout.entry = Read<uint64_t>(data, base + 24);
+    const uint64_t phoff = layout.phoff = Read<uint64_t>(data, base + 32);
     const uint16_t phentsize = Read<uint16_t>(data, base + 54), phnum = Read<uint16_t>(data, base + 56);
+    layout.phnum = phnum;
     if (phentsize != 56 || phnum == 0 || phnum >= 256) {
         Fail("unsupported program headers");
     }
+    const uint64_t header_end = Add(phoff, uint64_t(phnum) * 56, "program header table");
+    CheckSpan(data.size(), base, header_end);
     for (uint16_t i = 0; i < phnum; ++i) {
         const uint64_t at = base + phoff + uint64_t(i) * 56;
-        module.ph.push_back({Read<uint32_t>(data, at), Read<uint32_t>(data, at + 4), Read<uint64_t>(data, at + 8),
-                             Read<uint64_t>(data, at + 16), Read<uint64_t>(data, at + 24), Read<uint64_t>(data, at + 32),
-                             Read<uint64_t>(data, at + 40), Read<uint64_t>(data, at + 48)});
+        const ProgramHeader p{Read<uint32_t>(data, at),      Read<uint32_t>(data, at + 4),  Read<uint64_t>(data, at + 8),
+                              Read<uint64_t>(data, at + 16), Read<uint64_t>(data, at + 24), Read<uint64_t>(data, at + 32),
+                              Read<uint64_t>(data, at + 40), Read<uint64_t>(data, at + 48)};
+        module.ph.push_back(p);
+        layout.segments.push_back({p.type, p.flags, p.offset, p.vaddr, p.filesz, p.memsz, p.align});
+    }
+    for (uint16_t i = 0; i < count; ++i) {
+        const uint64_t at = 32 + uint64_t(i) * 32;
+        layout.self_segments.push_back(
+            {Read<uint64_t>(data, at), Read<uint64_t>(data, at + 8), Read<uint64_t>(data, at + 16), Read<uint64_t>(data, at + 24)});
     }
     uint64_t end = 0;
     for (const ProgramHeader& p : module.ph) {
-        end = std::max(end, p.offset + p.filesz);
+        end = std::max(end, Add(p.offset, p.filesz, "segment file range"));
     }
     if (end > kMaxImage) {
         Fail("image exceeds 512 MiB limit");
     }
-    const uint64_t header_end = phoff + uint64_t(phnum) * 56;
-    CheckSpan(data.size(), base, header_end);
     module.elf.assign(std::max(end, header_end), 0);
     std::memcpy(module.elf.data(), data.data() + base, header_end);
     std::vector<std::pair<uint64_t, uint64_t>> covered{{0, header_end}};
-    for (uint16_t i = 0; i < count; ++i) {
-        const uint64_t at = 32 + uint64_t(i) * 32;
-        const uint64_t flags = Read<uint64_t>(data, at), offset = Read<uint64_t>(data, at + 8);
-        const uint64_t size = Read<uint64_t>(data, at + 16), memory = Read<uint64_t>(data, at + 24);
-        if (!(flags & 0x800)) {
+    for (const SelfSegmentInfo& s : layout.self_segments) {
+        if (!(s.flags & 0x800)) {
             continue;
         }
-        if (flags & 10) {
+        if (s.flags & 10) {
             Fail("encrypted/compressed SELF segment is unsupported");
         }
-        const uint64_t index = (flags >> 20) & 4095;
+        const uint64_t index = (s.flags >> 20) & 4095;
         if (index >= module.ph.size()) {
             Fail("invalid segment index");
         }
         const ProgramHeader& p = module.ph[index];
-        if (size != p.filesz || size != memory) {
+        if (s.size != p.filesz || s.size != s.memory) {
             Fail("unsupported blocked segment layout");
         }
-        CheckSpan(data.size(), offset, size);
-        std::memcpy(module.elf.data() + p.offset, data.data() + offset, size);
-        covered.emplace_back(p.offset, p.offset + size);
+        CheckSpan(data.size(), s.offset, s.size);
+        std::memcpy(module.elf.data() + p.offset, data.data() + s.offset, s.size);
+        covered.emplace_back(p.offset, p.offset + s.size);
     }
     for (size_t i = 0; i < module.ph.size(); ++i) {
         const ProgramHeader& p = module.ph[i];
@@ -259,16 +322,24 @@ uint64_t Tag(const Module& module, uint64_t tag) {
 }
 
 // The module's dynamic data: imports, exports, relocations and library identities.
-Module ReadModule(const std::filesystem::path& path) {
-    const Bytes source = ReadFile(path);
+Module ReadModule(const Bytes& source, ExecutableLayout& layout) {
+    layout.sha256 = HexDigest(source);
     Module m;
-    ParseSelf(source, m);
+    m.sha256 = layout.sha256;
+    ParseSelf(source, m, layout);
+    if (const ProgramHeader* procparam = FindHeader(m, PT_SCE_PROCPARAM);
+        procparam && Within(0, m.elf.size(), procparam->offset, 24)) {
+        layout.sdk_version = Read<uint64_t>(m.elf, procparam->offset + 16);
+    }
     const ProgramHeader& dp = RequireHeader(m, PT_DYNAMIC);
     std::vector<std::pair<uint64_t, uint64_t>> dynamic;
     for (uint64_t at = dp.offset; at < dp.offset + dp.filesz; at += 16) {
         const uint64_t tag = Read<uint64_t>(m.elf, at), value = Read<uint64_t>(m.elf, at + 8);
         if (!tag) {
             break;
+        }
+        if (dynamic.size() >= kMaxDynamicEntries) {
+            Fail("too many dynamic entries");
         }
         dynamic.emplace_back(tag, value);
         m.tags[tag] = value;
@@ -317,6 +388,9 @@ Module ReadModule(const std::filesystem::path& path) {
         return Identity{name.substr(0, first), library->second, module->second};
     };
     const Bytes symbols = Span(blob, Tag(m, 0x61000039), Tag(m, 0x6100003f));
+    if (symbols.size() / 24 > kMaxSymbols) {
+        Fail("too many symbols");
+    }
     for (uint64_t at = 0; at < symbols.size(); at += 24) {
         Symbol s;
         s.name = string(Read<uint32_t>(symbols, at));
@@ -336,6 +410,9 @@ Module ReadModule(const std::filesystem::path& path) {
         if (table.size() % 24) {
             Fail("bad relocation table size");
         }
+        if (m.relocs.size() + table.size() / 24 > kMaxRelocations) {
+            Fail("too many relocations");
+        }
         for (uint64_t at = 0; at < table.size(); at += 24) {
             const uint64_t info = Read<uint64_t>(table, at + 8);
             m.relocs.push_back({Read<uint64_t>(table, at), uint32_t(info), uint32_t(info >> 32),
@@ -347,46 +424,76 @@ Module ReadModule(const std::filesystem::path& path) {
             m.needed.push_back(string(value));
         }
     }
-    m.sha256 = Sha256Hex(path);
-    if (m.sha256.empty()) {
-        Fail("cannot read " + path.filename().string());
-    }
+    layout.needed = m.needed;
+    layout.symbols = m.symbols.size();
+    layout.relocations = m.relocs.size();
     return m;
+}
+
+Module ReadModuleFile(const std::filesystem::path& path) {
+    ExecutableLayout layout;
+    return ReadModule(ReadFile(path), layout);
+}
+
+struct InitEnvSite {
+    bool found = false, in_code = false, is_ret = false;
+    uint64_t address = 0, size = 0;
+    size_t matches = 0;
+};
+
+bool IsInitEnv(const Symbol& s, const std::string& nid) {
+    return s.identity && s.identity->nid == nid && s.section && s.type == 2;
+}
+
+// libc's _init_env by its NID (the first definition, as the runtime binds it), and whether its body is a bare RET.
+InitEnvSite LocateInitEnv(const Module& libc) {
+    const std::string wanted = Nid("_init_env");
+    InitEnvSite site;
+    site.matches = size_t(std::count_if(libc.symbols.begin(), libc.symbols.end(),
+                                        [&](const Symbol& s) { return IsInitEnv(s, wanted); }));
+    for (const Symbol& s : libc.symbols) {
+        if (IsInitEnv(s, wanted)) {
+            site.found = true;
+            site.address = s.value;
+            site.size = s.size;
+            const auto p = std::find_if(libc.ph.begin(), libc.ph.end(), [&](const ProgramHeader& p) {
+                return p.type == PT_LOAD && (p.flags & 1) && Within(p.vaddr, p.filesz, s.value, 1);
+            });
+            if (p == libc.ph.end()) {
+                return site;
+            }
+            site.in_code = true;
+            site.is_ret = Span(libc.elf, p->offset + s.value - p->vaddr, s.size) == Bytes{0xc3};
+            return site;
+        }
+    }
+    return site;
 }
 
 // The runtime stands in for libc's _init_env, which is only valid when the original is a bare RET.
 bool LibcInitEnvIsRet(const Module& libc) {
-    const std::string wanted = Nid("_init_env");
-    for (const Symbol& s : libc.symbols) {
-        if (s.identity && s.identity->nid == wanted && s.section && s.type == 2) {
-            const auto p = std::find_if(libc.ph.begin(), libc.ph.end(), [&](const ProgramHeader& p) {
-                return p.type == PT_LOAD && (p.flags & 1) && p.vaddr <= s.value && s.value < p.vaddr + p.filesz;
-            });
-            if (p == libc.ph.end()) {
-                Fail("_init_env outside the code");
-            }
-            return Span(libc.elf, p->offset + s.value - p->vaddr, s.size) == Bytes{0xc3};
-        }
+    const InitEnvSite site = LocateInitEnv(libc);
+    if (site.found && !site.in_code) {
+        Fail("_init_env outside the code");
     }
-    return false;
+    return site.is_ret;
 }
 
-int PatchFsLoads(Bytes& image, const std::vector<ProgramHeader>& ph, uint64_t base) {
-    int patched = 0;
+std::vector<uint64_t> FindFsLoads(const Bytes& image, const std::vector<ProgramHeader>& ph, uint64_t base) {
+    std::vector<uint64_t> sites;
     for (const ProgramHeader& p : ph) {
         if (p.type != PT_LOAD || !(p.flags & 1)) {
             continue;
         }
-        const uint64_t start = std::min<uint64_t>(base + p.vaddr, image.size());
-        const uint64_t end = std::min<uint64_t>(base + p.vaddr + p.filesz, image.size());
+        const uint64_t start = std::min<uint64_t>(Add(base, p.vaddr, "segment address"), image.size());
+        const uint64_t end = std::min<uint64_t>(Add(start, p.filesz, "segment range"), image.size());
         auto at = std::search(image.begin() + start, image.begin() + end, std::begin(kFsLoad), std::end(kFsLoad));
         while (at != image.begin() + end) {
-            *at = 0x65;
-            ++patched;
+            sites.push_back(uint64_t(at - image.begin()));
             at = std::search(at + sizeof(kFsLoad), image.begin() + end, std::begin(kFsLoad), std::end(kFsLoad));
         }
     }
-    return patched;
+    return sites;
 }
 
 struct OutRelocation {
@@ -404,24 +511,29 @@ struct ModuleEntry {
     std::string sha256;
 };
 
+// Maps the eboot and links modules after it. With `patch` off the fs:[0] loads are only found, not rewritten.
 class ImageBuilder {
 public:
+    explicit ImageBuilder(uint64_t limit = kMaxImage, bool patch = true) : limit_(limit), patch_(patch) {}
+
     void MapEboot(const Module& main) {
         std::vector<const ProgramHeader*> loads;
         uint64_t size = 0;
         for (const ProgramHeader& p : main.ph) {
             if (IsLoadable(p)) {
                 loads.push_back(&p);
-                size = std::max(size, p.vaddr + p.memsz);
+                size = std::max(size, Add(p.vaddr, p.memsz, "segment memory range"));
             }
         }
         const auto mapped = [&](uint64_t address, uint64_t length = 8) {
-            return std::any_of(loads.begin(), loads.end(), [&](const ProgramHeader* p) {
-                return p->vaddr <= address && address + length <= p->vaddr + p->memsz;
-            });
+            return std::any_of(loads.begin(), loads.end(),
+                               [&](const ProgramHeader* p) { return Within(p->vaddr, p->memsz, address, length); });
         };
-        if (size > kMaxImage || !mapped(main.entry, 1)) {
-            Fail("invalid memory image");
+        if (size > limit_) {
+            Fail("invalid memory image: " + Hex(size) + " bytes exceed the " + std::to_string(limit_ >> 20) + " MiB limit");
+        }
+        if (!mapped(main.entry, 1)) {
+            Fail("invalid memory image: entry " + Hex(main.entry) + " is outside the load segments");
         }
         image.assign(size, 0);
         for (const ProgramHeader* p : loads) {
@@ -456,116 +568,115 @@ public:
                 Fail("unsupported relocation " + std::to_string(r.kind));
             }
         }
+        eboot_size = image.size();
+        next_base_ = AlignModule(image.size());
+        FsLoads("eboot.bin", main.ph, 0);
     }
 
-    void LinkModules(const std::filesystem::path& game, const Module& main) {
-        uint64_t base = (image.size() + 65535) & ~uint64_t(65535);
-        fs_patched = PatchFsLoads(image, main.ph, 0);
-        uint64_t tls_module = 2;
-        for (const char* filename : kBundledModules) {
-            const std::string file = filename;
-            const Module m = ReadModule(game / "sce_module" / file);
-            std::vector<const ProgramHeader*> loads;
-            uint64_t modsize = 0;
-            for (const ProgramHeader& p : m.ph) {
-                if (IsLoadable(p)) {
-                    loads.push_back(&p);
-                    modsize = std::max(modsize, p.vaddr + p.memsz);
-                }
+    void LinkModule(const std::string& file, const Module& m) {
+        const uint64_t base = next_base_;
+        std::vector<const ProgramHeader*> loads;
+        uint64_t modsize = 0;
+        for (const ProgramHeader& p : m.ph) {
+            if (IsLoadable(p)) {
+                loads.push_back(&p);
+                modsize = std::max(modsize, Add(p.vaddr, p.memsz, "segment memory range"));
             }
-            if (base + modsize > kMaxImage) {
-                Fail("linked image exceeds the 512 MiB limit");
-            }
-            if (base + modsize < image.size()) {
-                Fail(file + ": overlapping module layout");
-            }
-            image.resize(base + modsize, 0);
-            const auto mapped = [&](uint64_t address, uint64_t length = 8) {
-                return std::any_of(loads.begin(), loads.end(), [&](const ProgramHeader* p) {
-                    return p->vaddr <= address && address + length <= p->vaddr + p->memsz;
-                });
-            };
-            for (const ProgramHeader* p : loads) {
-                if (p->filesz > p->memsz) {
-                    Fail(file + ": invalid segment size");
-                }
-                CheckSpan(m.elf.size(), p->offset, p->filesz);
-                std::memcpy(image.data() + base + p->vaddr, m.elf.data() + p->offset, p->filesz);
-                segments.push_back({base + p->vaddr, p->memsz, p->flags});
-            }
-            const ProgramHeader* tls = FindHeader(m, PT_TLS);
-            uint64_t module_id = 0;
-            if (tls) {
-                if (tls->filesz > tls->memsz || !mapped(tls->vaddr, tls->memsz)) {
-                    Fail(file + ": unsupported TLS layout");
-                }
-                module_id = tls_module++;
-            }
-            uint64_t tls_relocations = 0;
-            for (const Relocation& r : m.relocs) {
-                if (!mapped(r.target)) {
-                    Fail(file + ": relocation outside image " + Hex(r.target));
-                }
-                const uint64_t target = r.target + base;
-                if (r.kind == 8) {
-                    relocs.push_back({target, 0, int64_t(base + r.addend), 0});
-                } else if (r.kind == 16) {
-                    const Symbol& symbol = SymbolOf(m, r);
-                    if (!symbol.name.empty() || symbol.type != 3 || r.addend || !module_id) {
-                        Fail(file + ": unsupported external TLS relocation");
-                    }
-                    Put64(image, target, module_id);
-                    ++tls_relocations;
-                } else if (r.kind == 1 || r.kind == 6 || r.kind == 7) {
-                    const Symbol& symbol = SymbolOf(m, r);
-                    if (symbol.section) {
-                        if (symbol.section == 0xfff1) {
-                            Put64(image, target, symbol.value + r.addend);
-                        } else {
-                            relocs.push_back({target, 0, int64_t(base + symbol.value + r.addend), 0});
-                        }
-                    } else if (!symbol.identity && symbol.binding == 2) {
-                        Put64(image, target, 0); // weak undefined (module_start/stop)
-                    } else {
-                        if (!symbol.identity) {
-                            Fail(file + ": unlinkable import '" + symbol.name + "'");
-                        }
-                        AddImport(symbol, r, target, file + ": ");
-                    }
-                } else {
-                    Fail(file + ": unsupported relocation type " + std::to_string(r.kind));
-                }
-            }
-            uint64_t count = 0;
-            for (const Symbol& s : m.symbols) {
-                if (s.section && (s.binding == 1 || s.binding == 2) && s.identity && (s.type == 1 || s.type == 2)) {
-                    if (!mapped(s.value, std::max<uint64_t>(1, s.size))) {
-                        Fail(file + ": export outside load segments");
-                    }
-                    const Export value{base + s.value, s.type == 1 ? kKindData : kKindCode};
-                    if (!exports.emplace(s.identity->Key(), value).second) {
-                        Fail(file + ": ambiguous export");
-                    }
-                    by_nid[s.identity->nid + '\0' + s.identity->library.name].push_back(value);
-                    ++count;
-                }
-            }
-            fs_patched += PatchFsLoads(image, m.ph, base);
-            table.push_back({file, base, modsize, base + (m.tags.count(DT_INIT) ? m.tags.at(DT_INIT) : 0),
-                             tls ? base + tls->vaddr : 0, tls ? tls->memsz : 0, tls ? tls->filesz : 0, module_id,
-                             tls_relocations, count, m.sha256});
-            base = (base + modsize + 65535) & ~uint64_t(65535);
         }
+        if (Add(base, modsize, "linked image size") > limit_) {
+            Fail("linked image exceeds the " + std::to_string(limit_ >> 20) + " MiB limit");
+        }
+        if (base + modsize < image.size()) {
+            Fail(file + ": overlapping module layout");
+        }
+        image.resize(base + modsize, 0);
+        const auto mapped = [&](uint64_t address, uint64_t length = 8) {
+            return std::any_of(loads.begin(), loads.end(),
+                               [&](const ProgramHeader* p) { return Within(p->vaddr, p->memsz, address, length); });
+        };
+        for (const ProgramHeader* p : loads) {
+            if (p->filesz > p->memsz) {
+                Fail(file + ": invalid segment size");
+            }
+            CheckSpan(m.elf.size(), p->offset, p->filesz);
+            std::memcpy(image.data() + base + p->vaddr, m.elf.data() + p->offset, p->filesz);
+            segments.push_back({base + p->vaddr, p->memsz, p->flags});
+        }
+        const ProgramHeader* tls = FindHeader(m, PT_TLS);
+        uint64_t module_id = 0;
+        if (tls) {
+            if (tls->filesz > tls->memsz || !mapped(tls->vaddr, tls->memsz)) {
+                Fail(file + ": unsupported TLS layout");
+            }
+            module_id = tls_module_++;
+        }
+        uint64_t tls_relocations = 0;
+        for (const Relocation& r : m.relocs) {
+            if (!mapped(r.target)) {
+                Fail(file + ": relocation outside image " + Hex(r.target));
+            }
+            const uint64_t target = r.target + base;
+            if (r.kind == 8) {
+                relocs.push_back({target, 0, int64_t(base + r.addend), 0});
+            } else if (r.kind == 16) {
+                const Symbol& symbol = SymbolOf(m, r);
+                if (!symbol.name.empty() || symbol.type != 3 || r.addend || !module_id) {
+                    Fail(file + ": unsupported external TLS relocation");
+                }
+                Put64(image, target, module_id);
+                ++tls_relocations;
+            } else if (r.kind == 1 || r.kind == 6 || r.kind == 7) {
+                const Symbol& symbol = SymbolOf(m, r);
+                if (symbol.section) {
+                    if (symbol.section == 0xfff1) {
+                        Put64(image, target, symbol.value + r.addend);
+                    } else {
+                        relocs.push_back({target, 0, int64_t(base + symbol.value + r.addend), 0});
+                    }
+                } else if (!symbol.identity && symbol.binding == 2) {
+                    Put64(image, target, 0); // weak undefined (module_start/stop)
+                } else {
+                    if (!symbol.identity) {
+                        Fail(file + ": unlinkable import '" + symbol.name + "'");
+                    }
+                    AddImport(symbol, r, target, file + ": ");
+                }
+            } else {
+                Fail(file + ": unsupported relocation type " + std::to_string(r.kind));
+            }
+        }
+        uint64_t count = 0;
+        for (const Symbol& s : m.symbols) {
+            if (s.section && (s.binding == 1 || s.binding == 2) && s.identity && (s.type == 1 || s.type == 2)) {
+                if (!mapped(s.value, std::max<uint64_t>(1, s.size))) {
+                    Fail(file + ": export outside load segments");
+                }
+                const Export value{base + s.value, s.type == 1 ? kKindData : kKindCode};
+                if (!exports.emplace(s.identity->Key(), value).second) {
+                    Fail(file + ": ambiguous export");
+                }
+                by_nid[s.identity->nid + '\0' + s.identity->library.name].push_back(value);
+                ++count;
+            }
+        }
+        FsLoads(file, m.ph, base);
+        table.push_back({file, base, modsize, base + (m.tags.count(DT_INIT) ? m.tags.at(DT_INIT) : 0),
+                         tls ? base + tls->vaddr : 0, tls ? tls->memsz : 0, tls ? tls->filesz : 0, module_id,
+                         tls_relocations, count, m.sha256});
+        next_base_ = AlignModule(base + modsize);
     }
 
     Bytes image;
+    uint64_t eboot_size = 0;
     std::vector<std::array<uint64_t, 3>> segments;
     std::vector<OutRelocation> relocs;
     std::vector<Identity> imported;
+    std::vector<bool> imported_data;
     std::unordered_map<std::string, size_t> import_index;
     std::unordered_map<std::string, Export> exports;
     std::unordered_map<std::string, std::vector<Export>> by_nid;
     std::vector<ModuleEntry> table;
+    std::vector<FsLoadScan> fs_loads;
     int fs_patched = 0;
 
 private:
@@ -576,6 +687,17 @@ private:
         return m.symbols[r.symbol];
     }
 
+    void FsLoads(const std::string& file, const std::vector<ProgramHeader>& ph, uint64_t base) {
+        FsLoadScan scan{file, true, FindFsLoads(image, ph, base)};
+        if (patch_) {
+            for (const uint64_t site : scan.sites) {
+                image[site] = 0x65;
+            }
+            fs_patched += int(scan.sites.size());
+        }
+        fs_loads.push_back(std::move(scan));
+    }
+
     void AddImport(const Symbol& symbol, const Relocation& r, uint64_t target, const std::string& where) {
         const uint64_t kind = symbol.type == 1 ? kKindData : kKindCode;
         if ((kind == kKindCode && r.addend) || r.addend < 0 || r.addend >= 4096) {
@@ -584,10 +706,83 @@ private:
         const auto [it, added] = import_index.emplace(symbol.identity->Key(), imported.size());
         if (added) {
             imported.push_back(*symbol.identity);
+            imported_data.push_back(kind == kKindData);
         }
         relocs.push_back({target, kind, int64_t(it->second), r.addend});
     }
+
+    uint64_t limit_;
+    bool patch_;
+    uint64_t next_base_ = 0, tls_module_ = 2;
 };
+
+struct ImportBindings {
+    std::vector<std::string> names;
+    std::vector<std::array<uint64_t, 3>> bindings;
+    std::vector<std::string> unresolved;
+};
+
+// Imports a bundled module exports are bound to it; libSceLibcInternal falls back to libc's unique export.
+ImportBindings BindImports(const ImageBuilder& builder) {
+    ImportBindings out;
+    for (const Identity& identity : builder.imported) {
+        out.names.push_back(identity.Canonical());
+    }
+    for (size_t index = 0; index < builder.imported.size(); ++index) {
+        const Identity& identity = builder.imported[index];
+        std::optional<Export> found;
+        if (const auto it = builder.exports.find(identity.Key()); it != builder.exports.end()) {
+            found = it->second;
+        } else if (identity.library.name == "libSceLibcInternal") {
+            const auto candidates = builder.by_nid.find(identity.nid + '\0' + "libc");
+            if (candidates != builder.by_nid.end() && candidates->second.size() == 1) {
+                found = candidates->second.front();
+            }
+        }
+        if (found) {
+            out.bindings.push_back({index, found->address, found->kind});
+        } else {
+            out.unresolved.push_back(out.names[index]);
+        }
+    }
+    return out;
+}
+
+std::array<uint64_t, 4> MainTls(const Module& main, uint64_t eboot_size) {
+    const ProgramHeader* tls = FindHeader(main, PT_TLS);
+    if (!tls) {
+        return {};
+    }
+    if (tls->filesz > tls->memsz || tls->memsz > 1024 * 1024 || !Within(0, eboot_size, tls->vaddr, tls->filesz)) {
+        Fail("unsupported eboot TLS layout");
+    }
+    return {tls->vaddr, tls->filesz, tls->memsz, tls->align};
+}
+
+// What the loader refuses in a boot image (src/loader.c).
+std::string LoaderLimitProblem(const ImageBuilder& builder, const ImportBindings& imports,
+                               const std::array<uint64_t, 4>& tls, uint64_t entry) {
+    if (builder.image.empty() || builder.image.size() > CFB_BOOT_MAX_IMAGE || entry >= builder.image.size()) {
+        return "the loader refuses the image size or entry";
+    }
+    if (builder.segments.empty() || builder.segments.size() > CFB_BOOT_MAX_SEGMENTS) {
+        return std::to_string(builder.segments.size()) + " segments, the loader accepts 1 to " +
+               std::to_string(CFB_BOOT_MAX_SEGMENTS);
+    }
+    if (builder.relocs.size() > CFB_BOOT_MAX_RELOCATIONS) {
+        return std::to_string(builder.relocs.size()) + " relocations exceed the loader's limit";
+    }
+    if (imports.names.size() > CFB_BOOT_MAX_IMPORTS) {
+        return std::to_string(imports.names.size()) + " imports exceed the loader's limit";
+    }
+    if (builder.table.empty() || builder.table.size() > CFB_BOOT_MAX_MODULES) {
+        return std::to_string(builder.table.size()) + " linked modules exceed the loader's limit";
+    }
+    if ((tls[3] & (tls[3] - 1)) || tls[3] > 4096) {
+        return "eboot TLS alignment " + Hex(tls[3]) + " is refused by the loader";
+    }
+    return {};
+}
 
 // Python's json.dumps(indent=2) for the report: the same text, so the file matches prepare_image.py's.
 class Json {
@@ -652,7 +847,7 @@ private:
 };
 
 // Counter.most_common(): by count, highest first; equal counts keep their first-seen order.
-Json CountByLibrary(const std::vector<std::string>& names) {
+std::vector<std::pair<std::string, uint64_t>> CountsByLibrary(const std::vector<std::string>& names) {
     std::vector<std::pair<std::string, uint64_t>> counts;
     for (const std::string& name : names) {
         const std::string library = name.substr(name.find('#') + 1);
@@ -664,8 +859,12 @@ Json CountByLibrary(const std::vector<std::string>& names) {
         }
     }
     std::stable_sort(counts.begin(), counts.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+    return counts;
+}
+
+Json CountByLibrary(const std::vector<std::string>& names) {
     Json object = Json::Object();
-    for (const auto& [library, count] : counts) {
+    for (const auto& [library, count] : CountsByLibrary(names)) {
         object.Add(library, Json::Int(count));
     }
     return object;
@@ -692,46 +891,30 @@ void WriteFile(const std::filesystem::path& path, const void* data, size_t size)
     }
 }
 
+
 void Build(const std::filesystem::path& game, const std::filesystem::path& out) {
-    const Module main = ReadModule(game / "eboot.bin");
-    const bool init_env_ret = LibcInitEnvIsRet(ReadModule(game / "sce_module" / "libc.prx"));
+    const Module main = ReadModuleFile(game / "eboot.bin");
+    std::vector<std::pair<std::string, Module>> modules;
+    for (const char* filename : kBundledModules) {
+        modules.emplace_back(filename, ReadModuleFile(game / "sce_module" / filename));
+    }
+    const auto libc = std::find_if(modules.begin(), modules.end(), [](const auto& m) { return m.first == "libc.prx"; });
+    if (libc == modules.end()) {
+        Fail("libc.prx is not a bundled module");
+    }
+    const bool init_env_ret = LibcInitEnvIsRet(libc->second);
     ImageBuilder builder;
     builder.MapEboot(main);
-    const uint64_t eboot_size = builder.image.size();
-    builder.LinkModules(game, main);
-
-    std::vector<std::string> names;
-    for (const Identity& identity : builder.imported) {
-        names.push_back(identity.Canonical());
-    }
-    std::vector<std::array<uint64_t, 3>> bindings;
-    std::vector<std::string> unresolved;
-    for (size_t index = 0; index < builder.imported.size(); ++index) {
-        const Identity& identity = builder.imported[index];
-        std::optional<Export> found;
-        if (const auto it = builder.exports.find(identity.Key()); it != builder.exports.end()) {
-            found = it->second;
-        } else if (identity.library.name == "libSceLibcInternal") {
-            const auto candidates = builder.by_nid.find(identity.nid + '\0' + "libc");
-            if (candidates != builder.by_nid.end() && candidates->second.size() == 1) {
-                found = candidates->second.front();
-            }
-        }
-        if (found) {
-            bindings.push_back({index, found->address, found->kind});
-        } else {
-            unresolved.push_back(names[index]);
-        }
+    const uint64_t eboot_size = builder.eboot_size;
+    for (const auto& [file, module] : modules) {
+        builder.LinkModule(file, module);
     }
 
-    const ProgramHeader* main_tls = FindHeader(main, PT_TLS);
-    const std::array<uint64_t, 4> tls_values =
-        main_tls ? std::array<uint64_t, 4>{main_tls->vaddr, main_tls->filesz, main_tls->memsz, main_tls->align}
-                 : std::array<uint64_t, 4>{};
-    if (main_tls && (main_tls->filesz > main_tls->memsz || main_tls->memsz > 1024 * 1024 ||
-                     main_tls->vaddr + main_tls->filesz > eboot_size)) {
-        Fail("unsupported eboot TLS layout");
-    }
+    const ImportBindings imports = BindImports(builder);
+    const std::vector<std::string>& names = imports.names;
+    const std::vector<std::array<uint64_t, 3>>& bindings = imports.bindings;
+    const std::vector<std::string>& unresolved = imports.unresolved;
+    const std::array<uint64_t, 4> tls_values = MainTls(main, eboot_size);
     const ProgramHeader& procparam = RequireHeader(main, PT_SCE_PROCPARAM);
 
     std::string sfo;
@@ -774,20 +957,20 @@ void Build(const std::filesystem::path& game, const std::filesystem::path& out) 
     boot.insert(boot.end(), builder.image.begin(), builder.image.end());
 
     const ProgramHeader* sdk = FindHeader(main, PT_SCE_PROCPARAM);
-    Json modules = Json::Array();
+    Json module_list = Json::Array();
     for (const ModuleEntry& t : builder.table) {
-        modules.Add(Json::Object()
-                        .Add("file", Json::Str(t.file))
-                        .Add("base", Json::Str(Hex(t.base)))
-                        .Add("size", Json::Int(t.size))
-                        .Add("init", Json::Str(Hex(t.init)))
-                        .Add("tls_address", Json::Str(Hex(t.tls_address)))
-                        .Add("tls_memsz", Json::Int(t.tls_memsz))
-                        .Add("tls_filesz", Json::Int(t.tls_filesz))
-                        .Add("tls_module", Json::Int(t.tls_module))
-                        .Add("tls_relocations", Json::Int(t.tls_relocations))
-                        .Add("exports", Json::Int(t.exports))
-                        .Add("sha256", Json::Str(t.sha256)));
+        module_list.Add(Json::Object()
+                            .Add("file", Json::Str(t.file))
+                            .Add("base", Json::Str(Hex(t.base)))
+                            .Add("size", Json::Int(t.size))
+                            .Add("init", Json::Str(Hex(t.init)))
+                            .Add("tls_address", Json::Str(Hex(t.tls_address)))
+                            .Add("tls_memsz", Json::Int(t.tls_memsz))
+                            .Add("tls_filesz", Json::Int(t.tls_filesz))
+                            .Add("tls_module", Json::Int(t.tls_module))
+                            .Add("tls_relocations", Json::Int(t.tls_relocations))
+                            .Add("exports", Json::Int(t.exports))
+                            .Add("sha256", Json::Str(t.sha256)));
     }
     const std::string title_id = SfoString(sfo, "TITLE_ID"), app_ver = SfoString(sfo, "APP_VER");
     Json report = Json::Object();
@@ -801,7 +984,7 @@ void Build(const std::filesystem::path& game, const std::filesystem::path& out) 
         .Add("needed_modules", StringList(main.needed))
         .Add("init_env_is_ret", Json::Bool(init_env_ret))
         .Add("fs_loads_patched", Json::Int(uint64_t(builder.fs_patched)))
-        .Add("modules", std::move(modules))
+        .Add("modules", std::move(module_list))
         .Add("main_tls", Json::Object()
                              .Add("vaddr", Json::Int(tls_values[0]))
                              .Add("filesz", Json::Int(tls_values[1]))
@@ -825,6 +1008,47 @@ void Build(const std::filesystem::path& game, const std::filesystem::path& out) 
     WriteFile(out / "image.json", json.data(), json.size());
 }
 
+std::string FailureText(const std::exception& error) {
+    return dynamic_cast<const Failure*>(&error) ? error.what() : std::string("unexpected error: ") + error.what();
+}
+
+std::optional<Module> InspectModule(const Bytes& bytes, ExecutableLayout& layout) {
+    try {
+        return ReadModule(bytes, layout);
+    } catch (const std::exception& error) {
+        layout.error = FailureText(error);
+        return std::nullopt;
+    }
+}
+
+void LinkInspected(BootImageInspection& out, ImageBuilder& builder, const std::vector<std::optional<Module>>& parsed) {
+    bool chained = true;
+    for (size_t i = 0; i < parsed.size(); ++i) {
+        LinkedModuleInfo info;
+        info.file = kBundledModules[i];
+        if (!chained) {
+            info.error = "not linked: its base follows a module that did not link";
+        } else if (!parsed[i]) {
+            info.error = "not linked: " + out.modules[i].second.error;
+            chained = false;
+        } else {
+            try {
+                builder.LinkModule(info.file, *parsed[i]);
+                const ModuleEntry& entry = builder.table.back();
+                info.linked = true;
+                info.base = entry.base;
+                info.size = entry.size;
+                info.exports = entry.exports;
+                info.tls_relocations = entry.tls_relocations;
+            } catch (const std::exception& error) {
+                info.error = FailureText(error);
+                chained = false;
+            }
+        }
+        out.linked.push_back(std::move(info));
+    }
+}
+
 } // namespace
 
 std::string BuildBootImage(const std::filesystem::path& game, const std::filesystem::path& out) {
@@ -836,6 +1060,128 @@ std::string BuildBootImage(const std::filesystem::path& game, const std::filesys
     } catch (const std::exception& error) {
         return std::string("unexpected error: ") + error.what();
     }
+}
+
+std::optional<uint64_t> FileOffsetOf(const ExecutableLayout& layout, uint64_t vaddr) {
+    for (size_t i = 0; i < layout.segments.size(); ++i) {
+        const ProgramSegmentInfo& p = layout.segments[i];
+        if ((p.type != PT_LOAD && p.type != PT_SCE_RELRO) || !Within(p.vaddr, p.filesz, vaddr, 1)) {
+            continue;
+        }
+        for (const SelfSegmentInfo& s : layout.self_segments) {
+            if ((s.flags & 0x800) && ((s.flags >> 20) & 4095) == i && s.size == p.filesz) {
+                return s.offset + (vaddr - p.vaddr);
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+BootImageInspection InspectBootImage(const std::vector<uint8_t>& eboot,
+                                     const std::vector<std::optional<std::vector<uint8_t>>>& modules,
+                                     uint64_t image_limit) {
+    BootImageInspection out;
+    out.image_limit = image_limit ? std::min(image_limit, kMaxImage) : kMaxImage;
+    const std::optional<Module> main = InspectModule(eboot, out.eboot);
+
+    std::vector<std::optional<Module>> parsed;
+    for (size_t i = 0; i < std::size(kBundledModules); ++i) {
+        ExecutableLayout layout;
+        if (i < modules.size() && modules[i]) {
+            parsed.push_back(InspectModule(*modules[i], layout));
+        } else {
+            layout.error = "absent";
+            parsed.emplace_back();
+        }
+        out.modules.emplace_back(std::string("sce_module/") + kBundledModules[i], std::move(layout));
+    }
+
+    for (size_t i = 0; i < parsed.size(); ++i) {
+        if (std::string_view(kBundledModules[i]) != "libc.prx") {
+            continue;
+        }
+        if (!parsed[i]) {
+            out.init_env.failure = "libc.prx " + out.modules[i].second.error;
+            break;
+        }
+        out.init_env.evaluated = true;
+        try {
+            const InitEnvSite site = LocateInitEnv(*parsed[i]);
+            out.init_env.found = site.found;
+            out.init_env.in_code = site.in_code;
+            out.init_env.is_ret = site.is_ret;
+            out.init_env.address = site.address;
+            out.init_env.size = site.size;
+            out.init_env.matches = site.matches;
+        } catch (const std::exception& error) {
+            out.init_env.failure = FailureText(error);
+        }
+    }
+
+    if (!main) {
+        out.map_error = "eboot.bin cannot be read: " + out.eboot.error;
+        return out;
+    }
+    ImageBuilder builder(out.image_limit, false);
+    try {
+        builder.MapEboot(*main);
+        out.eboot_mapped = true;
+        out.eboot_image_size = builder.eboot_size;
+    } catch (const std::exception& error) {
+        out.map_error = FailureText(error);
+        return out;
+    }
+    LinkInspected(out, builder, parsed);
+    out.image_size = builder.image.size();
+    out.segments = builder.segments;
+    out.relocations = builder.relocs.size();
+    out.fs_loads = builder.fs_loads;
+
+    out.tcb_evaluated = true;
+    for (const auto& [address, size, flags] : builder.segments) {
+        if (!(flags & 1)) {
+            continue;
+        }
+        const unsigned char* start = builder.image.data() + address;
+        for (const unsigned char* at = start; (at = cfb_next_tcb_load(at, start + size)); at += sizeof(CFB_TCB_LOAD)) {
+            out.tcb_loads.push_back(address + uint64_t(at - start));
+        }
+    }
+
+    const bool all_linked = std::all_of(out.linked.begin(), out.linked.end(), [](const LinkedModuleInfo& m) { return m.linked; });
+    if (!all_linked) {
+        out.layout_error = "not checked: a bundled module did not link";
+        return out;
+    }
+    const ImportBindings imports = BindImports(builder);
+    out.imports_bound = true;
+    out.imports = imports.names.size();
+    out.bindings = imports.bindings.size();
+    out.unresolved = imports.unresolved.size();
+    out.imports_by_library = CountsByLibrary(imports.names);
+    out.unresolved_by_library = CountsByLibrary(imports.unresolved);
+    std::vector<bool> bound(builder.imported.size());
+    for (const auto& binding : imports.bindings) {
+        bound[binding[0]] = true;
+    }
+    for (size_t i = 0; i < builder.imported.size(); ++i) {
+        const Identity& identity = builder.imported[i];
+        out.import_list.push_back({imports.names[i], identity.nid, identity.library.name, identity.module.name,
+                                   identity.library.version, identity.module.version, builder.imported_data[i], bound[i]});
+    }
+    try {
+        const std::array<uint64_t, 4> tls = MainTls(*main, builder.eboot_size);
+        RequireHeader(*main, PT_SCE_PROCPARAM);
+        for (const std::string& name : imports.names) {
+            if (name.size() >= 128) {
+                Fail("import name too long");
+            }
+        }
+        out.layout_error = LoaderLimitProblem(builder, imports, tls, main->entry);
+    } catch (const std::exception& error) {
+        out.layout_error = FailureText(error);
+    }
+    return out;
 }
 
 } // namespace cfb

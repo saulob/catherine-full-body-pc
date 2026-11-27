@@ -17,6 +17,11 @@ extern __thread sigjmp_buf *runtime_fault_recover;
 typedef void (ABI *GuestCallback)(void);
 void runtime_start(uint64_t capabilities);
 uintptr_t runtime_resolve(const char *name, int is_data);
+/* Who provides an import ("NID#library") once the runtime runs, without starting it: a lookup only. */
+enum { RUNTIME_IMPORT_NONE, RUNTIME_IMPORT_HOST, RUNTIME_IMPORT_VIDEO_CORE };
+int runtime_import_provider(const char *name, int is_data);
+/* The import's symbol name from src/import_names.inc (the supported build's imports), or NULL. */
+const char *runtime_import_symbol(const char *name);
 void runtime_report(void);
 void runtime_finalize(void *dso);
 uintptr_t runtime_mutex_resolve(const char *name);

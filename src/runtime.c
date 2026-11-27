@@ -190,10 +190,8 @@ static const char *canonical_name(const char *name, char out[128]) {
     snprintf(out,128,"%.*s#libkernel",(int)(posix-name),name);
     return out;
 }
-uintptr_t runtime_resolve(const char *name, int is_data) {
-    if (!(capabilities & 1)) return 0;
-    char canonical[128];
-    name=canonical_name(name,canonical);
+/* The host runtime's own functions and data for a canonical import name: table lookups only. */
+static uintptr_t lookup_import(const char *name, int is_data) {
     if (is_data) {
         static int32_t need_libc_internal = 1; /* SDK marker variable referenced by Fios2 */
         if (!strcmp(name, "f7uOxY9mM1U#libkernel")) return (uintptr_t)&stack_canary;
@@ -259,9 +257,20 @@ uintptr_t runtime_resolve(const char *name, int is_data) {
     if (zlib) return zlib;
     uintptr_t extra = runtime_extra_resolve(name);
     if (extra) return extra;
-    uintptr_t title = runtime_platform_resolve(name);
-    if (title) return title;
-    return cfbgpu_resolve(name);
+    return runtime_platform_resolve(name);
+}
+uintptr_t runtime_resolve(const char *name, int is_data) {
+    if (!(capabilities & 1)) return 0;
+    char canonical[128];
+    name=canonical_name(name,canonical);
+    uintptr_t found=lookup_import(name,is_data);
+    return found || is_data ? found : cfbgpu_resolve(name);
+}
+int runtime_import_provider(const char *name, int is_data) {
+    char canonical[128];
+    name=canonical_name(name,canonical);
+    if (lookup_import(name,is_data)) return RUNTIME_IMPORT_HOST;
+    return !is_data && cfbgpu_resolve(name) ? RUNTIME_IMPORT_VIDEO_CORE : RUNTIME_IMPORT_NONE;
 }
 static const struct { const char *nid, *symbol; } import_names[]={
 #include "import_names.inc"
@@ -280,8 +289,11 @@ uintptr_t runtime_lookup(const RuntimeExport *table,size_t count,const char *nid
     for (size_t i=0;i<count;++i) if (!strcmp(symbol,table[i].name)) return (uintptr_t)table[i].function;
     return 0;
 }
-const char *runtime_import_name(const char *name) {
+const char *runtime_import_symbol(const char *name) {
     char canonical[128];
-    const char *symbol=runtime_symbol(canonical_name(name,canonical));
+    return runtime_symbol(canonical_name(name,canonical));
+}
+const char *runtime_import_name(const char *name) {
+    const char *symbol=runtime_import_symbol(name);
     return symbol ? symbol : "name not resolved; see src/import_names.inc";
 }

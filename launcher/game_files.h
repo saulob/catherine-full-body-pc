@@ -7,6 +7,8 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <vector>
 
 #include "game_profile.h"
 
@@ -64,6 +66,17 @@ std::string SfoString(const std::string& sfo, const char* key);
 const GameBuild* BuildOfImageDir(const char* image_dir);
 
 std::optional<uint32_t> SfoInteger(const std::string& sfo, const char* key, uint32_t absent);
+
+// Every parameter of param.sfo (at most 256): strings made log-safe, integers in hex, other values by their size.
+struct SfoField {
+    std::string key;
+    std::string value;
+};
+std::vector<SfoField> SfoFields(const std::string& sfo);
+
+// Untrusted text for one log line: control characters, backslashes and invalid UTF-8 escaped as \xNN, at most `limit`
+// bytes of input.
+std::string LogSafe(std::string_view text, size_t limit = 160);
 
 // Lower-case hex SHA-256 of a file, empty when it cannot be read.
 std::string Sha256Hex(const std::filesystem::path& file);

@@ -5,7 +5,7 @@ The port reuses the architecture of the author's earlier PS4 ports. Nothing here
 | Source | What was taken |
 | --- | --- |
 | [Odin Sphere Leifthrasir PC](https://github.com/saulob/odin-sphere-leifthrasir-pc) at `ec47778` | The base of this tree: loader, boot image format and builders, runtime (`src/runtime_*.c` including the Windows guest memory commitment fix, the reader-preferring memory lock, red-zone protection), crash and hang reports, session logs, the shadPS4-derived video core with its modernization and fixes (`gpu/`), the TRG launcher host, settings, placement and GPU selection, PKG unpacking and installation, scripts and tools, focused tests |
-| [Dragon's Crown Pro PC](https://github.com/saulob/dragons-crown-pro-pc) | MOVBE/BMI1 emulation and its CPU check (`src/isa_emulate.c`, `tests/isa_tests.c`), Sysmodule and AppContent provider (`src/runtime_content.c`, without its parameter profile), the offline NpTrophy contract of its bootstrap commit `d162965`, the minidump writer of `18b4e35` (`src/crash_dump.c`), the TRG download watchdog and address filter of `192c7a49` (`gpu/patches/trg-launcher/0016`, `0017`, without its updater); the launcher's Direct3D 11 renderer with `d3d11.dll`/`dxgi.dll` pinning of `59fa1ec1`, the stepwise Vulkan probe, first-frame renderer validation, `--launcher-renderer software` and the `gpu_probe.pending` marker of `4552ba36`, the probe after the first frames of `fefc78a6` (here in a headless child process that the launcher can stop), and the sidebar scrolling of `38cb5e09` (`gpu/patches/trg-launcher/0019`) |
+| [Dragon's Crown Pro PC](https://github.com/saulob/dragons-crown-pro-pc) | MOVBE/BMI1 emulation and its CPU check (`src/isa_emulate.c`, `tests/isa_tests.c`), Sysmodule and AppContent provider (`src/runtime_content.c`, without its parameter profile), the offline NpTrophy contract of its bootstrap commit `d162965`, the minidump writer of `18b4e35` (`src/crash_dump.c`), the TRG download watchdog and address filter of `192c7a49` (`gpu/patches/trg-launcher/0016`, `0017`, without its updater); the launcher's Direct3D 11 renderer with `d3d11.dll`/`dxgi.dll` pinning of `59fa1ec1`, the stepwise Vulkan probe, first-frame renderer validation, `--launcher-renderer software` and the `gpu_probe.pending` marker of `4552ba36`, the probe after the first frames of `fefc78a6` (here in a headless child process that the launcher can stop), the sidebar scrolling of `38cb5e09` (`gpu/patches/trg-launcher/0019`), and the unsupported-build diagnostics of `3c389ebd` and `13ca7007` (a read-only source over a game folder or a loaded package, the executable fingerprint checked inside a package before extraction, update packages without the base game's files, one delimited log block; here built on this port's own boot image builder and locators, `launcher/build_diagnostics.cpp`) with the @UTF table reader of its `cpk_patch.cpp`, metadata only (`launcher/cpk_info.cpp`) |
 | [Alienation PC](https://github.com/saulob/alienation-pc) | Crash dump pairing and checks of `4d3952a8` and its later fixes (exact `_N` names, whole-stream layout, recheck before reading, a dump keeps its log number: `launcher/crash_session.cpp`, `src/runtime_log.c`); the startup phase kept for the crash report (`src/startup_stage.c`); the download fixes of `4067053` (curl reaping, `.curlrc`, redirect bodies, status 0) in `0016` |
 | MediEvil PC (`referencias-ps4/medievil_pc`, the lineage of both ports) | `runtime_extra.c` contracts for SDK 5.x `libc.prx` start-up, POSIX rwlocks, VoiceQoS and the offline dialogs and console features (`src/runtime_extra.c`) |
 | [shadPS4](https://github.com/shadps4-emu/shadPS4) at `a808e762` | Semantics for Zlib, POSIX semaphores, Font scissor/DPI/point scale, RFC 3339 time and NetCtl results; the aerolib NID names (`src/import_names.inc`); the video core itself (`gpu/VENDOR.txt`) |
@@ -21,9 +21,16 @@ Game-specific or out of scope for the first boot:
   them from `cfb.ini` (their code stays in the video core at its defaults: off, letterboxed, native).
 - Dragon: cheats, ultrawide hooks and capture, voice and startup-save hooks, guest hooks, arachnophobia mode, AMD water
   fix, the overlay-compatible game process, Android and Linux work, module diagnostics, the temporary stall telemetry
-  of `742e41e0`.
+  of `742e41e0`, the build site scanner and its signature tables (`build_scan*.cpp`): this port has no game-specific
+  patch sites to locate.
 - Alienation: the Bug Report page, the lobby Worker's report and minidump upload, storage and dashboard download. This
   port has no reporting backend yet; a crash report is prepared locally and nothing is sent.
+
+## Unsupported-build diagnostics: what is still missing
+
+The launcher writes the diagnostics of an unsupported build (format 1, between `UNSUPPORTED BUILD DIAGNOSTICS BEGIN` and
+`END`) to the session log, keeps that log, and points the player to **Open logs folder**. Lote 11 integrates them with
+the Bug Report workflow: the report attaches the block from the log it was written to, intact and bounded as it is.
 
 ## Self-update: what is still missing
 
