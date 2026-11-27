@@ -814,9 +814,9 @@ void DescribeFeatures(Report& out, const Classification& cls, const BootImageIns
                       std::span<const GameBuild> builds, Outcome& outcome) {
     const std::string scope = "works today in: " + SupportedLabels(builds);
     out.Section("FEATURE SCANS");
-    out.Line("  Catherine: Full Body has no hardcoded game addresses and no game-specific code hooks: build-specific "
-             "support is the fingerprint table, and the build-dependent work below is what the boot image builder, the "
-             "loader and the runtime do to any executable.");
+    out.Line("  Build-specific support is the fingerprint table and, for Render resolution and Skip Intro, verified image "
+             "offsets per build (PRODUCTION LOCATORS); the work below is what the boot image builder, the loader and the "
+             "runtime do to any executable.");
 
     // Image address @ SELF file offset of the module that owns it ("zero-filled" when no file data backs it).
     const auto describe_site = [&](uint64_t site) {
@@ -989,6 +989,42 @@ void DescribeLocators(Report& out, const Classification& cls, const BootImageIns
                                       : !env.found                        ? FeatureState::kMissing
                                                                           : FeatureState::kPartial);
     }
+    for (const char* feature : {"Render resolution", "Skip Intro"}) {
+        size_t total = 0, unique = 0, missing = 0;
+        for (const PatchLocatorScan& scan : image.patch_locators) {
+            if (scan.feature != feature) {
+                continue;
+            }
+            ++total;
+            unique += scan.matches == 1 ? 1 : 0;
+            missing += scan.matches == 0 ? 1 : 0;
+        }
+        const Verdict verdict = !total ? Verdict::kNotEvaluated : unique == total ? Verdict::kAccepted : Verdict::kRejected;
+        out.Add("  %s patterns (src/%s; %s): %s, %zu of %zu found once", feature,
+                std::string_view(feature) == "Skip Intro" ? "skip_intro.c" : "render_resolution.c", scope.c_str(),
+                VerdictName(verdict), unique, total);
+        for (const PatchLocatorScan& scan : image.patch_locators) {
+            if (scan.feature == feature) {
+                out.Line("    [" + std::string(scan.matches == 1 ? "pass" : "FAIL") + "] " + scan.name + ": " +
+                         (scan.matches == 0   ? std::string("not found")
+                          : scan.matches == 1 ? "once, at " + Hex(scan.first)
+                                              : std::string("more than once")));
+            }
+        }
+        if (!total) {
+            out.Line("    reason: the executable did not map");
+        } else if (verdict == Verdict::kRejected) {
+            out.Line("    reason: the feature stays off for a build whose verified offsets are not in the table; " +
+                     std::to_string(missing) + " missing, " + std::to_string(total - unique - missing) + " ambiguous");
+        }
+        outcome.locators.emplace_back(std::string(feature) + " patterns", verdict);
+        outcome.features.emplace_back(feature, verdict == Verdict::kAccepted       ? FeatureState::kMapped
+                                               : verdict == Verdict::kNotEvaluated ? FeatureState::kNotEvaluated
+                                               : missing == total                  ? FeatureState::kMissing
+                                               : missing                           ? FeatureState::kPartial
+                                                                                   : FeatureState::kAmbiguous);
+    }
+
     const Verdict mapping = outcome.locators.front().second;
     outcome.features.emplace_back("Boot image mapping", mapping == Verdict::kAccepted       ? FeatureState::kMapped
                                                         : mapping == Verdict::kNotEvaluated ? FeatureState::kNotEvaluated
@@ -1506,10 +1542,11 @@ void DescribeUnreadable(Report& out, Context& c) {
     out.Section("FEATURE SCANS");
     out.Section("PRODUCTION LOCATORS");
     for (const char* feature : {kFeatureImports, "fs:[0] TLS load rewrite", "Guest TCB load redirect", "Red-zone stub rewriter",
-                                "libc _init_env contract", "Boot image mapping"}) {
+                                "libc _init_env contract", "Render resolution", "Skip Intro", "Boot image mapping"}) {
         c.outcome.features.emplace_back(feature, FeatureState::kNotEvaluated);
     }
-    for (const char* locator : {"Boot image mapping", "libc _init_env contract"}) {
+    for (const char* locator : {"Boot image mapping", "libc _init_env contract", "Render resolution patterns",
+                                "Skip Intro patterns"}) {
         c.outcome.locators.emplace_back(locator, Verdict::kNotEvaluated);
         out.Line(std::string("  ") + locator + ": NOT EVALUATED, 0 checks: needs eboot.bin and the bundled modules");
     }

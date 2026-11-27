@@ -18,6 +18,9 @@
 #include "isa_emulate.h"
 #include "broken_pipe.h"
 #include "startup_stage.h"
+#include "trophies/trophy_runtime.h"
+#include "render_resolution.h"
+#include "skip_intro.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -103,6 +106,53 @@ static void log_host(void) {
 static void fail(const char *message) { fprintf(stderr, "ERROR: %s\n", message); exit(1); }
 /* For failures after the GPU threads started: exit() would run destructors under them. */
 static void fail_running(const char *message) { fprintf(stderr, "ERROR: %s\n", message); runtime_log_flush(); _exit(1); }
+
+static void log_ui(const char *line) { puts(line); }
+
+/* The render resolution and Skip Intro changes for the image as read; a feature whose sites do not verify, or whose
+ * bytes a relocation rewrites, is left off and the game runs as it was made. Returns the render size the changes give. */
+static const CfbResolution *plan_game_patches(const unsigned char *image, uint64_t size, const char *build,
+                                              const char *settings_file, const Reloc *relocs, uint64_t nr,
+                                              CfbPatchSet *patches) {
+    char error[256]="";
+    CfbPatchSet set;
+    uint64_t *targets=calloc(nr ? nr : 1,sizeof(*targets));
+    if (!targets) fail("allocation failed");
+    for (uint64_t i=0;i<nr;++i) targets[i]=relocs[i].target;
+    const CfbResolution *render=&cfb_resolutions[cfb_render_resolution(settings_file)];
+    printf("Render resolution: requested %s\n",render->key);
+    if (!cfb_resolution_plan(image,size,cfb_resolution_sites(build),render,(uint64_t)(uintptr_t)cfb_ui_screen_size,&set,
+                             error,sizeof(error)) ||
+        !cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) ||
+        !cfb_patch_merge(patches,&set,error,sizeof(error))) {
+        printf("Render resolution: %s is unavailable (%s); rendering at the native 1920x1080\n",render->key,error);
+        render=&cfb_resolutions[0];
+    } else if (!set.count) {
+        puts("Render resolution: native 1920x1080");
+    } else {
+        const uint64_t growth=cfb_resolution_heap_growth(render->width,render->height);
+        if (!runtime_memory_set_direct_extra(growth)) {
+            printf("Render resolution: %s is unavailable (direct memory cannot grow); rendering at the native 1920x1080\n",
+                   render->key);
+            patches->count=0;
+            render=&cfb_resolutions[0];
+        } else {
+            printf("Render resolution: %dx%d (%s); GPU heap %" PRIu64 " MiB (retail 2048); the 1920x1080 UI canvas "
+                   "fills the %dx%d picture\n",render->width,render->height,render->key,(UINT64_C(2048)+(growth>>20)),
+                   render->width,render->height);
+        }
+    }
+    if (cfb_skip_intro(settings_file)) {
+        if (!cfb_skip_intro_plan(image,size,cfb_skip_intro_sites(build),&set,error,sizeof(error)) ||
+            !cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) ||
+            !cfb_patch_merge(patches,&set,error,sizeof(error)))
+            printf("Skip Intro: unavailable (%s); the logos and the opening movie play\n",error);
+        else
+            puts("Skip Intro: on; the start-up logos and the opening movie (mov150) are skipped");
+    }
+    free(targets);
+    return render;
+}
 static uint64_t read64(FILE *f) {
     unsigned char b[8];
     if (fread(b, 1, 8, f) != 8) fail("truncated boot file");
@@ -612,7 +662,7 @@ int main(int argc, char **argv) {
 #endif
     int cpu_only = 0, strict_imports = 0, check_imports = 0;
     unsigned timeout_seconds = 0;
-    int skip_launcher = 0, force_launcher = 0;
+    int skip_launcher = 0, force_launcher = 0, game_child = 0;
     const char *boot=NULL, *app0=NULL, *user_dir=NULL, *logs_dir=NULL, *log_file=NULL, *launcher_renderer=NULL;
     int first_option = 1;
     if (argc > 1 && strncmp(argv[1], "--", 2)) { boot = argv[1]; first_option = 2; }
@@ -626,6 +676,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--log") && i+1<argc) log_file=argv[++i];
         else if (!strcmp(argv[i], "--cfb-skip-launcher")) skip_launcher = 1;
         else if (!strcmp(argv[i], "--launcher")) force_launcher = 1;
+        else if (!strcmp(argv[i], "--cfb-game")) game_child = 1;
         else if (!strcmp(argv[i], "--launcher-renderer")) {
             if (i+1>=argc || !cfb_launcher_renderer_known(argv[i+1])) {
                 fprintf(stderr, "--launcher-renderer needs one of: auto|software\n");
@@ -648,7 +699,10 @@ int main(int argc, char **argv) {
     char log_path[4200]="";
     static char log_folder[4200];
     snprintf(log_folder,sizeof(log_folder),"%s",paths.logs_dir);
-    if (runtime_log_start(paths.logs_dir,log_file,log_path,sizeof(log_path))) {
+    /* The game process started by the launcher continues the launcher's log. */
+    int log_started = game_child && log_file && runtime_log_continue(log_file,log_path,sizeof(log_path));
+    if (!log_started) log_started = runtime_log_start(paths.logs_dir,log_file,log_path,sizeof(log_path));
+    if (log_started) {
         time_t now=time(NULL);
         char stamp[32];
         strftime(stamp,sizeof(stamp),"%Y-%m-%dT%H:%M:%S",localtime(&now));
@@ -665,16 +719,24 @@ int main(int argc, char **argv) {
         log_path[0]=0;
         fprintf(stderr,"Cannot create the log %s\n",log_file ? log_file : paths.logs_dir);
     }
-    if (!cpu_only && !check_imports) {
+    if (game_child) puts("Launcher: game process started for overlay programs");
+    if (!cpu_only && !check_imports && !game_child) {
         CfbGraphicsCheck check_graphics=cpu_usable;
         CfbLauncherConfig launcher={app0,paths.image_dir,user_dir,settings_file,log_folder,skip_launcher,force_launcher,check_graphics,
-                                    log_path[0] ? log_path : NULL,launcher_renderer};
+                                    log_path[0] ? log_path : NULL,launcher_renderer,1};
         cfb_set_import_registry(import_provider,runtime_import_symbol);
         CfbLauncherResult launched=cfb_launcher_run(&launcher);
         runtime_log_set_detailed(cfb_detailed_logging(settings_file));
         if (cfb_launcher_keep_log()) runtime_log_keep();
         if (launched==CFB_LAUNCHER_QUIT) { runtime_log_mark_clean_exit(); exit(0); }
         if (launched==CFB_LAUNCHER_BLOCKED) exit(1);
+        if (launched==CFB_LAUNCHER_GAME_STARTED) {
+            /* The game process appends to this log: nothing here may write to it once it runs. */
+            puts("Launcher: the game process continues this log");
+            runtime_log_flush();
+            runtime_log_release();
+            exit(cfb_resume_game_process() ? 0 : 1);
+        }
         cfb_startup_stage(CFB_STARTUP_GAME_FILES,NULL);
     }
     if (!check_imports) {
@@ -695,12 +757,14 @@ int main(int argc, char **argv) {
         cfb_startup_stage(CFB_STARTUP_GAME_BUILD,game_build.label);
     }
     runtime_pad_set_settings(settings_file);
+    runtime_set_language(cfb_text_language(settings_file));
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
         char sfo[4096], id[16]="";
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))
             runtime_savedata_configure(id);
+        trophy_runtime_configure(app0, user_dir ? user_dir : "user");
     }
     cfbgpu_register_kernel();
 #ifdef _WIN32
@@ -826,6 +890,10 @@ int main(int argc, char **argv) {
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
     cfb_startup_stage(CFB_STARTUP_BOOT_IMAGE,NULL);
+    /* Before the guest memory pool exists, which a larger GPU heap grows; no relocation touches the changed bytes. */
+    CfbPatchSet game_patches={0};
+    const CfbResolution *render=plan_game_patches(image,size,known_build ? game_build.key : NULL,settings_file,relocs,nr,
+                                                  &game_patches);
     if (runtime_memory_prepare()) {
 #ifdef _WIN32
         MessageBoxW(NULL,L"Catherine: Full Body could not reserve or commit guest memory. Freeing virtual memory or disk space for the page file may help. Your saved data has not been opened.",
@@ -847,6 +915,7 @@ int main(int argc, char **argv) {
         CfbGpuConfig gpu={title,serial,user_dir,settings_file,(uint32_t)sdk,attributes,1920,1080};
         gpu_enabled=1; /* page tracking starts while the rasterizer registers guest memory */
         if (cfbgpu_init(&gpu)) fail("GPU initialization failed");
+        trophy_runtime_set_notice_sink(cfbgpu_trophy_notice);
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,cfbgpu_symbol_count());
         cfb_startup_stage(CFB_STARTUP_GPU_READY,NULL);
 #ifdef _WIN32
@@ -903,6 +972,22 @@ int main(int argc, char **argv) {
         runtime_log_flush();
         _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
     }
+    if (game_patches.count) {
+        char error[256];
+        if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {
+            char applied[1024]="";
+            for (size_t i=0;i<game_patches.count;++i)
+                snprintf(applied+strlen(applied),sizeof(applied)-strlen(applied),"%s%s",i ? ", " : "",
+                         game_patches.items[i].what);
+            printf("Game patches: %zu changes applied: %s\n",game_patches.count,applied);
+        } else {
+            printf("Game patches: none applied (%s); the game runs as it was made\n",error);
+            render=&cfb_resolutions[0];
+            runtime_memory_hide_direct_extra();
+        }
+    }
+    if (render!=&cfb_resolutions[0]) cfb_ui_canvas_start(render->width,render->height,log_ui);
+    printf("Display: render resolution %dx%d, UI canvas 1920x1080\n",render->width,render->height);
 #ifdef _WIN32
     printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
     /* After every other change to guest code. Only GPU page tracking resumes faulting guest code. */

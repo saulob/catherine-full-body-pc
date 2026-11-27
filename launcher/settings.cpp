@@ -13,6 +13,7 @@
 #include "cfb_keys.h"
 #include "cfb_pad_bindings.h"
 #include "cfb_launcher.h"
+#include "render_resolution.h"
 #include "utf8.h"
 
 namespace cfb {
@@ -36,6 +37,11 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kFpsInTitleKey, "0"},
     {kResolutionInTitleKey, "0"},
     {kControllerRumbleKey, "1"},
+    {kAllowOverlayProgramsKey, "0"},
+    {kRenderResolutionKey, kNativeResolution},
+    {kSkipIntroKey, "0"},
+    {kTrophyNotificationsKey, "1"},
+    {kTextLanguageKey, kDefaultTextLanguage},
     {kDetailedLoggingKey, "1"},
     {kLauncherXKey, ""},
     {kLauncherYKey, ""},
@@ -90,8 +96,15 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     if (key == kPresentationKey) {
         return one_of({"letterbox", "stretch"});
     }
+    if (key == kTextLanguageKey) {
+        return std::any_of(std::begin(kTextLanguages), std::end(kTextLanguages),
+                           [&](const TextLanguage& language) { return language.key == value; });
+    }
     if (key == kAnisotropyKey) {
         return one_of({"0", "2", "4", "8", "16"});
+    }
+    if (key == kRenderResolutionKey) {
+        return cfb_resolution_find(std::string(value).c_str()) >= 0;
     }
     if (key == kSharpenStrengthKey) {
         int strength = -1;
@@ -100,7 +113,8 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     }
     if (key == kUpscaleKey || key == kSharpenKey || key == kAntiAliasingKey || key == kFrameCounterKey ||
         key == kFpsInTitleKey || key == kResolutionInTitleKey || key == kControllerRumbleKey ||
-        key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey) {
+        key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
+        key == kSkipIntroKey || key == kTrophyNotificationsKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
         return one_of({"1", "on", "yes", "true", "0", "off", "no", "false"});
     }
@@ -192,6 +206,13 @@ bool LauncherSettings::WriteFile(const Values& changes) {
     return file.Save();
 }
 
+int SystemLanguageOf(std::string_view text_language) {
+    for (const TextLanguage& language : kTextLanguages) {
+        if (language.key == text_language) return language.system_language;
+    }
+    return kTextLanguages[0].system_language;
+}
+
 bool LauncherWanted(bool game_ready, bool show_setting, bool shift_held, bool skip_once) {
     if (!game_ready) {
         return true;
@@ -208,4 +229,31 @@ extern "C" int cfb_detailed_logging(const char* settings_file) {
     }
     const LauncherSettings settings(PathFromUtf8(settings_file));
     return settings.GetBool(kDetailedLoggingKey, true) ? 1 : 0;
+}
+
+extern "C" int cfb_text_language(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return SystemLanguageOf(kDefaultTextLanguage);
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return SystemLanguageOf(settings.Get(kTextLanguageKey, kDefaultTextLanguage));
+}
+
+extern "C" int cfb_render_resolution(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return cfb_resolution_index(settings.Get(kRenderResolutionKey, kNativeResolution).c_str());
+}
+
+extern "C" int cfb_skip_intro(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kSkipIntroKey, false) ? 1 : 0;
 }

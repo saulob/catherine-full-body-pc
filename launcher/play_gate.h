@@ -24,6 +24,8 @@ public:
     }
 
     bool starting() const { return starting_; }
+    // The game could not be started after all: the launcher stays open and PLAY works again.
+    void Cancel() { starting_ = false; }
 
 private:
     bool starting_ = false;

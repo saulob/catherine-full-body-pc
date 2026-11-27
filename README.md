@@ -39,10 +39,14 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Play**: install or reinstall the game from your `.pkg`, the readiness status, **Show this launcher**
 - **Display**: Windowed or Borderless Fullscreen (F11 while playing), window size, monitor, graphics card, VSync,
   Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
-- **Graphics**: SMAA anti-aliasing, texture filtering (2x to 16x), the frame counter and the title readouts
+- **Graphics**: Render resolution (see below), SMAA anti-aliasing and texture filtering (2x to 16x)
+- **Gameplay**: Text Language (English, French, Italian, German, Spanish; voices are chosen in the game's own options),
+  the frame rate and render resolution in the window title, the frame counter, Skip Intro, Trophy notifications and, on
+  Windows, Allow overlay programs
 - **Controls**: connected controllers, Controller Rumble, the optional `gamecontrollerdb.txt`, a binding for every PS4
   button (press the controller button to use; Esc cancels) and the default controller layout; every keyboard binding
   and the window-mode hotkey
+- **Trophies**: the game's 56 trophies with their progress, kept on this PC (see below)
 - **Bug Report**: send a report and follow **My reports**
 - **About**: version, folders (game, user, saves), Reset all settings, Detailed logging and the logs folder
 
@@ -71,10 +75,36 @@ close the launcher; it is stopped after 15 seconds or when the launcher closes. 
 detect on their own (`user\gpu_probe.pending` records why) until a **PLAY** check succeeds.
 
 The **Bug Report** page sends a description and one session log, after a privacy filter, to the developer, only when
-**Send report** is pressed and only exactly what its preview shows. A crash report (minidump) of that session goes along
+**Send report** is pressed; the optional preview shows exactly what goes out. A crash report (minidump) of that session goes along
 unless unticked; it is not filtered. **My reports** follows each report's status and the developer's replies, and asks
 whether a fix worked. Builds without a configured report service (`CFB_REPORT_SERVICE_URL`, see `server/reports`)
 prepare and preview reports but never send them.
+
+## Render resolution and Skip Intro
+
+**Render resolution** sets the size the game draws its picture at: Native (1920x1080, the game as made), 480p (854x480),
+720p, 1440p, 1800p or 4K. The game's menus, text, logos and movies are laid out on a 1920x1080 screen; at every size
+they are scaled to cover the picture as they do at Native. Above Native the game's graphics memory grows to hold the
+larger picture (up to 950 MiB more at 4K). Sizes other than Native are experimental. **Skip Intro**
+skips the ATLUS and CRI logos and the opening movie at start; story movies and the title screen's demo movie still
+play. Both change the supported game in memory only, after checking every instruction they touch; on any other build,
+or if a check fails, the game runs as made and the log says why. `docs/GAME_PATCHES.md` describes both.
+
+## Trophies
+
+Trophies the game unlocks are kept in `user\trophies\<NP Communication ID>\`, apart from the saves, and survive a
+reinstall of the same build. The trophy names, descriptions and icons come from the game's own `trophy00.trp`, whose
+lists are encrypted: the **Trophies** page asks for your own Trophy Key (32 hexadecimal digits, or imported from a shadPS4
+`keys.json` or `config.toml`). No key is included, generated or sent anywhere; without one, unlocks are still recorded
+and listed by number. On PS4 the system, not the game, announces a trophy; on PC a short notice in the top right corner
+does instead (its icon, and its name and grade when the Trophy Key is set). **Trophy notifications** on the Gameplay
+page turns that notice off; trophies are still unlocked and saved.
+
+## Overlay programs
+
+With **Allow overlay programs** on, PLAY starts the game as a separate process of the same program, so recording, chat
+and performance overlays attach to the game alone. It continues the launcher's log; settings, saves and Bug Report are
+unchanged. Off (the default) starts the game in the launcher's process as before.
 
 ## Your data
 
@@ -102,6 +132,7 @@ bound PS4 button no longer answers its default button; L2 and R2 also keep their
 - [docs/IMPORT_COVERAGE.md](docs/IMPORT_COVERAGE.md): PS4 imports and how each is provided
 - [docs/FIRST_BOOT.md](docs/FIRST_BOOT.md): installing, reading the log, milestones
 - [docs/REFERENCES.md](docs/REFERENCES.md): what was reused from which project, and what was not
+- [docs/GAME_PATCHES.md](docs/GAME_PATCHES.md): render resolution and Skip Intro: verified sites, memory, limits
 - [gpu/VENDOR.txt](gpu/VENDOR.txt): the video core's upstream commit and local changes
 
 ## License

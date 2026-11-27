@@ -33,6 +33,7 @@ struct Values {
     std::atomic<int> monitor{1};
     std::atomic<bool> show_fps_title{false}, show_resolution_title{false};
     std::atomic<bool> controller_rumble{true};
+    std::atomic<bool> trophy_notifications{true};
     // Port hotkey as an SDL scancode (cfb_keys.h): the window mode switch.
     std::atomic<int> window_mode_key{SDL_SCANCODE_F11};
 };

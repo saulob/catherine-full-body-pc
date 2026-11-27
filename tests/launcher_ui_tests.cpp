@@ -34,7 +34,11 @@
 #include "cfb_vulkan_probe.h"
 #include "embedded_file.h"
 #include "graphics_cards.h"
+#include "cfb_accent.h"
+#include "cfb_launcher.h"
+#include "game_process.h"
 #include "launcher_pages.h"
+#include "launcher_theme.h"
 
 #include "launcher_quit.h"
 #include "launcher_startup.h"
@@ -671,7 +675,7 @@ void TestHiddenGateInteraction() {
                    "launcher_->GoToPage(page_);", "StartupReached(LauncherStage::kPages", "return true;"}));
     CHECK(InOrder(Between(app, "void UnloadContent() {", "Outcome Frame() {"),
                   {"page_ = launcher_->page();", "launcher_.reset();", "sponsor_icon_ = {};", "fonts_ = {};"}));
-    const std::string explain = Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession(");
+    const std::string explain = Between(app, "CfbLauncherResult ExplainInWindow(", "CfbLauncherResult PlayOrExplain(");
     CHECK(InOrder(explain, {"LauncherContent content{", "if (!host.Open(options, content)) {",
                             "while (dialog.open() && host.WaitForFrame())"}));
     // Direct3D 11, then software, on Windows; each attempt's window is created hidden and its probe frame never shows it.
@@ -707,9 +711,13 @@ void TestPermanentPresentFailureCleanup() {
     CHECK(InOrder(Between(app, "bool Run(Outcome& outcome) {", "Outcome Frame() {"),
                   {"if (!host_.Open(options, content_)) {", "return false;", "while (outcome == Outcome::kRunning) {"}));
     CHECK(InOrder(app, {"if (!app.Run(outcome)) {", "could not open its window",
-                        "return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;"}));
-    CHECK(InOrder(Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession("),
+                        "return ready ? PlayOrExplain(*config, settings) : CFB_LAUNCHER_QUIT;"}));
+    CHECK(InOrder(Between(app, "CfbLauncherResult ExplainInWindow(", "CfbLauncherResult PlayOrExplain("),
                   {"if (!host.Open(options, content)) {", "return CFB_LAUNCHER_BLOCKED;"}));
+    CHECK(InOrder(Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession("),
+                  {"return ExplainInWindow(config, cause, advice);", "if (!SeparateGameProcess(config, settings)) {",
+                   "return CFB_LAUNCHER_PLAY;", "return CFB_LAUNCHER_GAME_STARTED;",
+                   "return ExplainInWindow(config, \"Could not start the game.\", error.c_str());"}));
     const std::string host = ReadSource("launcher/host.cpp");
     CHECK(InOrder(Between(host, "bool LauncherHost::Open(", "bool LauncherHost::OpenWindow() {"),
                   {"if (!opened.ok()) {", "RendererStartupFailure(startup_.committed(), opened, MonotonicNs())", "Close();",
@@ -1693,7 +1701,8 @@ void TestStartupProbeWiring() {
                   {"SEM_NOGPFAULTERRORBOX", "ProbeVulkan()", "FormatAnswer(answer)", "std::filesystem::rename(part, file, ec);"}));
     const std::string host = ReadSource("launcher/host.cpp");
     CHECK(!Contains(host, "ulkan") && !Contains(host, "cfb_gpu") && !Contains(host, "cfbgpu"));
-    CHECK(InOrder(app, {"if (!app.Run(outcome)) {", "return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;"}));
+    CHECK(InOrder(app, {"if (!app.Run(outcome)) {", "return ready ? PlayOrExplain(*config, settings) : CFB_LAUNCHER_QUIT;",
+                        "if (app.game_process_started()) {", "return CFB_LAUNCHER_GAME_STARTED;"}));
     CHECK(Contains(app, "extern \"C\" int cfb_launcher_renderer_known(const char* value) {"));
 }
 
@@ -1919,7 +1928,7 @@ void CheckRowIcons(HeadlessSidebar& ui, const trg::Theme& theme) {
 }
 
 void TestSidebarFrames() {
-    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         // Every page fits: no scrollbar, never scrolled, full rows with icons.
         {
             HeadlessSidebar tall(scale, 1280.0f, 720.0f);
@@ -2263,6 +2272,7 @@ public:
         config.save_on_play = false;
         config.pages.push_back({"Display", "", [](trg::Ui& ui) { PresentationRows(ui); }, nullptr, nullptr});
         config.pages.push_back({"Graphics", "", [](trg::Ui& ui) { GraphicsRows(ui); }, nullptr, nullptr});
+        config.pages.push_back({"Gameplay", "", [](trg::Ui& ui) { GameplayRows(ui, true); }, nullptr, nullptr});
         config.pages.push_back({"Controls", "",
                                 [this](trg::Ui& ui) { ControllerRows(ui, controllers, [this] { ++folder_opens; }); },
                                 nullptr, nullptr});
@@ -2452,9 +2462,11 @@ void TestSettingsPages() {
         return;
     }
     const std::set<std::string> display = {kPresentationKey, kUpscaleKey, kSharpenKey, kSharpenStrengthKey};
-    const std::set<std::string> graphics = {kAntiAliasingKey, kAnisotropyKey, kFrameCounterKey, kFpsInTitleKey,
-                                            kResolutionInTitleKey};
-    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+    const std::set<std::string> graphics = {kRenderResolutionKey, kAntiAliasingKey, kAnisotropyKey};
+    // The readouts moved here from Graphics keep their keys, so earlier choices stay as they were.
+    const std::set<std::string> gameplay = {kTextLanguageKey, kFpsInTitleKey,   kResolutionInTitleKey,  kFrameCounterKey,
+                                            kSkipIntroKey,    kTrophyNotificationsKey, kAllowOverlayProgramsKey};
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         const std::filesystem::path file = temp.path / ("cfb-" + std::to_string(int(scale * 100)) + ".ini");
         HeadlessPages ui(scale, file);
         ui.Frames(3);
@@ -2491,9 +2503,22 @@ void TestSettingsPages() {
             CHECK(graphics.count(key) == 1);
         }
 
+        CHECK(ui.settings().Get(kTextLanguageKey, kDefaultTextLanguage) == "english" &&
+              !ui.settings().GetBool(kAllowOverlayProgramsKey, false));
+        ui.GoTo(2);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Gameplay");
+        for (const std::string& key : gameplay) {
+            CHECK(walk.changed.count(key) == 1);
+        }
+        for (const std::string& key : walk.changed) {
+            CHECK(gameplay.count(key) == 1);
+        }
+        CHECK(ui.settings().Get(kTextLanguageKey, "") == "french" && ui.settings().GetBool(kAllowOverlayProgramsKey, false));
+
         // Controls: simulated controllers listed by name, Rumble bound, the mapping folder opened through the callback.
         ui.controllers = {"Xbox Series X Controller", "", "A controller with a rather long name that has to wrap in its row"};
-        ui.GoTo(2);
+        ui.GoTo(3);
         walk = WalkPage(ui);
         CheckLayout(ui, walk, "Controls");
         // Off, then On: both buttons write the setting.
@@ -2513,10 +2538,128 @@ void TestSettingsPages() {
         CHECK(core.anisotropy == reloaded.GetInt(kAnisotropyKey, 0) && core.anisotropy == 2);
         CHECK(core.show_fps && core.show_fps_title && core.show_resolution_title);
         CHECK(!core.controller_rumble && !reloaded.GetBool(kControllerRumbleKey, true));
+        CHECK(cfb_text_language(Utf8(file).c_str()) == 2 && SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 2);
+        CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
+        CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
+        CHECK(core.trophy_notifications == reloaded.GetBool(kTrophyNotificationsKey, false) && core.trophy_notifications);
     }
 
     CHECK(ControllersText({}).find("None connected") == 0);
     CHECK(ControllersText({"Pad A", "", "Pad B"}) == "Pad A, Controller, Pad B");
+}
+
+// ---- Palette, page order, the separate game process and the text language ----
+
+double Luminance(int rgb) {
+    const auto channel = [](int value) {
+        const double c = value / 255.0;
+        return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * channel((rgb >> 16) & 255) + 0.7152 * channel((rgb >> 8) & 255) + 0.0722 * channel(rgb & 255);
+}
+
+double Contrast(int a, int b) {
+    const double la = Luminance(a), lb = Luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+int Blend(int over, int under, double alpha) {
+    int out = 0;
+    for (const int shift : {16, 8, 0}) {
+        const double value = ((over >> shift) & 255) * alpha + ((under >> shift) & 255) * (1.0 - alpha);
+        out |= int(std::lround(value)) << shift;
+    }
+    return out;
+}
+
+// Largest difference between the channels: 0 for a pure gray.
+int Tint(int rgb) {
+    const int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+    return std::max({r, g, b}) - std::min({r, g, b});
+}
+
+void TestPaletteContrast() {
+    namespace p = palette;
+    const int accent = (kAccentRed << 16) | (kAccentGreen << 8) | kAccentBlue;
+    for (const int surface : {p::kBackground, p::kPanel, p::kFrame, p::kFrameHot, p::kPopup}) {
+        CHECK(Contrast(p::kText, surface) >= 9.0);
+        CHECK(Contrast(p::kDim, surface) >= 6.0);
+        CHECK(Contrast(p::kActionLink, surface) >= 4.5);
+        CHECK(Contrast(p::kWarningDot, surface) >= 4.5);
+        // Disabled text and help keep 4.5:1 where Dear ImGui fades them.
+        CHECK(Contrast(Blend(p::kText, surface, p::kDisabledAlpha), surface) >= 4.5);
+        CHECK(Contrast(Blend(p::kDim, surface, p::kDisabledAlpha), surface) >= 4.5);
+        // Surfaces are neutral: no plum tint behind the text.
+        CHECK(Tint(surface) <= 16);
+    }
+    CHECK(Contrast(p::kText, p::kFrameActive) >= 9.0 && Tint(p::kFrameActive) <= 16);
+    CHECK(Tint(p::kText) <= 8 && Tint(p::kDim) <= 20);
+    // White on the pink fills: the selected page, PLAY, accent buttons, hovered and pressed.
+    for (const int fill : {accent, p::kAccentHot, p::kActionPressed}) CHECK(Contrast(p::kOnAction, fill) >= 4.5);
+    CHECK(Contrast(p::kRowBorder, p::kPanel) > 1.15 && Contrast(p::kPanelBorder, p::kPanel) > Contrast(p::kRowBorder, p::kPanel));
+    CHECK(Contains(ReadSource("launcher/launcher.cpp"), "WithAccent(Hex(palette::kActionLink))"));
+    CHECK(Contains(ReadSource("launcher/launcher.cpp"), "ImGui::GetStyle().DisabledAlpha = palette::kDisabledAlpha;"));
+}
+
+void TestPageOrder() {
+    const PageId expected[] = {PageId::kPlay,     PageId::kDisplay,  PageId::kGraphics,  PageId::kGameplay,
+                               PageId::kControls, PageId::kTrophies, PageId::kBugReport, PageId::kAbout};
+    CHECK(std::size(kPageOrder) == std::size(expected) && std::equal(std::begin(expected), std::end(expected), kPageOrder));
+    std::set<std::string> names;
+    for (const PageId page : kPageOrder) names.insert(PageName(page));
+    CHECK(names == std::set<std::string>({"Play", "Display", "Graphics", "Gameplay", "Controls", "Trophies", "Bug Report", "About"}));
+    CHECK(FindPageIcon(PageId::kGameplay) && std::string(FindPageIcon(PageId::kGameplay)->file) == "gameplay.svg");
+    CHECK(FindPageIcon(PageId::kTrophies) && std::string(FindPageIcon(PageId::kTrophies)->file) == "trophies.svg");
+    const std::string sources = ReadSource("assets/launcher/icons/SOURCES.md");
+    CHECK(Contains(sources, "`gameplay.svg`") && Contains(sources, "`trophies.svg`"));
+}
+
+void TestGameProcess() {
+    CHECK(!SeparateGameProcessWanted(false, true) && SeparateGameProcessWanted(true, true) && !SeparateGameProcessWanted(true, false));
+    // The launcher's own choices, its renderer and its log are dropped; the game continues the same log.
+    const std::vector<std::string> launcher = {"--launcher", "--launcher-renderer", "software", "--cfb-skip-launcher",
+                                               "--log", "old.log", "--user", "C:\\My User", "--cfb-game", "--timeout", "5"};
+    const std::vector<std::string> game = GameProcessArguments(launcher, "C:\\logs\\catherine_full_body_007.log");
+    const std::vector<std::string> expected = {"--user", "C:\\My User", "--timeout", "5", "--cfb-game", "--log",
+                                               "C:\\logs\\catherine_full_body_007.log"};
+    CHECK(game == expected);
+    // Exactly one --cfb-game: the game process never opens a launcher or starts another game.
+    CHECK(std::count(game.begin(), game.end(), std::string(kGameProcessArgument)) == 1);
+    CHECK(GameProcessArguments({}, "") == std::vector<std::string>({"--cfb-game"}));
+#ifdef _WIN32
+    CHECK(WindowsCommandLine(L"C:\\Game Folder\\catherine_full_body.exe", {"--user", "C:\\a b\\", "x\"y"}) ==
+          L"\"C:\\Game Folder\\catherine_full_body.exe\" --user \"C:\\a b\\\\\" \"x\\\"y\"");
+    CHECK(!CurrentExecutablePath().empty());
+    std::string error;
+    CHECK(!CreateGameProcess({}, {}, error) && !error.empty());
+#endif
+    // Off by default, a boolean like the others, and read only by the launcher.
+    CHECK(IsValidSetting(kAllowOverlayProgramsKey, "1") && IsValidSetting(kAllowOverlayProgramsKey, "off") &&
+          !IsValidSetting(kAllowOverlayProgramsKey, "sometimes"));
+    const auto managed = ManagedSettings();
+    CHECK(std::any_of(managed.begin(), managed.end(), [](const ManagedSetting& s) {
+        return s.key == kAllowOverlayProgramsKey && s.default_value == "0";
+    }));
+    const std::string loader = ReadSource("src/loader.c");
+    CHECK(Contains(loader, "game_child && log_file && runtime_log_continue(") &&
+          Contains(loader, "!cpu_only && !check_imports && !game_child") && Contains(loader, "cfb_resume_game_process()"));
+}
+
+void TestTextLanguage() {
+    CHECK(SystemLanguageOf("english") == 1 && SystemLanguageOf("french") == 2 && SystemLanguageOf("italian") == 5 &&
+          SystemLanguageOf("german") == 4 && SystemLanguageOf("spanish") == 3);
+    CHECK(SystemLanguageOf("") == 1 && SystemLanguageOf("japanese") == 1 && SystemLanguageOf("French") == 1);
+    for (const TextLanguage& language : kTextLanguages) CHECK(IsValidSetting(kTextLanguageKey, language.key));
+    for (const char* value : {"", "japanese", "French", "1"}) CHECK(!IsValidSetting(kTextLanguageKey, value));
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) return;
+    const std::filesystem::path file = temp.path / "language.ini";
+    CHECK(cfb_text_language(Utf8(file).c_str()) == 1 && cfb_text_language(nullptr) == 1);
+    std::ofstream(file) << "text_language = german\n";
+    CHECK(cfb_text_language(Utf8(file).c_str()) == 4);
+    std::ofstream(file) << "text_language = klingon\n";
+    CHECK(cfb_text_language(Utf8(file).c_str()) == 1);
 }
 
 void TestSettingsFiles() {
@@ -2763,12 +2906,12 @@ void TestBindingPlayAboutPages() {
     if (temp.path.empty()) {
         return;
     }
-    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         HeadlessPages ui(scale, temp.path / ("pages-" + std::to_string(int(scale * 100)) + ".ini"));
         ui.Frames(3);
 
         // Every binding row reachable inside the page and opening its capture; the waiting row cancels.
-        ui.GoTo(3);
+        ui.GoTo(4);
         Walk walk = WalkPage(ui);
         CheckLayout(ui, walk, "Bindings");
         CHECK(ui.begins.size() == CFB_PAD_COUNT);
@@ -2789,7 +2932,7 @@ void TestBindingPlayAboutPages() {
         ui.play.failure_logged = true;
         ui.play.crash_lines = {"The previous session crashed", "Native exception in the game", "A minidump was written"};
         ui.play.files_help = "Select your own legally obtained package (.pkg).";
-        ui.GoTo(4);
+        ui.GoTo(5);
         walk = WalkPage(ui);
         CheckLayout(ui, walk, "Play");
         CHECK(ui.calls["install"] >= 1 && ui.calls["logs"] >= 2 && ui.calls["report_build"] >= 1 &&
@@ -2816,7 +2959,7 @@ void TestBindingPlayAboutPages() {
         ui.about.repository = "github.com/saulob/catherine-full-body-pc";
         ui.about.repository_url = "https://github.com/saulob/catherine-full-body-pc";
         ui.calls.clear();
-        ui.GoTo(5);
+        ui.GoTo(6);
         walk = WalkPage(ui, false);
         CheckLayout(ui, walk, "About");
         CHECK(walk.rects.size() >= 8 && ui.calls.empty());
@@ -2859,6 +3002,10 @@ int main() {
     TestApplicationIcon();
     TestSettingsPages();
     TestSettingsFiles();
+    TestPaletteContrast();
+    TestPageOrder();
+    TestGameProcess();
+    TestTextLanguage();
     TestPadBindingTable();
     TestPadCapture();
     TestBindingPlayAboutPages();

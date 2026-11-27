@@ -978,7 +978,7 @@ void TestStagesFollowTheirSteps() {
         CHECK(at != std::string::npos && at > last);
         last = at == std::string::npos ? last : at;
     }
-    CHECK(After(loader, "cfb_startup_stage(CFB_STARTUP_LOG_READY", "if (runtime_log_start("));
+    CHECK(After(loader, "cfb_startup_stage(CFB_STARTUP_LOG_READY", "if (log_started) {"));
     CHECK(After(loader, "cfb_startup_stage(CFB_STARTUP_GAME_FILES", "if (launched==CFB_LAUNCHER_BLOCKED) exit(1);"));
     CHECK(After(loader, "cfb_startup_stage(CFB_STARTUP_PROCESSOR", "fail(message);"));
     CHECK(After(loader, "cfb_startup_stage(CFB_STARTUP_GAME_BUILD", "if (known_build) {"));

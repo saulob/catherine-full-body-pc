@@ -16,13 +16,17 @@ namespace cfb {
 // Presentation, then FSR 1 upscaling and RCAS sharpening with its strength (disabled while sharpening is off).
 void PresentationRows(trg::Ui& ui);
 
-// SMAA, forced texture filtering, then the frame counter and the title readouts.
+// SMAA and forced texture filtering.
 void GraphicsRows(trg::Ui& ui);
+
+// The title readouts and the frame counter, then Allow overlay programs where the game can run as its own process.
+void GameplayRows(trg::Ui& ui, bool separate_process_available);
 
 // "None connected..." or the connected controllers' names, in order.
 std::string ControllersText(const std::vector<std::string>& names);
 
-// Controller Rumble, then the optional gamecontrollerdb.txt with a button that opens the folder that holds it.
+// The connected controllers, Controller Rumble, the optional gamecontrollerdb.txt with a button that opens the folder
+// that holds it, then the keyboard.
 void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder);
 
 struct PadBindingRequest {

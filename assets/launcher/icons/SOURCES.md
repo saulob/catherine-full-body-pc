@@ -1,7 +1,7 @@
 # Navigation icons
 
 The navigation icon set of the launchers in this family, copied unchanged from God of War: Sons of Sparta PC
-(`assets/launcher/icons`). Filenames are semantic, so the folder can be copied to another project as it is.
+(`assets/launcher/icons`); `gameplay.svg` and `trophies.svg` from Alienation PC. Filenames are semantic, so the folder can be copied to another project as it is.
 
 **Copy `SOURCES.md` with the icons.** `display.svg` and `bug-report.svg` require attribution, and that attribution has to
 go wherever the icon goes.
@@ -29,7 +29,9 @@ CC0 asks for no attribution; the sources are kept for provenance.
 |---|---|---|---|
 | `play.svg` | Play | https://www.svgrepo.com/svg/522228/play | CC0 |
 | `graphics.svg` | Controls Alt | https://www.svgrepo.com/svg/348105/controls-alt | CC0 |
+| `gameplay.svg` | Gamepad | https://www.svgrepo.com/svg/523439/gamepad | CC0 |
 | `controls.svg` | Keyboard | https://www.svgrepo.com/svg/524665/keyboard | CC0 |
+| `trophies.svg` | Achievements | https://www.svgrepo.com/svg/304482/achievements | CC0 |
 | `about.svg` | About | https://www.svgrepo.com/svg/486929/about | CC0 |
 
 ## Changes from the downloaded files

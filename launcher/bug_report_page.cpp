@@ -28,7 +28,7 @@ constexpr char kDot[] = " \xC2\xB7 ";
 constexpr char kPrivacyNote[] =
     "Before anything is sent, the launcher takes user and computer names, private folders, addresses, e-mail addresses, "
     "passwords, tokens and report receipts out of the selected log. Automatic filtering cannot promise to catch "
-    "everything: the preview shows exactly what will be sent.";
+    "everything, so open the preview if you want to check exactly what goes out.";
 constexpr char kDumpWarning[] = "The crash report may contain fragments of process memory and personal information.";
 
 int KeepDescriptionShort(ImGuiInputTextCallbackData* data) {
@@ -149,6 +149,10 @@ void BugReportPage::Poll(double now) {
     CollectRead();
     CollectFeedback();
     if (preview_wanted_ && !preview_task_.running()) StartPreview();
+    if (send_when_prepared_ && preview_ && !send_task_.running() && !upload_task_.running() && !recovery_task_.running()) {
+        send_when_prepared_ = false;
+        StartSend();
+    }
     RetryHistorySave();
     if (now < kFirstRefreshSeconds) return;
     if (!std::exchange(recovery_tried_, true)) StartRecovery();
@@ -216,12 +220,19 @@ void BugReportPage::Invalidate() {
     preview_text_.clear();
     preview_failure_.clear();
     preview_wanted_ = false;
+    preview_open_ = false;
+    if (std::exchange(send_when_prepared_, false)) {
+        send_error_ = "The report changed while it was being prepared, so it was not sent. Check it and press Send report again.";
+    }
 }
 
 void BugReportPage::StartPreview() {
     preview_wanted_ = false;
     problem_ = CheckDraft(description_, !logs_.empty());
-    if (problem_ != DraftProblem::kNone || stopped_) return;
+    if (problem_ != DraftProblem::kNone || stopped_) {
+        send_when_prepared_ = false;
+        return;
+    }
     if (preview_task_.running()) {
         preview_wanted_ = true;
         return;
@@ -237,13 +248,23 @@ void BugReportPage::StartPreview() {
                         });
 }
 
+bool BugReportPage::PreparingCurrentDraft() const {
+    return preview_wanted_ || (preview_task_.running() && preview_job_ && preview_job_->generation == generation_);
+}
+
+void BugReportPage::TogglePreview() {
+    if (std::exchange(preview_open_, !preview_open_)) return;
+    if (!preview_ && !PreparingCurrentDraft()) StartPreview();
+}
+
 void BugReportPage::CollectPreview() {
     const trg::Task::State state = preview_task_.Finish();
     if (state == trg::Task::State::kIdle) return;
     const std::shared_ptr<Preview> job = std::move(preview_job_);
     if (state != trg::Task::State::kDone || !job || job->generation != generation_) return;
     if (!job->package) {
-        preview_failure_ = job->failure.empty() ? "The preview could not be prepared." : job->failure;
+        preview_failure_ = job->failure.empty() ? "The report could not be prepared." : job->failure;
+        send_when_prepared_ = false;
         StartScan();
         return;
     }
@@ -252,16 +273,20 @@ void BugReportPage::CollectPreview() {
 }
 
 void BugReportPage::StartSend() {
-    if (stopped_ || !client_.configured() || send_task_.running() || upload_task_.running() || recovery_task_.running()) return;
+    if (stopped_ || !client_.configured() || send_when_prepared_ || send_task_.running() || upload_task_.running() ||
+        recovery_task_.running())
+        return;
     problem_ = CheckDraft(description_, !logs_.empty());
     if (problem_ != DraftProblem::kNone) return;
+    send_error_.clear();
     if (!preview_) {
-        // Nothing is sent before the player has seen the preview of exactly this report.
-        preview_asked_by_send_ = true;
-        StartPreview();
+        // The package the preview would show, prepared in the background and sent from Poll once ready.
+        send_when_prepared_ = true;
+        result_.reset();
+        scroll_to_result_ = true;
+        if (!PreparingCurrentDraft()) StartPreview();
         return;
     }
-    send_error_.clear();
     // Written before it is sent: whatever happens to the launcher, the same request can be asked again later.
     const PendingSubmission* known = pending_.Find(preview_->request_id);
     const PendingSubmission pending = known ? *known : PendingOf(*preview_, NowMs());
@@ -573,14 +598,14 @@ void BugReportPage::Draw(trg::Ui& ui) {
         DrawLoading(ui);
         return;
     }
-    const bool locked = stage_ == Stage::kSending || upload_task_.running();
+    const bool locked = stage_ == Stage::kSending || upload_task_.running() || send_when_prepared_;
     DrawNotice(ui);
     const float form_top = ImGui::GetCursorPosY();
     ui.Heading("1. Describe the problem");
     DrawDescription(ui, locked);
     ui.Heading("2. Choose one session log");
     DrawLogs(ui, locked);
-    ui.Heading("3. Preview what will be sent");
+    ui.Heading("3. Preview what will be sent (optional)");
     DrawPreview(ui, locked);
     ui.Heading("4. Send");
     DrawSend(ui);
@@ -681,38 +706,38 @@ void BugReportPage::DrawAttachment(trg::Ui& ui, bool locked) {
 }
 
 void BugReportPage::DrawPreview(trg::Ui& ui, bool locked) {
-    const bool preparing = preview_task_.running() || preview_wanted_;
-    ImGui::BeginDisabled(locked || preparing || logs_.empty());
-    const bool clicked = ui.ButtonRow("Preview", "Shows exactly what will be sent, after the privacy filter. Any change above makes a new one.",
-                                      preparing ? "Preparing..." : preview_ ? "Update preview" : "Show preview");
+    const bool preparing = preview_open_ && !preview_ && PreparingCurrentDraft();
+    ImGui::BeginDisabled(locked || logs_.empty());
+    const bool clicked = ui.ButtonRow("Preview", "Shows exactly what Send report sends, after the privacy filter. Any change above makes a new one.",
+                                      preparing ? "Preparing..." : preview_open_ ? "Hide preview" : "Show preview");
     ImGui::EndDisabled();
     ui.EndRows();
-    if (clicked) StartPreview();
+    if (clicked) TogglePreview();
     if (!preview_failure_.empty()) Colored(ui.theme().warn_dot, preview_failure_ + " Choose another log and try again.");
-    if (!preview_) return;
+    if (!preview_ || !preview_open_) return;
     if (preview_->attachment) {
         Colored(ui.theme().warn_dot, "Crash report " + preview_->attachment->name + " (" + SizeText(preview_->attachment->bytes) +
                                          ") will be attached. " + kDumpWarning);
     }
     ReadOnlyText("##preview", preview_text_, kPreviewHeight * ui.scale());
-    if (std::exchange(preview_asked_by_send_, false)) {
-        ImGui::SetScrollHereY(0.5f);
-    }
 }
 
 void BugReportPage::DrawSend(trg::Ui& ui) {
     const bool sending = send_task_.running();
+    const bool preparing = send_when_prepared_;
     const bool uploading = upload_task_.running();
-    const bool can_send = client_.configured() && !sending && !uploading && !recovery_task_.running() && !logs_.empty();
-    const char* help = !client_.configured() ? "Online bug reports are not available in this build."
-                       : preview_            ? "Sends exactly the preview above."
-                                             : "Shows the preview first; press again to send exactly that.";
+    const bool can_send = client_.configured() && !sending && !preparing && !uploading && !recovery_task_.running() && !logs_.empty();
+    const char* help = client_.configured() ? "Sends the description and the selected log after the privacy filter."
+                                            : "Online bug reports are not available in this build.";
     ImGui::BeginDisabled(!can_send);
-    const bool clicked = ui.ButtonRow("Send report", help, sending ? "Sending..." : "Send report", true);
+    const bool clicked = ui.ButtonRow("Send report", help, preparing ? "Preparing..." : sending ? "Sending..." : "Send report", true);
     ImGui::EndDisabled();
     ui.EndRows();
     if (clicked) StartSend();
-    if (sending && ImGui::Button("Cancel sending")) send_task_.Cancel();
+    if ((sending || preparing) && ImGui::Button("Cancel sending")) {
+        if (preparing) send_when_prepared_ = false;
+        else send_task_.Cancel();
+    }
     if (!send_error_.empty()) Colored(ui.theme().warn_dot, send_error_);
     DrawResult(ui);
     if (std::exchange(scroll_to_result_, false)) ImGui::SetScrollHereY(1.0f);
@@ -764,6 +789,11 @@ void BugReportPage::DrawPending(trg::Ui& ui) {
 }
 
 void BugReportPage::DrawResult(trg::Ui& ui) {
+    if (send_when_prepared_) {
+        ui.Spacer(4);
+        ui.StatusCard(trg::Status::kBusy, "Preparing your report...", "The privacy filter is applied to the selected log.");
+        return;
+    }
     if (send_task_.running()) {
         ui.Spacer(4);
         ui.StatusCard(trg::Status::kBusy, "Sending your report...", "This takes a few seconds.");

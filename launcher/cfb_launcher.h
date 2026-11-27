@@ -23,6 +23,7 @@ typedef struct {
     const char *session_log;   /* this run's log, NULL without one: the previous session is the one before it */
     const char *launcher_renderer; /* --launcher-renderer: "auto" or "software"; NULL is "auto". Only the launcher's own
                                     * windows of this run; never saved */
+    int game_process;              /* Windows: with Allow overlay programs on, Play starts the game as a process of its own */
 } CfbLauncherConfig;
 
 /* 1 when `value` is a --launcher-renderer value. */
@@ -50,6 +51,15 @@ int cfb_resolve_paths(const CfbPathRequest *request, CfbPaths *paths);
 /* 1 when the settings file keeps the logs of normal sessions (detailed_logging; 1 by default). */
 int cfb_detailed_logging(const char *settings_file);
 
+/* The PS4 system language for the saved Text language (text_language): 1 (English US) by default. */
+int cfb_text_language(const char *settings_file);
+
+/* The cfb_resolutions index of the saved Render resolution (render_resolution): 0 (Native) by default. */
+int cfb_render_resolution(const char *settings_file);
+
+/* 1 when Skip Intro is on (skip_intro; off by default). */
+int cfb_skip_intro(const char *settings_file);
+
 /* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
 int cfb_launcher_keep_log(void);
 
@@ -75,6 +85,7 @@ int cfb_build_boot_image(const char *app0, const char *out, char *error, size_t 
 
 typedef struct {
     const char *label;
+    const char *key; /* the build's folder name, which keys its verified patch sites */
 } CfbGameBuild;
 
 /* The supported game build a boot image folder was built from (its image.json); 0 when it is not one. */
@@ -88,12 +99,23 @@ int cfb_check_game(const char *app0, const char *image_dir, char *detail, size_t
  * launcher runs). 0 on success; otherwise 1 and a message in `detail`. */
 int cfb_install_game(const char *package, const char *app0, const char *image_dir, char *detail, size_t detail_size);
 
-typedef enum { CFB_LAUNCHER_PLAY = 0, CFB_LAUNCHER_QUIT = 1, CFB_LAUNCHER_BLOCKED = 2 } CfbLauncherResult;
+typedef enum {
+    CFB_LAUNCHER_PLAY = 0,
+    CFB_LAUNCHER_QUIT = 1,
+    CFB_LAUNCHER_BLOCKED = 2,
+    CFB_LAUNCHER_GAME_STARTED = 3 /* game_process: the game process exists, suspended; this process ends */
+} CfbLauncherResult;
+
+/* Resumes the game process Play created (CFB_LAUNCHER_GAME_STARTED). 0 when there is none or it could not start; it is
+ * ended then. */
+int cfb_resume_game_process(void);
 
 /* Shows the launcher when its rules say so (game files not ready, "Show this launcher" on, or Shift held) and returns
  * once the player pressed Play or quit. Returns CFB_LAUNCHER_PLAY at once when it is not shown.
  * While check_graphics fails, Play is refused: the launcher says why and stays open. A launcher that is not shown
- * explains in a window of its own and returns CFB_LAUNCHER_BLOCKED. */
+ * explains in a window of its own and returns CFB_LAUNCHER_BLOCKED.
+ * With game_process and Allow overlay programs on, Play creates the game process instead and returns
+ * CFB_LAUNCHER_GAME_STARTED; when it cannot be created, the launcher stays open with the reason. */
 CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig *config);
 
 #ifdef __cplusplus

@@ -24,18 +24,30 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
-/* sceKernelGetDirectMemorySize on retail PS4: 5056 MiB. CFB_DMEM_MB raises it. */
+/* sceKernelGetDirectMemorySize on retail PS4: 5056 MiB. CFB_DMEM_MB raises it, and so does a render resolution whose
+ * GPU heap is larger (runtime_memory_set_direct_extra): the game gives its system heap what the GPU heap leaves. */
+static uint64_t direct_extra;
+static uint64_t pool_size;
 static uint64_t pool_size_bytes(void) {
-    static uint64_t size;
-    if (!size) {
+    if (!pool_size) {
         const char *env = getenv("CFB_DMEM_MB");
         uint64_t mb = env ? strtoull(env, NULL, 10) : 0;
         if (mb < 5056 || mb > 16384) mb = 5056;
-        size = mb * 1024 * 1024;
+        pool_size = mb * 1024 * 1024 + direct_extra;
     }
-    return size;
+    return pool_size;
+}
+
+int runtime_memory_set_direct_extra(uint64_t bytes) {
+    if (pool_size || bytes % (UINT64_C(2) << 20) || bytes > (UINT64_C(4) << 30)) return 0;
+    direct_extra = bytes;
+    return 1;
 }
 #define POOL_SIZE pool_size_bytes()
+/* Direct memory the game sees: the pool, less an extra that a render resolution asked for and then did not use. */
+static uint64_t direct_hidden;
+void runtime_memory_hide_direct_extra(void) { direct_hidden = direct_extra; }
+static uint64_t direct_limit(void) { return POOL_SIZE - direct_hidden; }
 #define FLEXIBLE_SIZE (UINT64_C(448) * 1024 * 1024)
 #define PAGE UINT64_C(16384)
 #define USER_MIN UINT64_C(0x1000000000)
@@ -519,7 +531,7 @@ static int direct_range_allocated(uint64_t phys, uint64_t size) {
     return 1;
 }
 
-static ABI uint64_t direct_size(void) { return POOL_SIZE; }
+static ABI uint64_t direct_size(void) { return direct_limit(); }
 uint64_t runtime_memory_flexible_available(void) {
     read_lock();
     uint64_t used=flexible_bytes;
@@ -531,7 +543,7 @@ static ABI int32_t direct_allocate(int64_t low, int64_t high, uint64_t size,
     if (!alignment) alignment = PAGE;
     if (!out || low < 0 || high < 0 || !size || size % PAGE || !valid_alignment(alignment) || type < 0 || type > 10)
         return INVALID;
-    uint64_t end = (uint64_t)high < POOL_SIZE ? (uint64_t)high : POOL_SIZE;
+    uint64_t end = (uint64_t)high < direct_limit() ? (uint64_t)high : direct_limit();
     if ((uint64_t)low >= end || size > end - (uint64_t)low) return mem_fail(NO_SPACE,__LINE__);
     write_lock();
     if (pool()) { write_unlock(); return mem_fail(NO_MEMORY,__LINE__); }
@@ -776,13 +788,13 @@ static ABI int32_t batch_map(BatchEntry *entries, int count, int *processed) {
     return batch_map2(entries,count,processed,MAP_FIXED_FLAG);
 }
 static ABI int32_t main_allocate(uint64_t size, uint64_t alignment, int type, int64_t *out) {
-    return direct_allocate(0,(int64_t)POOL_SIZE,size,alignment,type,out);
+    return direct_allocate(0,(int64_t)direct_limit(),size,alignment,type,out);
 }
 /* Largest free direct-memory range in [low,high) at the given alignment. */
 static ABI int32_t direct_available(int64_t low, int64_t high, uint64_t alignment, int64_t *out_start, uint64_t *out_size) {
     if (!alignment) alignment=PAGE;
     if (!out_start || !out_size || low<0 || high<=low || !valid_alignment(alignment)) return INVALID;
-    uint64_t end=(uint64_t)high<POOL_SIZE ? (uint64_t)high : POOL_SIZE, best=0, best_start=0;
+    uint64_t end=(uint64_t)high<direct_limit() ? (uint64_t)high : direct_limit(), best=0, best_start=0;
     read_lock();
     for (uint64_t at=(uint64_t)low; at<end;) {
         uint64_t next=end, resume=end;

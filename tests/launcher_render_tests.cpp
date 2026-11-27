@@ -652,7 +652,7 @@ void TestHostWiring() {
     // --launcher-renderer is checked before anything starts and reaches the launcher only.
     const std::string loader = ReadSource("src/loader.c");
     CHECK(InOrder(loader, {"!strcmp(argv[i], \"--launcher-renderer\")", "cfb_launcher_renderer_known(argv[i+1])", "return 1;",
-                           "launcher_renderer=argv[++i];", "log_path[0] ? log_path : NULL,launcher_renderer};"}));
+                           "launcher_renderer=argv[++i];", "log_path[0] ? log_path : NULL,launcher_renderer,1};"}));
 
     // The game's window and Vulkan presenter are not paced by the launcher.
     for (const char* path : {"gpu/shim/window.cpp", "gpu/shim/cfbgpu.cpp"}) {

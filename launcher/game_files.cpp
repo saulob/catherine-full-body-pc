@@ -477,6 +477,7 @@ extern "C" int cfb_game_build(const char* image_dir, CfbGameBuild* out) {
         return 0;
     }
     out->label = build->label;
+    out->key = build->folder;
     return 1;
 }
 

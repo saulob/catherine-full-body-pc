@@ -44,6 +44,11 @@ add_library(cfb_startup STATIC src/startup_stage.c)
 target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
+# The verified in-memory changes to the supported executable: render resolution and Skip Intro.
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c)
+target_include_directories(cfb_game_patches PUBLIC src)
+target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
+
 add_subdirectory(gpu)
 add_subdirectory(launcher)
 
@@ -94,7 +99,7 @@ target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI
 # The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
 # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
 target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
+target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
     ws2_32 -pthread)
 
 # The launcher reads its images next to the executable; each copy is a build output, so an image-only change syncs.
@@ -327,6 +332,26 @@ target_include_directories(cfb-report-page-tests PRIVATE launcher src)
 target_compile_definitions(cfb-report-page-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-report-page-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-report-page-tests PRIVATE cfb_launcher_core trg_launcher cfb_startup)
+
+# Render resolution and Skip Intro on a synthetic image of the supported executable's sites, with their settings in a
+# temporary folder (tools\test.ps1); not part of the default build.
+add_executable(cfb-game-patch-tests EXCLUDE_FROM_ALL tests/game_patch_tests.cpp)
+set_target_properties(cfb-game-patch-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-game-patch-tests PRIVATE launcher src gpu/shim)
+target_compile_definitions(cfb-game-patch-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-game-patch-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-game-patch-tests PRIVATE cfb_launcher_core cfb_game_patches)
+
+# Focused tests of the trophies on this PC: TRP archives, keys, the store, the service behind the runtime's sceNpTrophy
+# imports and the launcher's view, on synthetic packs in an isolated temporary folder (tools\test.ps1).
+find_package(PNG REQUIRED)
+add_executable(cfb-trophy-tests EXCLUDE_FROM_ALL tests/trophy_tests.cpp gpu/shim/cfb_png.cpp gpu/shim/cfb_trophy_toast.cpp)
+set_target_properties(cfb-trophy-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-trophy-tests PRIVATE launcher src gpu/shim)
+target_compile_definitions(cfb-trophy-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    CFB_TROPHY_SOURCE_DIR="${CMAKE_SOURCE_DIR}/src/trophies")
+target_compile_options(cfb-trophy-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-trophy-tests PRIVATE cfb_launcher_core PNG::PNG)
 
 # Focused tests of TRG's downloads against scripted loopback servers: timeouts, lengths and limits, redirects, statuses,
 # cancellation, the temporary file and the previous file, diagnostics (tools\test.ps1); files only in a temporary folder

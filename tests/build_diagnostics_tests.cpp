@@ -32,6 +32,8 @@
 #include "game_files.h"
 #include "game_install.h"
 #include "game_profile.h"
+#include "render_resolution.h"
+#include "skip_intro.h"
 #include "pkg_extract.h"
 #include "pkg_keys.h"
 #include "runtime_log.h"
@@ -1122,6 +1124,60 @@ void TestCpkReader() {
     CHECK(!ReadCpkInfo(4096, [](uint64_t, uint64_t, Bytes&) { return false; }).ok());
 }
 
+Bytes PatternBytes(const CfbLocator& locator) {
+    Bytes bytes;
+    for (size_t i = 0; i < locator.count; ++i) {
+        bytes.push_back(locator.pattern[i] == CFB_ANY ? 0 : uint8_t(locator.pattern[i]));
+    }
+    return bytes;
+}
+
+// The Render resolution and Skip Intro patterns are counted in the mapped executable: all found once is accepted; one
+// missing or found twice rejects that feature and names the pattern.
+void TestPatchLocators() {
+    const fs::path root = TempDir("locators");
+    std::vector<Bytes> patterns;
+    size_t count = 0;
+    const CfbLocator* locators = cfb_resolution_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const size_t skip_first = count;
+    locators = cfb_skip_intro_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const auto eboot = [&](size_t missing, size_t twice) {
+        ModuleSpec spec = EbootSpec();
+        spec.code = Bytes(0x3000, 0xcc);
+        size_t at = 0x100;
+        for (size_t i = 0; i < patterns.size(); ++i) {
+            for (int copy = 0; copy < (i == missing ? 0 : i == twice ? 2 : 1); ++copy) {
+                std::copy(patterns[i].begin(), patterns[i].end(), spec.code.begin() + std::ptrdiff_t(at));
+                at += patterns[i].size() + 0x10;
+            }
+        }
+        return MakeModule(spec);
+    };
+    const size_t none = patterns.size();
+    WriteTree(root / "found", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(none, none)));
+    UnsupportedBuildReport report = DiagnoseFolder(root / "found");
+    CHECK(Delimited(report.lines) && CleanLines(report.lines));
+    CHECK(Has(report.lines, "  Render resolution patterns (src/render_resolution.c; works today in: ") &&
+          Has(report.lines, "): ACCEPTED, 7 of 7 found once") && Has(report.lines, "): ACCEPTED, 4 of 4 found once"));
+    CHECK(Has(report.lines, "    [pass] target-bind screen size: once, at 0x") &&
+          Has(report.lines, "    [pass] attract movie call: once, at 0x"));
+    CHECK(Has(report.lines, "    Render resolution: fully mapped") && Has(report.lines, "    Skip Intro: fully mapped"));
+
+    WriteTree(root / "damaged", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(4, skip_first)));
+    report = DiagnoseFolder(root / "damaged");
+    CHECK(Has(report.lines, "): REJECTED, 6 of 7 found once") && Has(report.lines, "): REJECTED, 3 of 4 found once"));
+    CHECK(Has(report.lines, "    [FAIL] screen size getters: not found") &&
+          Has(report.lines, "    [FAIL] ATLUS logo call: more than once"));
+    CHECK(Has(report.lines, "1 missing, 0 ambiguous") && Has(report.lines, "0 missing, 1 ambiguous"));
+    CHECK(Has(report.lines, "    Render resolution: partially mapped") && Has(report.lines, "    Skip Intro: ambiguous sites"));
+}
+
 const Bytes& UnknownEboot() {
     static const Bytes eboot = [] {
         ModuleSpec spec = EbootSpec();
@@ -1511,9 +1567,9 @@ void TestLimitsAndOutput() {
     for (const std::string& line : report.lines) {
         accepted += line.find("): ACCEPTED,") != std::string::npos ? 1 : 0;
     }
-    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 0 rejected, 0 not evaluated");
+    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 2 rejected, 0 not evaluated");
     CHECK(accepted == 2);
-    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
+    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 2 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
     CHECK(Has(report.lines, "registry: NOT AVAILABLE in this process"));
     CHECK(Has(report.lines, "Runtime import coverage: not evaluated"));
     CHECK(Has(report.lines, "analysis limits reached: none"));
@@ -1738,8 +1794,9 @@ void TestEncryptedPackages() {
     CHECK(Has(lines, "package: base, PKG, file system NOT READABLE"));
     CHECK(Has(lines, "executable mapping: not evaluated") && Has(lines, "modules: not evaluated"));
     CHECK(Has(lines, "runtime imports: not evaluated: the package's files cannot be read"));
-    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 6 not evaluated"));
-    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 2 not evaluated"));
+    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 8 not evaluated"));
+    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 4 not evaluated"));
+    CHECK(Has(lines, "  Render resolution patterns: NOT EVALUATED, 0 checks") && Has(lines, "  Skip Intro patterns: NOT EVALUATED"));
     CHECK(Has(lines, "  missing information: eboot.bin and its SHA-256"));
     CHECK(Has(lines, "a fake (decrypted) PKG or the extracted folder"));
     CHECK(Has(lines, "eboot SHA-256 (not available)"));
@@ -1812,6 +1869,7 @@ int main() {
     TestLocators();
     TestCpkReader();
     TestIdentity();
+    TestPatchLocators();
     TestPackagesAndFolders();
     TestInstaller();
     TestCancellationAndConcurrency();

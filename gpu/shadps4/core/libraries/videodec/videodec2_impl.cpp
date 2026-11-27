@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <atomic>
+#include <cstdio>
+
 #include "common/alignment.h"
 #include "common/assert.h"
 #include "common/logging/log.h"
@@ -233,6 +236,14 @@ s32 VdecDecoder::WriteOutput(AVFramePtr frame, OrbisVideodec2FrameBuffer& frame_
         return ORBIS_VIDEODEC2_ERROR_FRAME_BUFFER_SIZE;
     }
     frame_buffer.is_accepted = true;
+
+    // DEBUG_SAULO: a movie's decoded size, when it changes.
+    static std::atomic<u32> logged_size{0};
+    const u32 decoded_size = u32(frame->width) << 16 | u32(frame->height & 0xffff);
+    if (logged_size.exchange(decoded_size) != decoded_size) {
+        std::fprintf(stderr, "DEBUG_SAULO Movie: decoded %dx%d, drawn by the game in its 1920x1080 UI canvas\n",
+                     frame->width, frame->height);
+    }
 
     output_info.is_valid = true;
     output_info.is_error_frame = false;

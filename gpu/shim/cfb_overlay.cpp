@@ -9,17 +9,24 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
 #include "cfb_accent.h"
 #include "cfb_settings.h"
+#include "cfb_trophy_toast.h"
 #include "imgui.h"
 #include "imgui_internal.h" // RegisterUserTexture (save pictures)
 #include "imgui_impl_vulkan.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
+#include "video_core/renderer_vulkan/vk_platform.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
+#include "video_core/texture_cache/image.h"
+
+#include <vk_mem_alloc.h>
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
 #ifdef _WIN32
@@ -90,8 +97,23 @@ std::vector<ImTextureData*> choice_textures, choice_retired;
 std::atomic<bool> choice_retiring{false};
 float base_scale = 1.0f;
 
+// Trophy notices: the feeder decodes icons on its own thread; the present thread uploads the shown one and draws it.
+// Neither the feeder nor a live icon is destroyed at exit: the process ends them.
+CfbTrophyToast::Queue toast_queue;
+std::mutex toast_feeder_mutex;
+CfbTrophyToast::Feeder* toast_feeder = nullptr;
+const Vulkan::Instance* vulkan_instance = nullptr;
+struct ToastIcon {
+    VideoCore::UniqueImage image;
+    vk::UniqueImageView view;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+};
+ToastIcon* toast_icon = nullptr;
+u64 toast_serial = 0;
+
 // Present rate for the FPS counter.
-std::chrono::steady_clock::time_point last_present{};
+std::chrono::steady_clock::time_point last_game_frame{};
+std::chrono::steady_clock::time_point last_render{};
 float frame_ms_avg = 0.0f;
 
 // The frame counter's text.
@@ -226,6 +248,136 @@ void LoadingScreen() {
     ImGui::End();
 }
 
+double SteadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// Present thread. The descriptor set and the image are freed when the GPU has finished the frames that drew them.
+void RetireToastIcon(Vulkan::Scheduler& scheduler) {
+    if (ToastIcon* icon = std::exchange(toast_icon, nullptr)) {
+        scheduler.DeferOperation([icon] {
+            ImGui_ImplVulkan_RemoveTexture(icon->set);
+            delete icon;
+        });
+    }
+}
+
+// Present thread, outside rendering: the copy is recorded into this frame's commands, so no queue is waited on.
+void UploadToastIcon(vk::CommandBuffer cmdbuf, Vulkan::Scheduler& scheduler, const CfbPng::Image& picture) {
+    const vk::Device device = vulkan_instance->GetDevice();
+    const VmaAllocator allocator = vulkan_instance->GetAllocator();
+    const vk::Extent3D extent{u32(picture.width), u32(picture.height), 1};
+    auto icon = std::make_unique<ToastIcon>();
+    icon->image = VideoCore::UniqueImage(device, allocator);
+    icon->image.Create(vk::ImageCreateInfo{
+        .imageType = vk::ImageType::e2D,
+        .format = vk::Format::eR8G8B8A8Unorm,
+        .extent = extent,
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = vk::SampleCountFlagBits::e1,
+        .usage = vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferDst,
+        .initialLayout = vk::ImageLayout::eUndefined,
+    });
+    const vk::ImageSubresourceRange range{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
+    icon->view = Vulkan::Check<"create trophy icon view">(device.createImageViewUnique({
+        .image = icon->image,
+        .viewType = vk::ImageViewType::e2D,
+        .format = vk::Format::eR8G8B8A8Unorm,
+        .subresourceRange = range,
+    }));
+    VkBufferCreateInfo buffer_ci{};
+    buffer_ci.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    buffer_ci.size = picture.rgba.size();
+    buffer_ci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+    VmaAllocationCreateInfo alloc_ci{};
+    alloc_ci.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    alloc_ci.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    VkBuffer buffer{};
+    VmaAllocation allocation{};
+    VmaAllocationInfo info{};
+    if (vmaCreateBuffer(allocator, &buffer_ci, &alloc_ci, &buffer, &allocation, &info) != VK_SUCCESS) {
+        return; // the notice shows without its icon
+    }
+    std::memcpy(info.pMappedData, picture.rgba.data(), picture.rgba.size());
+    vmaFlushAllocation(allocator, allocation, 0, VK_WHOLE_SIZE);
+    const vk::Image image = icon->image;
+    const auto barrier = [&](vk::ImageLayout from, vk::ImageLayout to, vk::AccessFlags src, vk::AccessFlags dst,
+                             vk::PipelineStageFlags src_stage, vk::PipelineStageFlags dst_stage) {
+        cmdbuf.pipelineBarrier(src_stage, dst_stage, {}, {}, {},
+                               vk::ImageMemoryBarrier{
+                                   .srcAccessMask = src,
+                                   .dstAccessMask = dst,
+                                   .oldLayout = from,
+                                   .newLayout = to,
+                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                                   .image = image,
+                                   .subresourceRange = range,
+                               });
+    };
+    barrier(vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal, {}, vk::AccessFlagBits::eTransferWrite,
+            vk::PipelineStageFlagBits::eTopOfPipe, vk::PipelineStageFlagBits::eTransfer);
+    cmdbuf.copyBufferToImage(buffer, image, vk::ImageLayout::eTransferDstOptimal,
+                             vk::BufferImageCopy{
+                                 .imageSubresource = {vk::ImageAspectFlagBits::eColor, 0, 0, 1},
+                                 .imageExtent = extent,
+                             });
+    barrier(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eShaderReadOnlyOptimal,
+            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead, vk::PipelineStageFlagBits::eTransfer,
+            vk::PipelineStageFlagBits::eFragmentShader);
+    scheduler.DeferOperation([allocator, buffer, allocation] { vmaDestroyBuffer(allocator, buffer, allocation); });
+    icon->set = ImGui_ImplVulkan_AddTexture(*icon->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (icon->set == VK_NULL_HANDLE) {
+        scheduler.DeferOperation([dead = icon.release()] { delete dead; });
+        return;
+    }
+    toast_icon = icon.release();
+}
+
+constexpr ImU32 Faded(int r, int g, int b, float alpha) {
+    return IM_COL32(r, g, b, int(alpha * 255.0f + 0.5f));
+}
+
+void TrophyNotice(const CfbTrophyToast::Toast& toast, float opacity) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImFont* font = ImGui::GetFont();
+    const float text = ImGui::GetFontSize();
+    const CfbTrophyToast::Box box = CfbTrophyToast::Place(viewport->WorkPos.x, viewport->WorkPos.y,
+                                                          viewport->WorkSize.x, viewport->WorkSize.y, base_scale, text,
+                                                          toast_icon != nullptr);
+    const ImVec2 p0(box.x, box.y), p1(box.x + box.width, box.y + box.height);
+    const float rounding = 8.0f * base_scale;
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    draw->AddRectFilled(p0, p1, Faded(0x14, 0x15, 0x1A, 0.95f * opacity), rounding);
+    draw->AddRectFilled(p0, ImVec2(p0.x + 4.0f * base_scale, p1.y),
+                        Faded(cfb::kAccentRed, cfb::kAccentGreen, cfb::kAccentBlue, opacity), rounding,
+                        ImDrawFlags_RoundCornersLeft);
+    draw->AddRect(p0, p1, Faded(0x35, 0x38, 0x44, opacity), rounding, 0, std::max(1.0f, base_scale));
+    float x = p0.x + box.pad + 4.0f * base_scale;
+    if (toast_icon) {
+        const ImVec2 at(x, p0.y + (box.height - box.icon) * 0.5f);
+        draw->AddImage(ImTextureRef(ImTextureID(toast_icon->set)), at, ImVec2(at.x + box.icon, at.y + box.icon),
+                       ImVec2(0, 0), ImVec2(1, 1), Faded(0xFF, 0xFF, 0xFF, opacity));
+        x += box.icon + box.pad;
+    }
+
+    const char* grade = CfbTrophyToast::GradeName(toast.grade);
+    const float lines = 1.0f + (toast.name.empty() ? 0.0f : 1.0f) + (grade ? 1.0f : 0.0f);
+    float y = p0.y + (box.height - lines * text * 1.15f) * 0.5f;
+    draw->PushClipRect(p0, p1, true);
+    draw->AddText(font, text, ImVec2(x, y), Faded(0xF5, 0x9A, 0xC6, opacity), CfbTrophyToast::Title(toast.grade));
+    y += text * 1.15f;
+    if (!toast.name.empty()) {
+        draw->AddText(font, text, ImVec2(x, y), Faded(0xF2, 0xF3, 0xF5, opacity), toast.name.c_str());
+        y += text * 1.15f;
+    }
+    if (grade) {
+        draw->AddText(font, text * 0.9f, ImVec2(x, y), Faded(0xB9, 0xBE, 0xC8, opacity), grade);
+    }
+    draw->PopClipRect();
+}
+
 void FpsCounter() {
     if (frame_ms_avg <= 0.0f) {
         return;
@@ -265,6 +417,7 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     if (initialized) {
         return;
     }
+    vulkan_instance = &instance;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -487,7 +640,7 @@ void SetLoading(bool active, u32 done, u32 total) {
 bool Visible() {
     const auto& s = CfbSettings::Get();
     return initialized && (loading || background_total || text_entry_active || choice_active ||
-                           choice_retiring || s.show_fps);
+                           choice_retiring || s.show_fps || toast_queue.Busy());
 }
 
 void SetDisplayScale(float scale) {
@@ -528,18 +681,46 @@ u64 PresentedFrames() {
     return presented_frames.load(std::memory_order_relaxed);
 }
 
-void LogPresent() {
+void LogPresent(bool game_frame) {
+    if (!game_frame) {
+        return;
+    }
     presented_frames.fetch_add(1, std::memory_order_relaxed);
-}
-
-void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
-    // Present interval for the FPS readout (measured also while nothing is drawn).
     const auto now = std::chrono::steady_clock::now();
-    const float ms = std::chrono::duration<float, std::milli>(now - last_present).count();
-    last_present = now;
+    const float ms = std::chrono::duration<float, std::milli>(now - last_game_frame).count();
+    last_game_frame = now;
     if (ms > 0.0f && ms < 1000.0f) {
         frame_ms_avg = frame_ms_avg == 0.0f ? ms : frame_ms_avg * 0.95f + ms * 0.05f;
     }
+}
+
+void PostTrophy(int id, int grade, const std::string& name, const std::string& icon_path) {
+    if (!CfbSettings::Get().trophy_notifications) {
+        return;
+    }
+    std::scoped_lock lock{toast_feeder_mutex};
+    if (!toast_feeder) {
+        toast_feeder = new CfbTrophyToast::Feeder(toast_queue, [](const std::string& path, CfbPng::Image& out) {
+            return CfbPng::LoadRgba(path.c_str(), out);
+        });
+    }
+    toast_feeder->Post({id, grade, name, icon_path});
+}
+
+void Shutdown() {
+    std::scoped_lock lock{imgui_mutex};
+    toast_queue.Clear();
+    if (ToastIcon* icon = std::exchange(toast_icon, nullptr)) {
+        ImGui_ImplVulkan_RemoveTexture(icon->set);
+        delete icon;
+    }
+    toast_serial = 0;
+}
+
+void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, Vulkan::Scheduler& scheduler) {
+    const auto now = std::chrono::steady_clock::now();
+    const float ms = std::chrono::duration<float, std::milli>(now - last_render).count();
+    last_render = now;
     PollChoiceInput();
     if (!Visible()) {
         return;
@@ -558,6 +739,14 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
 
     UpdateChoiceTextures();
+    const CfbTrophyToast::Queue::Shown toast = toast_queue.Update(SteadySeconds());
+    if (toast.serial != toast_serial) {
+        toast_serial = toast.serial;
+        RetireToastIcon(scheduler);
+        if (toast.toast && !toast.toast->icon.rgba.empty()) {
+            UploadToastIcon(cmdbuf, scheduler, toast.toast->icon);
+        }
+    }
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
     if (loading) {
@@ -565,6 +754,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent) {
     }
     if (CfbSettings::Get().show_fps) {
         FpsCounter();
+    }
+    if (toast.toast) {
+        TrophyNotice(*toast.toast, toast.opacity);
     }
     if (background_total && !loading) {
         BackgroundLoading();

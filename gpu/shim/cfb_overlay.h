@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The runtime UI (Dear ImGui), drawn by the presenter into the swapchain image after the game frame: the loading
-// screen, the frame counter, the game's text dialog and its save list.
+// screen, the frame counter, trophy notices, the game's text dialog and its save list.
 
 #pragma once
 
@@ -14,6 +14,7 @@ union SDL_Event;
 
 namespace Vulkan {
 class Instance;
+class Scheduler;
 }
 
 namespace CfbOverlay {
@@ -32,12 +33,21 @@ void SetBackgroundLoading(u32 done, u32 total);
 /// Whether anything is drawn this frame (a dialog, the loading screen or the frame counter).
 bool Visible();
 
-/// Counts a presented game frame (the frame rate in the window title).
-void LogPresent();
+/// Counts a presented frame the game finished (the frame rate in the title and the frame counter); a repeat of the last
+/// picture, drawn while the game submits nothing, is not one.
+void LogPresent(bool game_frame);
 u64 PresentedFrames();
 
-/// Present thread: draws into `view` (layout ColorAttachmentOptimal).
-void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent);
+/// Present thread: draws into `view` (layout ColorAttachmentOptimal). `cmdbuf` belongs to `scheduler`, which frees a
+/// notice's icon once the GPU is done with it.
+void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, Vulkan::Scheduler& scheduler);
+
+/// Presenter teardown, after its schedulers finished: frees the notice icon.
+void Shutdown();
+
+/// Any thread: a trophy just earned (grades as in CfbTrophyToast::Grade). Returns at once; nothing is shown when
+/// Trophy notifications is off.
+void PostTrophy(int id, int grade, const std::string& name, const std::string& icon_path);
 
 /// The window's display content scale (DPI): the runtime UI grows with it.
 void SetDisplayScale(float scale);

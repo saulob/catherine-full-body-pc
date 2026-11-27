@@ -30,6 +30,34 @@ inline constexpr char kFrameCounterKey[] = "show_fps";
 inline constexpr char kFpsInTitleKey[] = "show_fps_title";
 inline constexpr char kResolutionInTitleKey[] = "show_resolution_title";
 inline constexpr char kControllerRumbleKey[] = "controller_rumble";
+// Windows: Play starts the game as a process of its own (launcher/game_process.h). Off by default.
+inline constexpr char kAllowOverlayProgramsKey[] = "allow_overlay_programs";
+// A cfb_resolutions key (src/render_resolution.h), read when the game starts. Native by default.
+inline constexpr char kRenderResolutionKey[] = "render_resolution";
+inline constexpr char kNativeResolution[] = "native";
+// Skips the start-up logos and the opening movie (src/skip_intro.h), read when the game starts. Off by default.
+inline constexpr char kSkipIntroKey[] = "skip_intro";
+// The in-game notice of a trophy just earned, drawn by the video core. On by default.
+inline constexpr char kTrophyNotificationsKey[] = "trophy_notifications";
+// The game's menus and subtitles: the PS4 system language the game reads at start. English by default.
+inline constexpr char kTextLanguageKey[] = "text_language";
+inline constexpr char kDefaultTextLanguage[] = "english";
+
+struct TextLanguage {
+    std::string_view key;
+    std::string_view label;
+    int system_language;  // SCE_SYSTEM_PARAM_LANG_*
+};
+
+// The text sets installed with the supported USA build (event_F/G/I/S and the F_/G_/I_/S_ menu files of its CPKs). The
+// game picks one from the system language and shows English for every other.
+inline constexpr TextLanguage kTextLanguages[] = {
+    {"english", "English", 1}, {"french", "French", 2}, {"italian", "Italian", 5},
+    {"german", "German", 4},   {"spanish", "Spanish", 3},
+};
+
+// The system language for a saved text_language; English for a missing or unknown one.
+int SystemLanguageOf(std::string_view text_language);
 inline constexpr int kDefaultSharpenStrength = 75;
 // Keeps the run log of normal sessions; crash logs are kept whatever it says.
 inline constexpr char kDetailedLoggingKey[] = "detailed_logging";

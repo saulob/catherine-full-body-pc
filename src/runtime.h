@@ -108,6 +108,10 @@ void runtime_stack_release(void *stack, size_t size);
 void runtime_memory_reserve(void);
 /* Creates the guest memory pool and commits a first page; nonzero when that fails. */
 int runtime_memory_prepare(void);
+/* Before runtime_memory_prepare: direct memory beside the retail size, in 2 MiB steps up to 4 GiB; 0 otherwise. */
+int runtime_memory_set_direct_extra(uint64_t bytes);
+/* Before guest code runs: the game sees the retail direct memory size again, as when no extra was asked for. */
+void runtime_memory_hide_direct_extra(void);
 uintptr_t runtime_rtc_resolve(const char *name);
 const char *runtime_file_user_dir(void);
 void runtime_savedata_configure(const char *title);

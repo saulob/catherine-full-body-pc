@@ -18,6 +18,13 @@ int runtime_log_create(const char *dir, const char *file, char *path, size_t siz
 /* Sends stdout and stderr to that log and echoes them to the console the process started with. */
 int runtime_log_start(const char *dir, const char *file, char *path, size_t size);
 
+/* Appends this process's stdout and stderr to an existing log, as the game process started by the launcher does.
+ * 0 when the file does not exist or cannot be opened. */
+int runtime_log_continue(const char *file, char *path, size_t size);
+
+/* Points stdout and stderr away from the log, so another process can continue it. */
+void runtime_log_release(void);
+
 /* Waits until what was written so far has reached the console. */
 void runtime_log_flush(void);
 

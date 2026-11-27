@@ -73,6 +73,13 @@ struct InitEnvLocation {
     std::string failure;
 };
 
+// One pattern a game patch feature (src/render_resolution.c, src/skip_intro.c) expects once in the executable.
+struct PatchLocatorScan {
+    std::string feature, name;
+    uint32_t matches = 0; // counted up to 2
+    uint64_t first = 0;   // image address of the first match
+};
+
 // One import of the linked image, as the loader resolves it.
 struct ImportInfo {
     std::string name; // NID#library
@@ -100,6 +107,7 @@ struct BootImageInspection {
     bool tcb_evaluated = false;
     std::vector<uint64_t> tcb_loads; // gs:[0] loads already in the code
     InitEnvLocation init_env;
+    std::vector<PatchLocatorScan> patch_locators; // empty when the executable did not map
 };
 
 // `modules` holds kBundledModules' bytes in that order; nothing for a module the source does not have. The mapped

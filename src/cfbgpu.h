@@ -47,6 +47,9 @@ void cfbgpu_choice_set_input(uint32_t (*buttons)(void));
 int cfbgpu_ui_captures_input(void);
 /* 0 when the player turned Controller Rumble off (controller_rumble in cfb.ini); 1 otherwise. */
 int cfbgpu_controller_rumble(void);
+/* A trophy just earned, for the in-game notice (a TrophyNoticeSink, src/trophies/trophy_runtime.h): returns at once,
+ * the icon is read on a thread of its own. Nothing is shown when Trophy notifications is off. */
+void cfbgpu_trophy_notice(int id, int grade, const char *name_utf8, const char *icon_path_utf8);
 #ifdef __cplusplus
 }
 #endif

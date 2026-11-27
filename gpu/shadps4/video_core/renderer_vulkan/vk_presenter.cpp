@@ -192,6 +192,7 @@ Presenter::~Presenter() {
     Check(draw_scheduler.CommandBuffer().reset());
     Check(present_scheduler.CommandBuffer().reset());
     Check(flip_scheduler.CommandBuffer().reset());
+    CfbOverlay::Shutdown();
 
     const vk::Device device = instance.GetDevice();
     for (auto& frame : present_frames) {
@@ -543,7 +544,7 @@ void Presenter::PresentLoadingFrame() {
                            range);
     barrier(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eColorAttachmentOptimal,
             vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eColorAttachmentWrite);
-    CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent);
+    CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
     barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits::eColorAttachmentWrite, {});
     SubmitInfo info{};
@@ -688,9 +689,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eAllCommands,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
-        CfbOverlay::LogPresent();
+        CfbOverlay::LogPresent(!is_reusing_frame && is_game_frame);
         if (ui) {
-            CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent);
+            CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
             const vk::ImageMemoryBarrier to_present{
                 .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,
                 .dstAccessMask = vk::AccessFlagBits::eNone,

@@ -1,5 +1,5 @@
-// The Bug Report page on real Dear ImGui and TRG, without a window or a renderer: the logs listed in the background, the
-// preview the player approves before anything is sent, one request at a time, failures that keep the form, the crash
+// The Bug Report page on real Dear ImGui and TRG, without a window or a renderer: the logs listed in the background, one
+// Send report press sending the package the optional preview shows, one request at a time, failures that keep the form, the crash
 // report only after the report was accepted, My reports refreshes, replies and player tests, navigation, shutdown and
 // DPI. The report service is a scripted one in this process; synthetic logs and dumps in an isolated temporary folder.
 #ifndef NOMINMAX
@@ -64,6 +64,10 @@ struct BugReportPageProbe {
     std::string description() const { return p.description_; }
     void Send() { p.StartSend(); }
     void Preview() { p.StartPreview(); }
+    void TogglePreview() { p.TogglePreview(); }
+    bool preview_open() const { return p.preview_open_; }
+    bool preparing_send() const { return p.send_when_prepared_; }
+    std::string send_error() const { return p.send_error_; }
     std::shared_ptr<const ReportPackage> preview() const { return p.preview_; }
     bool previewing() const { return p.preview_task_.running() || p.preview_wanted_ || p.preview_job_ != nullptr; }
     bool sending() const { return p.send_task_.running() || p.delivery_ != nullptr; }
@@ -504,7 +508,7 @@ void TestOpeningAndSelection() {
     CHECK(service.ops().empty());
 }
 
-void TestPreviewThenSend() {
+void TestSinglePressSend() {
     const Places places = MakePlaces("send");
     FakeService service;
     Harness h(places, service);
@@ -515,12 +519,28 @@ void TestPreviewThenSend() {
     h.Frames(3);
     CHECK(!probe.preview() && !probe.sending() && service.ops().empty());
 
-    probe.Describe("The game crashes when the second stage loads");
+    // A change while the report is prepared stops that send; nothing leaves.
+    probe.Describe("The game crashes when the first stage loads");
     probe.Send();
+    CHECK(probe.preparing_send() && !probe.preview_open());
+    probe.Describe("The game crashes when the first stage loads twice");
+    CHECK(!probe.preparing_send() && !probe.send_error().empty());
+    h.Frames(5);
+    CHECK(service.ops().empty() && !probe.sending());
+
+    // The optional preview opens and closes without sending, and a changed draft closes it.
+    probe.Describe("The game crashes when the second stage loads");
+    probe.TogglePreview();
     CHECK(h.Until([&] { return probe.preview() != nullptr; }));
-    CHECK(service.ops().empty());
+    CHECK(probe.preview_open() && service.ops().empty());
     const std::shared_ptr<const ReportPackage> approved = probe.preview();
     CHECK(approved && approved->attachment);
+    probe.TogglePreview();
+    CHECK(!probe.preview_open() && probe.preview() == approved);
+    probe.TogglePreview();
+    CHECK(probe.preview_open() && probe.preview() == approved);
+    probe.Describe("The game crashes when the second stage loads");
+    CHECK(!probe.preview_open() && !probe.preview());
 
     // A late preview of a changed draft never replaces the current one.
     probe.Preview();
@@ -561,18 +581,27 @@ void TestPreviewThenSend() {
     CHECK(probe.description().empty() && !probe.preview());
     CHECK(fs::exists(places.user / kReportHistoryFile));
 
-    // Unticked, the dump is neither announced nor uploaded.
+    // One press with no preview opened: the package is prepared and sent, unticked dump neither announced nor uploaded.
     probe.Describe("The game crashes again after the update");
     probe.SetAttach(false);
-    probe.Preview();
-    CHECK(h.Until([&] { return probe.preview() != nullptr; }));
+    service.Hold(true);
     probe.Send();
+    CHECK(!probe.preview_open());
+    CHECK(h.Until([&] { return service.waiting() == 1; }));
+    const std::shared_ptr<const ReportPackage> prepared = probe.preview();
+    CHECK(prepared && !prepared->attachment && !probe.preview_open());
+    probe.Send();
+    h.Frames(3);
+    service.Hold(false);
     CHECK(h.Until([&] { return !probe.sending() && probe.result() && probe.result()->ticket == "CFB-AAAAAB"; }));
     h.Frames(5);
     const std::vector<std::string> later = service.ops();
-    CHECK(later.back() == "incident.file");
+    CHECK(later.back() == "incident.file" && Count(later, "incident.file") == 2);
     const std::optional<Json> second = Json::parse(service.bodies().back());
     CHECK(second && !second->has("dump_file"));
+    CHECK(prepared && second && second->dump() == ReportRequestBody(*prepared).dump());
+    CHECK(Has(service.bodies().back(), "The game crashes again after the update"));
+    CHECK(probe.description().empty() && !probe.preview() && !probe.preparing_send());
 }
 
 void TestFailureKeepsTheForm() {
@@ -714,15 +743,13 @@ void TestNotConfigured() {
 }
 
 void TestScalesAndKeys() {
-    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+    for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         const Places places = MakePlaces("scale" + std::to_string(int(scale * 100)));
         FakeService service;
         Harness h(places, service, scale);
         CHECK(h.Until([&] { return h.probe().listed(); }));
         BugReportPageProbe probe = h.probe();
         probe.Describe("A problem shown at every display scale");
-        probe.Preview();
-        CHECK(h.Until([&] { return probe.preview() != nullptr; }));
         probe.Send();
         CHECK(h.Until([&] { return probe.result() && !probe.uploading(); }));
         service.SetStatus(probe.result()->ticket, "awaiting_player_test", 3000, "Please try this build");
@@ -878,7 +905,7 @@ int main() {
         return 1;
     }
     TestOpeningAndSelection();
-    TestPreviewThenSend();
+    TestSinglePressSend();
     TestFailureKeepsTheForm();
     TestMyReports();
     TestShutdown();

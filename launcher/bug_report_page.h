@@ -1,5 +1,5 @@
-// The launcher's Bug Report page: describe the problem, choose one session log, preview exactly what goes out, send it,
-// then follow it in My reports. Every slow step runs on a trg::Task the page owns; the page only draws and collects.
+// The launcher's Bug Report page: describe the problem, choose one session log, optionally preview exactly what goes
+// out, send it, then follow it in My reports. Every slow step runs on a trg::Task the page owns; the page only draws and collects.
 #pragma once
 
 #include <cstdint>
@@ -93,6 +93,8 @@ private:
     void ApplySelection();
     void Invalidate();
     void StartPreview();
+    void TogglePreview();
+    bool PreparingCurrentDraft() const;
     void CollectPreview();
     void StartSend();
     void CollectSend();
@@ -156,7 +158,9 @@ private:
     std::shared_ptr<const ReportPackage> preview_;
     std::string preview_text_;
     std::string preview_failure_;
-    bool preview_asked_by_send_ = false;
+    bool preview_open_ = false;
+    // Send was pressed before the package existed: it goes out as soon as this generation is prepared.
+    bool send_when_prepared_ = false;
 
     Stage stage_ = Stage::kIdle;
     trg::Task send_task_;

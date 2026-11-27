@@ -2,7 +2,9 @@
 
 #include <imgui.h>
 
+#include "game_process.h"
 #include "options.h"
+#include "render_resolution.h"
 #include "settings.h"
 
 namespace cfb {
@@ -19,15 +21,36 @@ constexpr char kPresentationHelp[] =
     "bars; Stretch fills the window.";
 constexpr char kUpscaleHelp[] =
     "Enlarges the game's picture to a bigger window with AMD FidelityFX Super Resolution 1. It has no effect when the "
-    "window is the game's size (1920 x 1080) or smaller.";
+    "window is the size of the game's picture (Graphics, Render resolution) or smaller.";
 constexpr char kSharpenHelp[] =
     "Sharpens the final picture (AMD RCAS). It applies when the window is the game's size, or together with FSR 1 in a "
     "bigger window.";
+constexpr char kRenderResolutionHelp[] =
+    "The size the game draws its picture at; its menus and text keep their layout at every size. Above Native looks "
+    "sharper and needs a faster graphics card and more video memory, below it is lighter. Sizes other than Native are "
+    "experimental. Applies at the next game start.";
 constexpr char kAntiAliasingHelp[] = "SMAA smooths jagged edges on the finished picture, at a small cost in performance.";
 constexpr char kAnisotropyHelp[] = "Sharper textures on floors and walls seen at an angle. Game keeps the game's own filtering.";
-constexpr char kFrameCounterHelp[] = "Shows the frames a second and the time between them in a corner of the game.";
-constexpr char kFpsInTitleHelp[] = "Shows the frames a second in the game window's title.";
-constexpr char kResolutionInTitleHelp[] = "Shows the game's picture size in the game window's title.";
+constexpr char kFrameCounterHelp[] =
+    "Shows the game's frame rate and frame time in a corner of the game: the frames the game itself finished, not "
+    "repeats of the same picture.";
+constexpr char kFpsInTitleHelp[] = "Shows the game's frame rate in the window title: Catherine: Full Body | FPS: 60.00";
+constexpr char kResolutionInTitleHelp[] =
+    "Shows the size the game draws its picture at (Graphics, Render resolution) in the window title: "
+    "Catherine: Full Body | 1920x1080";
+constexpr char kTextLanguageHelp[] =
+    "Language of the game's menus, messages and subtitles. Applies at the next game start.";
+constexpr char kVoiceLanguageHelp[] =
+    "English and Japanese voices are both installed. The game chooses between them itself: Options, Voice.";
+constexpr char kSkipIntroHelp[] =
+    "Skips the ATLUS and CRI logos and the opening movie when the game starts; the title screen follows. Story "
+    "movies and the title screen's demo movie play as usual. Applies at the next game start.";
+constexpr char kTrophyNotificationsHelp[] =
+    "On PS4 the system shows trophies, not the game; this PC version shows its own short notice in a corner when one is "
+    "earned. It never pauses the game or takes its input. Off hides the notice; trophies are still earned and saved.";
+constexpr char kAllowOverlayProgramsHelp[] =
+    "For programs that draw over games (recording, chat, store and performance overlays). On, PLAY starts the game as a "
+    "separate program from this launcher, so they can attach to it cleanly. Off starts the game the usual way.";
 constexpr char kRumbleHelp[] = "Off keeps the controller still when the game asks it to vibrate.";
 constexpr char kMappingHelp[] =
     "A controller that does nothing needs a line in the optional gamecontrollerdb.txt beside cfb.ini. The log names its "
@@ -54,13 +77,32 @@ void PresentationRows(trg::Ui& ui) {
 }
 
 void GraphicsRows(trg::Ui& ui) {
+    std::vector<trg::Option> resolutions;
+    for (const CfbResolution& resolution : cfb_resolutions) {
+        resolutions.push_back({resolution.key, resolution.name});
+    }
+    ui.Combo("Render resolution", kRenderResolutionHelp, kRenderResolutionKey, kNativeResolution, resolutions);
     ui.Toggle("Anti-aliasing", kAntiAliasingHelp, kAntiAliasingKey, false, "Off", "SMAA");
     ui.Combo("Texture filtering", kAnisotropyHelp, kAnisotropyKey, "0",
              {{"0", "Game"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}});
-    ui.Heading("Readouts");
-    ui.Toggle("Frame counter", kFrameCounterHelp, kFrameCounterKey, false, "Hidden", "Shown");
+    ui.EndRows();
+}
+
+void GameplayRows(trg::Ui& ui, bool separate_process_available) {
+    std::vector<trg::Option> languages;
+    for (const TextLanguage& language : kTextLanguages) {
+        languages.push_back({std::string(language.key), std::string(language.label)});
+    }
+    ui.Combo("Text Language", kTextLanguageHelp, kTextLanguageKey, kDefaultTextLanguage, languages);
+    ui.Info("Voice Language", kVoiceLanguageHelp);
     ui.Toggle("Frame rate in title", kFpsInTitleHelp, kFpsInTitleKey, false, "Off", "On");
-    ui.Toggle("Picture size in title", kResolutionInTitleHelp, kResolutionInTitleKey, false, "Off", "On");
+    ui.Toggle("Render resolution in title", kResolutionInTitleHelp, kResolutionInTitleKey, false, "Off", "On");
+    ui.Toggle("Frame counter", kFrameCounterHelp, kFrameCounterKey, false, "Hidden", "Shown");
+    ui.Toggle("Skip Intro", kSkipIntroHelp, kSkipIntroKey, false, "Off", "On");
+    ui.Toggle("Trophy notifications", kTrophyNotificationsHelp, kTrophyNotificationsKey, true, "Off", "On");
+    if (separate_process_available) {
+        ui.Toggle("Allow overlay programs", kAllowOverlayProgramsHelp, kAllowOverlayProgramsKey, false, "Off", "On");
+    }
     ui.EndRows();
 }
 
@@ -75,11 +117,11 @@ std::string ControllersText(const std::vector<std::string>& names) {
 void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder) {
     const std::string connected = ControllersText(controllers);
     ui.Info("Controller", connected.c_str());
-    ui.Info("Keyboard", "Always on, together with the controller.");
     ui.Toggle("Controller Rumble", kRumbleHelp, kControllerRumbleKey, true, "Off", "On");
     if (ui.ButtonRow("Controller mappings", kMappingHelp, "Open user folder") && open_mapping_folder) {
         open_mapping_folder();
     }
+    ui.Info("Keyboard", "Always on, together with the controller.");
 }
 
 PadBindingRequest ControllerBindingRows(trg::Ui& ui, int capturing) {
@@ -147,7 +189,7 @@ void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& acti
         }
         if (view.failure_logged &&
             ui.ButtonRow("Report this build", "Opens Bug Report with this session's diagnostics selected. Nothing is sent "
-                         "until you review it and press Send report.", "Open Bug Report")) {
+                         "until you press Send report.", "Open Bug Report")) {
             Run(actions.report_build);
         }
     }

@@ -35,6 +35,7 @@
 #include "game_files.h"
 #include "build_diagnostics.h"
 #include "game_install.h"
+#include "game_process.h"
 #include "gpu_probe_process.h"
 #include "graphics_cards.h"
 #include "host.h"
@@ -50,6 +51,7 @@
 #include "problem_dialog.h"
 #include "settings.h"
 #include "shift_key.h"
+#include "trophy_page.h"
 #include "utf8.h"
 
 #ifndef CFB_PORT_VERSION
@@ -114,8 +116,10 @@ bool SoftwareRecovery(const CfbLauncherConfig& config) {
 }
 
 trg::Theme LauncherTheme() {
-    trg::Theme theme = trg::Theme::Midnight().WithAccent(kAccent).WithAction(kAccent, Hex(palette::kActionEdge),
-                                                                             Hex(palette::kActionLink));
+    // Accent text is the light pink, readable on the neutral panels; fills of selected and primary controls keep the
+    // deep pink.
+    trg::Theme theme = trg::Theme::Midnight().WithAccent(Hex(palette::kActionLink))
+                           .WithAction(kAccent, Hex(palette::kActionEdge), Hex(palette::kActionLink));
     theme.bg = Hex(palette::kBackground);
     theme.panel = Hex(palette::kPanel);
     theme.frame = Hex(palette::kFrame);
@@ -127,8 +131,6 @@ trg::Theme LauncherTheme() {
     theme.border_panel = Hex(palette::kPanelBorder);
     theme.text = Hex(palette::kText);
     theme.dim = Hex(palette::kDim);
-    theme.accent_hot = Hex(palette::kAccentHot);
-    theme.on_accent = Hex(palette::kOnAction);
     theme.action_hot = Hex(palette::kAccentHot);
     theme.action_active = Hex(palette::kActionPressed);
     theme.on_action = Hex(palette::kOnAction);
@@ -225,6 +227,22 @@ std::filesystem::path SettingsPath(const CfbLauncherConfig& config) {
     return PathFromUtf8(config.user_dir ? config.user_dir : "user") / "cfb.ini";
 }
 
+bool SeparateGameProcess(const CfbLauncherConfig& config, const LauncherSettings& settings) {
+    return config.game_process && SeparateGameProcessWanted(settings.GetBool(kAllowOverlayProgramsKey, false));
+}
+
+// The saved settings are final here: the game process reads them from the same file.
+bool StartGameProcess(const CfbLauncherConfig& config, std::string& error) {
+    Log("starting overlay-compatible game process");
+    const std::vector<std::string> arguments =
+        GameProcessArguments(CurrentProcessArguments(), config.session_log ? config.session_log : "");
+    if (!CreateGameProcess(CurrentExecutablePath(), arguments, error)) {
+        Log("could not start the game process: %s", error.c_str());
+        return false;
+    }
+    return true;
+}
+
 enum class Outcome { kRunning, kPlay, kQuit };
 
 class LauncherApp {
@@ -240,6 +258,8 @@ public:
     }
     LauncherApp(const LauncherApp&) = delete;
     LauncherApp& operator=(const LauncherApp&) = delete;
+
+    bool game_process_started() const { return game_process_started_; }
 
     // Runs the launcher window until Play or Quit. False when no window could be opened.
     bool Run(Outcome& outcome) {
@@ -307,9 +327,11 @@ private:
         displays_ = ListDisplays();
         placement_ = PlacementTracker(host.Restored());
         fonts_ = trg::LoadSystemFonts(trg::layout::kTextBody);
+        ImGui::GetStyle().DisabledAlpha = palette::kDisabledAlpha;
         host.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
         sponsor_icon_ = LoadSponsorIcon(host);
         host.StartupReached(LauncherStage::kTextures, sponsor_icon_ != ImTextureID{} ? "sponsor=1" : "sponsor=0");
+        trophy_page_ = std::make_unique<TrophyPage>(host, UserDir());
         launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
         launcher_->GoToPage(page_);
         host.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
@@ -321,6 +343,7 @@ private:
             page_ = launcher_->page();
         }
         launcher_.reset();
+        trophy_page_.reset();
         // The attempt's textures go with its renderer.
         sponsor_icon_ = {};
         page_icons_.clear();
@@ -349,7 +372,16 @@ private:
         bug_report_->Poll(ImGui::GetTime());
         PollGraphicsForPlay();
         if (play_.starting() && ImGui::GetTime() - play_started_ >= kPlayFeedbackSeconds) {
-            return Outcome::kPlay;
+            if (!SeparateGameProcess(config_, settings_)) {
+                return Outcome::kPlay;
+            }
+            std::string error;
+            if (StartGameProcess(config_, error)) {
+                game_process_started_ = true;
+                return Outcome::kPlay;
+            }
+            play_.Cancel();
+            launcher_->SetStatus("Could not start the game. " + error, 10.0);
         }
         ImGuiIO& io = ImGui::GetIO();
         if (play_.starting()) {
@@ -564,7 +596,7 @@ private:
         const ImGuiViewport* viewport = ImGui::GetMainViewport();
         const ImVec2 pos(viewport->Pos.x + (viewport->Size.x - text_size.x) * 0.5f,
                          viewport->Pos.y + (viewport->Size.y - text_size.y) * 0.5f);
-        ImGui::GetForegroundDrawList()->AddText(ImGui::GetFont(), size, pos, ImGui::GetColorU32(kAccent), kText);
+        ImGui::GetForegroundDrawList()->AddText(ImGui::GetFont(), size, pos, Col32(palette::kActionLink), kText);
         ImGui::PopFont();
     }
 
@@ -612,10 +644,15 @@ private:
             return {name, "Window, monitor, graphics card, scaling and presentation.",
                     [this](trg::Ui& ui) { PageDisplay(ui); }, nullptr, nullptr};
         case PageId::kGraphics:
-            return {name, "Anti-aliasing, texture filtering and readouts.", [](trg::Ui& ui) { GraphicsRows(ui); },
-                    nullptr, nullptr};
+            return {name, "Render resolution, anti-aliasing and texture filtering.", [](trg::Ui& ui) { GraphicsRows(ui); }, nullptr,
+                    nullptr};
+        case PageId::kGameplay:
+            return {name, "Readouts and how the game starts.",
+                    [](trg::Ui& ui) { GameplayRows(ui, kSeparateGameProcessAvailable); }, nullptr, nullptr};
         case PageId::kControls:
             return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr, nullptr};
+        case PageId::kTrophies:
+            return {name, "Your trophies on this PC.", [this](trg::Ui& ui) { PageTrophies(ui); }, nullptr, nullptr};
         case PageId::kBugReport:
             return {name, "Report a problem to the developer and follow your reports.",
                     [this](trg::Ui& ui) { bug_report_->Draw(ui); }, [this] { return bug_report_->HasNotification(); },
@@ -872,6 +909,11 @@ private:
 
     void PageControls(trg::Ui& ui) {
         ControllerRows(ui, ConnectedControllers(), [this] { OpenUserFolder(); });
+        if (ui.ConfirmRow("Keyboard defaults", "Puts the keyboard controls and the port hotkeys back to their defaults.",
+                          "Reset to defaults", "Put every key back to its default?", "Reset")) {
+            ResetKeys(settings_);
+            ui.SetStatus("Keys reset to defaults.");
+        }
         const PadBindingRequest request = ControllerBindingRows(ui, pad_capture_.active() ? int(pad_capture_.action()) : -1);
         pad_capture_drawn_ = pad_capture_.active();
         if (request.cancel) {
@@ -883,11 +925,6 @@ private:
             } else {
                 ui.SetStatus("No controller connected. Connect one to change this binding.");
             }
-        }
-        if (ui.ConfirmRow("Keyboard defaults", "Puts the keyboard controls and the port hotkeys back to their defaults.",
-                          "Reset to defaults", "Put every key back to its default?", "Reset")) {
-            ResetKeys(settings_);
-            ui.SetStatus("Keys reset to defaults.");
         }
         if (ui.Section("Keyboard controls", true)) {
             ui.Help("Click a key, then press the new one. Esc cancels. A key can be used for more than one control.");
@@ -939,6 +976,11 @@ private:
         }
         SDL_free(ids);
         return names;
+    }
+
+    void PageTrophies(trg::Ui& ui) {
+        trophy_page_->SetGame(files_ == GameFileState::kValid ? paths_.app0 : std::filesystem::path());
+        trophy_page_->Draw(ui);
     }
 
     void PageAbout(trg::Ui& ui) {
@@ -1029,6 +1071,7 @@ private:
     trg::Fonts fonts_;
     ImTextureID sponsor_icon_{};
     std::map<std::pair<PageId, int>, ImTextureID> page_icons_;
+    std::unique_ptr<TrophyPage> trophy_page_;
     std::unique_ptr<trg::Launcher> launcher_;
     PlayGate play_;
     ProblemDialog problem_;
@@ -1047,14 +1090,10 @@ private:
     ControllerReader controllers_;
     bool pad_capture_drawn_ = false;
     bool pad_hold_ = false;
+    bool game_process_started_ = false;
 };
 
-// Play without the launcher on screen: the same check, explained in a window of its own.
-CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
-    char cause[320] = "", advice[320] = "";
-    if (!config.check_graphics || config.check_graphics(cause, sizeof(cause), advice, sizeof(advice))) {
-        return CFB_LAUNCHER_PLAY;
-    }
+CfbLauncherResult ExplainInWindow(const CfbLauncherConfig& config, const char* cause, const char* advice) {
     const trg::Theme theme = LauncherTheme();
     ProblemDialog dialog;
     dialog.Show(cause, advice);
@@ -1084,6 +1123,22 @@ CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
         host.EndFrame(theme.bg);
     }
     return CFB_LAUNCHER_BLOCKED;
+}
+
+// Play without the launcher on screen: the same checks, explained in a window of their own.
+CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config, const LauncherSettings& settings) {
+    char cause[320] = "", advice[320] = "";
+    if (config.check_graphics && !config.check_graphics(cause, sizeof(cause), advice, sizeof(advice))) {
+        return ExplainInWindow(config, cause, advice);
+    }
+    if (!SeparateGameProcess(config, settings)) {
+        return CFB_LAUNCHER_PLAY;
+    }
+    std::string error;
+    if (StartGameProcess(config, error)) {
+        return CFB_LAUNCHER_GAME_STARTED;
+    }
+    return ExplainInWindow(config, "Could not start the game.", error.c_str());
 }
 
 // One line in this session's log about how the previous one ended.
@@ -1129,7 +1184,7 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     const bool shift = ShiftHeldAtStart() || config->force_show != 0;
     if (!LauncherWanted(ready, show_setting, shift, config->skip_once != 0)) {
         Log("skipped (show_launcher %s%s)", show_setting ? "on" : "off", config->skip_once ? ", skip requested" : "");
-        return PlayOrExplain(*config);
+        return PlayOrExplain(*config, settings);
     }
     Log("settings file %s", Utf8(settings.file()).c_str());
     Log("opening: %s%s%s", ready ? "game ready" : "game files not ready", show_setting ? ", show_launcher on" : "",
@@ -1142,7 +1197,10 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     Outcome outcome = Outcome::kRunning;
     if (!app.Run(outcome)) {
         std::fprintf(stderr, "Launcher: could not open its window; %s\n", ready ? "starting the game" : "game files are not ready");
-        return ready ? PlayOrExplain(*config) : CFB_LAUNCHER_QUIT;
+        return ready ? PlayOrExplain(*config, settings) : CFB_LAUNCHER_QUIT;
+    }
+    if (app.game_process_started()) {
+        return CFB_LAUNCHER_GAME_STARTED;
     }
     return outcome == Outcome::kPlay ? CFB_LAUNCHER_PLAY : CFB_LAUNCHER_QUIT;
 }

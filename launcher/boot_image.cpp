@@ -17,6 +17,8 @@
 #include "cfb_launcher.h"
 #include "game_files.h"
 #include "game_profile.h"
+#include "render_resolution.h"
+#include "skip_intro.h"
 #include "utf8.h"
 
 namespace cfb {
@@ -1136,6 +1138,20 @@ BootImageInspection InspectBootImage(const std::vector<uint8_t>& eboot,
     out.segments = builder.segments;
     out.relocations = builder.relocs.size();
     out.fs_loads = builder.fs_loads;
+
+    const auto scan_locators = [&](const char* feature, const CfbLocator* locators, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+            PatchLocatorScan scan{feature, locators[i].name};
+            scan.matches = cfb_pattern_count(builder.image.data(), builder.eboot_size, locators[i].pattern,
+                                             locators[i].count, 2, &scan.first);
+            out.patch_locators.push_back(std::move(scan));
+        }
+    };
+    size_t locator_count = 0;
+    const CfbLocator* locators = cfb_resolution_locators(&locator_count);
+    scan_locators("Render resolution", locators, locator_count);
+    locators = cfb_skip_intro_locators(&locator_count);
+    scan_locators("Skip Intro", locators, locator_count);
 
     out.tcb_evaluated = true;
     for (const auto& [address, size, flags] : builder.segments) {

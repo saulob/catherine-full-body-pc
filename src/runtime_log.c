@@ -95,9 +95,7 @@ static DWORD WINAPI echo_log(LPVOID unused) {
     }
 }
 
-int runtime_log_start(const char *dir, const char *file, char *path, size_t size) {
-    void *log;
-    if (!runtime_log_create(dir, file, path, size, &log)) return 0;
+static int redirect_to_log(HANDLE log, const char *path, LONGLONG already_written) {
     runtime_log_set_session_path(path);
     HANDLE console = GetStdHandle(STD_OUTPUT_HANDLE), original = NULL;
     /* _dup2 below closes the handle that fd 1 owns now. */
@@ -113,6 +111,12 @@ int runtime_log_start(const char *dir, const char *file, char *path, size_t size
     _dup2(fd, 2);
     _close(fd);
     HANDLE reader = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (already_written > 0 && reader != INVALID_HANDLE_VALUE) {
+        LARGE_INTEGER start;
+        start.QuadPart = already_written;
+        SetFilePointerEx(reader, start, NULL, FILE_BEGIN);
+        InterlockedExchange64(&echoed, already_written);
+    }
     if (original && reader != INVALID_HANDLE_VALUE) {
         echo_source = reader;
         echo_target = original;
@@ -121,6 +125,33 @@ int runtime_log_start(const char *dir, const char *file, char *path, size_t size
         else echo_source = NULL;
     }
     return 1;
+}
+
+int runtime_log_start(const char *dir, const char *file, char *path, size_t size) {
+    void *log;
+    if (!runtime_log_create(dir, file, path, size, &log)) return 0;
+    return redirect_to_log((HANDLE)log, path, 0);
+}
+
+int runtime_log_continue(const char *file, char *path, size_t size) {
+    if (!file || snprintf(path, size, "%s", file) >= (int)size) return 0;
+    const HANDLE log = CreateFileA(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (log == INVALID_HANDLE_VALUE) return 0;
+    LARGE_INTEGER existing = {0};
+    GetFileSizeEx(log, &existing);
+    return redirect_to_log(log, path, existing.QuadPart);
+}
+
+void runtime_log_release(void) {
+    fflush(NULL);
+    for (int fd = 1; fd <= 2; ++fd) {
+        const int nul = _open("NUL", _O_WRONLY | _O_BINARY);
+        if (nul < 0) break;
+        if (nul != fd) {
+            _dup2(nul, fd);
+            _close(nul);
+        }
+    }
 }
 
 void runtime_log_flush(void) {
