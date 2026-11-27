@@ -1,0 +1,781 @@
+diff --git a/include/trg/download.h b/include/trg/download.h
+index 1c3d4e9..b6cb49c 100644
+--- a/include/trg/download.h
++++ b/include/trg/download.h
+@@ -28,8 +28,15 @@ struct HttpReport {
+   bool cancelled = false;
+   bool interrupted = false;      // the connection dropped or the body ended early
+   bool transient = false;        // worth trying again later
++  // Empty on success, else cancelled, timeout, network, http, interrupted, invalid, too_large, policy, file,
++  // integrity or busy.
++  std::string reason;
++  int attempts = 0;
++  long long retry_after_ms = -1;  // the last response's Retry-After in seconds, -1 when absent or a date
+ };
+ 
++// Every limit is finite: zero or negative values are refused before anything is requested. The defaults are the
++// largest a release package needs; smaller requests (release metadata, checksums) should set their own.
+ struct HttpOptions {
+   std::vector<HttpHeader> headers;  // sent to the first host only, never to a redirect target
+   std::string user_agent = "TRG-Launcher/1.1";
+@@ -37,28 +44,44 @@ struct HttpOptions {
+   int connect_timeout_ms = 15000;
+   // Waiting for the response headers, and the longest gap between body bytes.
+   int receive_timeout_ms = 30000;
+-  // 0 leaves the transfer unlimited; otherwise the whole request, redirects included, is aborted.
+-  int total_timeout_ms = 0;
+-  // 0 leaves the size unlimited.
+-  long long max_bytes = 0;
++  // The whole operation: every attempt, redirect and wait between attempts.
++  int total_timeout_ms = 30 * 60 * 1000;
++  long long max_bytes = 1ll << 30;
+   // 0 uses the size the server reports; otherwise this is the expected total.
+   long long progress_total = 0;
+   int max_redirects = 5;
++  // Repeats after 408, 429, 500, 502, 503, 504, timeouts and dropped connections only; at most 5. The wait doubles
++  // from retry_delay_ms up to max_retry_delay_ms, or follows Retry-After; a longer Retry-After ends the retries.
++  int max_retries = 2;
++  int retry_delay_ms = 1000;
++  int max_retry_delay_ms = 10000;
+   // Names the request in the log ("release metadata", "checksum", "update package").
+   std::string operation;
+   // When set, the first address and every redirect target must pass before it is requested.
+   std::function<bool(const std::string& url)> allow_url;
+   HttpReport* report = nullptr;
+   std::function<void(const std::string&)> log;
++  // DownloadFile only: checks the complete temporary file before it replaces the destination. A non-empty result is
++  // the error, and the destination stays as it was.
++  std::function<std::string(const std::string& utf8_temporary_path)> verify;
+ };
+ 
++// The redirect policy HttpGet and DownloadFile apply: "" and the absolute address
++// in `next` when a redirect from `from` to `location` may be followed, else why not.
++std::string RedirectTarget(const std::string& from, const std::string& location, std::string& next);
++
++// Same scheme, host and port. The caller's headers go to the first address's origin only.
++bool SameOrigin(const std::string& a, const std::string& b);
++
+ // GETs `url` (following redirects) into `out`. When `task` is given it reports
+ // progress and stops on Cancel. Returns "" on success, else an error message.
+ std::string HttpGet(const std::string& url, std::string& out, Task* task = nullptr,
+                     const HttpOptions& options = {});
+ 
+-// Downloads `url` to `utf8_path` on a Task, through `<path>.part`. A failed
+-// transfer removes `<path>.part` and leaves `<path>` as it was.
++// Downloads `url` to `utf8_path` on a Task, through a `<path>.<pid>-<n>.part` file
++// of its own in the same folder. Anything short of a complete, verified file
++// removes only that file and leaves `<path>` as it was. A link at `<path>` is refused,
++// and so is a second download of `<path>` while one is running, in any process.
+ std::string DownloadFile(Task& task, const std::string& url, const std::string& utf8_path,
+                          const HttpOptions& options = {});
+ 
+diff --git a/src/download.cpp b/src/download.cpp
+index 5c6d9c3..9a7ad71 100644
+--- a/src/download.cpp
++++ b/src/download.cpp
+@@ -3,11 +3,14 @@
+ #include <algorithm>
+ #include <atomic>
+ #include <cctype>
++#include <cerrno>
+ #include <chrono>
+ #include <condition_variable>
+ #include <cstdio>
+ #include <cstdlib>
++#include <filesystem>
+ #include <functional>
++#include <limits>
+ #include <mutex>
+ #include <string_view>
+ #include <thread>
+@@ -22,6 +25,7 @@
+ #ifndef NOMINMAX
+ #define NOMINMAX
+ #endif
++#include <io.h>
+ #include <windows.h>
+ #include <winhttp.h>
+ #else
+@@ -30,6 +34,8 @@
+ #include <fcntl.h>
+ #include <poll.h>
+ #include <spawn.h>
++#include <sys/file.h>
++#include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+ 
+@@ -51,6 +57,60 @@ constexpr const char* kInsecureRedirect = "The server redirected to an insecure
+ constexpr const char* kBadAddress = "Not a valid web address.";
+ constexpr const char* kNotAllowed = "The download address is not allowed.";
+ constexpr const char* kNotSaved = "The download could not be saved.";
++constexpr const char* kRedirectLoop = "The server redirected in a loop.";
++constexpr const char* kUnsupportedRedirect = "The server redirected to an unsupported address.";
++constexpr const char* kInvalidResponse = "The server sent an invalid response.";
++
++constexpr const char* kBadLimits = "The download limits are not valid.";
++constexpr const char* kBusy = "Another download is already writing this file.";
++constexpr int kMaxRetries = 5;
++
++std::atomic<unsigned> g_part_sequence{0};
++
++// Delay-seconds only; an HTTP date or anything else gives -1, and the usual backoff applies.
++long long RetryAfterMs(const std::string& value) {
++  if (value.empty() || value.size() > 9 || value.find_first_not_of("0123456789") != std::string::npos) {
++    return -1;
++  }
++  return std::stoll(value) * 1000;
++}
++
++// Every value, in every Content-Length field, must be the same plain decimal number (RFC 9110 allows repeats).
++bool ParseContentLength(const std::vector<std::string>& fields, long long& length) {
++  length = -1;
++  for (const std::string& field : fields) {
++    for (size_t at = 0;;) {
++      const size_t comma = field.find(',', at);
++      std::string_view item = std::string_view(field).substr(at, comma == std::string::npos ? std::string::npos
++                                                                                               : comma - at);
++      while (!item.empty() && (item.front() == ' ' || item.front() == '\t')) {
++        item.remove_prefix(1);
++      }
++      while (!item.empty() && (item.back() == ' ' || item.back() == '\t')) {
++        item.remove_suffix(1);
++      }
++      if (item.empty()) {
++        return false;
++      }
++      long long value = 0;
++      for (const char c : item) {
++        if (c < '0' || c > '9' || value > (std::numeric_limits<long long>::max() - (c - '0')) / 10) {
++          return false;
++        }
++        value = value * 10 + (c - '0');
++      }
++      if (length >= 0 && value != length) {
++        return false;
++      }
++      length = value;
++      if (comma == std::string::npos) {
++        break;
++      }
++      at = comma + 1;
++    }
++  }
++  return true;
++}
+ 
+ bool ValidHeader(const HttpHeader& header) {
+   if (header.name.empty()) {
+@@ -69,6 +129,12 @@ bool ValidHeader(const HttpHeader& header) {
+   return true;
+ }
+ 
++bool ValidLimits(const HttpOptions& options) {
++  return options.connect_timeout_ms > 0 && options.receive_timeout_ms > 0 && options.total_timeout_ms > 0 &&
++         options.max_bytes > 0 && options.max_redirects >= 0 && options.max_retries >= 0 &&
++         options.max_retries <= kMaxRetries && options.retry_delay_ms >= 0 && options.max_retry_delay_ms >= 0;
++}
++
+ bool ValidOptions(const HttpOptions& options) {
+   if (options.user_agent.find_first_of("\r\n") != std::string::npos) {
+     return false;
+@@ -93,7 +159,8 @@ struct ParsedUrl {
+   }
+   std::string Origin() const {
+     const bool default_port = port == (Secure() ? 443 : 80);
+-    return scheme + "://" + host + (default_port ? std::string() : ":" + std::to_string(port));
++    const std::string authority = host.find(':') == std::string::npos ? host : "[" + host + "]";
++    return scheme + "://" + authority + (default_port ? std::string() : ":" + std::to_string(port));
+   }
+ };
+ 
+@@ -187,6 +254,35 @@ std::string ResolveLocation(const ParsedUrl& base, const std::string& location)
+   return base.Origin() + directory + location;
+ }
+ 
++// The scheme of an absolute reference (RFC 3986 section 3.1), or empty for a relative one.
++std::string SchemeOf(const std::string& reference) {
++  const size_t colon = reference.find(':');
++  if (colon == std::string::npos || colon == 0 || !std::isalpha(static_cast<unsigned char>(reference[0]))) {
++    return {};
++  }
++  for (size_t i = 1; i < colon; ++i) {
++    const char c = reference[i];
++    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '+' && c != '-' && c != '.') {
++      return {};
++    }
++  }
++  return Lower(reference.substr(0, colon));
++}
++
++const char* RedirectError(const ParsedUrl& current, const std::string& location, ParsedUrl& next) {
++  const std::string scheme = SchemeOf(location);
++  if (!scheme.empty() && scheme != "http" && scheme != "https") {
++    return kUnsupportedRedirect;
++  }
++  if (!ParseUrl(scheme.empty() ? ResolveLocation(current, location) : location, next)) {
++    return kBadAddress;
++  }
++  if (current.Secure() && !next.Secure()) {
++    return kInsecureRedirect;
++  }
++  return nullptr;
++}
++
+ bool IsRedirectStatus(int status) {
+   return status == 301 || status == 302 || status == 303 || status == 307 || status == 308;
+ }
+@@ -199,15 +295,45 @@ long long ElapsedMs(Clock::time_point since) {
+   return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - since).count();
+ }
+ 
++std::string OperationName(const HttpOptions& options) {
++  return options.operation.empty() ? std::string("request") : options.operation;
++}
++
+ void LogResult(const HttpOptions& options, const HttpReport& report, const char* outcome, Clock::time_point started) {
+   if (!options.log) {
+     return;
+   }
+-  options.log("http " + (options.operation.empty() ? std::string("request") : options.operation) + ": " + outcome +
+-              " host=" + report.host + " status=" + std::to_string(report.status) +
+-              " error=" + std::to_string(report.system_error) + " bytes=" + std::to_string(report.bytes) + "/" +
+-              std::to_string(report.expected) + " redirects=" + std::to_string(report.redirects) +
+-              " elapsed_ms=" + std::to_string(ElapsedMs(started)));
++  options.log("http " + OperationName(options) + ": " + outcome + " host=" + report.host +
++              " status=" + std::to_string(report.status) + " error=" + std::to_string(report.system_error) +
++              " bytes=" + std::to_string(report.bytes) + "/" + std::to_string(report.expected) +
++              " redirects=" + std::to_string(report.redirects) + " elapsed_ms=" + std::to_string(ElapsedMs(started)) +
++              (report.reason.empty() ? std::string() : " reason=" + report.reason));
++}
++
++const char* FailureReason(const HttpReport& report, const std::string& error) {
++  if (report.cancelled) {
++    return "cancelled";
++  }
++  if (report.timed_out) {
++    return "timeout";
++  }
++  if (error == kTooMuch) {
++    return "too_large";
++  }
++  if (error == kNotSaved) {
++    return "file";
++  }
++  if (error == kInvalidResponse) {
++    return "invalid";
++  }
++  if (error == kTooManyRedirects || error == kRedirectLoop || error == kInsecureRedirect || error == kNotAllowed ||
++      error == kBadAddress || error == kUnsupportedRedirect) {
++    return "policy";
++  }
++  if (report.interrupted) {
++    return "interrupted";
++  }
++  return report.status != 0 && report.status != 200 ? "http" : "network";
+ }
+ 
+ std::string StatusError(HttpReport& report) {
+@@ -234,9 +360,11 @@ using HopFetch = std::function<Hop(const ParsedUrl& target, bool same_origin, st
+ std::string FollowRedirects(const ParsedUrl& first, const HttpOptions& options, HttpReport& report,
+                             Clock::time_point started, const HopFetch& fetch) {
+   ParsedUrl current = first;
++  std::vector<std::string> visited;
+   std::string error;
+   for (;;) {
+-    if (options.allow_url && !options.allow_url(current.Origin() + current.target)) {
++    visited.push_back(current.Origin() + current.target);
++    if (options.allow_url && !options.allow_url(visited.back())) {
+       error = kNotAllowed;
+       break;
+     }
+@@ -254,18 +382,19 @@ std::string FollowRedirects(const ParsedUrl& first, const HttpOptions& options,
+       break;
+     }
+     ParsedUrl next;
+-    if (!ParseUrl(ResolveLocation(current, location), next)) {
+-      error = kBadAddress;
++    if (const char* refused = RedirectError(current, location, next)) {
++      error = refused;
+       break;
+     }
+-    if (current.Secure() && !next.Secure()) {
+-      error = kInsecureRedirect;
++    if (std::find(visited.begin(), visited.end(), next.Origin() + next.target) != visited.end()) {
++      error = kRedirectLoop;
+       break;
+     }
+     ++report.redirects;
+     LogResult(options, report, "redirect", started);
+     current = std::move(next);
+   }
++  report.reason = error.empty() ? std::string() : FailureReason(report, error);
+   LogResult(options, report, error.empty() ? "done" : "failed", started);
+   return error;
+ }
+@@ -394,6 +523,36 @@ class Watchdog {
+   std::thread thread_;
+ };
+ 
++// Each Content-Length field the response carries; a length beside a transfer coding is ambiguous framing.
++bool ResponseLength(HINTERNET request, long long& expected) {
++  std::vector<std::string> fields;
++  for (DWORD index = 0;;) {
++    DWORD size = 0;
++    DWORD at = index;
++    WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, WINHTTP_NO_OUTPUT_BUFFER,
++                        &size, &at);
++    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || size == 0) {
++      break;
++    }
++    std::wstring value(size / sizeof(wchar_t) + 1, L'\0');
++    at = index;
++    if (!WinHttpQueryHeaders(request, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_HEADER_NAME_BY_INDEX, value.data(), &size,
++                             &at)) {
++      return false;
++    }
++    value.resize(size / sizeof(wchar_t));
++    fields.push_back(Narrow(value));
++    if (at <= index) {
++      break;
++    }
++    index = at;
++  }
++  if (!fields.empty() && !QueryHeader(request, WINHTTP_QUERY_TRANSFER_ENCODING).empty()) {
++    return false;
++  }
++  return ParseContentLength(fields, expected);
++}
++
+ bool IsSecurityError(DWORD error) {
+   return error == ERROR_WINHTTP_SECURE_FAILURE || error == ERROR_WINHTTP_SECURE_CERT_DATE_INVALID ||
+          error == ERROR_WINHTTP_SECURE_CERT_CN_INVALID || error == ERROR_WINHTTP_SECURE_INVALID_CA ||
+@@ -418,6 +577,11 @@ std::string FailureFor(DWORD error, Watchdog::Reason reason, bool receiving, Htt
+     report.transient = true;
+     return kInterrupted;
+   }
++  // WinHTTP reports a connection closed before any answer the same way as malformed headers.
++  if (error == ERROR_WINHTTP_INVALID_SERVER_RESPONSE) {
++    report.transient = true;
++    return kInvalidResponse;
++  }
+   report.transient = !IsSecurityError(error);
+   return kUnreachable;
+ }
+@@ -459,6 +623,9 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+   }
+   DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+   WinHttpSetOption(handles.request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
++  // The session's cookie jar would hand one hop's cookies to the next.
++  DWORD features = WINHTTP_DISABLE_COOKIES;
++  WinHttpSetOption(handles.request, WINHTTP_OPTION_DISABLE_FEATURE, &features, sizeof(features));
+ 
+   std::wstring headers;
+   if (send_headers) {
+@@ -494,16 +661,13 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+   }
+   if (report.status != 200) {
+     error = StatusError(report);
++    report.retry_after_ms = RetryAfterMs(Narrow(QueryHeader(handles.request, WINHTTP_QUERY_RETRY_AFTER)));
+     return Hop::kFailed;
+   }
+ 
+-  const std::string content = Narrow(QueryHeader(handles.request, WINHTTP_QUERY_CONTENT_LENGTH));
+-  if (!content.empty()) {
+-    char* end = nullptr;
+-    const long long value = std::strtoll(content.c_str(), &end, 10);
+-    if (end != content.c_str() && value >= 0) {
+-      report.expected = value;
+-    }
++  if (!ResponseLength(handles.request, report.expected)) {
++    error = kInvalidResponse;
++    return Hop::kFailed;
+   }
+   if (options.max_bytes > 0 && report.expected > options.max_bytes) {
+     error = kTooMuch;
+@@ -552,21 +716,12 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+   return Hop::kDone;
+ }
+ 
+-std::string Transfer(const std::string& url, const Sink& sink, Task* task, const HttpOptions& options) {
+-  HttpReport local;
+-  HttpReport& report = options.report ? *options.report : local;
+-  report = HttpReport{};
+-  if (!ValidOptions(options)) {
+-    return "The request headers are not valid.";
+-  }
+-  ParsedUrl first;
++std::string Attempt(const ParsedUrl& first, const Sink& sink, Task* task, const HttpOptions& options,
++                    HttpReport& report, Clock::time_point started) {
+   const std::wstring user_agent = Widen(options.user_agent);
+-  if (!ParseUrl(url, first) || user_agent.empty()) {
++  if (user_agent.empty()) {
+     return kBadAddress;
+   }
+-  report.host = first.host;
+-
+-  const auto started = Clock::now();
+   Watchdog dog(task, TotalDeadline(options, started));
+   HINTERNET session = WinHttpOpen(user_agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                                   WINHTTP_NO_PROXY_BYPASS, 0);
+@@ -586,6 +741,57 @@ std::string Transfer(const std::string& url, const Sink& sink, Task* task, const
+   return error;
+ }
+ 
++unsigned long ProcessId() { return GetCurrentProcessId(); }
++
++unsigned long LastSystemError() { return GetLastError(); }
++
++bool IsBusy(unsigned long error) {
++  return error == ERROR_SHARING_VIOLATION || error == ERROR_LOCK_VIOLATION || error == ERROR_ACCESS_DENIED;
++}
++
++// Symbolic links and junctions; other reparse points (cloud placeholders, deduplicated files) are ordinary files.
++bool IsLink(const std::string& utf8_path) {
++  WIN32_FIND_DATAW data;
++  const HANDLE found = FindFirstFileW(Widen(utf8_path).c_str(), &data);
++  if (found == INVALID_HANDLE_VALUE) {
++    return false;
++  }
++  FindClose(found);
++  return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
++         (data.dwReserved0 == IO_REPARSE_TAG_SYMLINK || data.dwReserved0 == IO_REPARSE_TAG_MOUNT_POINT);
++}
++
++bool Truncate(FILE* file) { return _chsize_s(_fileno(file), 0) == 0; }
++
++// Opened without sharing and deleted on close, so a second writer in any process is refused and a crash leaves
++// nothing behind.
++class DestinationLock {
++ public:
++  explicit DestinationLock(const std::string& lock_path) {
++    if (IsLink(lock_path)) {
++      return;
++    }
++    handle_ = CreateFileW(Widen(lock_path).c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS,
++                          FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
++    error_ = handle_ == INVALID_HANDLE_VALUE ? GetLastError() : 0;
++  }
++  ~DestinationLock() {
++    if (handle_ != INVALID_HANDLE_VALUE) {
++      CloseHandle(handle_);
++    }
++  }
++  DestinationLock(const DestinationLock&) = delete;
++  DestinationLock& operator=(const DestinationLock&) = delete;
++
++  bool held() const { return handle_ != INVALID_HANDLE_VALUE; }
++  bool busy() const { return error_ == ERROR_SHARING_VIOLATION; }
++  unsigned long error() const { return error_; }
++
++ private:
++  HANDLE handle_ = INVALID_HANDLE_VALUE;
++  unsigned long error_ = 0;
++};
++
+ }  // namespace
+ 
+ #else
+@@ -887,30 +1093,154 @@ Hop FetchHop(const std::string& url, const ParsedUrl& target, bool send_headers,
+   return Hop::kFailed;
+ }
+ 
+-std::string Transfer(const std::string& url, const Sink& sink, Task* task, const HttpOptions& options) {
++std::string Attempt(const ParsedUrl& first, const Sink& sink, Task* task, const HttpOptions& options,
++                    HttpReport& report, Clock::time_point started) {
++  return FollowRedirects(
++      first, options, report, started,
++      [&](const ParsedUrl& target, bool same_origin, std::string& error, std::string& location) {
++        return FetchHop(target.Origin() + target.target, target, same_origin, started, options, sink, task, report, error, location);
++      });
++}
++
++unsigned long ProcessId() { return static_cast<unsigned long>(getpid()); }
++
++unsigned long LastSystemError() { return static_cast<unsigned long>(errno); }
++
++bool IsBusy(unsigned long error) { return error == EBUSY; }
++
++bool IsLink(const std::string& utf8_path) {
++  struct stat info;
++  return lstat(utf8_path.c_str(), &info) == 0 && S_ISLNK(info.st_mode);
++}
++
++bool Truncate(FILE* file) { return ftruncate(fileno(file), 0) == 0; }
++
++class DestinationLock {
++ public:
++  explicit DestinationLock(const std::string& lock_path) : path_(lock_path) {
++    descriptor_ = open(lock_path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
++    if (descriptor_ >= 0 && flock(descriptor_, LOCK_EX | LOCK_NB) != 0) {
++      error_ = static_cast<unsigned long>(errno);
++      close(descriptor_);
++      descriptor_ = -1;
++    } else if (descriptor_ < 0) {
++      error_ = static_cast<unsigned long>(errno);
++    }
++  }
++  ~DestinationLock() {
++    if (descriptor_ >= 0) {
++      unlink(path_.c_str());
++      close(descriptor_);
++    }
++  }
++  DestinationLock(const DestinationLock&) = delete;
++  DestinationLock& operator=(const DestinationLock&) = delete;
++
++  bool held() const { return descriptor_ >= 0; }
++  bool busy() const { return error_ == static_cast<unsigned long>(EWOULDBLOCK); }
++  unsigned long error() const { return error_; }
++
++ private:
++  std::string path_;
++  int descriptor_ = -1;
++  unsigned long error_ = 0;
++};
++
++}  // namespace
++
++#endif
++
++namespace {
++
++// -1 when the failure is not worth repeating, or the server asks for a longer wait than the caller allows.
++long long RetryDelayMs(const HttpOptions& options, const HttpReport& report, int attempt) {
++  if (!report.transient || report.cancelled || attempt > options.max_retries ||
++      report.retry_after_ms > options.max_retry_delay_ms) {
++    return -1;
++  }
++  const long long backoff = std::min<long long>(static_cast<long long>(options.retry_delay_ms) << (attempt - 1),
++                                                options.max_retry_delay_ms);
++  return std::max(backoff, report.retry_after_ms);
++}
++
++// False when the task is cancelled while waiting.
++bool Backoff(Task* task, long long delay_ms) {
++  const auto until = Clock::now() + std::chrono::milliseconds(delay_ms);
++  while (!(task && task->cancelled())) {
++    const auto now = Clock::now();
++    if (now >= until) {
++      return true;
++    }
++    std::this_thread::sleep_for(std::min<Clock::duration>(until - now, std::chrono::milliseconds(20)));
++  }
++  return false;
++}
++
++// `restart` discards what a failed attempt delivered before the next one begins.
++std::string Transfer(const std::string& url, const Sink& sink, const std::function<bool()>& restart, Task* task,
++                     const HttpOptions& options) {
+   HttpReport local;
+   HttpReport& report = options.report ? *options.report : local;
+   report = HttpReport{};
+   if (!ValidOptions(options)) {
+     return "The request headers are not valid.";
+   }
++  if (!ValidLimits(options)) {
++    report.reason = "policy";
++    return kBadLimits;
++  }
+   ParsedUrl first;
+   if (!ParseUrl(url, first)) {
+     return kBadAddress;
+   }
+-  report.host = first.host;
+-
+   const auto started = Clock::now();
+-  return FollowRedirects(
+-      first, options, report, started,
+-      [&](const ParsedUrl& target, bool same_origin, std::string& error, std::string& location) {
+-        return FetchHop(target.Origin() + target.target, target, same_origin, started, options, sink, task, report, error, location);
+-      });
++  const auto deadline = TotalDeadline(options, started);
++  for (int attempt = 1;; ++attempt) {
++    report = HttpReport{};
++    report.host = first.host;
++    report.attempts = attempt;
++    std::string error = Attempt(first, sink, task, options, report, started);
++    if (error.empty()) {
++      return error;
++    }
++    const long long delay = RetryDelayMs(options, report, attempt);
++    if (delay < 0 || Clock::now() + std::chrono::milliseconds(delay) >= deadline || !restart()) {
++      return error;
++    }
++    if (options.log) {
++      options.log("http " + OperationName(options) + ": retry attempt=" + std::to_string(attempt + 1) +
++                  " delay_ms=" + std::to_string(delay) + " after=" + report.reason);
++    }
++    if (!Backoff(task, delay)) {
++      report.cancelled = true;
++      report.reason = "cancelled";
++      LogResult(options, report, "failed", started);
++      return "Cancelled.";
++    }
++  }
+ }
+ 
+ }  // namespace
+ 
+-#endif
++std::string RedirectTarget(const std::string& from, const std::string& location, std::string& next) {
++  next.clear();
++  ParsedUrl current;
++  ParsedUrl target;
++  if (!ParseUrl(from, current)) {
++    return kBadAddress;
++  }
++  if (const char* refused = RedirectError(current, location, target)) {
++    return refused;
++  }
++  next = target.Origin() + target.target;
++  return {};
++}
++
++bool SameOrigin(const std::string& a, const std::string& b) {
++  ParsedUrl first;
++  ParsedUrl second;
++  return ParseUrl(a, first) && ParseUrl(b, second) && first.SameOrigin(second);
++}
+ 
+ std::string HttpGet(const std::string& url, std::string& out, Task* task, const HttpOptions& options) {
+   out.clear();
+@@ -918,35 +1248,126 @@ std::string HttpGet(const std::string& url, std::string& out, Task* task, const
+     out.append(data, size);
+     return true;
+   };
+-  std::string error = Transfer(url, sink, task, options);
++  const auto restart = [&out] {
++    out.clear();
++    return true;
++  };
++  std::string error = Transfer(url, sink, restart, task, options);
+   if (!error.empty()) {
+     out.clear();
+   }
+   return error;
+ }
+ 
++namespace {
++
++std::string LocalFailure(const HttpOptions& options, HttpReport& report, const char* stage, unsigned long code,
++                         const char* reason, std::string error) {
++  report.reason = reason;
++  report.system_error = code;
++  if (options.log) {
++    options.log("download " + OperationName(options) + ": failed stage=" + stage + " error=" + std::to_string(code) +
++                " reason=" + reason);
++  }
++  return error;
++}
++
++// Virus scanners, indexers and a simultaneous download hold a file for moments; a few short tries ride that out.
++// Returns 0, or the system error of the last try.
++unsigned long Publish(const std::string& part, const std::string& utf8_path) {
++  for (int attempt = 1;; ++attempt) {
++    if (MoveFileOver(part, utf8_path)) {
++      return 0;
++    }
++    const unsigned long error = LastSystemError();
++    if (attempt == 10 || !IsBusy(error)) {
++      return error != 0 ? error : 1;
++    }
++    std::this_thread::sleep_for(std::chrono::milliseconds(50));
++  }
++}
++
++bool IsPlainFileName(const std::string& utf8_path) {
++  const std::string name = std::filesystem::u8path(utf8_path).filename().u8string();
++  return !name.empty() && name != "." && name != "..";
++}
++
++}  // namespace
++
+ std::string DownloadFile(Task& task, const std::string& url, const std::string& utf8_path,
+                          const HttpOptions& options) {
+-  const std::string part = utf8_path + ".part";
++  HttpOptions transfer = options;
++  HttpReport local;
++  if (!transfer.report) {
++    transfer.report = &local;
++  }
++  HttpReport& report = *transfer.report;
++  report = HttpReport{};
++  if (!ValidLimits(options)) {
++    report.reason = "policy";
++    return kBadLimits;
++  }
+   const std::string write_error = "Cannot write " + utf8_path + ".";
+-  FILE* file = OpenFile(part, "wb");
++  if (!IsPlainFileName(utf8_path) || IsLink(utf8_path)) {
++    return LocalFailure(options, report, "destination", 0, "file", write_error);
++  }
++  const DestinationLock lock(utf8_path + ".download-lock");
++  if (!lock.held()) {
++    return lock.busy() ? LocalFailure(options, report, "lock", lock.error(), "busy", kBusy)
++                       : LocalFailure(options, report, "lock", lock.error(), "file", write_error);
++  }
++
++  // Created here, never reused: an existing name belongs to another attempt or was planted.
++  std::string part;
++  FILE* file = nullptr;
++  int open_error = 0;
++  for (int attempt = 0; attempt < 100 && !file; ++attempt) {
++    part = utf8_path + "." + std::to_string(ProcessId()) + "-" + std::to_string(g_part_sequence++) + ".part";
++    errno = 0;
++    file = OpenFile(part, "wbx");
++    open_error = errno;
++    if (!file && open_error != EEXIST) {
++      break;
++    }
++  }
+   if (!file) {
+-    return write_error;
++    return LocalFailure(options, report, "create", static_cast<unsigned long>(open_error), "file", write_error);
+   }
+-  bool write_failed = false;
++
++  int write_errno = 0;
+   const Sink sink = [&](const char* data, size_t size) {
+     if (std::fwrite(data, 1, size, file) != size) {
+-      write_failed = true;
++      write_errno = errno != 0 ? errno : EIO;
++      return false;
+     }
+-    return !write_failed;
++    return true;
+   };
+-  std::string error = Transfer(url, sink, &task, options);
++  const auto restart = [file] {
++    if (std::fflush(file) != 0 || !Truncate(file)) {
++      return false;
++    }
++    std::rewind(file);
++    return true;
++  };
++  std::string error = Transfer(url, sink, restart, &task, transfer);
+   const bool closed = std::fclose(file) == 0;
+-  if (write_failed || (error.empty() && !closed)) {
+-    error = write_error;
++  const int close_errno = errno;
++  if (write_errno != 0) {
++    error = LocalFailure(options, report, "write", static_cast<unsigned long>(write_errno), "file", write_error);
++  } else if (error.empty() && !closed) {
++    error = LocalFailure(options, report, "write", static_cast<unsigned long>(close_errno), "file", write_error);
++  } else if (error.empty() && task.cancelled()) {
++    report.cancelled = true;
++    error = LocalFailure(options, report, "verify", 0, "cancelled", "Cancelled.");
++  } else if (error.empty() && options.verify) {
++    if (std::string rejected = options.verify(part); !rejected.empty()) {
++      error = LocalFailure(options, report, "verify", 0, "integrity", std::move(rejected));
++    }
+   }
+-  if (error.empty() && !MoveFileOver(part, utf8_path)) {
+-    error = write_error;
++  if (error.empty()) {
++    if (const unsigned long failure = Publish(part, utf8_path); failure != 0) {
++      error = LocalFailure(options, report, "replace", failure, "file", write_error);
++    }
+   }
+   if (!error.empty()) {
+     RemoveFile(part);

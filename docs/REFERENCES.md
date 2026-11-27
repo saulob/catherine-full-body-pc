@@ -5,8 +5,8 @@ The port reuses the architecture of the author's earlier PS4 ports. Nothing here
 | Source | What was taken |
 | --- | --- |
 | [Odin Sphere Leifthrasir PC](https://github.com/saulob/odin-sphere-leifthrasir-pc) at `ec47778` | The base of this tree: loader, boot image format and builders, runtime (`src/runtime_*.c` including the Windows guest memory commitment fix, the reader-preferring memory lock, red-zone protection), crash and hang reports, session logs, the shadPS4-derived video core with its modernization and fixes (`gpu/`), the TRG launcher host, settings, placement and GPU selection, PKG unpacking and installation, scripts and tools, focused tests |
-| [Dragon's Crown Pro PC](https://github.com/saulob/dragons-crown-pro-pc) | MOVBE/BMI1 emulation and its CPU check (`src/isa_emulate.c`, `tests/isa_tests.c`), Sysmodule and AppContent provider (`src/runtime_content.c`, without its parameter profile), the offline NpTrophy contract of its bootstrap commit `d162965`, the minidump writer of `18b4e35` (`src/crash_dump.c`) |
-| [Alienation PC](https://github.com/saulob/alienation-pc) | Crash dump pairing and checks of `4d3952a8` and its later fixes (exact `_N` names, whole-stream layout, recheck before reading, a dump keeps its log number: `launcher/crash_session.cpp`, `src/runtime_log.c`); the startup phase kept for the crash report (`src/startup_stage.c`) |
+| [Dragon's Crown Pro PC](https://github.com/saulob/dragons-crown-pro-pc) | MOVBE/BMI1 emulation and its CPU check (`src/isa_emulate.c`, `tests/isa_tests.c`), Sysmodule and AppContent provider (`src/runtime_content.c`, without its parameter profile), the offline NpTrophy contract of its bootstrap commit `d162965`, the minidump writer of `18b4e35` (`src/crash_dump.c`), the TRG download watchdog and address filter of `192c7a49` (`gpu/patches/trg-launcher/0016`, `0017`, without its updater) |
+| [Alienation PC](https://github.com/saulob/alienation-pc) | Crash dump pairing and checks of `4d3952a8` and its later fixes (exact `_N` names, whole-stream layout, recheck before reading, a dump keeps its log number: `launcher/crash_session.cpp`, `src/runtime_log.c`); the startup phase kept for the crash report (`src/startup_stage.c`); the download fixes of `4067053` (curl reaping, `.curlrc`, redirect bodies, status 0) in `0016` |
 | MediEvil PC (`referencias-ps4/medievil_pc`, the lineage of both ports) | `runtime_extra.c` contracts for SDK 5.x `libc.prx` start-up, POSIX rwlocks, VoiceQoS and the offline dialogs and console features (`src/runtime_extra.c`) |
 | [shadPS4](https://github.com/shadps4-emu/shadPS4) at `a808e762` | Semantics for Zlib, POSIX semaphores, Font scissor/DPI/point scale, RFC 3339 time and NetCtl results; the aerolib NID names (`src/import_names.inc`); the video core itself (`gpu/VENDOR.txt`) |
 
@@ -24,6 +24,28 @@ Game-specific or out of scope for the first boot:
   of `742e41e0`.
 - Alienation: the Bug Report page, the lobby Worker's report and minidump upload, storage and dashboard download. This
   port has no reporting backend yet; a crash report is prepared locally and nothing is sent.
+
+## Self-update: what is still missing
+
+The launcher's downloads (`gpu/patches/trg-launcher/0016` to `0018`) are ready for an updater: finite limits, bounded
+retries, one deadline, redirect and header rules, a private `.part`, one writer per destination and a `verify` hook
+that runs before the destination is replaced. Nothing calls them yet. Porting Alienation's updater (`launcher/updater`,
+`launcher/update_config.cpp`, its helper and `docs/release.md`) needs, in this order:
+
+- An official packaging script and its asset names (Alienation: `tools/package.ps1`, `tools/check-release-folder.ps1`),
+  with `CFB_PORT_VERSION` as the only version source.
+- The release repository: the `releases/latest` API address, the `releases/download/` prefix every package and
+  checksum address must stay under, and the GitHub release hosts allowed for redirects.
+- Version comparison: newer versions only, prereleases and drafts ignored, never a downgrade.
+- Asset selection: exactly one package for Windows x64; a missing, ambiguous or other-platform asset refused.
+- SHA-256: from the release asset digest or a `.sha256` asset, checked through `verify` before anything is staged.
+- Safe archive extraction into a private staging folder: no absolute paths, `..`, links, duplicate entries or writes
+  outside staging.
+- An installation transaction with a backup and rollback that keeps `user\`, settings, saves, logs and game files.
+- Relaunch through a separate helper after the launcher exits, with the original arguments.
+- The launcher's update interface: check, download progress, cancel, retry, restart, and quiet failures at startup.
+- Limits per request: 30 s and 4 MiB for release metadata, 20 s and 64 KiB for a checksum, 30 min and the asset size
+  plus 1 MiB for a package.
 
 ## Identifiers
 

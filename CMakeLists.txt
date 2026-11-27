@@ -265,6 +265,15 @@ target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE
 target_compile_options(cfb-launcher-ui-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launcher)
 
+# Focused tests of TRG's downloads against scripted loopback servers: timeouts, lengths and limits, redirects, statuses,
+# cancellation, the temporary file and the previous file, diagnostics (tools\test.ps1); files only in a temporary folder
+# outside the repository, nothing beyond 127.0.0.x. Not part of the default build.
+add_executable(cfb-download-tests EXCLUDE_FROM_ALL tests/download_tests.cpp)
+set_target_properties(cfb-download-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_definitions(cfb-download-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-download-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-download-tests PRIVATE trg_core ws2_32)
+
 # Focused tests of the windowed-mode size and centring arithmetic; not part of the default build.
 add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)
 set_target_properties(cfb-window-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
