@@ -46,9 +46,15 @@ struct SessionDiagnostics {
     bool reached_guest = false;
     std::string minidump_note; // what the crash handler said of the minidump
     std::string hang_report;
+    std::string launcher_stage;        // the last launcher window startup stage logged, empty when none
+    std::string launcher_failed_stage; // the first one logged as failed
 };
 
 SessionDiagnostics ClassifySessionLog(std::string_view text);
+
+// "launcher stopped after window" when the launcher window's startup ended without failing, showing it or the session
+// ending cleanly (a hang that was closed or killed), "launcher failed at renderer" when a stage failed; else empty.
+std::string LauncherStartupNote(const SessionDiagnostics& diagnostics);
 
 // Whether `termination` is a crash the launcher reports: not a clean exit, not an unknown ending.
 bool IsCrash(Termination termination);

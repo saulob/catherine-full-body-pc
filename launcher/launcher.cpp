@@ -227,10 +227,7 @@ public:
     bool Run(Outcome& outcome) {
         HostOptions options;
         options.title = kGameTitle;
-        const WindowPlacement saved = ReadPlacement(settings_);
-        if (PlacementIsSet(saved)) {
-            options.restore = saved;
-        }
+        options.restore = ReadPlacement(settings_);
         // CFB_LAUNCHER_SHOTS=<folder>: every page into the folder, hidden, then quit (development aid).
         const char* shots = std::getenv("CFB_LAUNCHER_SHOTS");
         options.hidden = shots != nullptr;
@@ -242,20 +239,26 @@ public:
         SelectListedGpu();
         placement_ = PlacementTracker(host_.Restored());
         fonts_ = trg::LoadSystemFonts(18.0f);
+        host_.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
         header_art_ = LoadHeaderArt(host_);
+        host_.StartupReached(LauncherStage::kTextures, header_art_.texture != ImTextureID{} ? "header_art=1" : "header_art=0");
         launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
+        host_.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
 
         outcome = Outcome::kRunning;
-        host_.BeginFrame();
-        outcome = Frame();
-        host_.EndFrame(LauncherTheme().bg);
-        host_.Show();
-        Log("shown");
+        if (!host_.RevealFirstFrame(LauncherTheme().bg, [this, &outcome] { outcome = Frame(); })) {
+            launcher_.reset();
+            host_.Close();
+            return false;
+        }
 
         while (outcome == Outcome::kRunning) {
             if (!host_.WaitForFrame()) {
                 outcome = Outcome::kQuit;
                 break;
+            }
+            if (host_.TakeDisplaysChanged()) {
+                displays_ = ListDisplays();
             }
             host_.BeginFrame();
             outcome = Frame();
@@ -275,6 +278,9 @@ public:
             host_.EndFrame(LauncherTheme().bg, shot.empty() ? nullptr : shot.c_str());
         }
         SavePlacement(placement_.Flush());
+        if (placement_.Current()) {
+            host_.LogPlacement("close", *placement_.Current());
+        }
         launcher_.reset();
         host_.Close();
         Log(outcome == Outcome::kPlay ? "closed, starting the game" : "closed");
@@ -308,7 +314,7 @@ private:
             RequestPlay();
             break;
         case trg::Result::kQuit:
-            if (!play_.starting() && LauncherQuitAllowed(ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
+            if (LauncherQuits(true, play_.starting(), ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
                 return Outcome::kQuit;
             }
             break;
@@ -798,13 +804,15 @@ CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
         return CFB_LAUNCHER_BLOCKED;
     }
     const trg::Fonts fonts = trg::LoadSystemFonts(18.0f);
+    host.StartupReached(LauncherStage::kFonts, fonts.regular ? "system=1" : "system=0");
     const trg::Theme theme = LauncherTheme();
     ProblemDialog dialog;
     dialog.Show(cause, advice);
-    host.BeginFrame();
-    dialog.Draw(fonts, theme);
-    host.EndFrame(theme.bg);
-    host.Show();
+    if (!host.RevealFirstFrame(theme.bg, [&] { dialog.Draw(fonts, theme); })) {
+        host.Close();
+        std::fprintf(stderr, "Graphics: %s %s\n", cause, advice);
+        return CFB_LAUNCHER_BLOCKED;
+    }
     while (dialog.open() && host.WaitForFrame()) {
         host.BeginFrame();
         dialog.Draw(fonts, theme);
@@ -830,6 +838,9 @@ std::optional<PreviousSession> NotePreviousSession(const CfbLauncherConfig& conf
     }
     if (!d.last_stage.empty()) {
         note += ", last startup stage " + d.last_stage;
+    }
+    if (const std::string launcher = LauncherStartupNote(d); !launcher.empty()) {
+        note += ", " + launcher;
     }
     if (previous->dump) {
         note += previous->CanAttachDump() ? "; minidump " + DumpLabel(*previous->dump)

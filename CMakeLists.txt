@@ -255,6 +255,16 @@ target_include_directories(cfb-launcher-render-tests PRIVATE launcher)
 target_compile_definitions(cfb-launcher-render-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-launcher-render-tests PRIVATE -Wall -Wextra -Werror)
 
+# Focused tests of the launcher window's placement per display and scale, startup stages and hang notes, the hidden
+# first frame and Escape precedence, on Dear ImGui and TRG's launcher without a window (tools\test.ps1); no SDL calls.
+# Not part of the default build.
+add_executable(cfb-launcher-ui-tests EXCLUDE_FROM_ALL tests/launcher_ui_tests.cpp launcher/problem_dialog.cpp)
+set_target_properties(cfb-launcher-ui-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src)
+target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-launcher-ui-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launcher)
+
 # Focused tests of the windowed-mode size and centring arithmetic; not part of the default build.
 add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)
 set_target_properties(cfb-window-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

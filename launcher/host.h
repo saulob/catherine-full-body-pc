@@ -3,14 +3,19 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
 
 #include "frame_pacer.h"
 #include "launcher_renderer.h"
+#include "launcher_startup.h"
+#include "launcher_window.h"
 #include "placement.h"
 
 struct SDL_Renderer;
@@ -38,18 +43,26 @@ public:
 
     // False when no window or renderer could be created; nothing is left open then.
     bool Open(const HostOptions& options);
-    // Shows the window once its first frame has been drawn, restoring maximized or fullscreen first. Does nothing when
-    // it was opened hidden.
-    void Show();
+    // Draws the first frame with `draw` while the window is still hidden, then shows it (RevealAfterFirstFrame). False
+    // when no frame could be presented: the window was never shown and the caller closes the host.
+    bool RevealFirstFrame(const ImVec4& clear, const std::function<void()>& draw);
     void Close();
+
+    // Logs a launcher startup stage reached after Open.
+    void StartupReached(LauncherStage stage, std::string_view detail = {});
+    // One "Launcher placement:" line for the placement, with the display that holds its rectangle.
+    void LogPlacement(std::string_view stage, const WindowPlacement& placement) const;
 
     // Handles the window's events (F11 switches the launcher's own fullscreen) and sleeps until the next frame is due, at
     // most 60 per second and none while minimized. False once the window was closed.
     bool WaitForFrame();
+    // True once after the displays changed (added, removed, moved, rescaled), for a caller that lists them.
+    bool TakeDisplaysChanged() { return std::exchange(displays_changed_, false); }
 
-    // Between these two the caller draws the launcher with ImGui. A capture path saves the frame as a PNG.
+    // Between these two the caller draws the launcher with ImGui. A capture path saves the frame as a PNG. False when the
+    // frame could not be presented.
     void BeginFrame();
-    void EndFrame(const ImVec4& clear, const char* capture_path = nullptr);
+    bool EndFrame(const ImVec4& clear, const char* capture_path = nullptr);
 
     bool Fullscreen() const;
     void SetFullscreen(bool fullscreen);
@@ -64,11 +77,20 @@ public:
 private:
     class GraphicsOps;
     class LoopOps;
+    class FirstFrame;
 
+    void Show();
+    void SubmitFrame(const ImVec4& clear, const char* capture_path);
+    bool PresentFrame();
     bool PumpEvents();
-    bool Minimized() const;
+    bool Idle() const;
     void ConfigureVsync();
+    void LogStartup(const std::optional<std::string>& line) const;
+    WindowMetrics Metrics() const;
+    void NoteDisplayChange();
 
+    HostOptions size_;
+    LauncherStartup startup_;
     std::optional<WindowPlacement> restored_;
     SDL_Window* window_ = nullptr;
     SDL_Renderer* renderer_ = nullptr;
@@ -76,10 +98,17 @@ private:
     std::vector<SDL_Texture*> textures_;
     LauncherGraphics graphics_;
     bool hidden_ = false;
+    bool shown_ = false;
     bool quit_ = false;
+    bool display_event_ = false;
+    bool displays_changed_ = false;
+    int display_changes_ = 0;
     LauncherLoop loop_;
     std::string renderer_name_;
+    std::string present_error_;
     int64_t frame_begin_ns_ = 0;
+    int64_t submit_begin_ns_ = 0;
+    int64_t submit_end_ns_ = 0;
 };
 
 } // namespace cfb

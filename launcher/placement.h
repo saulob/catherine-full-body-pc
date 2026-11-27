@@ -2,8 +2,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdio>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
 #include "settings.h"
 
@@ -62,14 +65,62 @@ inline bool PlacementIsVisible(const WindowPlacement& placement, std::span<const
     return false;
 }
 
-// A rectangle no longer on any display is dropped, so the window opens at its default place, but the maximized and
+enum class PlacementSource { kNone, kSaved, kOffscreen };
+
+struct OpenPlacement {
+    // The saved maximized and fullscreen states; the rectangle only when it lies on a display.
+    std::optional<WindowPlacement> restore;
+    PlacementSource source = PlacementSource::kNone;
+};
+
+// A saved rectangle no longer on any display is dropped, so the window opens at its default place, but the maximized and
 // fullscreen states are kept.
-inline WindowPlacement RestorablePlacement(const WindowPlacement& saved, std::span<const Rect> work_areas) {
-    WindowPlacement restored = saved;
-    if (!PlacementIsVisible(saved, work_areas)) {
-        restored.normal = {};
+inline OpenPlacement ChooseOpenPlacement(const std::optional<WindowPlacement>& saved, std::span<const Rect> work_areas) {
+    if (!saved) {
+        return {};
     }
-    return restored;
+    if (PlacementIsVisible(*saved, work_areas)) {
+        return {saved, PlacementSource::kSaved};
+    }
+    WindowPlacement flags;
+    flags.maximized = saved->maximized;
+    flags.fullscreen = saved->fullscreen;
+    const bool offscreen = PlacementIsSet(*saved);
+    if (!offscreen && !flags.maximized && !flags.fullscreen) {
+        return {};
+    }
+    return {flags, offscreen ? PlacementSource::kOffscreen : PlacementSource::kNone};
+}
+
+inline const char* OpenPlacementStage(PlacementSource source) {
+    switch (source) {
+    case PlacementSource::kSaved: return "restored";
+    case PlacementSource::kOffscreen: return "offscreen";
+    case PlacementSource::kNone: break;
+    }
+    return "default";
+}
+
+// display is 1-based in the Monitor setting's order (primary first), 0 when no display holds the rectangle.
+inline std::string PlacementLine(std::string_view stage, int display, int displays, double scale, const Rect& rect,
+                                 bool maximized, bool fullscreen) {
+    char line[256];
+    std::snprintf(line, sizeof(line),
+                  "Launcher placement: stage=%.*s display=%d/%d scale=%.2f x=%d y=%d width=%d height=%d maximized=%d "
+                  "fullscreen=%d",
+                  int(stage.size()), stage.data(), display, displays, scale, rect.left, rect.top, rect.width(),
+                  rect.height(), maximized ? 1 : 0, fullscreen ? 1 : 0);
+    return line;
+}
+
+inline std::string DisplayLine(int display, int displays, bool primary, const Rect& bounds, const Rect& usable, double scale) {
+    char line[256];
+    std::snprintf(line, sizeof(line),
+                  "Launcher display: display=%d/%d primary=%d scale=%.2f x=%d y=%d width=%d height=%d usable_x=%d "
+                  "usable_y=%d usable_width=%d usable_height=%d",
+                  display, displays, primary ? 1 : 0, scale, bounds.left, bounds.top, bounds.width(), bounds.height(),
+                  usable.left, usable.top, usable.width(), usable.height());
+    return line;
 }
 
 template <typename Settings>

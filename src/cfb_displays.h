@@ -66,6 +66,18 @@ inline void FitWindowSize(int& width, int& height, const Display& display) {
     height = std::min(height, static_cast<int>(display.usable.h * kWindowDisplayShare));
 }
 
+// A launcher size in logical pixels, in the display's pixels at its content scale and fitted to its usable area.
+inline void ScaledWindowSize(int logical_width, int logical_height, const Display& display, int& width, int& height) {
+    width = static_cast<int>(logical_width * display.scale);
+    height = static_cast<int>(logical_height * display.scale);
+    FitWindowSize(width, height, display);
+}
+
+// The minimum size, scaled the same way but never larger than the window it belongs to.
+inline int ScaledMinimum(int logical_minimum, float scale, int window_size) {
+    return std::min(static_cast<int>(logical_minimum * scale), window_size);
+}
+
 // Room the title bar and frame take at 100% scaling; it grows with the display scale.
 inline constexpr int kWindowDecorationHeight = 40;
 

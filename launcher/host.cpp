@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "backends/imgui_impl_sdl3.h"
@@ -22,10 +23,6 @@
 
 namespace cfb {
 namespace {
-
-Rect ToRect(const SDL_Rect& rect) {
-    return {rect.x, rect.y, rect.x + rect.w, rect.y + rect.h};
-}
 
 #ifdef _WIN32
 constexpr bool kWindows = true;
@@ -135,7 +132,7 @@ public:
     explicit LoopOps(LauncherHost& host) : host_(host) {}
 
     bool PumpEvents() override { return host_.PumpEvents(); }
-    bool Minimized() override { return host_.Minimized(); }
+    bool Minimized() override { return host_.Idle(); }
     int64_t NowNs() override { return MonotonicNs(); }
     void SleepNs(int64_t ns) override { SDL_DelayNS(static_cast<Uint64>(ns)); }
     int64_t ThreadCpuNs() override { return UiThreadCpuNs(); }
@@ -146,76 +143,75 @@ private:
 };
 
 bool LauncherHost::Open(const HostOptions& options) {
+    size_ = options;
+    startup_ = LauncherStartup(MonotonicNs());
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
         std::printf("Launcher: SDL video failed: %s\n", SDL_GetError());
+        LogStartup(startup_.Failed(LauncherStage::kVideo, MonotonicNs()));
         return false;
     }
     graphics_.sdl = true;
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    LogStartup(startup_.Reached(LauncherStage::kVideo, MonotonicNs()));
 
     const std::vector<Display> displays = ListDisplays();
     if (displays.empty()) {
         std::printf("Launcher: no display found\n");
+        LogStartup(startup_.Failed(LauncherStage::kDisplays, MonotonicNs()));
         Close();
         return false;
     }
-    std::vector<Rect> usable;
-    for (const Display& display : displays) {
-        usable.push_back(ToRect(display.usable));
+    const int count = static_cast<int>(displays.size());
+    for (size_t i = 0; i < displays.size() && i < kMostDisplayLines; ++i) {
+        const Display& display = displays[i];
+        std::printf("%s\n", DisplayLine(static_cast<int>(i) + 1, count, display.primary, RectOf(display.bounds),
+                                        RectOf(display.usable), display.scale).c_str());
     }
+    LogStartup(startup_.Reached(LauncherStage::kDisplays, MonotonicNs(), "count=" + std::to_string(count)));
 
-    if (options.restore) {
-        restored_ = RestorablePlacement(*options.restore, usable);
+    const OpenPlacement open = ChooseOpenPlacement(options.restore, UsableAreas(displays));
+    restored_ = open.restore;
+    if (open.source == PlacementSource::kOffscreen) {
+        std::printf("%s\n", PlacementLine("rejected", 0, count, 0.0, options.restore->normal, options.restore->maximized,
+                                          options.restore->fullscreen).c_str());
     }
-    const bool restore = restored_ && PlacementIsSet(*restored_);
-    const Display* target = &displays.front();
-    int x = SDL_WINDOWPOS_CENTERED, y = SDL_WINDOWPOS_CENTERED;
-    int width = 0, height = 0;
-    if (restore) {
-        const Rect& normal = restored_->normal;
-        const SDL_Point center{(normal.left + normal.right) / 2, (normal.top + normal.bottom) / 2};
-        const SDL_DisplayID id = SDL_GetDisplayForPoint(&center);
-        for (const Display& display : displays) {
-            if (display.id == id) {
-                target = &display;
-            }
-        }
-        x = normal.left;
-        y = normal.top;
-        width = normal.width();
-        height = normal.height();
-    } else {
-        x = SDL_WINDOWPOS_CENTERED_DISPLAY(target->id);
-        y = SDL_WINDOWPOS_CENTERED_DISPLAY(target->id);
-        width = static_cast<int>(options.width * target->scale);
-        height = static_cast<int>(options.height * target->scale);
-        FitWindowSize(width, height, *target);
-    }
+    const LauncherWindowPlan plan =
+        PlanLauncherWindow(displays, open, options.width, options.height, options.min_width, options.min_height);
+    const Display& target = displays[plan.display];
+    const bool maximized = restored_ && restored_->maximized;
+    const bool fullscreen = restored_ && restored_->fullscreen;
+    std::printf("%s\n", PlacementLine(plan.moved ? "moved" : OpenPlacementStage(plan.source), static_cast<int>(plan.display) + 1, count,
+                                      target.scale, plan.rect, maximized, fullscreen).c_str());
 
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, options.title.c_str());
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, x);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, y);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width);
-    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, plan.rect.left);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, plan.rect.top);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, plan.rect.width());
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, plan.rect.height());
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
     window_ = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if (!window_) {
         std::printf("Launcher: cannot create the window: %s\n", SDL_GetError());
+        LogStartup(startup_.Failed(LauncherStage::kWindow, MonotonicNs()));
         Close();
         return false;
     }
     graphics_.window = true;
-    SDL_SetWindowMinimumSize(window_, std::min(static_cast<int>(options.min_width * target->scale), width),
-                             std::min(static_cast<int>(options.min_height * target->scale), height));
+    SDL_SetWindowMinimumSize(window_, plan.min_width, plan.min_height);
+    std::printf("%s\n", WindowMetricsLine("created", Metrics()).c_str());
+    LogStartup(startup_.Reached(LauncherStage::kWindow, MonotonicNs()));
 
     const std::vector<std::string_view> order = LauncherRendererOrder(kWindows);
     GraphicsOps ops(*this);
     const GraphicsOpen opened = OpenLauncherGraphics(graphics_, ops, order);
     for (const RendererAttempt& attempt : opened.failed) {
         std::printf("Launcher: no %s renderer (%s)\n", attempt.name.c_str(), attempt.error.c_str());
+    }
+    for (const std::string& line : GraphicsStartupLines(startup_, opened, MonotonicNs())) {
+        std::printf("%s\n", line.c_str());
     }
     if (!opened.ok()) {
         if (*opened.failure == GraphicsStage::kRenderer) {
@@ -235,9 +231,77 @@ bool LauncherHost::Open(const HostOptions& options) {
     loop_ = LauncherLoop(hidden_ ? 0 : kLauncherFrameNs);
     loop_.SetRenderer(renderer_name_);
     ConfigureVsync();
-    std::printf("Launcher: window %dx%d at %.2fx display scale, %s renderer\n", width, height, target->scale,
-                renderer_name_.c_str());
+    LogStartup(startup_.Reached(LauncherStage::kVsync, MonotonicNs()));
+    std::printf("Launcher: window %dx%d at %.2fx display scale, %s renderer\n", plan.rect.width(), plan.rect.height(),
+                target.scale, renderer_name_.c_str());
     return true;
+}
+
+void LauncherHost::LogStartup(const std::optional<std::string>& line) const {
+    if (line) {
+        std::printf("%s\n", line->c_str());
+    }
+}
+
+void LauncherHost::StartupReached(LauncherStage stage, std::string_view detail) {
+    LogStartup(startup_.Reached(stage, MonotonicNs(), detail));
+}
+
+WindowMetrics LauncherHost::Metrics() const {
+    WindowMetrics m;
+    SDL_GetWindowPosition(window_, &m.x, &m.y);
+    SDL_GetWindowSize(window_, &m.width, &m.height);
+    SDL_GetWindowSizeInPixels(window_, &m.pixel_width, &m.pixel_height);
+    m.display_scale = SDL_GetWindowDisplayScale(window_);
+    m.pixel_density = SDL_GetWindowPixelDensity(window_);
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    m.flags = flags;
+    m.hidden = (flags & SDL_WINDOW_HIDDEN) != 0;
+    m.minimized = (flags & SDL_WINDOW_MINIMIZED) != 0;
+    m.maximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+    m.fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+    return m;
+}
+
+void LauncherHost::LogPlacement(std::string_view stage, const WindowPlacement& placement) const {
+    if (!graphics_.sdl) {
+        return;
+    }
+    const std::vector<Display> displays = ListDisplays();
+    int index = 0;
+    float scale = 0.0f;
+    if (!displays.empty()) {
+        const size_t holding = DisplayHolding(displays, placement.normal);
+        index = static_cast<int>(holding) + 1;
+        scale = displays[holding].scale;
+    }
+    std::printf("%s\n", PlacementLine(stage, index, static_cast<int>(displays.size()), scale, placement.normal,
+                                      placement.maximized, placement.fullscreen).c_str());
+}
+
+// A window moved to a display of another scale, or a display that changed under it, gets the minimum it would have been
+// opened with there.
+void LauncherHost::NoteDisplayChange() {
+    const std::vector<Display> displays = ListDisplays();
+    const SDL_DisplayID id = SDL_GetDisplayForWindow(window_);
+    for (const Display& display : displays) {
+        if (display.id == id) {
+            const MinimumSize minimum =
+                MinimumSizeOn(display, size_.width, size_.height, size_.min_width, size_.min_height);
+            SDL_SetWindowMinimumSize(window_, minimum.width, minimum.height);
+        }
+    }
+    displays_changed_ = true;
+    if (++display_changes_ > kLoggedDisplayChanges) {
+        return;
+    }
+    const int count = static_cast<int>(displays.size());
+    for (size_t i = 0; i < displays.size() && i < kMostDisplayLines; ++i) {
+        std::printf("%s\n", DisplayLine(static_cast<int>(i) + 1, count, displays[i].primary, RectOf(displays[i].bounds),
+                                        RectOf(displays[i].usable), displays[i].scale).c_str());
+    }
+    std::printf("%s%s\n", WindowMetricsLine("display_changed", Metrics()).c_str(),
+                display_changes_ == kLoggedDisplayChanges ? " further_changes=not_logged" : "");
 }
 
 void LauncherHost::ConfigureVsync() {
@@ -254,10 +318,39 @@ void LauncherHost::ConfigureVsync() {
     std::printf("%s\n", PacingModeLine(renderer_name_, state).c_str());
 }
 
+class LauncherHost::FirstFrame final : public FirstFrameOps {
+public:
+    FirstFrame(LauncherHost& host, const ImVec4& clear, const std::function<void()>& draw)
+        : host_(host), clear_(clear), draw_(draw) {}
+
+    void Build() override {
+        host_.BeginFrame();
+        draw_();
+        host_.SubmitFrame(clear_, nullptr);
+    }
+    bool Present() override { return host_.PresentFrame(); }
+    std::string PresentError() override { return host_.present_error_; }
+    void Show() override { host_.Show(); }
+    int64_t NowNs() override { return MonotonicNs(); }
+    void Log(const std::string& line) override { std::printf("%s\n", line.c_str()); }
+
+private:
+    LauncherHost& host_;
+    ImVec4 clear_;
+    const std::function<void()>& draw_;
+};
+
+bool LauncherHost::RevealFirstFrame(const ImVec4& clear, const std::function<void()>& draw) {
+    FirstFrame ops(*this, clear, draw);
+    return RevealAfterFirstFrame(startup_, ops, !hidden_);
+}
+
+// Maximized and fullscreen are restored just before the window appears, once.
 void LauncherHost::Show() {
-    if (!window_ || hidden_) {
+    if (!window_ || hidden_ || shown_) {
         return;
     }
+    shown_ = true;
     if (restored_ && restored_->maximized) {
         SDL_MaximizeWindow(window_);
     }
@@ -266,6 +359,7 @@ void LauncherHost::Show() {
     }
     SDL_ShowWindow(window_);
     SDL_RaiseWindow(window_);
+    std::printf("%s\n", WindowMetricsLine("shown", Metrics()).c_str());
 }
 
 ImTextureID LauncherHost::CreateTexture(const uint8_t* rgba, int width, int height) {
@@ -289,6 +383,7 @@ void LauncherHost::Close() {
     GraphicsOps ops(*this);
     ReleaseLauncherGraphics(graphics_, ops);
     renderer_name_.clear();
+    shown_ = false;
 }
 
 bool LauncherHost::PumpEvents() {
@@ -304,25 +399,39 @@ bool LauncherHost::PumpEvents() {
                 quit_ = true;
             }
             break;
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+            if (event.window.windowID == SDL_GetWindowID(window_)) {
+                display_event_ = true;
+            }
+            break;
         case SDL_EVENT_KEY_DOWN:
             if (event.key.key == SDLK_F11 && !event.key.repeat) {
                 SetFullscreen(!Fullscreen());
             }
             break;
         default:
+            if (event.type >= SDL_EVENT_DISPLAY_FIRST && event.type <= SDL_EVENT_DISPLAY_LAST) {
+                display_event_ = true;
+            }
             break;
         }
     }
     return !quit_;
 }
 
-bool LauncherHost::Minimized() const {
-    return (SDL_GetWindowFlags(window_) & SDL_WINDOW_MINIMIZED) != 0;
+bool LauncherHost::Idle() const {
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(window_);
+    return LauncherIdle((flags & SDL_WINDOW_MINIMIZED) != 0, (flags & SDL_WINDOW_HIDDEN) != 0, hidden_);
 }
 
 bool LauncherHost::WaitForFrame() {
     LoopOps ops(*this);
-    return loop_.WaitForFrame(ops);
+    const bool running = loop_.WaitForFrame(ops);
+    if (running && std::exchange(display_event_, false)) {
+        NoteDisplayChange();
+    }
+    return running;
 }
 
 void LauncherHost::BeginFrame() {
@@ -334,8 +443,13 @@ void LauncherHost::BeginFrame() {
     ImGui::NewFrame();
 }
 
-void LauncherHost::EndFrame(const ImVec4& clear, const char* capture_path) {
-    const int64_t submitting = MonotonicNs();
+bool LauncherHost::EndFrame(const ImVec4& clear, const char* capture_path) {
+    SubmitFrame(clear, capture_path);
+    return PresentFrame();
+}
+
+void LauncherHost::SubmitFrame(const ImVec4& clear, const char* capture_path) {
+    submit_begin_ns_ = MonotonicNs();
     ImGui::Render();
     const ImGuiIO& io = ImGui::GetIO();
     SDL_SetRenderScale(renderer_, io.DisplayFramebufferScale.x, io.DisplayFramebufferScale.y);
@@ -348,11 +462,21 @@ void LauncherHost::EndFrame(const ImVec4& clear, const char* capture_path) {
             SDL_DestroySurface(frame);
         }
     }
-    const int64_t presenting = MonotonicNs();
-    SDL_RenderPresent(renderer_);
+    submit_end_ns_ = MonotonicNs();
+}
+
+bool LauncherHost::PresentFrame() {
+    const int64_t submitting = submit_begin_ns_, presenting = submit_end_ns_;
+    SDL_ClearError();
+    const bool ok = SDL_RenderPresent(renderer_);
     const int64_t presented = MonotonicNs();
+    if (!ok) {
+        const char* error = SDL_GetError();
+        present_error_ = error && *error ? error : "unknown error";
+    }
     LoopOps ops(*this);
     loop_.FrameDrawn(ops, presented, {submitting - frame_begin_ns_, presenting - submitting, presented - presenting});
+    return ok;
 }
 
 bool LauncherHost::Fullscreen() const {

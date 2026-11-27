@@ -283,6 +283,11 @@ private:
     int64_t transitions_ = 0;
 };
 
+// Frames stop while the window is minimized or hidden, except for page screenshots, which draw into a hidden window.
+inline bool LauncherIdle(bool minimized, bool hidden, bool screenshots) {
+    return minimized || (hidden && !screenshots);
+}
+
 // What the loop needs from the window system; SDL in the host, a simulated clock in the tests.
 class LoopPlatform {
 public:

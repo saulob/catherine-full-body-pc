@@ -33,6 +33,8 @@ constexpr std::string_view kLegacyEntry = "Entering original x86-64 code";
 constexpr std::string_view kLoadExec = "LoadExec: ";
 constexpr std::string_view kLauncherQuit = "Launcher: closed";
 constexpr std::string_view kStartupStageField = "Startup stage: ";
+constexpr std::string_view kLauncherStage = "Launcher startup: stage=";
+constexpr std::string_view kLauncherShown = "shown";
 constexpr std::string_view kExceptionField = "Exception code: ";
 constexpr std::string_view kSignalField = "Signal: ";
 constexpr std::string_view kModuleField = "Faulting module: ";
@@ -153,7 +155,11 @@ SessionDiagnostics ClassifySessionLog(std::string_view text) {
     std::string crash_stage, stage_device;
     for (size_t i = 0; i < lines.size(); ++i) {
         const std::string_view line = lines[i];
-        if (line.starts_with(CFB_STARTUP_PREFIX)) {
+        if (line.starts_with(kLauncherStage)) {
+            const std::string_view rest = line.substr(kLauncherStage.size());
+            out.launcher_stage = std::string(rest.substr(0, rest.find(' ')));
+            if (out.launcher_failed_stage.empty() && Holds(rest, " status=failed")) out.launcher_failed_stage = out.launcher_stage;
+        } else if (line.starts_with(CFB_STARTUP_PREFIX)) {
             const std::string_view rest = line.substr(std::string_view(CFB_STARTUP_PREFIX).size());
             out.last_stage = StageName(rest);
             if (out.last_stage == guest_entry) out.reached_guest = true;
@@ -226,6 +232,13 @@ SessionDiagnostics ClassifySessionLog(std::string_view text) {
     return out;
 }
 
+std::string LauncherStartupNote(const SessionDiagnostics& d) {
+    if (d.launcher_stage.empty()) return {};
+    if (!d.launcher_failed_stage.empty()) return "launcher failed at " + d.launcher_failed_stage;
+    if (d.launcher_stage == kLauncherShown || d.termination != Termination::kUnknown) return {};
+    return "launcher stopped after " + d.launcher_stage;
+}
+
 bool IsCrash(Termination termination) {
     return termination != Termination::kCleanExit && termination != Termination::kUnknown;
 }
@@ -279,6 +292,7 @@ std::vector<std::pair<std::string, std::string>> SessionFacts(const SessionDiagn
     add("faulting_module", d.faulting_module);
     add("minidump", d.minidump_note);
     add("hang_report", d.hang_report);
+    add("launcher_startup", LauncherStartupNote(d));
     return facts;
 }
 

@@ -645,9 +645,11 @@ void TestPlacementVisibility() {
     CHECK(!PlacementIsVisible(WindowPlacement{{2600, 1200, 3500, 1760}}, kWorkAreas));
 
     const WindowPlacement gone{{3000, 100, 4280, 820}, true, true};
-    const WindowPlacement restored = RestorablePlacement(gone, kWorkAreas);
-    CHECK(!PlacementIsSet(restored) && restored.maximized && restored.fullscreen);
-    CHECK(RestorablePlacement(WindowPlacement{kNormal, true}, kWorkAreas) == (WindowPlacement{kNormal, true}));
+    const OpenPlacement restored = ChooseOpenPlacement(gone, kWorkAreas);
+    CHECK(restored.source == PlacementSource::kOffscreen && restored.restore);
+    CHECK(!PlacementIsSet(*restored.restore) && restored.restore->maximized && restored.restore->fullscreen);
+    const OpenPlacement kept = ChooseOpenPlacement(WindowPlacement{kNormal, true}, kWorkAreas);
+    CHECK(kept.source == PlacementSource::kSaved && kept.restore == (WindowPlacement{kNormal, true}));
 }
 
 void TestPlacementTracking() {
@@ -693,7 +695,7 @@ void TestPlacementTracking() {
     CHECK(left && !left->fullscreen && left->maximized && left->normal == kNormal);
 
     // A saved rectangle that was off-screen: the window opened at its default place, which is then kept.
-    PlacementTracker recovered(RestorablePlacement(WindowPlacement{{3000, 100, 4280, 820}}, kWorkAreas));
+    PlacementTracker recovered(ChooseOpenPlacement(WindowPlacement{{3000, 100, 4280, 820}}, kWorkAreas).restore);
     recovered.Observe(NormalState(kNormal), false, 0.0);
     const auto healed = recovered.TakeSettled(1.0);
     CHECK(healed && healed->normal == kNormal);
