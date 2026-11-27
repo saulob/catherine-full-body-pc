@@ -31,6 +31,8 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 void runtime_user_login(int player) { (void)player; }
 int runtime_user_player(int32_t user) { return user>=1 && user<=4 ? user : 0; }
 int cfbgpu_ui_captures_input(void) { return 0; }
+static int rumble_setting=1;
+int cfbgpu_controller_rumble(void) { return rumble_setting; }
 void cfbgpu_choice_set_input(uint32_t (*buttons)(void)) { (void)buttons; }
 
 typedef int32_t (ABI *Init)(void);
@@ -64,9 +66,16 @@ static Virtual attach_desc(SDL_VirtualJoystickDesc *desc) {
     CHECK(v.joystick!=NULL);
     return v;
 }
+static int rumbles;
+static bool SDLCALL count_rumble(void *userdata, Uint16 low, Uint16 high) {
+    (void)userdata; (void)low; (void)high;
+    ++rumbles;
+    return true;
+}
 static Virtual attach_gamepad(int n) {
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
+    desc.Rumble=count_rumble;
     desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;
     desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
@@ -445,11 +454,74 @@ static int scenario_rebind(const char *dir) {
     return 0;
 }
 
+/* Launcher bindings in cfb.ini: applied as CFB_PAD_MAP entries; invalid lines keep the default; L2 keeps its trigger. */
+static int scenario_saved(const char *dir) {
+    scenario_start(dir);
+    char settings[600];
+    snprintf(settings,sizeof(settings),"%s/cfb.ini",dir);
+    write_text(settings,"pad_cross = b\npad_l2 = x\npad_circle = guide\npad_square = lefttrigger\npad_triangle = nonsense\n");
+    init_sdl();
+    Virtual v=attach_gamepad(1);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    CHECK(lines_with("rebound in the settings","cross=b,l2=x")==1);
+
+    press(v,SDL_GAMEPAD_BUTTON_EAST,true);
+    CHECK(read_state(p1).buttons==(BTN_CROSS|BTN_CIRCLE));
+    press(v,SDL_GAMEPAD_BUTTON_EAST,false);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==0);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    press(v,SDL_GAMEPAD_BUTTON_WEST,true);
+    State s=read_state(p1);
+    CHECK(s.buttons==(BTN_SQUARE|BTN_L2) && s.l2==255);
+    press(v,SDL_GAMEPAD_BUTTON_WEST,false);
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,true);
+    CHECK(read_state(p1).buttons==BTN_TRIANGLE);
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,false);
+    set_axis(v,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);
+    s=read_state(p1);
+    CHECK((s.buttons&BTN_L2) && s.l2==255);
+    set_axis(v,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);
+    CHECK(read_state(p1).buttons==0);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
+/* CFB_PAD_MAP keeps priority over the launcher's bindings for the buttons it names; the others stay as saved. */
+static int scenario_saved_env(const char *dir) {
+    scenario_start(dir);
+    char settings[600];
+    snprintf(settings,sizeof(settings),"%s/cfb.ini",dir);
+    write_text(settings,"pad_cross = b\npad_square = a\n");
+    CHECK(set_crt_env("CFB_PAD_MAP","cross=y")==0);
+    init_sdl();
+    Virtual v=attach_gamepad(1);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    CHECK(lines_with("rebound in the settings","")==1 && lines_with("1 gamepad and 0 keyboard buttons remapped","")==1);
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,true);
+    CHECK(read_state(p1).buttons==(BTN_CROSS|BTN_TRIANGLE));
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,false);
+    press(v,SDL_GAMEPAD_BUTTON_EAST,true);
+    CHECK(read_state(p1).buttons==BTN_CIRCLE);
+    press(v,SDL_GAMEPAD_BUTTON_EAST,false);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==BTN_SQUARE);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
 static int run_scenario(const char *name, const char *dir) {
     int result=0;
     if (!strcmp(name,"valid")) result=scenario_valid(dir);
     else if (!strcmp(name,"env")) result=scenario_env(dir);
     else if (!strcmp(name,"rebind")) result=scenario_rebind(dir);
+    else if (!strcmp(name,"saved")) result=scenario_saved(dir);
+    else if (!strcmp(name,"saved_env")) result=scenario_saved_env(dir);
     else result=scenario_unmapped(name,dir);
     printf("scenario %s: %s (%d checks, %d failures)\n",name,failures ? "FAILED" : "ok",checks,failures);
     SDL_Quit();
@@ -479,7 +551,7 @@ static void remove_scenario_files(const char *dir, const char *temp) {
 }
 
 static void run_scenarios(const char *self) {
-    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind"};
+    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind","saved","saved_env"};
     const char *temp=SDL_getenv("TEMP");
     if (!temp || !*temp) temp=SDL_getenv("TMPDIR");
     if (!temp || !*temp) temp="/tmp";
@@ -649,8 +721,18 @@ static void default_input_tests(void) {
     CHECK(s.l2==0 && s.r2==0 && s.buttons==0);
 
     const uint8_t rumble[2]={200,100};
+    rumbles=0;
     CHECK(((Vibrate)pad("scePadSetVibration"))(p1,rumble)==0);
     CHECK(((Vibrate)pad("scePadSetVibration"))(p2,rumble)==0);
+    CHECK(rumbles==1);
+    /* Controller Rumble off: the call still succeeds for the game, and nothing reaches the controller. */
+    rumble_setting=0;
+    CHECK(((Vibrate)pad("scePadSetVibration"))(p1,rumble)==0);
+    CHECK(rumbles==1);
+    rumble_setting=1;
+    const uint8_t stronger[2]={255,255};  /* SDL drops a repeat of the request still playing */
+    CHECK(((Vibrate)pad("scePadSetVibration"))(p1,stronger)==0);
+    CHECK(rumbles==2);
 
     /* Gone: player 1 falls back to the keyboard; back: it takes slot 1 again. */
     detach(v);

@@ -1,0 +1,217 @@
+#include "launcher_pages.h"
+
+#include <imgui.h>
+
+#include "options.h"
+#include "settings.h"
+
+namespace cfb {
+namespace {
+
+#ifdef _WIN32
+constexpr char kShowLauncherHelp[] = "Off starts the game directly. Hold Shift while starting to bring it back.";
+#else
+constexpr char kShowLauncherHelp[] =
+    "Off starts the game directly. Hold Shift while starting, or start the program with --launcher, to bring it back.";
+#endif
+constexpr char kPresentationHelp[] =
+    "How the game's 16:9 picture fills a window or display of another shape. Letterbox keeps its shape with black "
+    "bars; Stretch fills the window.";
+constexpr char kUpscaleHelp[] =
+    "Enlarges the game's picture to a bigger window with AMD FidelityFX Super Resolution 1. It has no effect when the "
+    "window is the game's size (1920 x 1080) or smaller.";
+constexpr char kSharpenHelp[] =
+    "Sharpens the final picture (AMD RCAS). It applies when the window is the game's size, or together with FSR 1 in a "
+    "bigger window.";
+constexpr char kAntiAliasingHelp[] = "SMAA smooths jagged edges on the finished picture, at a small cost in performance.";
+constexpr char kAnisotropyHelp[] = "Sharper textures on floors and walls seen at an angle. Game keeps the game's own filtering.";
+constexpr char kFrameCounterHelp[] = "Shows the frames a second and the time between them in a corner of the game.";
+constexpr char kFpsInTitleHelp[] = "Shows the frames a second in the game window's title.";
+constexpr char kResolutionInTitleHelp[] = "Shows the game's picture size in the game window's title.";
+constexpr char kRumbleHelp[] = "Off keeps the controller still when the game asks it to vibrate.";
+constexpr char kMappingHelp[] =
+    "A controller that does nothing needs a line in the optional gamecontrollerdb.txt beside cfb.ini. The log names its "
+    "GUID (joystick without a gamepad mapping). Read when the game starts.";
+constexpr char kBindingsHelp[] =
+    "Click a PS4 button, then press the controller button for it. Esc cancels. A controller button can press more than "
+    "one PS4 button; L2 and R2 always follow their triggers too. CFB_PAD_MAP, when set, overrides these.";
+constexpr char kLayoutHelp[] =
+    "The PS4 button each Xbox input presses before any change. PlayStation controllers press their own buttons.";
+
+} // namespace
+
+void PresentationRows(trg::Ui& ui) {
+    ui.Choice("Presentation", kPresentationHelp, kPresentationKey, "letterbox",
+              {{"letterbox", "Letterbox"}, {"stretch", "Stretch"}}, 2);
+    ui.Heading("Scaling and sharpening");
+    ui.Toggle("Upscaling", kUpscaleHelp, kUpscaleKey, false, "Off", "FSR 1");
+    ui.Toggle("Sharpening", kSharpenHelp, kSharpenKey, false, "Off", "On");
+    ImGui::BeginDisabled(!ui.settings().GetBool(kSharpenKey, false));
+    ui.SliderInt("Sharpening strength", "How strong the sharpening is.", kSharpenStrengthKey, kDefaultSharpenStrength, 0,
+                 100, "%d%%", 5);
+    ImGui::EndDisabled();
+    ui.EndRows();
+}
+
+void GraphicsRows(trg::Ui& ui) {
+    ui.Toggle("Anti-aliasing", kAntiAliasingHelp, kAntiAliasingKey, false, "Off", "SMAA");
+    ui.Combo("Texture filtering", kAnisotropyHelp, kAnisotropyKey, "0",
+             {{"0", "Game"}, {"2", "2x"}, {"4", "4x"}, {"8", "8x"}, {"16", "16x"}});
+    ui.Heading("Readouts");
+    ui.Toggle("Frame counter", kFrameCounterHelp, kFrameCounterKey, false, "Hidden", "Shown");
+    ui.Toggle("Frame rate in title", kFpsInTitleHelp, kFpsInTitleKey, false, "Off", "On");
+    ui.Toggle("Picture size in title", kResolutionInTitleHelp, kResolutionInTitleKey, false, "Off", "On");
+    ui.EndRows();
+}
+
+std::string ControllersText(const std::vector<std::string>& names) {
+    std::string text;
+    for (const std::string& name : names) {
+        text += (text.empty() ? "" : ", ") + (name.empty() ? std::string("Controller") : name);
+    }
+    return text.empty() ? "None connected. Xbox and PlayStation controllers work without setup." : text;
+}
+
+void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder) {
+    const std::string connected = ControllersText(controllers);
+    ui.Info("Controller", connected.c_str());
+    ui.Info("Keyboard", "Always on, together with the controller.");
+    ui.Toggle("Controller Rumble", kRumbleHelp, kControllerRumbleKey, true, "Off", "On");
+    if (ui.ButtonRow("Controller mappings", kMappingHelp, "Open user folder") && open_mapping_folder) {
+        open_mapping_folder();
+    }
+}
+
+PadBindingRequest ControllerBindingRows(trg::Ui& ui, int capturing) {
+    PadBindingRequest request;
+    if (ui.ConfirmRow("Controller defaults", "Puts every controller binding back to the standard layout.",
+                      "Reset to defaults", "Put every controller button back to its default?", "Reset")) {
+        ResetPads(ui.settings());
+        ui.SetStatus("Controller bindings reset to defaults.");
+    }
+    if (ui.Section("Controller bindings", true)) {
+        ui.Help(kBindingsHelp);
+        const CfbPadBindings bindings = SavedPadBindings(ui.settings());
+        for (int action = 0; action < CFB_PAD_COUNT; ++action) {
+            ui.Row(cfb_pad_actions[action].label, nullptr);
+            ImGui::PushID(cfb_pad_actions[action].ini_key);
+            if (action == capturing) {
+                if (ui.AccentButton("Press a controller button...  (Esc cancels)")) {
+                    request.cancel = true;
+                }
+            } else if (ImGui::Button(PadBindingLabel(bindings, static_cast<CfbPadAction>(action)).c_str(),
+                                     ImVec2(-FLT_MIN, 0))) {
+                request.begin = action;
+            }
+            ImGui::PopID();
+        }
+        ui.EndRows();
+    }
+    if (ui.Section("Default controller layout", false)) {
+        ui.Help(kLayoutHelp);
+        for (const PadLayoutRow& row : DefaultPadLayout()) {
+            ui.Info(row.controller.c_str(), row.ps4.c_str());
+        }
+        ui.EndRows();
+    }
+    return request;
+}
+
+namespace {
+
+void Run(const std::function<void()>& action) {
+    if (action) action();
+}
+
+} // namespace
+
+std::string JoinWithDot(std::string_view left, std::string_view right) {
+    return std::string(left) + " \xC2\xB7 " + std::string(right);
+}
+
+void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& actions) {
+    ui.StatusCard(view.ready ? trg::Status::kReady : trg::Status::kAttention, view.title.c_str(), view.detail.c_str());
+    if (!view.update_note.empty()) {
+        ui.Info("Update available", view.update_note.c_str());
+    }
+    if (!view.failure_title.empty()) {
+        ui.Spacer(4);
+        ImGui::PushStyleColor(ImGuiCol_Text, ui.theme().warn_dot);
+        ImGui::TextUnformatted(view.failure_title.c_str());
+        ImGui::PopStyleColor();
+        ui.Help(view.failure_text.c_str());
+        ui.Spacer(4);
+        if (view.failure_logged &&
+            ui.ButtonRow("Diagnostics", "The log holds the technical details of this version.", "Open logs folder")) {
+            Run(actions.open_logs);
+        }
+        if (view.failure_logged &&
+            ui.ButtonRow("Report this build", "Opens Bug Report with this session's diagnostics selected. Nothing is sent "
+                         "until you review it and press Send report.", "Open Bug Report")) {
+            Run(actions.report_build);
+        }
+    }
+    if (!view.crash_lines.empty()) {
+        std::string detail;
+        for (size_t i = 1; i < view.crash_lines.size(); ++i) {
+            detail += view.crash_lines[i] + (i + 1 < view.crash_lines.size() ? "\n" : "");
+        }
+        ui.Spacer(4);
+        ui.StatusCard(trg::Status::kAttention, view.crash_lines.front().c_str(), detail.c_str());
+        if (ui.ButtonRow("Crash files", "The previous session's log and minidump stay in the logs folder.", "Open logs folder")) {
+            Run(actions.open_logs);
+        }
+        if (ui.ButtonRow("Report this crash", "Opens Bug Report with this session's log selected.", "Open Bug Report")) {
+            Run(actions.report_crash);
+        }
+    }
+    ui.Row("Game files", view.files_help.c_str());
+    if (!view.install || !ui.TaskProgress(*view.install)) {
+        const bool clicked = view.ready ? ImGui::Button("Reinstall game...", ImVec2(-FLT_MIN, 0))
+                                        : ui.AccentButton("Install game...");
+        if (clicked) {
+            Run(actions.install);
+        }
+    }
+    ui.Toggle("Show this launcher", kShowLauncherHelp, kShowLauncherKey, true, "Off", "On");
+    ui.EndRows();
+}
+
+void AboutRows(trg::Ui& ui, const AboutPageView& view, const AboutPageActions& actions) {
+    ui.SponsorCard(
+        "This open source PC port is maintained and developed in my free time. If you enjoy the project and would "
+        "like to support its continued development, you can sponsor my work on GitHub.",
+        "Support is completely optional and helps support ongoing improvements and future projects.");
+    ui.Paragraph(view.description.c_str());
+    ui.Spacer(4);
+    const auto folder_row = [&](const char* label, const char* help, const char* button, const std::filesystem::path& path) {
+        if (ui.ButtonRow(label, help, button) && actions.open_folder) {
+            actions.open_folder(path);
+        }
+    };
+    if (!view.game_folder.empty()) {
+        folder_row("Game files", "Where the prepared game is read from.", "Open game folder", view.game_folder);
+    }
+    folder_row("Saves and settings", "Settings, saves and caches.", "Open user folder", view.user_folder);
+    if (!view.saves_folder.empty()) {
+        folder_row("Save data", "The game's saves, one folder per user and game.", "Open save folder", view.saves_folder);
+    }
+    if (ui.ButtonRow("Settings file", "Launcher choices stored as plain text.", "Show settings file")) {
+        Run(actions.show_settings_file);
+    }
+    if (ui.ConfirmRow("Reset settings", "Put the launcher and display settings back to their defaults.",
+                      "Reset all settings", "Put every setting back to its default?", "Reset")) {
+        Run(actions.reset_settings);
+    }
+    ui.Heading("Diagnostics");
+    ui.Toggle("Detailed logging", "Keeps logs for normal sessions. Crash diagnostics are always preserved.",
+              kDetailedLoggingKey, true);
+    if (ui.ButtonRow("Logs folder", "Open the folder containing session and crash logs", "Open logs folder")) {
+        Run(actions.open_logs);
+    }
+    ui.InfoGrid(view.facts);
+    ui.Info("Libraries", view.libraries.c_str());
+    ui.Link(view.repository.c_str(), view.repository_url);
+}
+
+} // namespace cfb

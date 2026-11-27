@@ -45,6 +45,8 @@ int cfbgpu_choice_poll(void);
 void cfbgpu_choice_set_input(uint32_t (*buttons)(void));
 /* 1 while a game dialog is open: the game's pad input should be held neutral. */
 int cfbgpu_ui_captures_input(void);
+/* 0 when the player turned Controller Rumble off (controller_rumble in cfb.ini); 1 otherwise. */
+int cfbgpu_controller_rumble(void);
 #ifdef __cplusplus
 }
 #endif

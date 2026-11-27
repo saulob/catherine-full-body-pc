@@ -34,7 +34,7 @@ find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
 
 # Keyboard bindings shared by the launcher, the runtime pad and the video core.
-add_library(cfb_keys STATIC src/cfb_keys.c)
+add_library(cfb_keys STATIC src/cfb_keys.c src/cfb_pad_bindings.c)
 target_include_directories(cfb_keys PUBLIC src)
 target_link_libraries(cfb_keys PUBLIC SDL3::SDL3)
 target_compile_options(cfb_keys PRIVATE -Wall -Wextra -Werror)
@@ -79,9 +79,9 @@ set_source_files_properties(src/runtime_font.c PROPERTIES
     OBJECT_DEPENDS "${CFB_NOTO_SANS};${CFB_NOTO_SANS_TC}")
 
 enable_language(RC)
-# Relink when the manifest or the version changes.
+# Relink when the application icon, the manifest or the version changes.
 set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
+    "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
 set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
 add_executable(catherine_full_body src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c
     ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
@@ -96,6 +96,23 @@ target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI
 target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
 target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
     ws2_32 -pthread)
+
+# The launcher reads its images next to the executable; each copy is a build output, so an image-only change syncs.
+set(CFB_LAUNCHER_ASSET_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets/launcher")
+set(CFB_LAUNCHER_ASSET_COPIES)
+foreach(asset sponsor-heart.png)
+    set(asset_source "${CMAKE_CURRENT_SOURCE_DIR}/assets/launcher/${asset}")
+    set(asset_copy "${CFB_LAUNCHER_ASSET_DIR}/${asset}")
+    add_custom_command(OUTPUT "${asset_copy}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CFB_LAUNCHER_ASSET_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${asset_source}" "${asset_copy}"
+        COMMAND ${CMAKE_COMMAND} -E touch_nocreate "${asset_copy}"
+        DEPENDS "${asset_source}"
+        VERBATIM)
+    list(APPEND CFB_LAUNCHER_ASSET_COPIES "${asset_copy}")
+endforeach()
+add_custom_target(cfb_launcher_assets DEPENDS ${CFB_LAUNCHER_ASSET_COPIES})
+add_dependencies(catherine_full_body cfb_launcher_assets)
 
 # Release: ThinLTO across the program and the project libraries it is linked from, with the LTO backend at -O3 like the
 # compile. Without debug information the program has no use for a COFF symbol table or a build id.
@@ -293,7 +310,8 @@ target_compile_options(cfb-launcher-render-tests PRIVATE -Wall -Wextra -Werror)
 # Focused tests of the launcher window's placement per display and scale, startup stages and hang notes, the hidden
 # first frame, Escape precedence, the deferred Vulkan probe and the scrolling sidebar, on Dear ImGui and TRG's launcher
 # without a window (tools\test.ps1); no SDL calls, no Vulkan. Not part of the default build.
-add_executable(cfb-launcher-ui-tests EXCLUDE_FROM_ALL tests/launcher_ui_tests.cpp launcher/problem_dialog.cpp)
+add_executable(cfb-launcher-ui-tests EXCLUDE_FROM_ALL tests/launcher_ui_tests.cpp launcher/problem_dialog.cpp
+    launcher/launcher_pages.cpp)
 set_target_properties(cfb-launcher-ui-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

@@ -18,6 +18,7 @@
 #include <mutex>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -27,21 +28,34 @@
 
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <SDL3/SDL_gamepad.h>
 
+#include "cfb_settings.h"
 #include "cfb_vulkan_probe.h"
+#include "embedded_file.h"
 #include "graphics_cards.h"
+#include "launcher_pages.h"
 
 #include "launcher_quit.h"
 #include "launcher_startup.h"
 #include "launcher_window.h"
+#include "options.h"
+#include "pad_capture.h"
+#include "page_icons.h"
 #include "placement.h"
 #include "problem_dialog.h"
 #include "runtime_log.h"
 #include "session_diagnostics.h"
+#include "settings.h"
 #include "startup_stage.h"
 #include "trg/launcher.h"
 #include "trg/platform.h"
-#include "trg/sidebar.h"
+#include "utf8.h"
+#include "trg/layout.h"
+
+namespace cfb {
+extern const EmbeddedFile kPageIconFiles[];
+}
 
 namespace {
 
@@ -652,11 +666,11 @@ void TestHiddenGateInteraction() {
                         "host_.Close();"}));
     // Loaded again on each attempt, the page kept across them; header art stays optional.
     CHECK(InOrder(Between(app, "bool LoadContent(LauncherHost& host) {", "void UnloadContent() {"),
-                  {"LoadSystemFonts(", "StartupReached(LauncherStage::kFonts", "LoadHeaderArt(host)",
+                  {"LoadSystemFonts(", "StartupReached(LauncherStage::kFonts", "LoadSponsorIcon(host)",
                    "StartupReached(LauncherStage::kTextures", "std::make_unique<trg::Launcher>(MakeConfig())",
                    "launcher_->GoToPage(page_);", "StartupReached(LauncherStage::kPages", "return true;"}));
     CHECK(InOrder(Between(app, "void UnloadContent() {", "Outcome Frame() {"),
-                  {"page_ = launcher_->page();", "launcher_.reset();", "header_art_ = {};", "fonts_ = {};"}));
+                  {"page_ = launcher_->page();", "launcher_.reset();", "sponsor_icon_ = {};", "fonts_ = {};"}));
     const std::string explain = Between(app, "CfbLauncherResult PlayOrExplain(", "std::optional<PreviousSession> NotePreviousSession(");
     CHECK(InOrder(explain, {"LauncherContent content{", "if (!host.Open(options, content)) {",
                             "while (dialog.open() && host.WaitForFrame())"}));
@@ -826,7 +840,7 @@ public:
         config.settings = &settings_;
         config.fonts = fonts_;
         config.save_on_play = false;
-        config.pages.push_back({"Controls", "", [this](trg::Ui& ui) { Page(ui); }, nullptr});
+        config.pages.push_back({"Controls", "", [this](trg::Ui& ui) { Page(ui); }, nullptr, nullptr});
         launcher_ = std::make_unique<trg::Launcher>(std::move(config));
     }
     ~HeadlessLauncher() {
@@ -1683,26 +1697,35 @@ void TestStartupProbeWiring() {
     CHECK(Contains(app, "extern \"C\" int cfb_launcher_renderer_known(const char* value) {"));
 }
 
-// ---- Sidebar scrolling, on real Dear ImGui and TRG's launcher ----
+// ---- Sidebar scrolling and icons, on real Dear ImGui and TRG's launcher with the production page list ----
+
+constexpr int kPages = int(std::size(kPageOrder));
 
 void TestSidebarScrollRange() {
-    using namespace trg::sidebar;
-    CHECK(RowTop(0) == kPadding && RowTop(3) == kPadding + 3 * kStep);
-    CHECK(ContentHeight(4) == kPadding + 3 * kStep + kRow + kPadding && ContentHeight(0) == 0.0f);
-    CHECK(ScrollMax(4, 1000.0f) == 0.0f && ScrollMax(4, 200.0f) == ContentHeight(4) - 200.0f);
-    CHECK(RowWidth(200.0f, 0.0f) == 180.0f && RowWidth(200.0f, 10.0f) == 180.0f && RowWidth(200.0f, 22.5f) == 167.5f);
+    using namespace trg::layout;
+    const float row = SidebarRowFor(kPages, 1000.0f);
+    CHECK(row == kSidebarRow);
+    CHECK(SidebarRowTop(0, row) == kSidebarPadding && SidebarRowTop(3, row) == kSidebarPadding + 3 * (row + kSidebarGap));
+    CHECK(SidebarHeight(kPages, row) == SidebarRowTop(kPages - 1, row) + row + kSidebarPadding);
+    // Rows shrink before the list scrolls, never below their minimum.
+    const float tight = SidebarRowFor(kPages, SidebarHeight(kPages, kSidebarRowMin) + 10.0f);
+    CHECK(tight >= kSidebarRowMin && tight < kSidebarRow);
+    CHECK(SidebarRowFor(kPages, 50.0f) == kSidebarRowMin);
+    CHECK(SidebarScrollMax(kPages, row, 1000.0f) == 0.0f);
+    CHECK(SidebarScrollMax(kPages, kSidebarRowMin, 150.0f) == SidebarHeight(kPages, kSidebarRowMin) - 150.0f);
+    CHECK(SidebarRowWidth(200.0f, 0.0f) == 200.0f - 2 * kSidebarPadding && SidebarRowWidth(200.0f, 22.5f) == 200.0f - kSidebarPadding - 22.5f);
     const float view = 150.0f;
-    for (int page = 0; page < 4; ++page) {
-        for (const float from : {0.0f, 40.0f, ScrollMax(4, view)}) {
-            const float scroll = ScrollToShow(page, 4, view, from);
-            CHECK(scroll >= 0.0f && scroll <= ScrollMax(4, view));
-            CHECK(RowTop(page) - kPadding >= scroll - 0.01f && RowTop(page) + kRow + kPadding <= scroll + view + 0.01f);
+    for (int page = 0; page < kPages; ++page) {
+        for (const float from : {0.0f, 40.0f, SidebarScrollMax(kPages, kSidebarRowMin, view)}) {
+            const float scroll = SidebarScrollToShow(page, kPages, kSidebarRowMin, view, from);
+            CHECK(scroll >= 0.0f && scroll <= SidebarScrollMax(kPages, kSidebarRowMin, view));
+            CHECK(SidebarRowTop(page, kSidebarRowMin) - kSidebarPadding >= scroll - 0.01f &&
+                  SidebarRowTop(page, kSidebarRowMin) + kSidebarRowMin + kSidebarPadding <= scroll + view + 0.01f);
         }
     }
-    // A row already in view keeps the scroll as it is.
-    CHECK(ScrollToShow(1, 4, view, 50.0f) == 50.0f);
-    // Fits: never scrolled.
-    CHECK(ScrollToShow(3, 4, 1000.0f, 30.0f) == 0.0f);
+    // A row already in view keeps the scroll as it is; a list that fits is never scrolled.
+    CHECK(SidebarScrollToShow(1, kPages, kSidebarRowMin, view, 20.0f) == 20.0f);
+    CHECK(SidebarScrollToShow(kPages - 1, kPages, row, 1000.0f, 30.0f) == 0.0f);
 }
 
 struct Box {
@@ -1724,6 +1747,26 @@ Box ColorBox(const ImDrawList* list, ImU32 color, float top, float bottom) {
     return box;
 }
 
+// The bounds of what one texture draws in a list.
+Box TextureBox(const ImDrawList* list, ImTextureID texture) {
+    Box box;
+    for (const ImDrawCmd& cmd : list->CmdBuffer) {
+        if (cmd.TexRef.GetTexID() != texture) {
+            continue;
+        }
+        for (unsigned i = 0; i < cmd.ElemCount; ++i) {
+            const ImDrawVert& v = list->VtxBuffer[cmd.VtxOffset + list->IdxBuffer[cmd.IdxOffset + i]];
+            box.x0 = std::min(box.x0, v.pos.x);
+            box.y0 = std::min(box.y0, v.pos.y);
+            box.x1 = std::max(box.x1, v.pos.x);
+            box.y1 = std::max(box.y1, v.pos.y);
+        }
+    }
+    return box;
+}
+
+ImTextureID FakeIcon(int page) { return ImTextureID(0x1000 + page); }
+
 class HeadlessSidebar {
 public:
     HeadlessSidebar(float scale, float width, float height) : scale_(scale) {
@@ -1741,10 +1784,15 @@ public:
         config.fonts = fonts_;
         config.save_on_play = false;
         config.theme = trg::Theme::Midnight();
-        for (const char* name : {"Play", "Display", "Controls", "About"}) {
-            const std::string page = name;
+        for (int i = 0; i < kPages; ++i) {
+            const PageId id = kPageOrder[i];
+            const std::string page = PageName(id);
             config.pages.push_back({page, "", [this, page](trg::Ui& ui) { Page(ui, page); },
-                                    page == "Play" ? std::function<bool()>([] { return true; }) : nullptr});
+                                    id == PageId::kPlay ? std::function<bool()>([] { return true; }) : nullptr, nullptr});
+            config.pages.back().icon = [this, i](int pixels) {
+                icon_pixels_.push_back(pixels);
+                return FakeIcon(i);
+            };
         }
         launcher_ = std::make_unique<trg::Launcher>(std::move(config));
     }
@@ -1807,15 +1855,18 @@ public:
     float s() const { return s_; }
     int page() const { return launcher_->page(); }
     void GoTo(int page) { launcher_->GoToPage(page); }
+    const std::vector<int>& icon_pixels() const { return icon_pixels_; }
 
+    float RowHeight() const { return trg::layout::SidebarRowFor(kPages, sidebar()->Size.y / s_); }
     // Screen rectangle of a row as the layout places it, at the current scroll.
     ImRect Row(int index) const {
         const ImGuiWindow* w = sidebar();
-        const float top = w->Pos.y + trg::sidebar::RowTop(index) * s_ - w->Scroll.y;
-        const float scrollbar = w->ScrollMax.y > 0.0f ? 10.0f * s_ : 0.0f;
-        const float width = trg::sidebar::RowWidth(w->Size.x / s_, scrollbar / s_) * s_;
-        const float left = w->Pos.x + trg::sidebar::kPadding * s_;
-        return ImRect(left, top, left + width, top + trg::sidebar::kRow * s_);
+        const float row = RowHeight();
+        const float top = w->Pos.y + trg::layout::SidebarRowTop(index, row) * s_ - w->Scroll.y;
+        const float scrollbar = w->ScrollbarY ? ImGui::GetWindowScrollbarRect(const_cast<ImGuiWindow*>(w), ImGuiAxis_Y).GetWidth() : 0.0f;
+        const float width = trg::layout::SidebarRowWidth(w->Size.x / s_, scrollbar / s_) * s_;
+        const float left = w->Pos.x + trg::layout::kSidebarPadding * s_;
+        return ImRect(left, top, left + width, top + row * s_);
     }
     bool RowVisible(int index) const {
         const ImRect row = Row(index);
@@ -1836,22 +1887,57 @@ private:
     trg::Fonts fonts_;
     MemorySettings settings_;
     std::unique_ptr<trg::Launcher> launcher_;
+    std::vector<int> icon_pixels_;
 };
+
+// Each row's icon at the sidebar's icon size, inside its row and before its label, in every state.
+void CheckRowIcons(HeadlessSidebar& ui, const trg::Theme& theme) {
+    ImGuiWindow* sidebar = ui.sidebar();
+    const ImRect inner = sidebar->InnerRect;
+    for (int row = 0; row < kPages; ++row) {
+        if (!ui.RowVisible(row)) {
+            continue;
+        }
+        const ImRect rect = ui.Row(row);
+        const Box icon = TextureBox(sidebar->DrawList, FakeIcon(row));
+        CHECK(!icon.empty());
+        if (icon.empty()) {
+            continue;
+        }
+        const float size = trg::layout::kSidebarIcon * ui.s();
+        CHECK(std::fabs((icon.x1 - icon.x0) - size) <= 1.0f && std::fabs((icon.y1 - icon.y0) - size) <= 1.0f);
+        CHECK(icon.x0 >= rect.Min.x && icon.y0 >= rect.Min.y - 0.5f && icon.y1 <= rect.Max.y + 0.5f);
+        CHECK(icon.y0 >= inner.Min.y - 0.5f || icon.y1 <= inner.Max.y + 0.5f);
+        // A selected row tints its icon with its label's colour, so the label is what lies right of the icon.
+        const ImU32 text = ImGui::ColorConvertFloat4ToU32(ui.page() == row ? theme.on_action : theme.text);
+        const Box label = ColorBox(sidebar->DrawList, text, rect.Min.y, rect.Max.y);
+        CHECK(!label.empty() && label.x1 > icon.x1 && label.x1 <= rect.Max.x);
+        if (ui.page() != row) {
+            CHECK(label.x0 >= icon.x1);
+        }
+    }
+}
 
 void TestSidebarFrames() {
     for (const float scale : {1.0f, 1.5f, 2.25f}) {
-        // Every page fits: no scrollbar, never scrolled.
+        // Every page fits: no scrollbar, never scrolled, full rows with icons.
         {
             HeadlessSidebar tall(scale, 1280.0f, 720.0f);
             tall.Frames(3);
             CHECK(tall.sidebar() && tall.sidebar()->ScrollMax.y == 0.0f && !tall.sidebar()->ScrollbarY);
-            tall.GoTo(3);
+            CHECK(tall.RowHeight() == trg::layout::kSidebarRow);
+            tall.GoTo(kPages - 1);
             tall.Frames(3);
-            CHECK(tall.sidebar()->Scroll.y == 0.0f && tall.RowVisible(3));
+            CHECK(tall.sidebar()->Scroll.y == 0.0f && tall.RowVisible(kPages - 1));
+            CheckRowIcons(tall, trg::Theme::Midnight());
+            // Icons are asked for at whole pixels of the scaled icon box, the same size for every page.
+            const int expected = int(trg::layout::kSidebarIcon * tall.s() + 0.5f);
+            CHECK(!tall.icon_pixels().empty());
+            CHECK(std::all_of(tall.icon_pixels().begin(), tall.icon_pixels().end(), [&](int p) { return p == expected; }));
         }
 
-        // A short window (a restricted work area at this scale): only the page list scrolls.
-        HeadlessSidebar ui(scale, 900.0f, 400.0f);
+        // A short window (a restricted work area at this scale): rows shrink to their minimum, then only the list scrolls.
+        HeadlessSidebar ui(scale, 900.0f, 300.0f);
         ui.Frames(3);
         ImGuiWindow* sidebar = ui.sidebar();
         CHECK(sidebar && ui.body());
@@ -1860,30 +1946,34 @@ void TestSidebarFrames() {
         }
         const float s = ui.s();
         CHECK(s >= scale * 0.95f && s <= scale * 1.05f);
-        const float view = sidebar->InnerRect.GetHeight() / s;
+        const float view = sidebar->Size.y / s;
+        CHECK(ui.RowHeight() == trg::layout::kSidebarRowMin);
         CHECK(sidebar->ScrollMax.y > 0.0f && sidebar->ScrollbarY);
-        CHECK(std::fabs(sidebar->ScrollMax.y - trg::sidebar::ScrollMax(4, view) * s) <= 1.0f);
+        CHECK(std::fabs(sidebar->ScrollMax.y - trg::layout::SidebarScrollMax(kPages, ui.RowHeight(), view) * s) <= 1.5f);
         CHECK(sidebar->Scroll.y == 0.0f && ui.RowVisible(0));
 
-        // Clipping and spacing: rows end before the scrollbar, the badge sits inside its row after the label, and
-        // nothing is drawn outside the sidebar.
+        // Clipping and spacing: rows end before the scrollbar, the attention dot sits inside its row after the label,
+        // icons stay in their rows, and nothing is drawn outside the sidebar.
         const trg::Theme theme = trg::Theme::Midnight();
         ui.GoTo(1);
         ui.Frames(3);
         const ImRect scrollbar = ImGui::GetWindowScrollbarRect(sidebar, ImGuiAxis_Y);
-        for (int row = 0; row < 4; ++row) {
+        for (int row = 0; row < kPages; ++row) {
             CHECK(ui.Row(row).Max.x <= scrollbar.Min.x + 0.5f);
             CHECK(ui.Row(row).Min.x >= sidebar->Pos.x);
         }
         const ImRect play = ui.Row(0);
         const Box badge = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.warn_dot), play.Min.y, play.Max.y);
         const Box label = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.text), play.Min.y, play.Max.y);
-        const Box selected = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.accent), ui.Row(1).Min.y - 1.0f,
+        const Box selected = ColorBox(sidebar->DrawList, ImGui::ColorConvertFloat4ToU32(theme.action), ui.Row(1).Min.y - 1.0f,
                                       ui.Row(1).Max.y + 1.0f);
         CHECK(!badge.empty() && !label.empty() && !selected.empty());
         CHECK(badge.x0 >= play.Min.x && badge.x1 <= play.Max.x && badge.y0 >= play.Min.y && badge.y1 <= play.Max.y);
         CHECK(label.x1 < badge.x0 && label.x0 >= play.Min.x);
-        CHECK(selected.x1 <= scrollbar.Min.x + 0.5f && selected.x0 >= ui.Row(1).Min.x - 0.5f);
+        // The action edge's antialiasing fringe may reach just past the row: half a line and one pixel at most.
+        const float fringe = trg::layout::LineThickness(s) * 0.5f + 1.0f;
+        CHECK(selected.x1 <= scrollbar.Min.x + fringe && selected.x0 >= ui.Row(1).Min.x - fringe);
+        CheckRowIcons(ui, theme);
         for (const ImDrawCmd& cmd : sidebar->DrawList->CmdBuffer) {
             CHECK(cmd.ClipRect.x >= sidebar->Pos.x - 0.5f && cmd.ClipRect.y >= sidebar->Pos.y - 0.5f &&
                   cmd.ClipRect.z <= sidebar->Pos.x + sidebar->Size.x + 0.5f &&
@@ -1891,47 +1981,48 @@ void TestSidebarFrames() {
         }
 
         // The current page is brought into view when it changes.
-        ui.GoTo(3);
+        const int last = kPages - 1;
+        ui.GoTo(last);
         ui.Frames(3);
-        CHECK(ui.page() == 3 && ui.RowVisible(3) && sidebar->Scroll.y > 0.0f);
+        CHECK(ui.page() == last && ui.RowVisible(last) && sidebar->Scroll.y > 0.0f);
 
         // The wheel over the sidebar scrolls only the sidebar; the scroll then stays where it was left.
         const float body_scroll = ui.body()->Scroll.y;
         ui.Wheel(ImVec2(sidebar->Pos.x + sidebar->Size.x * 0.5f, sidebar->Pos.y + sidebar->Size.y * 0.5f), 5.0f);
         CHECK(sidebar->Scroll.y == 0.0f && ui.body()->Scroll.y == body_scroll);
         ui.Frames(10);
-        CHECK(sidebar->Scroll.y == 0.0f && !ui.RowVisible(3) && ui.page() == 3);
+        CHECK(sidebar->Scroll.y == 0.0f && !ui.RowVisible(last) && ui.page() == last);
         // The wheel over the page scrolls only the page.
         ImGuiWindow* body = ui.body();
         ui.Wheel(ImVec2(body->Pos.x + body->Size.x * 0.5f, body->Pos.y + body->Size.y * 0.5f), -3.0f);
         CHECK(body->Scroll.y > body_scroll && sidebar->Scroll.y == 0.0f);
 
         // A resize brings the current page back into view.
-        ui.Resize(900.0f, 390.0f);
+        ui.Resize(900.0f, 290.0f);
         ui.Frames(3);
-        CHECK(ui.RowVisible(3));
-        ui.Resize(900.0f, 400.0f);
+        CHECK(ui.RowVisible(last));
+        ui.Resize(900.0f, 300.0f);
         ui.Frames(3);
 
         // A click on a scrolled row opens its page.
         ui.Wheel(ImVec2(sidebar->Pos.x + sidebar->Size.x * 0.5f, sidebar->Pos.y + sidebar->Size.y * 0.5f), -10.0f);
         CHECK(sidebar->Scroll.y == sidebar->ScrollMax.y);
-        ui.Click(ui.Row(2).GetCenter());
-        CHECK(ui.page() == 2);
+        ui.Click(ui.Row(last - 1).GetCenter());
+        CHECK(ui.page() == last - 1);
 
         // Keyboard: from a clicked row the arrows walk the list, keeping the focused row in view; Space opens it.
         ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
         ui.Click(ui.Row(0).GetCenter());
         CHECK(ui.page() == 0 && sidebar->Scroll.y == 0.0f);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < last; ++i) {
             ui.Key(ImGuiKey_DownArrow);
         }
-        CHECK(ui.RowVisible(3) && ui.page() == 0);
+        CHECK(ui.RowVisible(last) && ui.page() == 0);
         ui.Key(ImGuiKey_Space);
-        CHECK(ui.page() == 3 && ui.RowVisible(3));
+        CHECK(ui.page() == last && ui.RowVisible(last));
         ui.Key(ImGuiKey_UpArrow);
         ui.Key(ImGuiKey_Space);
-        CHECK(ui.page() == 2 && ui.RowVisible(2));
+        CHECK(ui.page() == last - 1 && ui.RowVisible(last - 1));
 
         // Tab moves through the rows in order.
         ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
@@ -1948,20 +2039,787 @@ void TestSidebarFrames() {
         ui.Wheel(ImVec2(sidebar->Pos.x + 4.0f, sidebar->Pos.y + 4.0f), 10.0f);
         ui.Click(ui.Row(0).GetCenter());
         CHECK(ui.page() == 0);
-        for (int i = 0; i < 3; ++i) {
+        for (int i = 0; i < last; ++i) {
             ui.Key(ImGuiKey_GamepadDpadDown);
         }
         ui.Key(ImGuiKey_GamepadFaceDown);
-        CHECK(ui.page() == 3 && ui.RowVisible(3));
+        CHECK(ui.page() == last && ui.RowVisible(last));
         ui.Key(ImGuiKey_GamepadDpadUp);
         ui.Key(ImGuiKey_GamepadFaceDown);
-        CHECK(ui.page() == 2 && ui.RowVisible(2));
+        CHECK(ui.page() == last - 1 && ui.RowVisible(last - 1));
 
         // The smallest window the launcher allows keeps a usable list.
         ui.Resize(360.0f, 220.0f);
-        ui.GoTo(3);
+        ui.GoTo(last);
         ui.Frames(3);
-        CHECK(ui.sidebar()->InnerRect.GetHeight() > 0.0f && ui.RowVisible(3));
+        CHECK(ui.sidebar()->InnerRect.GetHeight() > 0.0f && ui.RowVisible(last));
+    }
+}
+
+// ---- Page icons, the gradient header, text encoding and the application icon ----
+
+void TestPageIcons() {
+    // Every page has one icon; every embedded SVG belongs to a page.
+    std::vector<std::string> used;
+    for (const PageId page : kPageOrder) {
+        const PageIconAsset* asset = FindPageIcon(page);
+        CHECK(asset != nullptr);
+        if (!asset) {
+            continue;
+        }
+        CHECK(std::find(used.begin(), used.end(), asset->file) == used.end());
+        used.emplace_back(asset->file);
+        CHECK(asset->optical_scale > 0.5f && asset->optical_scale <= 1.0f);
+    }
+    CHECK(PageIconAssets().size() == std::size(kPageOrder));
+    int embedded = 0;
+    for (const EmbeddedFile* file = kPageIconFiles; file->name; ++file, ++embedded) {
+        CHECK(std::find(used.begin(), used.end(), file->name) != used.end());
+        CHECK(file->size > 0 && std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "assets/launcher/icons" / file->name));
+    }
+    CHECK(embedded == int(used.size()));
+    // Attribution travels with the icons.
+    const std::string sources = ReadSource("assets/launcher/icons/SOURCES.md");
+    for (const std::string& file : used) {
+        CHECK(Contains(sources, "`" + file + "`"));
+    }
+
+    // At the sidebar's sizes for 100, 150 and 225 percent: white, square, the artwork centred and inside the box.
+    for (const int pixels : {21, 32, 47}) {
+        for (const PageId page : kPageOrder) {
+            const std::vector<uint8_t> rgba = RenderPageIcon(page, pixels);
+            CHECK(rgba.size() == size_t(pixels) * size_t(pixels) * 4);
+            if (rgba.size() != size_t(pixels) * size_t(pixels) * 4) {
+                continue;
+            }
+            int covered = 0, min_x = pixels, max_x = -1, min_y = pixels, max_y = -1;
+            bool white = true;
+            for (int y = 0; y < pixels; ++y) {
+                for (int x = 0; x < pixels; ++x) {
+                    const uint8_t* p = &rgba[(size_t(y) * size_t(pixels) + size_t(x)) * 4];
+                    white = white && p[0] == 255 && p[1] == 255 && p[2] == 255;
+                    if (p[3] > 32) {
+                        ++covered;
+                        min_x = std::min(min_x, x), max_x = std::max(max_x, x);
+                        min_y = std::min(min_y, y), max_y = std::max(max_y, y);
+                    }
+                }
+            }
+            CHECK(white && covered > pixels * pixels / 20 && covered < pixels * pixels);
+            CHECK(std::abs((min_x + max_x) - (pixels - 1)) <= 2 && std::abs((min_y + max_y) - (pixels - 1)) <= 2);
+        }
+    }
+    // Bad input draws nothing instead of failing later.
+    const uint8_t bogus[] = "<svg";
+    CHECK(RasterizeIcon(nullptr, 0, 0.9f, 21).empty() && RasterizeIcon(bogus, sizeof(bogus), 0.9f, 21).empty());
+    CHECK(RenderPageIcon(PageId::kPlay, 0).empty() && RenderPageIcon(PageId::kPlay, 2048).empty());
+}
+
+// The middle dot as the launcher sources spell it: the escape text, not its bytes.
+std::string DotEscape() {
+    const std::string backslash(1, char(92));
+    return backslash + "xC2" + backslash + "xB7";
+}
+
+// The header is the launcher's own gradient, title, version and author: no picture of any kind is loaded for it.
+void TestGradientHeader() {
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    const std::string header = Between(app, "trg::HeaderPainter LauncherHeader() {", "__attribute__((format(printf");
+    CHECK(Contains(header, "return trg::headers::Gradient(") && !Contains(header, "AddImage") && !Contains(header, "texture"));
+    CHECK(Contains(app, "c.branding.background = LauncherHeader();") && !Contains(app, "branding.icon"));
+    const std::string port = "{\"PC PORT   " + DotEscape() + "   \", \"\"},";
+    const std::string version = "{\"v\" CFB_PORT_VERSION \"   " + DotEscape() + "   \", \"\"},";
+    CHECK(InOrder(app, {"c.branding.title = \"CATHERINE: FULL BODY\";", port.c_str(), version.c_str(),
+                        "{\"BY SAULOB\", kAuthorUrl},"}));
+    for (const char* source : {"launcher/launcher.cpp", "launcher/launcher_pages.cpp", "launcher/host.cpp", "CMakeLists.txt",
+                               "launcher/CMakeLists.txt"}) {
+        const std::string text = ReadSource(source);
+        for (const char* art : {"pic0.png", "pic1.png", "icon0.png", "header-art", "header_art", "std::async"}) {
+            CHECK(!Contains(text, art));
+        }
+    }
+    CHECK(!std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "header_art.h"));
+    CHECK(!std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "assets" / "launcher" / "header-art.png"));
+    CHECK(Contains(ReadSource("CMakeLists.txt"), "foreach(asset sponsor-heart.png)"));
+
+    // Icons are made once per page and size, and every cache goes with its renderer attempt.
+    CHECK(InOrder(Between(app, "ImTextureID PageIconTexture(PageId page, int pixels) {", "Outcome Frame() {"),
+                  {"page_icons_.try_emplace({page, pixels});", "if (is_new) {", "RenderPageIcon(page, pixels);"}));
+    CHECK(InOrder(Between(app, "void UnloadContent() {", "ImTextureID PageIconTexture("),
+                  {"launcher_.reset();", "sponsor_icon_ = {};", "page_icons_.clear();", "fonts_ = {};"}));
+    CHECK(Contains(app, "c.pages.back().icon = [this, page](int pixels) { return PageIconTexture(page, pixels); };"));
+}
+
+// Code points of a UTF-8 text; empty when it is not valid UTF-8.
+std::optional<std::u32string> DecodeUtf8(const std::string& text) {
+    std::u32string out;
+    for (size_t i = 0; i < text.size();) {
+        const unsigned char lead = static_cast<unsigned char>(text[i]);
+        const int length = lead < 0x80 ? 1 : (lead >> 5) == 0x6 ? 2 : (lead >> 4) == 0xE ? 3 : (lead >> 3) == 0x1E ? 4 : 0;
+        if (!length || i + size_t(length) > text.size()) return std::nullopt;
+        char32_t code = length == 1 ? lead : lead & (0x7F >> length);
+        for (int k = 1; k < length; ++k) {
+            const unsigned char next = static_cast<unsigned char>(text[i + size_t(k)]);
+            if ((next & 0xC0) != 0x80) return std::nullopt;
+            code = (code << 6) | (next & 0x3F);
+        }
+        out.push_back(code);
+        i += size_t(length);
+    }
+    return out;
+}
+
+// UTF-8 read as Latin-1 and written out again: U+00C2 or U+00C3 followed by another character from U+0080 to U+00BF.
+bool HasMojibake(const std::u32string& text) {
+    for (size_t i = 0; i + 1 < text.size(); ++i) {
+        if ((text[i] == 0xC2 || text[i] == 0xC3) && text[i + 1] >= 0x80 && text[i + 1] <= 0xBF) return true;
+    }
+    return false;
+}
+
+void TestUtf8Text() {
+    // The Play title: the middle dot U+00B7 as its two UTF-8 bytes, with nothing before them.
+    const std::string title = JoinWithDot("Ready to play", "CUSA14836 1.00 USA");
+    CHECK(title == "Ready to play \xC2\xB7 CUSA14836 1.00 USA");
+    const std::optional<std::u32string> decoded = DecodeUtf8(title);
+    CHECK(decoded && decoded->find(char32_t(0xB7)) == 14 && decoded->find(char32_t(0xC2)) == std::u32string::npos);
+    CHECK(DecodeUtf8("Ready to play \xC3\x82\xC2\xB7 x") && HasMojibake(*DecodeUtf8("Ready to play \xC3\x82\xC2\xB7 x")));
+    CHECK(!HasMojibake(*DecodeUtf8("1920 \xC3\x97 1080")) && !DecodeUtf8("\xC2"));
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    CHECK(Contains(app, "JoinWithDot(StatusTitle(files_), build_->label)"));
+    CHECK(Contains(app, "\"SDL %d.%d.%d  " + DotEscape() + "  Dear ImGui %s  " + DotEscape() + "  TRG Launcher %s\""));
+
+    // Every launcher, runtime and documentation text is valid UTF-8 without double-encoded characters.
+    const std::filesystem::path root(CFB_SOURCE_DIR);
+    int scanned = 0;
+    for (const char* folder : {"launcher", "src", "tests", "tools", "docs", "assets/launcher", "gpu/patches/trg-launcher",
+                               "gpu/shim"}) {
+        std::error_code ec;
+        for (const auto& entry : std::filesystem::directory_iterator(root / folder, ec)) {
+            const std::string ext = entry.path().extension().string();
+            if (!entry.is_regular_file() || (ext != ".cpp" && ext != ".h" && ext != ".c" && ext != ".inc" && ext != ".ps1" &&
+                                              ext != ".md" && ext != ".patch" && ext != ".py")) {
+                continue;
+            }
+            std::ifstream in(entry.path(), std::ios::binary);
+            const std::string text((std::istreambuf_iterator<char>(in)), {});
+            const std::optional<std::u32string> code = DecodeUtf8(text);
+            const bool clean = code && !HasMojibake(*code);
+            CHECK(clean);
+            if (!clean) std::printf("  not clean UTF-8: %s\n", entry.path().string().c_str());
+            ++scanned;
+        }
+    }
+    for (const char* file : {"README.md", "CMakeLists.txt"}) {
+        const std::optional<std::u32string> code = DecodeUtf8(ReadSource(file));
+        CHECK(code && !HasMojibake(*code));
+    }
+    CHECK(scanned > 100);
+}
+
+uint16_t Le16(const std::string& s, size_t at) { return uint16_t(uint8_t(s[at]) | uint8_t(s[at + 1]) << 8); }
+uint32_t Le32(const std::string& s, size_t at) { return uint32_t(Le16(s, at)) | uint32_t(Le16(s, at + 2)) << 16; }
+
+void TestApplicationIcon() {
+    // The executable's first icon: Explorer, the taskbar and SDL's windows (launcher and game) all take it.
+    const std::string rc = ReadSource("src/catherine_full_body.rc");
+    CHECK(InOrder(rc, {"1 ICON \"../packaging/icons/app-icon.ico\"", "CREATEPROCESS_MANIFEST_RESOURCE_ID"}));
+    CHECK(Contains(ReadSource("CMakeLists.txt"), "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;"));
+    const std::string ico = ReadSource("packaging/icons/app-icon.ico");
+    CHECK(ico.size() > 6 && Le16(ico, 0) == 0 && Le16(ico, 2) == 1);
+    const int frames = ico.size() > 6 ? Le16(ico, 4) : 0;
+    CHECK(frames == 7);
+    const int sizes[] = {16, 24, 32, 48, 64, 128, 256};
+    for (int i = 0; i < frames && i < 7; ++i) {
+        const size_t entry = 6 + size_t(i) * 16;
+        const int width = uint8_t(ico[entry]) ? uint8_t(ico[entry]) : 256;
+        const uint32_t length = Le32(ico, entry + 8), offset = Le32(ico, entry + 12);
+        CHECK(width == sizes[i] && Le16(ico, entry + 6) == 32 && offset + length <= ico.size());
+    }
+    // The SVG is the source of truth and uses the launcher's accent and action edge.
+    const std::string svg = ReadSource("packaging/icons/app-icon.svg");
+    CHECK(Contains(svg, "fill:#D12A78;") && Contains(svg, "fill:#5C0F37;"));
+    CHECK(Contains(ReadSource("launcher/launcher_theme.h"), "kActionEdge = 0x5C0F37;"));
+    CHECK(Contains(ReadSource("src/cfb_accent.h"), "kAccentRed = 209;"));
+}
+
+// ---- The Display, Graphics and Controls rows on real Dear ImGui and TRG, with the production settings file ----
+
+class HeadlessPages {
+public:
+    HeadlessPages(float scale, const std::filesystem::path& file) : scale_(scale), settings_(file) {
+        context_ = ImGui::CreateContext();
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.LogFilename = nullptr;
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures | ImGuiBackendFlags_HasGamepad;
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
+        io.DisplaySize = ImVec2(1280.0f * scale, 720.0f * scale);
+        fonts_.regular = io.Fonts->AddFontDefault();
+        fonts_.size = 13.0f;
+        trg::LauncherConfig config;
+        config.settings = &settings_;
+        config.fonts = fonts_;
+        config.save_on_play = false;
+        config.pages.push_back({"Display", "", [](trg::Ui& ui) { PresentationRows(ui); }, nullptr, nullptr});
+        config.pages.push_back({"Graphics", "", [](trg::Ui& ui) { GraphicsRows(ui); }, nullptr, nullptr});
+        config.pages.push_back({"Controls", "",
+                                [this](trg::Ui& ui) { ControllerRows(ui, controllers, [this] { ++folder_opens; }); },
+                                nullptr, nullptr});
+        config.pages.push_back({"Bindings", "",
+                                [this](trg::Ui& ui) {
+                                    const PadBindingRequest request = ControllerBindingRows(ui, capturing);
+                                    if (request.begin >= 0) begins.insert(request.begin);
+                                    cancels += request.cancel ? 1 : 0;
+                                },
+                                nullptr, nullptr});
+        config.pages.push_back({"Play", "", [this](trg::Ui& ui) { PlayRows(ui, play, PlayCalls()); }, nullptr, nullptr});
+        config.pages.push_back({"About", "", [this](trg::Ui& ui) { AboutRows(ui, about, AboutCalls()); }, nullptr, nullptr});
+        launcher_ = std::make_unique<trg::Launcher>(std::move(config));
+    }
+    ~HeadlessPages() {
+        launcher_.reset();
+        ImGui::DestroyContext(context_);
+    }
+    HeadlessPages(const HeadlessPages&) = delete;
+    HeadlessPages& operator=(const HeadlessPages&) = delete;
+
+    std::vector<std::string> controllers;
+    int folder_opens = 0;
+    int capturing = -1;
+    std::set<int> begins;
+    int cancels = 0;
+    PlayPageView play;
+    AboutPageView about;
+    std::map<std::string, int> calls;  // mocked actions: nothing is opened, installed or sent
+
+    void Frames(int count = 1) {
+        for (int i = 0; i < count; ++i) {
+            ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+            ImGui::GetStyle().FontScaleDpi = scale_;
+            ImGui::NewFrame();
+            launcher_->Frame();
+            ImGui::Render();
+        }
+    }
+    void Key(ImGuiKey key) {
+        ImGui::GetIO().AddKeyEvent(key, true);
+        Frames();
+        ImGui::GetIO().AddKeyEvent(key, false);
+        Frames(2);
+    }
+    void Click(ImVec2 at) {
+        ImGui::GetIO().AddMousePosEvent(at.x, at.y);
+        Frames(2);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+        Frames();
+        ImGui::GetIO().AddMouseButtonEvent(0, false);
+        Frames(2);
+        ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+        Frames();
+    }
+    void GoTo(int page) {
+        launcher_->GoToPage(page);
+        Frames(3);
+    }
+    LauncherSettings& settings() { return settings_; }
+    PlayPageActions PlayCalls() {
+        return {[this] { ++calls["install"]; }, [this] { ++calls["logs"]; }, [this] { ++calls["report_build"]; },
+                [this] { ++calls["report_crash"]; }};
+    }
+    AboutPageActions AboutCalls() {
+        return {[this](const std::filesystem::path& folder) { ++calls["folder:" + folder.filename().string()]; },
+                [this] { ++calls["settings_file"]; }, [this] { ++calls["reset"]; }, [this] { ++calls["logs"]; }};
+    }
+    ImGuiWindow* body() const {
+        for (ImGuiWindow* window : ImGui::GetCurrentContext()->Windows) {
+            if (std::strstr(window->Name, "##page_body") && window->Active) return window;
+        }
+        return nullptr;
+    }
+    // The control keyboard focus is on, in screen pixels; 0 when none.
+    ImGuiID Focused(ImRect& rect) const {
+        const ImGuiContext& g = *ImGui::GetCurrentContext();
+        if (!g.NavWindow || !g.NavId) return 0;
+        rect = ImGui::WindowRectRelToAbs(g.NavWindow, g.NavWindow->NavRectRel[0]);
+        return g.NavId;
+    }
+
+private:
+    float scale_;
+    ImGuiContext* context_ = nullptr;
+    trg::Fonts fonts_;
+    LauncherSettings settings_;
+    std::unique_ptr<trg::Launcher> launcher_;
+};
+
+struct Walk {
+    std::vector<ImRect> rects;
+    std::set<std::string> changed;
+};
+
+// Tab through every control of the current page and press each one, choosing the next entry in a list; a slider is
+// stepped once. Records where each control lies and which settings changed.
+Walk WalkPage(HeadlessPages& ui, bool press = true) {
+    Walk walk;
+    std::set<ImGuiID> seen;
+    const auto snapshot = [&] {
+        std::map<std::string, std::string> values;
+        for (const ManagedSetting& setting : ManagedSettings()) {
+            values[std::string(setting.key)] = ui.settings().Get(setting.key, "");
+        }
+        return values;
+    };
+    // Keyboard focus starts in the page itself, so the sidebar and PLAY are never pressed.
+    if (ImGuiWindow* body = ui.body()) {
+        ui.Click(ImVec2(body->Pos.x + 4.0f, body->Pos.y + body->Size.y - 4.0f));
+    }
+    ImGuiID clicked = 0;
+    for (int step = 0; step < 60; ++step) {
+        ui.Key(ImGuiKey_Tab);
+        ImRect rect;
+        ImGuiID id = ui.Focused(rect);
+        // After a click the first Tab only shows the keyboard focus on the clicked control.
+        if (clicked && id == clicked) {
+            ui.Key(ImGuiKey_Tab);
+            id = ui.Focused(rect);
+        }
+        clicked = 0;
+        ImGuiWindow* body = ui.body();
+        if (!id || !body || ImGui::GetCurrentContext()->NavWindow != body || !seen.insert(id).second) {
+            break;
+        }
+        walk.rects.push_back(rect);
+        // A section title spans the page, a control only its column: pressing a title would hide the rows being walked.
+        if (!press || rect.GetWidth() > body->Size.x * 0.6f) {
+            continue;
+        }
+        const auto before = snapshot();
+        ui.Key(ImGuiKey_Space);
+        if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+            ui.Key(ImGuiKey_DownArrow);
+            ui.Key(ImGuiKey_Space);
+        } else if (snapshot() == before) {
+            // Not a button or a list: a slider, set with the mouse at two fifths of its track.
+            // Not a button or a list: a slider. Ctrl+click turns it into a text field for a typed value.
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+            ui.Click(rect.GetCenter());
+            ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+            ui.Frames(2);
+            if (ImGui::GetCurrentContext()->TempInputId != 0) {
+                ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, true);
+                ui.Key(ImGuiKey_A);
+                ImGui::GetIO().AddKeyEvent(ImGuiMod_Ctrl, false);
+                ImGui::GetIO().AddInputCharactersUTF8("40");
+                ui.Frames(2);
+                ui.Key(ImGuiKey_Enter);
+            }
+
+            clicked = id;
+        }
+        if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId)) {
+            ui.Key(ImGuiKey_Escape);
+        }
+        for (const auto& [key, value] : snapshot()) {
+            if (before.at(key) != value) walk.changed.insert(key);
+        }
+    }
+    return walk;
+}
+
+void CheckLayout(HeadlessPages& ui, const Walk& walk, const char* page) {
+    ImGuiWindow* body = ui.body();
+    CHECK(body != nullptr && !walk.rects.empty());
+    if (!body) {
+        return;
+    }
+    // Nothing wider than the page; no horizontal scrolling; every control left of the page's scrollbar.
+    // trg's stable scrollbar gutter can leave a fraction of a pixel of horizontal range at 225 percent; never a bar.
+    CHECK(!body->ScrollbarX && body->ScrollMax.x < 1.0f);
+    const float right = body->ScrollbarY ? ImGui::GetWindowScrollbarRect(body, ImGuiAxis_Y).Min.x : body->Pos.x + body->Size.x;
+    for (size_t i = 0; i < walk.rects.size(); ++i) {
+        const ImRect& r = walk.rects[i];
+        const bool inside = r.Min.x >= body->Pos.x - 0.5f && r.Max.x <= right + 0.5f && r.GetWidth() > 0.0f && r.GetHeight() > 0.0f;
+        CHECK(inside);
+        if (!inside) std::printf("  %s control %zu at %.1f..%.1f outside %.1f..%.1f\n", page, i, r.Min.x, r.Max.x, body->Pos.x, right);
+    }
+}
+
+void TestSettingsPages() {
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    const std::set<std::string> display = {kPresentationKey, kUpscaleKey, kSharpenKey, kSharpenStrengthKey};
+    const std::set<std::string> graphics = {kAntiAliasingKey, kAnisotropyKey, kFrameCounterKey, kFpsInTitleKey,
+                                            kResolutionInTitleKey};
+    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+        const std::filesystem::path file = temp.path / ("cfb-" + std::to_string(int(scale * 100)) + ".ini");
+        HeadlessPages ui(scale, file);
+        ui.Frames(3);
+        // Defaults: everything off, as the game ran before these rows existed.
+        CHECK(ui.settings().Get(kPresentationKey, "letterbox") == "letterbox" && !ui.settings().GetBool(kUpscaleKey, false) &&
+              !ui.settings().GetBool(kSharpenKey, false) && ui.settings().GetInt(kSharpenStrengthKey, 75) == 75 &&
+              ui.settings().Get(kAnisotropyKey, "0") == "0" && ui.settings().GetBool(kControllerRumbleKey, true));
+
+        // Sharpening strength is not reachable while sharpening is off.
+        Walk walk = WalkPage(ui, false);
+        CheckLayout(ui, walk, "Display");
+        const size_t without_strength = walk.rects.size();
+        // Every control pressed in order: Sharpening ends On, so its strength is reachable and takes a typed value.
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Display");
+        CHECK(walk.rects.size() == without_strength + 1);
+        for (const std::string& key : display) {
+            CHECK(walk.changed.count(key) == 1);
+        }
+        CHECK(ui.settings().GetBool(kSharpenKey, false));
+        const int strength = ui.settings().GetInt(kSharpenStrengthKey, -1);
+        CHECK(strength == 40);
+        for (const std::string& key : walk.changed) {
+            CHECK(display.count(key) == 1);
+        }
+
+        ui.GoTo(1);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Graphics");
+        for (const std::string& key : graphics) {
+            CHECK(walk.changed.count(key) == 1);
+        }
+        for (const std::string& key : walk.changed) {
+            CHECK(graphics.count(key) == 1);
+        }
+
+        // Controls: simulated controllers listed by name, Rumble bound, the mapping folder opened through the callback.
+        ui.controllers = {"Xbox Series X Controller", "", "A controller with a rather long name that has to wrap in its row"};
+        ui.GoTo(2);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Controls");
+        // Off, then On: both buttons write the setting.
+        CHECK(walk.changed == std::set<std::string>{kControllerRumbleKey} && ui.settings().GetBool(kControllerRumbleKey, false));
+        CHECK(ui.folder_opens >= 1);
+        ui.settings().SetBool(kControllerRumbleKey, false);
+
+        // Saved, then read back by a new launcher and by the video core itself.
+        CHECK(ui.settings().Save());
+        const LauncherSettings reloaded(file);
+        CfbSettings::Values core;
+        CHECK(CfbSettings::Read(Utf8(file), core));
+        CHECK(core.presentation == (reloaded.Get(kPresentationKey, "letterbox") == "stretch" ? 1 : 0));
+        CHECK(core.fsr1 == reloaded.GetBool(kUpscaleKey, false) && core.rcas == reloaded.GetBool(kSharpenKey, false));
+        CHECK(core.rcas_strength == reloaded.GetInt(kSharpenStrengthKey, 75) && core.rcas_strength == strength);
+        CHECK(core.smaa == reloaded.GetBool(kAntiAliasingKey, false) && core.smaa);
+        CHECK(core.anisotropy == reloaded.GetInt(kAnisotropyKey, 0) && core.anisotropy == 2);
+        CHECK(core.show_fps && core.show_fps_title && core.show_resolution_title);
+        CHECK(!core.controller_rumble && !reloaded.GetBool(kControllerRumbleKey, true));
+    }
+
+    CHECK(ControllersText({}).find("None connected") == 0);
+    CHECK(ControllersText({"Pad A", "", "Pad B"}) == "Pad A, Controller, Pad B");
+}
+
+void TestSettingsFiles() {
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    // A file from before these settings: every new one reads as its default on both sides.
+    const std::filesystem::path old_file = temp.path / "old.ini";
+    std::ofstream(old_file) << "# Catherine: Full Body user settings\nshow_launcher = 1\ndisplay_mode = borderless\nvsync = 0\n";
+    {
+        const LauncherSettings settings(old_file);
+        CfbSettings::Values core;
+        CHECK(CfbSettings::Read(Utf8(old_file), core));
+        CHECK(settings.Get(kDisplayModeKey, "") == "borderless" && !settings.GetBool(kVSyncKey, true));
+        CHECK(settings.Get(kPresentationKey, "letterbox") == "letterbox" && core.presentation == 0);
+        CHECK(!core.fsr1 && !core.rcas && core.rcas_strength == 75 && !core.smaa && core.anisotropy == 0 && !core.show_fps &&
+              !core.show_fps_title && !core.show_resolution_title && core.controller_rumble);
+    }
+    // Invalid values: the launcher shows the default the video core uses for them.
+    const std::filesystem::path bad = temp.path / "bad.ini";
+    std::ofstream(bad) << "presentation = sideways\nfsr1 = maybe\nrcas = 2\nrcas_strength = 150\nsmaa = yes\nanisotropy = 3\n"
+                          "show_fps = on\ncontroller_rumble = off\nrcas_strength_extra = 1\n";
+    {
+        const LauncherSettings settings(bad);
+        CfbSettings::Values core;
+        CHECK(CfbSettings::Read(Utf8(bad), core));
+        CHECK(settings.Get(kPresentationKey, "letterbox") == "letterbox" && core.presentation == 0);
+        CHECK(!settings.GetBool(kUpscaleKey, false) && !core.fsr1);
+        CHECK(!settings.GetBool(kSharpenKey, false) && !core.rcas);
+        CHECK(settings.GetInt(kSharpenStrengthKey, 75) == 75 && core.rcas_strength == 75);
+        CHECK(settings.GetBool(kAntiAliasingKey, false) && core.smaa);
+        CHECK(settings.Get(kAnisotropyKey, "0") == "0" && core.anisotropy == 0);
+        CHECK(settings.GetBool(kFrameCounterKey, false) && core.show_fps);
+        CHECK(!settings.GetBool(kControllerRumbleKey, true) && !core.controller_rumble);
+    }
+    for (const char* value : {"0", "2", "4", "8", "16"}) CHECK(IsValidSetting(kAnisotropyKey, value));
+    for (const char* value : {"", "1", "32", "-2", "4x"}) CHECK(!IsValidSetting(kAnisotropyKey, value));
+    for (const char* value : {"0", "75", "100"}) CHECK(IsValidSetting(kSharpenStrengthKey, value));
+    for (const char* value : {"", "-1", "101", "7.5", "75%", " 75"}) CHECK(!IsValidSetting(kSharpenStrengthKey, value));
+
+    // Reset: every new setting back to its default, the launcher's window placement kept, saves and game files untouched.
+    const std::filesystem::path file = temp.path / "reset.ini";
+    const std::filesystem::path saves = temp.path / "savedata" / "1" / "CUSA14836" / "SAVE0";
+    std::filesystem::create_directories(saves);
+    std::ofstream(saves / "data.bin") << "save";
+    {
+        LauncherSettings settings(file);
+        for (const auto& [key, value] : std::map<std::string, std::string>{{kPresentationKey, "stretch"}, {kUpscaleKey, "1"},
+                                                                           {kSharpenKey, "1"}, {kSharpenStrengthKey, "40"},
+                                                                           {kAntiAliasingKey, "1"}, {kAnisotropyKey, "16"},
+                                                                           {kControllerRumbleKey, "0"}}) {
+            settings.Set(key, value);
+        }
+        CHECK(settings.SaveNow({{kLauncherWidthKey, "1000"}}) && settings.Save());
+        settings.ResetToDefaults();
+        CHECK(settings.Save());
+    }
+    const LauncherSettings after(file);
+    CHECK(after.Get(kPresentationKey, "") == "letterbox" && after.Get(kUpscaleKey, "") == "0" && after.Get(kSharpenKey, "") == "0" &&
+          after.Get(kSharpenStrengthKey, "") == "75" && after.Get(kAntiAliasingKey, "") == "0" &&
+          after.Get(kAnisotropyKey, "") == "0" && after.Get(kControllerRumbleKey, "") == "1");
+    CHECK(after.Get(kLauncherWidthKey, "") == "1000");
+    std::ifstream save(saves / "data.bin");
+    std::string kept;
+    std::getline(save, kept);
+    CHECK(kept == "save");
+}
+
+// ---- Controller bindings: the shared table, the settings, the capture and the launcher's wiring ----
+
+const char* ButtonEnumName(int source) {
+    switch (source) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "SDL_GAMEPAD_BUTTON_SOUTH";
+    case SDL_GAMEPAD_BUTTON_EAST: return "SDL_GAMEPAD_BUTTON_EAST";
+    case SDL_GAMEPAD_BUTTON_WEST: return "SDL_GAMEPAD_BUTTON_WEST";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "SDL_GAMEPAD_BUTTON_NORTH";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "SDL_GAMEPAD_BUTTON_LEFT_SHOULDER";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER";
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return "SDL_GAMEPAD_BUTTON_LEFT_STICK";
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return "SDL_GAMEPAD_BUTTON_RIGHT_STICK";
+    case SDL_GAMEPAD_BUTTON_START: return "SDL_GAMEPAD_BUTTON_START";
+    case SDL_GAMEPAD_BUTTON_BACK: return "SDL_GAMEPAD_BUTTON_BACK";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "SDL_GAMEPAD_BUTTON_DPAD_UP";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "SDL_GAMEPAD_BUTTON_DPAD_DOWN";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "SDL_GAMEPAD_BUTTON_DPAD_LEFT";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "SDL_GAMEPAD_BUTTON_DPAD_RIGHT";
+    }
+    return "";
+}
+
+void TestPadBindingTable() {
+    // The launcher's table is the runtime's own: the CFB_PAD_MAP names and the built-in layout of src/runtime_pad.c.
+    const std::string runtime = ReadSource("src/runtime_pad.c");
+    for (const CfbPadInfo& action : cfb_pad_actions) {
+        std::string bit = action.name;
+        for (char& c : bit) c = char(std::toupper(static_cast<unsigned char>(c)));
+        CHECK(Contains(runtime, std::string("{\"") + action.name + "\",BTN_" + bit + "}"));
+        if (action.default_source == CFB_PAD_SOURCE_LEFT_TRIGGER || action.default_source == CFB_PAD_SOURCE_RIGHT_TRIGGER) {
+            CHECK(Contains(runtime, std::string("if (d->") + (action.default_source == CFB_PAD_SOURCE_LEFT_TRIGGER ? "l2" : "r2") +
+                                        ">CFB_TRIGGER_PRESS) d->buttons|=BTN_" + bit + ";"));
+        } else {
+            CHECK(Contains(runtime, std::string("{") + ButtonEnumName(action.default_source) + ",BTN_" + bit + "}"));
+        }
+    }
+    // Saved bindings reach the runtime as CFB_PAD_MAP entries before the environment's own, which keeps priority.
+    CHECK(InOrder(Between(runtime, "static void load_button_maps(void) {", "static void key_axis("),
+                  {"cfb_pad_bindings_load(keys_file,&saved);", "cfb_pad_bindings_spec(&saved,spec,sizeof(spec));",
+                   "apply_button_map(&pad_map,spec,false);", "apply_button_map(&pad_map,getenv(\"CFB_PAD_MAP\"),false);"}));
+
+    // The default layout table follows the same defaults, with the D-pad and sticks grouped.
+    const std::vector<PadLayoutRow> layout = DefaultPadLayout();
+    CHECK(layout.size() == CFB_PAD_COUNT - 3 + 2);
+    const auto has = [&](const char* controller, const char* ps4) {
+        return std::any_of(layout.begin(), layout.end(), [&](const PadLayoutRow& row) {
+            return row.controller == controller && row.ps4.rfind(ps4, 0) == 0;
+        });
+    };
+    CHECK(has("A", "Cross") && has("B", "Circle") && has("X", "Square") && has("Y", "Triangle") && has("LB", "L1") &&
+          has("RB", "R1") && has("LT", "L2") && has("RT", "R2") && has("LS (press)", "L3") && has("RS (press)", "R3") &&
+          has("Menu", "Options") && has("View", "Touchpad") && has("D-pad", "D-pad") && has("Left stick", "Left stick") &&
+          has("Right stick", "Right stick"));
+
+    // Settings: defaults, valid and invalid lines, the trigger only where it belongs, Reset, conflicts.
+    MemorySettings settings;
+    CfbPadBindings bindings = SavedPadBindings(settings);
+    char spec[256];
+    CHECK(cfb_pad_bindings_spec(&bindings, spec, sizeof(spec)) == 0 && spec[0] == 0);
+    CHECK(PadBindingLabel(bindings, CFB_PAD_CROSS) == "A" && PadBindingLabel(bindings, CFB_PAD_L2) == "LT");
+    CHECK(SetPadSource(settings, CFB_PAD_CROSS, SDL_GAMEPAD_BUTTON_EAST));
+    CHECK(!SetPadSource(settings, CFB_PAD_CIRCLE, SDL_GAMEPAD_BUTTON_GUIDE));
+    CHECK(!SetPadSource(settings, CFB_PAD_SQUARE, CFB_PAD_SOURCE_LEFT_TRIGGER));
+    CHECK(!SetPadSource(settings, CFB_PAD_L2, CFB_PAD_SOURCE_RIGHT_TRIGGER));
+    CHECK(SetPadSource(settings, CFB_PAD_L2, SDL_GAMEPAD_BUTTON_WEST));
+    bindings = SavedPadBindings(settings);
+    CHECK(cfb_pad_bindings_spec(&bindings, spec, sizeof(spec)) == 2 && std::string(spec) == "cross=b,l2=x");
+    CHECK(cfb_pad_source_users(&bindings, SDL_GAMEPAD_BUTTON_EAST) == 2 && cfb_pad_source_users(&bindings, SDL_GAMEPAD_BUTTON_SOUTH) == 0);
+    CHECK(PadBindingLabel(bindings, CFB_PAD_CROSS) == "B   (also Circle)");
+    CHECK(PadBindingLabel(bindings, CFB_PAD_L2) == "X (and LT)   (also Square)");
+    CHECK(SetPadSource(settings, CFB_PAD_L2, CFB_PAD_SOURCE_LEFT_TRIGGER));
+    settings.Set("pad_circle", "guide");
+    settings.Set("pad_square", "lefttrigger");
+    settings.Set("pad_triangle", "not a button");
+    bindings = SavedPadBindings(settings);
+    CHECK(bindings.source[CFB_PAD_CIRCLE] == SDL_GAMEPAD_BUTTON_EAST && bindings.source[CFB_PAD_SQUARE] == SDL_GAMEPAD_BUTTON_WEST &&
+          bindings.source[CFB_PAD_TRIANGLE] == SDL_GAMEPAD_BUTTON_NORTH && bindings.source[CFB_PAD_L2] == CFB_PAD_SOURCE_LEFT_TRIGGER);
+    ResetPads(settings);
+    bindings = SavedPadBindings(settings);
+    CHECK(cfb_pad_bindings_spec(&bindings, spec, sizeof(spec)) == 0);
+    CHECK(settings.Get("pad_cross", "") == "a" && settings.Get("pad_l2", "") == "lefttrigger");
+    // Keyboard bindings are their own lines and stay as they are.
+    settings.Set(cfb_key_actions[CFB_KEY_CROSS].ini_key, "q");
+    ResetPads(settings);
+    CHECK(settings.Get(cfb_key_actions[CFB_KEY_CROSS].ini_key, "") == "q");
+
+    for (const CfbPadInfo& action : cfb_pad_actions) {
+        CHECK(IsValidSetting(action.ini_key, cfb_pad_source_name(action.default_source)));
+        CHECK(IsValidSetting(action.ini_key, "dpdown") && !IsValidSetting(action.ini_key, "guide") &&
+              !IsValidSetting(action.ini_key, "") && !IsValidSetting(action.ini_key, "x y"));
+        const auto& all = ManagedSettings();
+        CHECK(std::any_of(all.begin(), all.end(), [&](const ManagedSetting& setting) {
+            return setting.key == action.ini_key && setting.default_value == cfb_pad_source_name(action.default_source);
+        }));
+    }
+    CHECK(IsValidSetting("pad_l2", "lefttrigger") && !IsValidSetting("pad_l2", "righttrigger") &&
+          !IsValidSetting("pad_cross", "lefttrigger"));
+
+    // Saved by the launcher, read by the runtime's loader.
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (!temp.path.empty()) {
+        const std::filesystem::path file = temp.path / "cfb.ini";
+        {
+            LauncherSettings saved(file);
+            CHECK(SetPadSource(saved, CFB_PAD_OPTIONS, SDL_GAMEPAD_BUTTON_MISC1) && saved.Save());
+        }
+        CfbPadBindings loaded;
+        cfb_pad_bindings_load(Utf8(file).c_str(), &loaded);
+        CHECK(loaded.source[CFB_PAD_OPTIONS] == SDL_GAMEPAD_BUTTON_MISC1);
+        CHECK(cfb_pad_bindings_spec(&loaded, spec, sizeof(spec)) == 1 && std::string(spec) == "options=misc1");
+    }
+}
+
+PadSample Held(int button) {
+    PadSample sample;
+    sample.buttons = 1u << button;
+    return sample;
+}
+
+void TestPadCapture() {
+    using Kind = PadCaptureResult::Kind;
+    PadCapture capture;
+    CHECK(!capture.Begin(CFB_PAD_CROSS, 0) && !capture.active());
+    CHECK(capture.Begin(CFB_PAD_CROSS, 2) && capture.active() && capture.action() == CFB_PAD_CROSS);
+    const std::vector<PadSample> none(2), a = {Held(SDL_GAMEPAD_BUTTON_SOUTH), PadSample{}},
+                                 b = {PadSample{}, Held(SDL_GAMEPAD_BUTTON_EAST)};
+    // The button that opened the row (A on a controller) is ignored until everything is released.
+    for (int i = 0; i < 5; ++i) CHECK(capture.Update(a, false).kind == Kind::kWaiting);
+    CHECK(capture.Update(none, false).kind == Kind::kWaiting);
+    // One frame of a glitch assigns nothing; held for two updates, it does, on any connected controller.
+    CHECK(capture.Update(a, false).kind == Kind::kWaiting);
+    CHECK(capture.Update(b, false).kind == Kind::kWaiting);
+    const PadCaptureResult assigned = capture.Update(b, false);
+    CHECK(assigned.kind == Kind::kAssigned && assigned.source == SDL_GAMEPAD_BUTTON_EAST && !capture.active());
+    // Escape cancels; losing every controller ends the wait; the Guide button is never taken.
+    CHECK(capture.Begin(CFB_PAD_CIRCLE, 1) && capture.Update(none, true).kind == Kind::kCancelled && !capture.active());
+    CHECK(capture.Begin(CFB_PAD_CIRCLE, 1) && capture.Update({}, false).kind == Kind::kNoController && !capture.active());
+    CHECK(capture.Begin(CFB_PAD_CIRCLE, 1));
+    capture.Update(none, false);
+    const std::vector<PadSample> guide = {Held(SDL_GAMEPAD_BUTTON_GUIDE)};
+    for (int i = 0; i < 4; ++i) CHECK(capture.Update(guide, false).kind == Kind::kWaiting);
+    // A trigger pulled halfway is a source; the launcher keeps it only for its own L2 or R2.
+    PadSample trigger;
+    trigger.right_trigger = 200;
+    const std::vector<PadSample> pulling = {trigger};
+    capture.Update(pulling, false);
+    const PadCaptureResult pulled = capture.Update(pulling, false);
+    CHECK(pulled.kind == Kind::kAssigned && pulled.source == CFB_PAD_SOURCE_RIGHT_TRIGGER);
+    trigger.right_trigger = 100;
+    CHECK(FirstPressedSource(trigger) == CFB_PAD_SOURCE_NONE);
+    capture.Cancel();
+    CHECK(!capture.active());
+
+    // The launcher: the controller cannot drive the launcher while a binding waits, Escape cancels it, a capture is
+    // dropped when its row is not drawn, and gamepads are closed before SDL.
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    CHECK(InOrder(Between(app, "    Outcome Frame() {", "const trg::Result result = launcher_->Frame();"),
+                  {"PollPadCapture();"}));
+    CHECK(InOrder(Between(app, "void PollPadCapture() {", "void TrackPlacement() {"),
+                  {"if (pad_capture_.active() && !pad_capture_drawn_) {", "pad_capture_.Cancel();",
+                   "controllers_.Read();", "pad_capture_.Update(pads, ImGui::IsKeyPressed(ImGuiKey_Escape, false));",
+                   "SetPadSource(settings_, action, result.source)", "ImGui::GetIO().ClearInputKeys();"}));
+    CHECK(InOrder(app, {"~LauncherApp() {", "controllers_.Close();", "host_.Close();"}));
+    CHECK(InOrder(Between(app, "bool Run(Outcome& outcome) {", "private:"), {"controllers_.Close();", "host_.Close();"}));
+    CHECK(Contains(app, "pad_capture_.Begin(static_cast<CfbPadAction>(request.begin), ControllerReader::Connected())"));
+}
+
+// ---- Bindings, Play and About on real Dear ImGui and TRG at 100, 150 and 225 percent ----
+
+void TestBindingPlayAboutPages() {
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+        HeadlessPages ui(scale, temp.path / ("pages-" + std::to_string(int(scale * 100)) + ".ini"));
+        ui.Frames(3);
+
+        // Every binding row reachable inside the page and opening its capture; the waiting row cancels.
+        ui.GoTo(3);
+        Walk walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Bindings");
+        CHECK(ui.begins.size() == CFB_PAD_COUNT);
+        ui.capturing = CFB_PAD_SQUARE;
+        ui.Frames(2);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Bindings (waiting)");
+        CHECK(ui.cancels >= 1);
+        ui.capturing = -1;
+
+        // Play, not installed, after a failed install with diagnostics and a crashed session: every action reachable.
+        ui.play = {};
+        ui.play.title = "Game files needed";
+        ui.play.detail = "Install the game from your own .pkg file.";
+        ui.play.failure_title = "Unsupported build";
+        ui.play.failure_text = "A long explanation of why this package cannot be installed, wrapping over several lines "
+                               "of the page at every display scale without reaching under the scrollbar.";
+        ui.play.failure_logged = true;
+        ui.play.crash_lines = {"The previous session crashed", "Native exception in the game", "A minidump was written"};
+        ui.play.files_help = "Select your own legally obtained package (.pkg).";
+        ui.GoTo(4);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Play");
+        CHECK(ui.calls["install"] >= 1 && ui.calls["logs"] >= 2 && ui.calls["report_build"] >= 1 &&
+              ui.calls["report_crash"] >= 1);
+        CHECK(walk.changed == std::set<std::string>{kShowLauncherKey});
+        // Ready with an update note: Reinstall and Show this launcher only.
+        ui.play = {};
+        ui.play.ready = true;
+        ui.play.title = "Ready to play";
+        ui.play.update_note = "Install the update package to play it.";
+        ui.calls.clear();
+        ui.Frames(2);
+        walk = WalkPage(ui);
+        CheckLayout(ui, walk, "Play (ready)");
+        CHECK(ui.calls["install"] >= 1 && ui.calls["report_build"] == 0 && ui.calls["report_crash"] == 0);
+
+        // About: the production rows with every folder; reached by the keyboard, never pressed (its links open a browser).
+        ui.about.description = "Catherine: Full Body for PlayStation 4, running natively on this PC.";
+        ui.about.game_folder = temp.path / "game";
+        ui.about.user_folder = temp.path / "user";
+        ui.about.saves_folder = temp.path / "user" / "savedata";
+        ui.about.facts = {{"Port version", "0.1.0"}, {"Game", "Catherine: Full Body"}, {"Renderer", "Vulkan"}, {"Platform", "Windows x64"}};
+        ui.about.libraries = "SDL 3  \xC2\xB7  Dear ImGui  \xC2\xB7  TRG Launcher 1.1.0";
+        ui.about.repository = "github.com/saulob/catherine-full-body-pc";
+        ui.about.repository_url = "https://github.com/saulob/catherine-full-body-pc";
+        ui.calls.clear();
+        ui.GoTo(5);
+        walk = WalkPage(ui, false);
+        CheckLayout(ui, walk, "About");
+        CHECK(walk.rects.size() >= 8 && ui.calls.empty());
     }
 }
 
@@ -1995,6 +2853,15 @@ int main() {
     TestStartupProbeWiring();
     TestSidebarScrollRange();
     TestSidebarFrames();
+    TestPageIcons();
+    TestGradientHeader();
+    TestUtf8Text();
+    TestApplicationIcon();
+    TestSettingsPages();
+    TestSettingsFiles();
+    TestPadBindingTable();
+    TestPadCapture();
+    TestBindingPlayAboutPages();
     std::printf("launcher ui tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

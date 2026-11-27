@@ -10,15 +10,24 @@ The port reuses the architecture of the author's earlier PS4 ports. Nothing here
 | MediEvil PC (`referencias-ps4/medievil_pc`, the lineage of both ports) | `runtime_extra.c` contracts for SDK 5.x `libc.prx` start-up, POSIX rwlocks, VoiceQoS and the offline dialogs and console features (`src/runtime_extra.c`) |
 | [shadPS4](https://github.com/shadps4-emu/shadPS4) at `a808e762` | Semantics for Zlib, POSIX semaphores, Font scissor/DPI/point scale, RFC 3339 time and NetCtl results; the aerolib NID names (`src/import_names.inc`); the video core itself (`gpu/VENDOR.txt`) |
 
+The launcher's look and its generic pages follow
+[God of War: Sons of Sparta PC](https://github.com/saulob/god-of-war-sons-of-sparta-pc) at `d26215d` and
+[Shadow of the Beast PC](https://github.com/saulob/shadow-of-the-beast-pc) at `0c4c946`: TRG patches `0003` to `0015`
+and `0021` to `0023` (God of War's `0003` to `0015` and `0018` to `0020`, unchanged), the sidebar scrolling of Shadow of
+the Beast's `0020` as `0019`, the page icons, nanosvg, the sponsor card, the application icon and
+its tool, the palette structure, Controller Rumble, the controller rebinding page and its capture (`launcher/pad_capture.cpp`,
+adapted to this runtime's `CFB_PAD_MAP` mapping) and the default controller layout table, and the Display and Graphics
+rows of the video core's options.
+
 ## Not taken
 
 Game-specific or out of scope for the first boot:
 
 - Odin: render resolution and aspect ratio patch sites, Skip intro, Xbox controller prompts (CPK patching), local
   trophies and the Trophies page, menu/subtitle language selection, the self-updater and release packaging, Linux and
-  AppImage packaging, the launcher header art and application icon. The launcher keeps no FSR, RCAS, SMAA, texture
-  filtering, presentation, render resolution, frame counter or title readout options, and the renderer no longer reads
-  them from `cfb.ini` (their code stays in the video core at its defaults: off, letterboxed, native).
+  AppImage packaging, the launcher header art (the header is a gradient only), and render resolution. The video core's presentation (letterbox or
+  stretch), FSR 1, RCAS, SMAA, texture filtering, frame counter and title readouts are read from `cfb.ini` again since
+  the launcher modernization, all off by default.
 - Dragon: cheats, ultrawide hooks and capture, voice and startup-save hooks, guest hooks, arachnophobia mode, AMD water
   fix, the overlay-compatible game process, Android and Linux work, module diagnostics, the temporary stall telemetry
   of `742e41e0`, the build site scanner and its signature tables (`build_scan*.cpp`): this port has no game-specific

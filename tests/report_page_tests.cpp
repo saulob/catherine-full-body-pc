@@ -418,8 +418,8 @@ public:
         config.fonts = fonts_;
         config.save_on_play = false;
         config.theme = trg::Theme::Midnight();
-        config.pages.push_back({"Play", "", [](trg::Ui& ui) { ui.Info("Page", "Play"); }, nullptr});
-        config.pages.push_back({"Bug Report", "", [this](trg::Ui& ui) { page_->Draw(ui); }, [this] { return page_->HasNotification(); }});
+        config.pages.push_back({"Play", "", [](trg::Ui& ui) { ui.Info("Page", "Play"); }, nullptr, nullptr});
+        config.pages.push_back({"Bug Report", "", [this](trg::Ui& ui) { page_->Draw(ui); }, [this] { return page_->HasNotification(); }, nullptr});
         launcher_ = std::make_unique<trg::Launcher>(std::move(config));
         launcher_->GoToPage(1);
     }

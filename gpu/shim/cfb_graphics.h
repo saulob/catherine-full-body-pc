@@ -29,6 +29,15 @@ inline int ParseDisplayMode(std::string_view text) {
 
 /// Letterbox keeps the frame's aspect ratio in the window; Stretch fills the window with it.
 enum Presentation : int { Letterbox = 0, Stretch = 1, PresentationCount };
+inline constexpr std::array<std::string_view, PresentationCount> PresentationKeys = {"letterbox", "stretch"};
+inline int ParsePresentation(std::string_view text) {
+    return IndexOf(PresentationKeys, text, Letterbox);
+}
+/// Forced anisotropic filtering; 0 keeps the game's own, anything else not listed is 0.
+inline constexpr std::array<int, 5> Anisotropy = {0, 2, 4, 8, 16};
+inline int ParseAnisotropy(int value) {
+    return IndexOf(Anisotropy, value, -1) >= 0 ? value : 0;
+}
 /// RCAS strength in percent; invalid values fall back to 75.
 inline int ParseRcasStrength(int value) {
     return value >= 0 && value <= 100 ? value : 75;

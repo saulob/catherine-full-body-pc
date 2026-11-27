@@ -95,8 +95,16 @@ static char *trim(char *text) {
     return text;
 }
 
+static void apply_key_entry(const char *key, const char *value, void *map) {
+    cfb_keys_apply((CfbKeyMap *)map,key,value);
+}
+
 void cfb_keys_load(const char *path, CfbKeyMap *map) {
     cfb_keys_defaults(map);
+    cfb_ini_read(path,apply_key_entry,map);
+}
+
+void cfb_ini_read(const char *path, void (*entry)(const char *key, const char *value, void *context), void *context) {
     size_t size=0;
     char *text=path && *path ? (char *)SDL_LoadFile(path,&size) : NULL;
     if (!text) return;
@@ -110,7 +118,7 @@ void cfb_keys_load(const char *path, CfbKeyMap *map) {
             char *value=trim(eq+1);
             char *comment=strstr(value," #");
             if (comment) *comment=0;
-            cfb_keys_apply(map,trim(line),trim(value));
+            entry(trim(line),trim(value),context);
         }
         line=next;
     }

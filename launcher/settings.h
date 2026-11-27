@@ -19,6 +19,18 @@ inline constexpr char kWindowHeightKey[] = "window_height";
 inline constexpr char kMonitorKey[] = "monitor";
 inline constexpr char kVSyncKey[] = "vsync";
 inline constexpr char kGraphicsCardKey[] = "graphics_card";
+// The video core's presentation and post-processing, read once at game start; all off by default.
+inline constexpr char kPresentationKey[] = "presentation";
+inline constexpr char kUpscaleKey[] = "fsr1";
+inline constexpr char kSharpenKey[] = "rcas";
+inline constexpr char kSharpenStrengthKey[] = "rcas_strength";
+inline constexpr char kAntiAliasingKey[] = "smaa";
+inline constexpr char kAnisotropyKey[] = "anisotropy";
+inline constexpr char kFrameCounterKey[] = "show_fps";
+inline constexpr char kFpsInTitleKey[] = "show_fps_title";
+inline constexpr char kResolutionInTitleKey[] = "show_resolution_title";
+inline constexpr char kControllerRumbleKey[] = "controller_rumble";
+inline constexpr int kDefaultSharpenStrength = 75;
 // Keeps the run log of normal sessions; crash logs are kept whatever it says.
 inline constexpr char kDetailedLoggingKey[] = "detailed_logging";
 inline constexpr char kLauncherXKey[] = "launcher_x";

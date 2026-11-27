@@ -37,9 +37,19 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 ## The launcher
 
 - **Play**: install or reinstall the game from your `.pkg`, the readiness status, **Show this launcher**
-- **Display**: Windowed or Borderless Fullscreen (F11 while playing), window size, monitor, graphics card, VSync
-- **Controls**: Xbox controllers without setup; every keyboard binding and the window-mode hotkey
-- **About**: version, folders, Reset all settings, Detailed logging and the logs folder
+- **Display**: Windowed or Borderless Fullscreen (F11 while playing), window size, monitor, graphics card, VSync,
+  Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
+- **Graphics**: SMAA anti-aliasing, texture filtering (2x to 16x), the frame counter and the title readouts
+- **Controls**: connected controllers, Controller Rumble, the optional `gamecontrollerdb.txt`, a binding for every PS4
+  button (press the controller button to use; Esc cancels) and the default controller layout; every keyboard binding
+  and the window-mode hotkey
+- **Bug Report**: send a report and follow **My reports**
+- **About**: version, folders (game, user, saves), Reset all settings, Detailed logging and the logs folder
+
+Every new graphics option is off by default, so the game looks as it did until one is changed; all of them apply at the
+next game start. The launcher shares its look with the author's other PS4 ports: sidebar icons, Catherine's pink on a
+dark plum palette and the application icon (`assets/launcher/README.md`, `packaging/icons/README.md`,
+[docs/THIRD-PARTY.md](docs/THIRD-PARTY.md)).
 
 The launcher does not need Vulkan to open. Its window is drawn with Direct3D 11 on Windows (SDL's software renderer if
 Direct3D 11 cannot present a first frame) and with SDL's first working renderer, then software, on Linux. The graphics
@@ -81,6 +91,10 @@ Xbox, PlayStation and other controllers SDL knows work without setup. If a contr
 [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for that GUID, ending in `platform:Windows,`,
 to the optional `user\gamecontrollerdb.txt` (beside `cfb.ini`) and restart. Its lines add to SDL's own mappings and
 replace them for the same GUID; a mapping in `SDL_GAMECONTROLLERCONFIG` keeps priority. The file is only read.
+
+Controller bindings set on the Controls page are saved as `pad_cross = b` lines in `cfb.ini` and applied at the next game
+start, in the same `CFB_PAD_MAP` format; a `CFB_PAD_MAP` environment variable still overrides the buttons it names. A
+bound PS4 button no longer answers its default button; L2 and R2 also keep their triggers.
 
 ## Documentation
 

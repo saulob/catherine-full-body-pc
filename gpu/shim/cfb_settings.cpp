@@ -53,6 +53,26 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.display_mode = CfbGraphics::ParseDisplayMode(value);
     } else if (key == "vsync") {
         v.vsync = ParseBool(value, v.vsync);
+    } else if (key == "presentation") {
+        v.presentation = CfbGraphics::ParsePresentation(value);
+    } else if (key == "fsr1") {
+        v.fsr1 = ParseBool(value, v.fsr1);
+    } else if (key == "rcas") {
+        v.rcas = ParseBool(value, v.rcas);
+    } else if (key == "rcas_strength") {
+        v.rcas_strength = CfbGraphics::ParseRcasStrength(ParseInt(value, -1));
+    } else if (key == "smaa") {
+        v.smaa = ParseBool(value, v.smaa);
+    } else if (key == "anisotropy") {
+        v.anisotropy = CfbGraphics::ParseAnisotropy(ParseInt(value, 0));
+    } else if (key == "show_fps") {
+        v.show_fps = ParseBool(value, v.show_fps);
+    } else if (key == "show_fps_title") {
+        v.show_fps_title = ParseBool(value, v.show_fps_title);
+    } else if (key == "show_resolution_title") {
+        v.show_resolution_title = ParseBool(value, v.show_resolution_title);
+    } else if (key == "controller_rumble") {
+        v.controller_rumble = ParseBool(value, v.controller_rumble);
     } else if (key == "graphics_card") {
         v.graphics_card = value == "automatic" ? std::string() : value;
     } else if (key == "window_width") {

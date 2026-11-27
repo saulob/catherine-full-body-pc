@@ -25,9 +25,9 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp cpk_info.cpp crash_session.cpp crypto_win.cpp
-    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp paths.cpp
-    pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp
-    settings.cpp)
+    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp pad_capture.cpp
+    page_icons.cpp paths.cpp pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp
+    session_diagnostics.cpp settings.cpp)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 # Hashes and ciphers: Windows CNG. The report history's access list: advapi32.
 target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup PRIVATE ZLIB::ZLIB bcrypt advapi32)
@@ -36,8 +36,21 @@ target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_
 set(CFB_REPORT_SERVICE_URL "" CACHE STRING "https:// origin of the Catherine bug report Worker; empty disables online reports")
 target_compile_definitions(cfb_launcher_core PRIVATE CFB_REPORT_SERVICE_URL="${CFB_REPORT_SERVICE_URL}")
 
-add_library(cfb_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp launcher.cpp package_browser.cpp
-    problem_dialog.cpp shift_key.cpp)
+# The sidebar's page icons (assets/launcher/icons/*.svg) as a table of byte arrays, page_icons.cpp.
+file(GLOB CFB_PAGE_ICONS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/assets/launcher/icons/*.svg)
+list(SORT CFB_PAGE_ICONS)
+set(CFB_PAGE_ICON_LIST ${CMAKE_BINARY_DIR}/generated/page_icons.txt)
+file(CONFIGURE OUTPUT ${CFB_PAGE_ICON_LIST} CONTENT "${CFB_PAGE_ICONS}")
+set(CFB_PAGE_ICON_SOURCE ${CMAKE_BINARY_DIR}/generated/page_icon_data.cpp)
+add_custom_command(OUTPUT ${CFB_PAGE_ICON_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${CFB_PAGE_ICON_LIST} -DOUTPUT=${CFB_PAGE_ICON_SOURCE} -DSYMBOL=kPageIconFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${CFB_PAGE_ICON_LIST} ${CFB_PAGE_ICONS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the page icons")
+target_sources(cfb_launcher_core PRIVATE ${CFB_PAGE_ICON_SOURCE})
+
+add_library(cfb_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp launcher.cpp launcher_pages.cpp
+    package_browser.cpp problem_dialog.cpp shift_key.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
 target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl)

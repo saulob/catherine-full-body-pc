@@ -8,6 +8,7 @@
 #include "cfbgpu.h"
 #include "cfb_keys.h"
 #include "cfb_pad_axes.h"
+#include "cfb_pad_bindings.h"
 #include "cfb_pad_mapping.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -165,7 +166,8 @@ static void refresh_gamepads(void) {
 /* Button sources: a host button or key and the PS4 button it presses. The defaults below can be
  * changed per PS4 button with CFB_PAD_MAP (gamepad) and CFB_KEY_MAP (keyboard), e.g.
  * CFB_KEY_MAP="cross=Q,square=Left Shift" or CFB_PAD_MAP="cross=b,circle=a": comma-separated
- * <ps4 button>=<SDL key or gamepad button name>. A mapped PS4 button loses its default sources.
+ * <ps4 button>=<SDL key or gamepad button name>. A mapped PS4 button loses its default sources. The launcher's
+ * controller bindings (cfb_pad_bindings.h) are applied the same way first, so CFB_PAD_MAP keeps priority.
  * Sticks and the touchpad keys are set by the launcher only. */
 static const struct { const char *name; uint32_t ps; } ps_names[]={
     {"cross",BTN_CROSS}, {"circle",BTN_CIRCLE}, {"square",BTN_SQUARE}, {"triangle",BTN_TRIANGLE},
@@ -250,9 +252,22 @@ static void load_button_maps(void) {
     if (loaded) return;
     loaded=true;
     load_key_map();
+    CfbPadBindings saved;
+    cfb_pad_bindings_load(keys_file,&saved);
+    char spec[512];
+    cfb_pad_bindings_spec(&saved,spec,sizeof(spec));
+    char line[600];
+    const int bound=apply_button_map(&pad_map,spec,false);
+    if (bound) {
+        snprintf(line,sizeof(line),"Runtime: pad map: %d controller buttons rebound in the settings (%s)",bound,spec);
+        pad_log(line);
+    }
     const int pad=apply_button_map(&pad_map,getenv("CFB_PAD_MAP"),false);
     const int keys=apply_button_map(&key_map,getenv("CFB_KEY_MAP"),true);
-    if (pad || keys) printf("Runtime: pad map: %d gamepad and %d keyboard buttons remapped\n",pad,keys);
+    if (pad || keys) {
+        snprintf(line,sizeof(line),"Runtime: pad map: %d gamepad and %d keyboard buttons remapped",pad,keys);
+        pad_log(line);
+    }
 }
 
 static void key_axis(uint8_t *axis, bool negative, bool positive) {
@@ -547,7 +562,7 @@ static ABI int32_t pad_vibration(int32_t handle, const uint8_t *param) {
     pthread_mutex_lock(&lock);
     refresh_gamepads();
     SDL_Gamepad *g=slots[slot].gamepad;
-    if (g) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257),(uint16_t)(param[1]*257),1000);
+    if (g && cfbgpu_controller_rumble()) SDL_RumbleGamepad(g,(uint16_t)(param[0]*257),(uint16_t)(param[1]*257),1000);
     pthread_mutex_unlock(&lock);
     return 0;
 }

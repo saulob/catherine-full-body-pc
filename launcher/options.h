@@ -6,6 +6,7 @@
 
 #include "cfb_displays.h"
 #include "cfb_keys.h"
+#include "cfb_pad_bindings.h"
 #include "trg/settings.h"
 
 namespace cfb {
@@ -20,10 +21,10 @@ struct WindowSize {
 inline constexpr WindowSize kWindowSizes[] = {{1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}};
 inline constexpr WindowSize kGamePictureSize{1920, 1080};
 
-enum class PageId { kPlay, kDisplay, kControls, kBugReport, kAbout };
+enum class PageId { kPlay, kDisplay, kGraphics, kControls, kBugReport, kAbout };
 
-inline constexpr PageId kPageOrder[] = {PageId::kPlay, PageId::kDisplay, PageId::kControls, PageId::kBugReport,
-                                        PageId::kAbout};
+inline constexpr PageId kPageOrder[] = {PageId::kPlay,     PageId::kDisplay,   PageId::kGraphics,
+                                        PageId::kControls, PageId::kBugReport, PageId::kAbout};
 
 const char* PageName(PageId page);
 
@@ -47,5 +48,23 @@ int SavedKey(const trg::SettingsStore& settings, CfbKeyAction action);
 void SetKey(trg::SettingsStore& settings, CfbKeyAction action, int scancode);
 // Puts every keyboard control and port hotkey back to its default and nothing else.
 void ResetKeys(trg::SettingsStore& settings);
+
+// The Controls page's controller bindings, one SDL gamepad button name per PS4 button (cfb_pad_bindings.h).
+CfbPadBindings SavedPadBindings(const trg::SettingsStore& settings);
+// False, and nothing saved, for a source the action cannot take (Guide, or a trigger other than its own).
+bool SetPadSource(trg::SettingsStore& settings, CfbPadAction action, int source);
+// Puts every controller binding back to the runtime's built-in layout and nothing else.
+void ResetPads(trg::SettingsStore& settings);
+// "A", "LB", "View", "LT", in Xbox terms like the rest of the page.
+std::string PadSourceLabel(int source);
+// The source's label, a reminder that L2/R2 keep their trigger, and the other PS4 buttons the source also presses.
+std::string PadBindingLabel(const CfbPadBindings& bindings, CfbPadAction action);
+
+struct PadLayoutRow {
+    std::string controller;
+    std::string ps4;
+};
+// What each Xbox input presses with no bindings changed, from the runtime's own defaults.
+std::vector<PadLayoutRow> DefaultPadLayout();
 
 } // namespace cfb

@@ -8,7 +8,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -21,6 +23,7 @@
 
 #include "trg/headers.h"
 #include "trg/launcher.h"
+#include "trg/layout.h"
 #include "trg/platform.h"
 
 #include "cfb_accent.h"
@@ -35,9 +38,13 @@
 #include "gpu_probe_process.h"
 #include "graphics_cards.h"
 #include "host.h"
+#include "launcher_pages.h"
 #include "launcher_quit.h"
+#include "launcher_theme.h"
 #include "options.h"
 #include "package_browser.h"
+#include "pad_capture.h"
+#include "page_icons.h"
 #include "placement.h"
 #include "play_gate.h"
 #include "problem_dialog.h"
@@ -60,10 +67,11 @@ ImVec4 PaletteColor(int red, int green, int blue, float alpha = 1.0f) {
     return ImVec4(red / 255.0f, green / 255.0f, blue / 255.0f, alpha);
 }
 
+ImVec4 Hex(int rgb) { return PaletteColor((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+
+ImU32 Col32(int rgb) { return IM_COL32((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 255); }
+
 const ImVec4 kAccent = PaletteColor(kAccentRed, kAccentGreen, kAccentBlue);
-const ImVec4 kAccentHot = PaletteColor(kAccentHotRed, kAccentHotGreen, kAccentHotBlue);
-const ImVec4 kAccentPressed = PaletteColor(kAccentPressedRed, kAccentPressedGreen, kAccentPressedBlue);
-const ImVec4 kAccentSubtle = PaletteColor(kAccentSubtleRed, kAccentSubtleGreen, kAccentSubtleBlue);
 constexpr double kPlayFeedbackSeconds = 0.4;
 constexpr char kPortTitle[] = "Catherine: Full Body PC";
 const std::string kPortUrl = std::string("https://") + kPortRepository;
@@ -88,12 +96,6 @@ std::string GameFilesHelp() {
            ". The game is unpacked into the game folder next to the program (about 13 GB). No game files are included. "
            "Reinstalling keeps your saves and settings.";
 }
-#ifdef _WIN32
-constexpr char kShowLauncherHelp[] = "Off starts the game directly. Hold Shift while starting to bring it back.";
-#else
-constexpr char kShowLauncherHelp[] =
-    "Off starts the game directly. Hold Shift while starting, or start the program with --launcher, to bring it back.";
-#endif
 constexpr char kWindowSizeHelp[] =
     "The game window's size in pixels in Windowed mode. The picture keeps its shape: other window shapes get black bars.";
 constexpr char kGraphicsCardHelp[] =
@@ -112,38 +114,33 @@ bool SoftwareRecovery(const CfbLauncherConfig& config) {
 }
 
 trg::Theme LauncherTheme() {
-    trg::Theme theme = trg::Theme::Midnight().WithAccent(kAccent);
-    theme.accent_hot = kAccentHot;
-    theme.on_accent = ImVec4(1.0f, 1.0f, 1.0f, 1.0f);
-    theme.frame_active = kAccentPressed;
-    theme.popup = ImVec4(kAccentSubtle.x, kAccentSubtle.y, kAccentSubtle.z, 0.99f);
-    // Warnings stay red-orange so they are never mistaken for the ruby accent.
-    theme.warn = ImVec4(0.47f, 0.18f, 0.10f, 1.0f);
-    theme.warn_dot = ImVec4(1.0f, 0.45f, 0.30f, 1.0f);
+    trg::Theme theme = trg::Theme::Midnight().WithAccent(kAccent).WithAction(kAccent, Hex(palette::kActionEdge),
+                                                                             Hex(palette::kActionLink));
+    theme.bg = Hex(palette::kBackground);
+    theme.panel = Hex(palette::kPanel);
+    theme.frame = Hex(palette::kFrame);
+    theme.frame_hot = Hex(palette::kFrameHot);
+    theme.frame_active = Hex(palette::kFrameActive);
+    theme.popup = Hex(palette::kPopup);
+    theme.popup.w = 0.99f;
+    theme.border_row = Hex(palette::kRowBorder);
+    theme.border_panel = Hex(palette::kPanelBorder);
+    theme.text = Hex(palette::kText);
+    theme.dim = Hex(palette::kDim);
+    theme.accent_hot = Hex(palette::kAccentHot);
+    theme.on_accent = Hex(palette::kOnAction);
+    theme.action_hot = Hex(palette::kAccentHot);
+    theme.action_active = Hex(palette::kActionPressed);
+    theme.on_action = Hex(palette::kOnAction);
+    theme.warn = Hex(palette::kWarning);
+    theme.warn_dot = Hex(palette::kWarningDot);
+    theme.action_edge_width = palette::kActionEdgeWidth;
     return theme;
 }
 
-struct HeaderArt {
-    ImTextureID texture{};
-    float aspect = 0.0f;
-};
-
-trg::HeaderPainter LauncherHeader(HeaderArt art) {
-    const trg::HeaderPainter gradient =
-        trg::headers::Gradient(IM_COL32(10, 12, 24, 255),
-                               IM_COL32(kAccentSubtleRed, kAccentSubtleGreen, kAccentSubtleBlue, 255),
-                               IM_COL32(kAccentPressedRed / 2, kAccentPressedGreen / 2, kAccentPressedBlue / 2, 255),
-                               IM_COL32(6, 8, 14, 255));
-    return [gradient, art](const trg::HeaderContext& c) {
-        gradient(c);
-        if (art.texture == ImTextureID{}) {
-            return;
-        }
-        const float height = c.max.y - c.min.y;
-        const float width = height * art.aspect;
-        const ImVec2 top_left(c.max.x - width, c.min.y);
-        c.draw->AddImage(ImTextureRef(art.texture), top_left, c.max);
-    };
+trg::HeaderPainter LauncherHeader() {
+    return trg::headers::Gradient(Col32(palette::kHeaderEdge), Col32(palette::kHeaderGlow), Col32(palette::kHeaderMid),
+                                  Col32(palette::kHeaderBottom));
 }
 
 __attribute__((format(printf, 1, 2))) void Log(const char* format, ...) {
@@ -155,30 +152,37 @@ __attribute__((format(printf, 1, 2))) void Log(const char* format, ...) {
     std::printf("\n");
 }
 
-// Optional: without it the header keeps its plain gradient.
-HeaderArt LoadHeaderArt(LauncherHost& host) {
+std::filesystem::path LauncherAsset(const char* file) {
     const char* base = SDL_GetBasePath();
-    if (!base) {
-        return {};
-    }
-    const std::filesystem::path path = PathFromUtf8(base) / "assets" / "launcher" / "header-art.png";
+    return base ? PathFromUtf8(base) / "assets" / "launcher" / file : std::filesystem::path();
+}
+
+// An image of assets/launcher beside the executable; false when it is missing or cannot be decoded.
+bool LoadLauncherImage(const char* file, CfbPng::Image& image) {
+    const std::filesystem::path path = LauncherAsset(file);
     std::ifstream in(path, std::ios::binary);
-    if (!in) {
-        Log("header art not found: %s", Utf8(path).c_str());
-        return {};
-    }
     const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    if (path.empty() || !in || !CfbPng::DecodeRgba(bytes.data(), bytes.size(), image) || image.width <= 0 ||
+        image.height <= 0) {
+        Log("launcher image unavailable: %s", file);
+        image = {};
+        return false;
+    }
+    return true;
+}
+
+ImTextureID LoadSponsorIcon(LauncherHost& host) {
     CfbPng::Image image;
-    if (!CfbPng::DecodeRgba(bytes.data(), bytes.size(), image)) {
-        Log("header art could not be decoded: %s", Utf8(path).c_str());
-        return {};
+    if (!LoadLauncherImage("sponsor-heart.png", image)) {
+        return ImTextureID{};
     }
-    const ImTextureID texture = host.CreateTexture(image.rgba.data(), image.width, image.height);
-    if (texture == ImTextureID{}) {
-        Log("header art could not be uploaded: %s", Utf8(path).c_str());
-        return {};
+    // Transparent texels are white too, so linear filtering does not darken the heart's edge.
+    for (size_t i = 0; i + 3 < image.rgba.size(); i += 4) {
+        if (image.rgba[i + 3] == 0) {
+            image.rgba[i] = image.rgba[i + 1] = image.rgba[i + 2] = 255;
+        }
     }
-    return {texture, float(image.width) / float(image.height)};
+    return host.CreateTexture(image.rgba.data(), image.width, image.height);
 }
 
 const char* StatusTitle(GameFileState state) {
@@ -230,7 +234,10 @@ public:
         : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build),
           previous_(std::move(previous)), bug_report_(MakeBugReportPage()) {}
     // The content's unload reaches members destroyed before the host.
-    ~LauncherApp() { host_.Close(); }
+    ~LauncherApp() {
+        controllers_.Close();
+        host_.Close();
+    }
     LauncherApp(const LauncherApp&) = delete;
     LauncherApp& operator=(const LauncherApp&) = delete;
 
@@ -283,6 +290,7 @@ public:
             std::printf("%s\n", ProbeCancelledLine(cards_.generation()).c_str());
         }
         bug_report_->Shutdown();
+        controllers_.Close();
         SavePlacement(placement_.Flush());
         if (placement_.Current()) {
             host_.LogPlacement("close", *placement_.Current());
@@ -298,10 +306,10 @@ private:
     bool LoadContent(LauncherHost& host) {
         displays_ = ListDisplays();
         placement_ = PlacementTracker(host.Restored());
-        fonts_ = trg::LoadSystemFonts(18.0f);
+        fonts_ = trg::LoadSystemFonts(trg::layout::kTextBody);
         host.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
-        header_art_ = LoadHeaderArt(host);
-        host.StartupReached(LauncherStage::kTextures, header_art_.texture != ImTextureID{} ? "header_art=1" : "header_art=0");
+        sponsor_icon_ = LoadSponsorIcon(host);
+        host.StartupReached(LauncherStage::kTextures, sponsor_icon_ != ImTextureID{} ? "sponsor=1" : "sponsor=0");
         launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
         launcher_->GoToPage(page_);
         host.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
@@ -313,12 +321,30 @@ private:
             page_ = launcher_->page();
         }
         launcher_.reset();
-        header_art_ = {};
+        // The attempt's textures go with its renderer.
+        sponsor_icon_ = {};
+        page_icons_.clear();
         fonts_ = {};
+    }
+
+    // Rasterized once per page and pixel size; a size the sidebar no longer uses keeps its texture until the renderer goes.
+    ImTextureID PageIconTexture(PageId page, int pixels) {
+        const auto [icon, is_new] = page_icons_.try_emplace({page, pixels});
+        if (is_new) {
+            const std::vector<uint8_t> rgba = RenderPageIcon(page, pixels);
+            if (!rgba.empty()) {
+                icon->second = host_.CreateTexture(rgba.data(), pixels, pixels);
+            }
+            if (icon->second == ImTextureID{}) {
+                Log("sidebar icon unavailable: %s at %d px", PageName(page), pixels);
+            }
+        }
+        return icon->second;
     }
 
     Outcome Frame() {
         TrackPlacement();
+        PollPadCapture();
         PollInstall();
         bug_report_->Poll(ImGui::GetTime());
         PollGraphicsForPlay();
@@ -486,6 +512,35 @@ private:
         build_ = check.build;
     }
 
+    // While a binding waits, and until the pressed button is released, the controller must not also drive the
+    // launcher: Menu would press Play. A capture whose row is no longer drawn (another page) is cancelled.
+    void PollPadCapture() {
+        if (pad_capture_.active() && !pad_capture_drawn_) {
+            pad_capture_.Cancel();
+            pad_hold_ = true;
+        }
+        pad_capture_drawn_ = false;
+        if (!pad_capture_.active() && !pad_hold_) {
+            return;
+        }
+        const std::vector<PadSample> pads = controllers_.Read();
+        if (pad_capture_.active()) {
+            const CfbPadAction action = pad_capture_.action();
+            const PadCaptureResult result = pad_capture_.Update(pads, ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+            if (result.kind == PadCaptureResult::Kind::kAssigned && !SetPadSource(settings_, action, result.source)) {
+                launcher_->SetStatus("A trigger can only stay L2 or R2. Choose a button.", 6.0);
+            } else if (result.kind == PadCaptureResult::Kind::kNoController) {
+                launcher_->SetStatus("No controller connected. Connect one to change this binding.", 6.0);
+            }
+            pad_hold_ = !pad_capture_.active();
+        } else if (std::none_of(pads.begin(), pads.end(),
+                                [](const PadSample& pad) { return FirstPressedSource(pad) != CFB_PAD_SOURCE_NONE; })) {
+            pad_hold_ = false;
+            controllers_.Close();
+        }
+        ImGui::GetIO().ClearInputKeys();
+    }
+
     void TrackPlacement() {
         const auto state = host_.State();
         if (!state) {
@@ -520,17 +575,20 @@ private:
         c.theme = LauncherTheme();
         c.fonts = fonts_;
         c.branding.title = "CATHERINE: FULL BODY";
-        c.branding.subtitle_color = kAccent;
+        c.branding.fade_into_page = false;
+        c.branding.subtitle_color = Hex(palette::kActionLink);
         c.branding.subtitle_segments = {
             {"PC PORT   \xC2\xB7   ", ""},
             {"v" CFB_PORT_VERSION "   \xC2\xB7   ", ""},
             {"BY SAULOB", kAuthorUrl},
         };
-        c.branding.background = LauncherHeader(header_art_);
+        c.branding.background = LauncherHeader();
+        c.sponsor = {"Sponsor on GitHub", kSponsorUrl, sponsor_icon_};
         c.hints = "Enter  Play     Alt+F4  Quit     Ctrl+S  Save";
         c.note = "Play applies the changes. Save keeps them without starting.";
         for (const PageId page : kPageOrder) {
             c.pages.push_back(MakePage(page));
+            c.pages.back().icon = [this, page](int pixels) { return PageIconTexture(page, pixels); };
         }
         c.can_play = [this] {
             if (install_.running()) {
@@ -549,85 +607,55 @@ private:
         switch (page) {
         case PageId::kPlay:
             return {name, "Check the game files and start playing.", [this](trg::Ui& ui) { PagePlay(ui); },
-                    [this] { return files_ != GameFileState::kValid; }};
+                    [this] { return files_ != GameFileState::kValid; }, nullptr};
         case PageId::kDisplay:
-            return {name, "Window, monitor, graphics card and VSync.", [this](trg::Ui& ui) { PageDisplay(ui); },
-                    nullptr};
+            return {name, "Window, monitor, graphics card, scaling and presentation.",
+                    [this](trg::Ui& ui) { PageDisplay(ui); }, nullptr, nullptr};
+        case PageId::kGraphics:
+            return {name, "Anti-aliasing, texture filtering and readouts.", [](trg::Ui& ui) { GraphicsRows(ui); },
+                    nullptr, nullptr};
         case PageId::kControls:
-            return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr};
+            return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr, nullptr};
         case PageId::kBugReport:
             return {name, "Report a problem to the developer and follow your reports.",
-                    [this](trg::Ui& ui) { bug_report_->Draw(ui); }, [this] { return bug_report_->HasNotification(); }};
+                    [this](trg::Ui& ui) { bug_report_->Draw(ui); }, [this] { return bug_report_->HasNotification(); },
+                    nullptr};
         case PageId::kAbout:
             return {name, "This port, and where your files and settings live.", [this](trg::Ui& ui) { PageAbout(ui); },
-                    nullptr};
+                    nullptr, nullptr};
         }
         return {};
     }
 
     void PagePlay(trg::Ui& ui) {
-        const bool ready = files_ == GameFileState::kValid;
-        const std::string title = ready && build_ ? std::string(StatusTitle(files_)) + " \xC2\xB7 " + build_->label
-                                                  : StatusTitle(files_);
-        const std::string detail = ready && build_ ? BuildMetadataText(*build_) : StatusDetail(files_);
-        ui.StatusCard(ready ? trg::Status::kReady : trg::Status::kAttention, title.c_str(), detail.c_str());
-        if (ready && build_) {
+        PlayPageView view;
+        view.ready = files_ == GameFileState::kValid;
+        view.title = view.ready && build_ ? JoinWithDot(StatusTitle(files_), build_->label) : StatusTitle(files_);
+        view.detail = view.ready && build_ ? BuildMetadataText(*build_) : StatusDetail(files_);
+        if (view.ready && build_) {
             if (const GameBuild* update = UpdateBuildOf(*build_)) {
-                const std::string text = "Install the " + std::string(update->label) + " update package to play it.";
-                ui.Info("Update available", text.c_str());
+                view.update_note = "Install the " + std::string(update->label) + " update package to play it.";
             }
         }
-        if (!install_failure_.empty()) {
-            ui.Spacer(4);
-            ImGui::PushStyleColor(ImGuiCol_Text, ui.theme().warn_dot);
-            ImGui::TextUnformatted(install_failure_.c_str());
-            ImGui::PopStyleColor();
-            ui.Help(install_failure_text_.c_str());
-            ui.Spacer(4);
-            if (install_failure_logged_ &&
-                ui.ButtonRow("Diagnostics", "The log holds the technical details of this version.", "Open logs folder")) {
-                OpenLogsFolder();
-            }
-            if (install_failure_logged_ &&
-                ui.ButtonRow("Report this build", "Opens Bug Report with this session's diagnostics selected. Nothing is sent "
-                             "until you review it and press Send report.", "Open Bug Report")) {
-                bug_report_->SelectDiagnosticsLog();
-                GoToPage(PageId::kBugReport);
-            }
+        view.failure_title = install_failure_;
+        view.failure_text = install_failure_text_;
+        view.failure_logged = install_failure_logged_;
+        if (previous_ && previous_->Crashed()) {
+            view.crash_lines = CrashNoticeLines(*previous_);
         }
-        DrawPreviousCrash(ui);
-        const std::string files_help = GameFilesHelp();
-        ui.Row("Game files", files_help.c_str());
-        if (!ui.TaskProgress(install_)) {
-            const bool clicked = ready ? ImGui::Button("Reinstall game...", ImVec2(-FLT_MIN, 0))
-                                       : ui.AccentButton("Install game...");
-            if (clicked) {
-                BrowseAndInstall();
-            }
-        }
-        ui.Toggle("Show this launcher", kShowLauncherHelp, kShowLauncherKey, true, "Off", "On");
-        ui.EndRows();
-    }
-
-    // Nothing is sent from here: Bug Report opens with this session's log selected.
-    void DrawPreviousCrash(trg::Ui& ui) {
-        if (!previous_ || !previous_->Crashed()) {
-            return;
-        }
-        const std::vector<std::string> lines = CrashNoticeLines(*previous_);
-        std::string detail;
-        for (size_t i = 1; i < lines.size(); ++i) {
-            detail += lines[i] + (i + 1 < lines.size() ? "\n" : "");
-        }
-        ui.Spacer(4);
-        ui.StatusCard(trg::Status::kAttention, lines.front().c_str(), detail.c_str());
-        if (ui.ButtonRow("Crash files", "The previous session's log and minidump stay in the logs folder.", "Open logs folder")) {
-            OpenLogsFolder();
-        }
-        if (ui.ButtonRow("Report this crash", "Opens Bug Report with this session's log selected.", "Open Bug Report")) {
-            bug_report_->SelectLog(previous_->log.name);
-            GoToPage(PageId::kBugReport);
-        }
+        view.files_help = GameFilesHelp();
+        view.install = &install_;
+        // Nothing is sent from here: Bug Report opens with the session's log selected.
+        PlayRows(ui, view,
+                 {[this] { BrowseAndInstall(); }, [this] { OpenLogsFolder(); },
+                  [this] {
+                      bug_report_->SelectDiagnosticsLog();
+                      GoToPage(PageId::kBugReport);
+                  },
+                  [this] {
+                      bug_report_->SelectLog(previous_->log.name);
+                      GoToPage(PageId::kBugReport);
+                  }});
     }
 
     void GoToPage(PageId page) {
@@ -777,7 +805,7 @@ private:
         ui.Row("Graphics card", kGraphicsCardHelp);
         GraphicsCardCombo(ui);
         ui.Toggle("VSync", kVSyncHelp, kVSyncKey, true, "Off", "On");
-        ui.EndRows();
+        PresentationRows(ui);
     }
 
     void WindowSizeCombo() {
@@ -843,8 +871,19 @@ private:
     }
 
     void PageControls(trg::Ui& ui) {
-        ui.Info("Controller", "Automatic: Xbox controllers work without setup.");
-        ui.Info("Keyboard", "Always on, together with the controller.");
+        ControllerRows(ui, ConnectedControllers(), [this] { OpenUserFolder(); });
+        const PadBindingRequest request = ControllerBindingRows(ui, pad_capture_.active() ? int(pad_capture_.action()) : -1);
+        pad_capture_drawn_ = pad_capture_.active();
+        if (request.cancel) {
+            pad_capture_.Cancel();
+            pad_hold_ = true;
+        } else if (request.begin >= 0) {
+            if (pad_capture_.Begin(static_cast<CfbPadAction>(request.begin), ControllerReader::Connected())) {
+                pad_capture_drawn_ = true;
+            } else {
+                ui.SetStatus("No controller connected. Connect one to change this binding.");
+            }
+        }
         if (ui.ConfirmRow("Keyboard defaults", "Puts the keyboard controls and the port hotkeys back to their defaults.",
                           "Reset to defaults", "Put every key back to its default?", "Reset")) {
             ResetKeys(settings_);
@@ -879,49 +918,74 @@ private:
 
     std::filesystem::path UserDir() const { return PathFromUtf8(config_.user_dir ? config_.user_dir : "user"); }
 
-    void PageAbout(trg::Ui& ui) {
-        ui.Paragraph("Catherine: Full Body for PlayStation 4, running natively on this PC. No game files are included; "
-                     "the game runs from the user's own copy.");
-        ui.Spacer(4);
+    void OpenUserFolder() {
         std::error_code ec;
-        if (std::filesystem::is_directory(paths_.app0, ec)) {
-            ui.FolderRow("Game files", "Where the prepared game is read from.", "Open game folder", Utf8(paths_.app0));
-        }
         const std::filesystem::path user = UserDir();
         std::filesystem::create_directories(user, ec);
-        ui.FolderRow("Saves and settings", "Settings, saves and caches.", "Open user folder", Utf8(user));
-        if (ui.ButtonRow("Settings file", "Launcher choices stored as plain text.", "Show settings file") &&
-            launcher_->Save()) {
-            trg::OpenInFileManager(Utf8(std::filesystem::exists(settings_.file(), ec) ? settings_.file() : user));
+        trg::OpenInFileManager(Utf8(user));
+    }
+
+    // The launcher's own SDL gamepad list: the names SDL knows, read only while the Controls page is drawn.
+    static std::vector<std::string> ConnectedControllers() {
+        std::vector<std::string> names;
+        if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
+            return names;
         }
-        if (ui.ConfirmRow("Reset settings", "Put the launcher and display settings back to their defaults.",
-                          "Reset all settings", "Put every setting back to its default?", "Reset")) {
-            settings_.ResetToDefaults();
-            SelectListedGpu();
-            launcher_->SetStatus("Settings reset to defaults. Save or press Play to keep them.", 6.0);
-            Log("settings reset to defaults (pending)");
+        int count = 0;
+        SDL_JoystickID* ids = SDL_GetGamepads(&count);
+        for (int i = 0; ids && i < count; ++i) {
+            const char* name = SDL_GetGamepadNameForID(ids[i]);
+            names.emplace_back(name ? name : "");
         }
-        ui.Heading("Diagnostics");
-        ui.Toggle("Detailed logging", "Keeps logs for normal sessions. Crash diagnostics are always preserved.",
-                  kDetailedLoggingKey, true);
-        if (ui.ButtonRow("Logs folder", "Open the folder containing session and crash logs", "Open logs folder")) {
-            OpenLogsFolder();
+        SDL_free(ids);
+        return names;
+    }
+
+    void PageAbout(trg::Ui& ui) {
+        AboutPageView view;
+        view.description = "Catherine: Full Body for PlayStation 4, running natively on this PC from your own package (" +
+                           SupportedBuildsText() + "). No game files are included.";
+        std::error_code ec;
+        if (std::filesystem::is_directory(paths_.app0, ec)) {
+            view.game_folder = paths_.app0;
         }
-        ui.Info("Port version", CFB_PORT_VERSION);
-        const std::string game = InstalledGameName(files_, build_);
-        ui.Info("Game", game.c_str());
-        ui.Info("Renderer", "Vulkan");
+        view.user_folder = UserDir();
+        std::filesystem::create_directories(view.user_folder, ec);
+        if (const std::filesystem::path saves = view.user_folder / "savedata"; std::filesystem::is_directory(saves, ec)) {
+            view.saves_folder = saves;
+        }
 #ifdef _WIN32
-        ui.Info("Platform", "Windows x64");
+        const char* platform = "Windows x64";
 #else
-        ui.Info("Platform", "Linux x86-64 (experimental)");
+        const char* platform = "Linux x86-64 (experimental)";
 #endif
+        view.facts = {{"Port version", CFB_PORT_VERSION},
+                      {"Game", InstalledGameName(files_, build_)},
+                      {"Renderer", "Vulkan"},
+                      {"Platform", platform}};
         char libraries[96];
         std::snprintf(libraries, sizeof(libraries), "SDL %d.%d.%d  \xC2\xB7  Dear ImGui %s  \xC2\xB7  TRG Launcher %s",
                       SDL_VERSIONNUM_MAJOR(SDL_GetVersion()), SDL_VERSIONNUM_MINOR(SDL_GetVersion()),
                       SDL_VERSIONNUM_MICRO(SDL_GetVersion()), IMGUI_VERSION, CFB_TRG_LAUNCHER_VERSION);
-        ui.Info("Libraries", libraries);
-        ui.Link(kPortRepository, kPortUrl);
+        view.libraries = libraries;
+        view.repository = kPortRepository;
+        view.repository_url = kPortUrl;
+        AboutRows(ui, view,
+                  {[](const std::filesystem::path& folder) { trg::OpenInFileManager(Utf8(folder)); },
+                   [this] {
+                       std::error_code exists;
+                       if (launcher_->Save()) {
+                           trg::OpenInFileManager(
+                               Utf8(std::filesystem::exists(settings_.file(), exists) ? settings_.file() : UserDir()));
+                       }
+                   },
+                   [this] {
+                       settings_.ResetToDefaults();
+                       SelectListedGpu();
+                       launcher_->SetStatus("Settings reset to defaults. Save or press Play to keep them.", 6.0);
+                       Log("settings reset to defaults (pending)");
+                   },
+                   [this] { OpenLogsFolder(); }});
     }
 
     void OpenLogsFolder() {
@@ -963,7 +1027,8 @@ private:
     int frames_shown_ = 0;
     bool play_check_noted_ = false;
     trg::Fonts fonts_;
-    HeaderArt header_art_;
+    ImTextureID sponsor_icon_{};
+    std::map<std::pair<PageId, int>, ImTextureID> page_icons_;
     std::unique_ptr<trg::Launcher> launcher_;
     PlayGate play_;
     ProblemDialog problem_;
@@ -978,6 +1043,10 @@ private:
     bool install_failure_logged_ = false;
     std::optional<PreviousSession> previous_;
     std::unique_ptr<BugReportPage> bug_report_;
+    PadCapture pad_capture_;
+    ControllerReader controllers_;
+    bool pad_capture_drawn_ = false;
+    bool pad_hold_ = false;
 };
 
 // Play without the launcher on screen: the same check, explained in a window of its own.

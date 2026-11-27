@@ -1,5 +1,6 @@
 #include "options.h"
 
+#include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
 namespace cfb {
@@ -17,6 +18,7 @@ const char* PageName(PageId page) {
     switch (page) {
     case PageId::kPlay: return "Play";
     case PageId::kDisplay: return "Display";
+    case PageId::kGraphics: return "Graphics";
     case PageId::kControls: return "Controls";
     case PageId::kBugReport: return "Bug Report";
     case PageId::kAbout: return "About";
@@ -87,6 +89,90 @@ void ResetKeys(trg::SettingsStore& settings) {
     for (int action = 0; action < CFB_KEY_COUNT; ++action) {
         settings.Set(cfb_key_actions[action].ini_key, DefaultKeyName(static_cast<CfbKeyAction>(action)));
     }
+}
+
+CfbPadBindings SavedPadBindings(const trg::SettingsStore& settings) {
+    CfbPadBindings bindings;
+    cfb_pad_bindings_defaults(&bindings);
+    for (const CfbPadInfo& action : cfb_pad_actions) {
+        cfb_pad_bindings_apply(&bindings, action.ini_key, settings.Get(action.ini_key).c_str());
+    }
+    return bindings;
+}
+
+bool SetPadSource(trg::SettingsStore& settings, CfbPadAction action, int source) {
+    if (!cfb_pad_source_allowed(action, source)) {
+        return false;
+    }
+    settings.Set(cfb_pad_actions[action].ini_key, cfb_pad_source_name(source));
+    return true;
+}
+
+void ResetPads(trg::SettingsStore& settings) {
+    for (int action = 0; action < CFB_PAD_COUNT; ++action) {
+        SetPadSource(settings, static_cast<CfbPadAction>(action), cfb_pad_actions[action].default_source);
+    }
+}
+
+std::string PadSourceLabel(int source) {
+    switch (source) {
+    case CFB_PAD_SOURCE_LEFT_TRIGGER: return "LT";
+    case CFB_PAD_SOURCE_RIGHT_TRIGGER: return "RT";
+    case SDL_GAMEPAD_BUTTON_SOUTH: return "A";
+    case SDL_GAMEPAD_BUTTON_EAST: return "B";
+    case SDL_GAMEPAD_BUTTON_WEST: return "X";
+    case SDL_GAMEPAD_BUTTON_NORTH: return "Y";
+    case SDL_GAMEPAD_BUTTON_BACK: return "View";
+    case SDL_GAMEPAD_BUTTON_START: return "Menu";
+    case SDL_GAMEPAD_BUTTON_LEFT_STICK: return "LS (press)";
+    case SDL_GAMEPAD_BUTTON_RIGHT_STICK: return "RS (press)";
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: return "LB";
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: return "RB";
+    case SDL_GAMEPAD_BUTTON_DPAD_UP: return "D-pad up";
+    case SDL_GAMEPAD_BUTTON_DPAD_DOWN: return "D-pad down";
+    case SDL_GAMEPAD_BUTTON_DPAD_LEFT: return "D-pad left";
+    case SDL_GAMEPAD_BUTTON_DPAD_RIGHT: return "D-pad right";
+    case SDL_GAMEPAD_BUTTON_MISC1: return "Share";
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE1: return "Right paddle 1";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE1: return "Left paddle 1";
+    case SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2: return "Right paddle 2";
+    case SDL_GAMEPAD_BUTTON_LEFT_PADDLE2: return "Left paddle 2";
+    case SDL_GAMEPAD_BUTTON_TOUCHPAD: return "Touchpad";
+    }
+    const char* name = cfb_pad_source_name(source);
+    return *name ? std::string("Button ") + name : std::string();
+}
+
+std::string PadBindingLabel(const CfbPadBindings& bindings, CfbPadAction action) {
+    const int source = bindings.source[action];
+    std::string label = PadSourceLabel(source);
+    if ((action == CFB_PAD_L2 || action == CFB_PAD_R2) && source != cfb_pad_actions[action].default_source) {
+        label += action == CFB_PAD_L2 ? " (and LT)" : " (and RT)";
+    }
+    std::string shared;
+    for (int other = 0; other < CFB_PAD_COUNT; ++other) {
+        if (other != action && bindings.source[other] == source) {
+            shared += (shared.empty() ? "" : ", ") + std::string(cfb_pad_actions[other].label);
+        }
+    }
+    return shared.empty() ? label : label + "   (also " + shared + ")";
+}
+
+std::vector<PadLayoutRow> DefaultPadLayout() {
+    std::vector<PadLayoutRow> rows;
+    for (const CfbPadInfo& action : cfb_pad_actions) {
+        if (action.default_source == SDL_GAMEPAD_BUTTON_DPAD_UP) {
+            rows.push_back({"D-pad", "D-pad"});
+        } else if (action.default_source < SDL_GAMEPAD_BUTTON_DPAD_UP || action.default_source > SDL_GAMEPAD_BUTTON_DPAD_RIGHT) {
+            const std::string ps4 = action.default_source == SDL_GAMEPAD_BUTTON_BACK
+                                        ? "Touchpad, pressed on its left side (a PlayStation controller's own touchpad works too)"
+                                        : std::string(action.label);
+            rows.push_back({PadSourceLabel(action.default_source), ps4});
+        }
+    }
+    rows.push_back({"Left stick", "Left stick"});
+    rows.push_back({"Right stick", "Right stick"});
+    return rows;
 }
 
 } // namespace cfb

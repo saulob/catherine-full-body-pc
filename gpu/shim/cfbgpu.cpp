@@ -334,6 +334,10 @@ extern "C" int cfbgpu_ui_captures_input(void) {
     return CfbOverlay::CapturesInput() ? 1 : 0;
 }
 
+extern "C" int cfbgpu_controller_rumble(void) {
+    return CfbSettings::Get().controller_rumble ? 1 : 0;
+}
+
 extern "C" int cfbgpu_text_input_begin(const char* initial, const char* prompt) {
     if (!g_window) return 0;
     g_window->BeginTextInput(initial ? initial : "", prompt ? prompt : "Text");

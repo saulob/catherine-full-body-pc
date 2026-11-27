@@ -254,24 +254,30 @@ void TestSettings() {
     CHECK(LauncherWanted(false, false, false, true));
 }
 
-// Options that need Catherine-specific work are neither offered by the launcher nor read by the renderer.
+// Options that need Catherine-specific work are neither offered by the launcher nor read by the renderer; the video
+// core's generic presentation, post-processing and readouts are both, under the same keys.
 void TestNoUnsupportedOptions() {
-    const char* unsupported[] = {"fsr1", "rcas", "rcas_strength", "smaa", "anisotropy", "render_resolution",
-                                 "aspect_ratio", "presentation", "text_language", "skip_intro", "show_fps",
-                                 "show_fps_title", "show_resolution_title", "controller_prompts"};
-    for (const ManagedSetting& setting : ManagedSettings()) {
-        for (const char* key : unsupported) {
-            CHECK(setting.key != key);
-        }
-    }
+    // The other ports' game-specific settings.
+    const char* unsupported[] = {"render_resolution", "aspect_ratio", "true_ultrawide", "frame_rate", "renderer",
+                                 "text_language", "skip_intro", "controller_prompts", "menu_button_layout",
+                                 "allow_overlay_programs", "unlock_hermes_mode", "unlock_the_pit"};
+    const char* generic[] = {"presentation", "fsr1", "rcas", "rcas_strength", "smaa", "anisotropy", "show_fps",
+                             "show_fps_title", "show_resolution_title", "controller_rumble"};
     const std::string renderer = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "gpu" / "shim" / "cfb_settings.cpp");
     for (const char* key : unsupported) {
+        for (const ManagedSetting& setting : ManagedSettings()) {
+            CHECK(setting.key != key);
+        }
         CHECK(renderer.find(std::string("key == \"") + key + "\"") == std::string::npos);
+    }
+    for (const char* key : generic) {
+        const auto& all = ManagedSettings();
+        CHECK(std::any_of(all.begin(), all.end(), [&](const ManagedSetting& setting) { return setting.key == key; }));
+        CHECK(renderer.find(std::string("key == \"") + key + "\"") != std::string::npos);
     }
     CHECK(renderer.find("key == \"vsync\"") != std::string::npos);
     CHECK(renderer.find("key == \"graphics_card\"") != std::string::npos);
     const std::string launcher = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "launcher.cpp");
-    CHECK(launcher.find("PageGraphics") == std::string::npos);
     CHECK(launcher.find("PageTrophies") == std::string::npos);
     CHECK(launcher.find("updater") == std::string::npos);
 }
@@ -283,13 +289,14 @@ void TestOptionsAndInstall() {
     }
     CHECK(kWindowSizes[2] == kGamePictureSize);
     CHECK(WindowSizeLabel(kGamePictureSize).find("the game's own size") != std::string::npos);
-    CHECK(std::size(kPageOrder) == 5);
+    CHECK(std::size(kPageOrder) == 6);
     CHECK(std::string(PageName(PageId::kPlay)) == "Play");
     CHECK(std::string(PageName(PageId::kDisplay)) == "Display");
+    CHECK(std::string(PageName(PageId::kGraphics)) == "Graphics");
     CHECK(std::string(PageName(PageId::kControls)) == "Controls");
     CHECK(std::string(PageName(PageId::kBugReport)) == "Bug Report");
     CHECK(std::string(PageName(PageId::kAbout)) == "About");
-    CHECK(kPageOrder[3] == PageId::kBugReport && kPageOrder[4] == PageId::kAbout);
+    CHECK(kPageOrder[2] == PageId::kGraphics && kPageOrder[4] == PageId::kBugReport && kPageOrder[5] == PageId::kAbout);
     CHECK(!LauncherQuitAllowed(true));
     CHECK(LauncherQuitAllowed(false));
 

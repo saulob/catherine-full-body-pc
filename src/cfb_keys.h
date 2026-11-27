@@ -47,6 +47,9 @@ int cfb_keys_apply(CfbKeyMap *map, const char *ini_key, const char *value);
 /* Defaults, then every valid binding in the cfb.ini at `path`; a missing file or line keeps the default. */
 void cfb_keys_load(const char *path, CfbKeyMap *map);
 
+/* Calls `entry` for every "key = value" line of the cfb.ini at `path`, trimmed, comments skipped. */
+void cfb_ini_read(const char *path, void (*entry)(const char *key, const char *value, void *context), void *context);
+
 #ifdef __cplusplus
 }
 #endif

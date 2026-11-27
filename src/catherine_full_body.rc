@@ -2,6 +2,7 @@
 #include <winver.h>
 #include "cfb_version.h"
 
+1 ICON "../packaging/icons/app-icon.ico"
 CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "catherine_full_body.manifest"
 
 VS_VERSION_INFO VERSIONINFO
