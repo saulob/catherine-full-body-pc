@@ -253,13 +253,9 @@ public:
         Log("shown");
 
         while (outcome == Outcome::kRunning) {
-            if (!host_.PumpEvents()) {
+            if (!host_.WaitForFrame()) {
                 outcome = Outcome::kQuit;
                 break;
-            }
-            if (host_.Minimized()) {
-                SDL_Delay(30);
-                continue;
             }
             host_.BeginFrame();
             outcome = Frame();
@@ -809,11 +805,7 @@ CfbLauncherResult PlayOrExplain(const CfbLauncherConfig& config) {
     dialog.Draw(fonts, theme);
     host.EndFrame(theme.bg);
     host.Show();
-    while (dialog.open() && host.PumpEvents()) {
-        if (host.Minimized()) {
-            SDL_Delay(30);
-            continue;
-        }
+    while (dialog.open() && host.WaitForFrame()) {
         host.BeginFrame();
         dialog.Draw(fonts, theme);
         host.EndFrame(theme.bg);

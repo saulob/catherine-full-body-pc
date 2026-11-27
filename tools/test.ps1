@@ -4,7 +4,8 @@
   bindings, the cursor visibility rules, the gamepad mappings and unmapped joystick log on virtual joysticks, the window fit, the GPU tile layouts, the GPU device-lost handling, the
   swapchain policy and vblank clock, the low video memory fallbacks and sampler lifetime, the shader stage interface,
   the pipeline cache invalidation, the runtime locks, thread cancellation, broken connections, the save data mounts, the Windows guest memory backing, the
-  MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
+  MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, the launcher renderer, frame cap and loop
+  telemetry, and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
 .DESCRIPTION
   Needs the build configured once by tools\build.ps1. The tests are not part of the default build.
 #>
@@ -23,7 +24,7 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-launcher-render-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
@@ -44,7 +45,8 @@ $tests = [ordered]@{
     'cfb-isa-tests'            = 'MOVBE and BMI1 emulation tests'
     'cfb-videodec-tests'       = 'Videodec2 structure size and NV12 layout tests'
     'cfb-crash-tests'          = 'crash detection tests (the previous session is the log numbered one less, never chosen by file time; clean exit, native exception, device loss, GPU assertion, out of memory, runtime and startup failures and unknown endings from current and older logs; a minidump pairs only with its own log: name, folder, regular file, 120 s of the log, 32 B to 8 MiB, MDMP header and whole streams, header time, and a comment naming the process and the log; empty, malformed, truncated, oversized, stale, unrelated, similar, locked, in-progress and out-of-folder dumps refused; attachment only on request, hashed, rechecked and read back in 64 KiB chunks; a dump keeps its log number and rotates with its log; detection leaves every file as it was; startup stages in order, once, after their step, in headless child processes; synthetic dumps in an isolated temporary folder)'
-    'cfb-savedata-tests'       = 'save data mount tests (the modes the game passes; failed mounts logged with name, call, error, mode and reason, first-run probes once)'
+    'cfb-launcher-render-tests' = 'launcher renderer and loop tests (Windows creates only the software renderer and no Direct3D device, elsewhere SDL''s first working renderer then software; renderer, Dear ImGui context and both backends opened in order and each checked; a failed renderer falls back, a partial start releases only what opened: textures, ImGui renderer and platform backends, context, renderer, window, SDL, once; simulated VSync off so one limiter paces; 60 Hz deadlines for an hour with no drift under timer overshoot, fast, slow and blocking presents, short and long stalls without catch-up bursts, no busy wait; minimized: no frames, events every 30 ms, close and restore answered within one sleep, schedule restarted on restore, repeated transitions; telemetry: effective rate, build, submit, present and wait times, UI thread CPU read only per 5 s window, unavailable CPU, one present stall and one excessive rate report, no warnings from idle or minimized time, bounded lines; on a simulated clock with fake SDL calls)'
+    'cfb-savedata-tests'       ='save data mount tests (the modes the game passes; failed mounts logged with name, call, error, mode and reason, first-run probes once)'
 }
 foreach ($test in $tests.Keys) {
     Write-Step "Running the $($tests[$test])"
