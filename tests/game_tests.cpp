@@ -283,11 +283,13 @@ void TestOptionsAndInstall() {
     }
     CHECK(kWindowSizes[2] == kGamePictureSize);
     CHECK(WindowSizeLabel(kGamePictureSize).find("the game's own size") != std::string::npos);
-    CHECK(std::size(kPageOrder) == 4);
+    CHECK(std::size(kPageOrder) == 5);
     CHECK(std::string(PageName(PageId::kPlay)) == "Play");
     CHECK(std::string(PageName(PageId::kDisplay)) == "Display");
     CHECK(std::string(PageName(PageId::kControls)) == "Controls");
+    CHECK(std::string(PageName(PageId::kBugReport)) == "Bug Report");
     CHECK(std::string(PageName(PageId::kAbout)) == "About");
+    CHECK(kPageOrder[3] == PageId::kBugReport && kPageOrder[4] == PageId::kAbout);
     CHECK(!LauncherQuitAllowed(true));
     CHECK(LauncherQuitAllowed(false));
 

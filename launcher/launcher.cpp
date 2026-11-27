@@ -26,6 +26,7 @@
 #include "cfb_accent.h"
 #include "cfb_displays.h"
 #include "cfb_graphics.h"
+#include "bug_report_page.h"
 #include "cfb_png.h"
 #include "crash_session.h"
 #include "game_files.h"
@@ -227,7 +228,7 @@ public:
     LauncherApp(const CfbLauncherConfig& config, LauncherSettings& settings, GamePaths paths, GameCheck check,
                 std::optional<PreviousSession> previous)
         : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build),
-          previous_(std::move(previous)) {}
+          previous_(std::move(previous)), bug_report_(MakeBugReportPage()) {}
     // The content's unload reaches members destroyed before the host.
     ~LauncherApp() { host_.Close(); }
     LauncherApp(const LauncherApp&) = delete;
@@ -281,6 +282,7 @@ public:
         if (probe_task_.Shutdown()) {
             std::printf("%s\n", ProbeCancelledLine(cards_.generation()).c_str());
         }
+        bug_report_->Shutdown();
         SavePlacement(placement_.Flush());
         if (placement_.Current()) {
             host_.LogPlacement("close", *placement_.Current());
@@ -318,6 +320,7 @@ private:
     Outcome Frame() {
         TrackPlacement();
         PollInstall();
+        bug_report_->Poll(ImGui::GetTime());
         PollGraphicsForPlay();
         if (play_.starting() && ImGui::GetTime() - play_started_ >= kPlayFeedbackSeconds) {
             return Outcome::kPlay;
@@ -552,6 +555,9 @@ private:
                     nullptr};
         case PageId::kControls:
             return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr};
+        case PageId::kBugReport:
+            return {name, "Report a problem to the developer and follow your reports.",
+                    [this](trg::Ui& ui) { bug_report_->Draw(ui); }, [this] { return bug_report_->HasNotification(); }};
         case PageId::kAbout:
             return {name, "This port, and where your files and settings live.", [this](trg::Ui& ui) { PageAbout(ui); },
                     nullptr};
@@ -582,6 +588,12 @@ private:
                 ui.ButtonRow("Diagnostics", "The log holds the technical details of this version.", "Open logs folder")) {
                 OpenLogsFolder();
             }
+            if (install_failure_logged_ &&
+                ui.ButtonRow("Report this build", "Opens Bug Report with this session's diagnostics selected. Nothing is sent "
+                             "until you review it and press Send report.", "Open Bug Report")) {
+                bug_report_->SelectDiagnosticsLog();
+                GoToPage(PageId::kBugReport);
+            }
         }
         DrawPreviousCrash(ui);
         const std::string files_help = GameFilesHelp();
@@ -597,7 +609,7 @@ private:
         ui.EndRows();
     }
 
-    // Nothing is sent: the log and its minidump stay in the logs folder for the player to share.
+    // Nothing is sent from here: Bug Report opens with this session's log selected.
     void DrawPreviousCrash(trg::Ui& ui) {
         if (!previous_ || !previous_->Crashed()) {
             return;
@@ -612,6 +624,39 @@ private:
         if (ui.ButtonRow("Crash files", "The previous session's log and minidump stay in the logs folder.", "Open logs folder")) {
             OpenLogsFolder();
         }
+        if (ui.ButtonRow("Report this crash", "Opens Bug Report with this session's log selected.", "Open Bug Report")) {
+            bug_report_->SelectLog(previous_->log.name);
+            GoToPage(PageId::kBugReport);
+        }
+    }
+
+    void GoToPage(PageId page) {
+        for (size_t i = 0; i < std::size(kPageOrder); ++i) {
+            if (kPageOrder[i] == page) launcher_->GoToPage(int(i));
+        }
+    }
+
+    std::unique_ptr<BugReportPage> MakeBugReportPage() {
+        BugReportPage::Places places;
+        places.logs_dir = PathFromUtf8(config_.logs_dir ? config_.logs_dir : "");
+        places.running_log = PathFromUtf8(config_.session_log ? config_.session_log : "");
+        places.user_dir = UserDir();
+        if (const char* base = SDL_GetBasePath()) places.install_folders.push_back(PathFromUtf8(base));
+        places.install_folders.insert(places.install_folders.end(), {paths_.app0, paths_.image_dir, places.user_dir, places.logs_dir});
+        const std::string endpoint = ConfiguredReportEndpoint();
+        Log("bug reports: %s", endpoint.empty() ? "online reports off, no report service configured" : "report service configured");
+        return std::make_unique<BugReportPage>(std::move(places), ReportClient(endpoint, HttpReportPost(endpoint)),
+                                               [this] { return CurrentReportFacts(); }, [this] { OpenLogsFolder(); });
+    }
+
+    ReportFacts CurrentReportFacts() const {
+        ReportFacts facts;
+        facts.launcher_version = CFB_PORT_VERSION;
+        facts.game_build = files_ == GameFileState::kValid && build_ ? build_->label : InstalledGameName(files_, build_);
+        facts.game_version = build_ ? BuildMetadataText(*build_) : std::string();
+        facts.title_id = build_ ? build_->title_id : std::string();
+        facts.operating_system = OperatingSystemText();
+        return facts;
     }
 
     // The desktop's chooser (Windows' own, zenity or kdialog) unless there is none or CFB_FILE_CHOOSER=builtin.
@@ -932,6 +977,7 @@ private:
     std::string install_failure_text_;
     bool install_failure_logged_ = false;
     std::optional<PreviousSession> previous_;
+    std::unique_ptr<BugReportPage> bug_report_;
 };
 
 // Play without the launcher on screen: the same check, explained in a window of its own.

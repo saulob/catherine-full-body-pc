@@ -7,9 +7,14 @@
   MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, the launcher renderer selection, fallback and
   module pinning, frame cap and loop telemetry, the launcher window's placement, startup stages, first frame and Escape
   handling, the launcher without Vulkan and its deferred graphics card probe, the scrolling sidebar, the launcher's HTTPS
-  downloads on loopback servers, the unsupported build diagnostics and the runtime import registry, and the patch workflow. They use synthetic data in a temporary folder: no window, no game files.
+  downloads on loopback servers, the unsupported build diagnostics and the runtime import registry, Bug Report (privacy filter,
+  package and preview, crash attachment, My reports, protocol client, the page, and the launcher against the report Worker
+  run by Node on loopback), the report Worker itself (node --test), tools\worker.ps1 and, when Wrangler is installed
+  locally, its real dry run, and the patch workflow. They use synthetic data in a temporary folder: no window, no game
+  files, nothing sent beyond 127.0.0.1 and nothing deployed.
 .DESCRIPTION
-  Needs the build configured once by tools\build.ps1. The tests are not part of the default build.
+  Needs the build configured once by tools\build.ps1 and Node.js 22.15 or later. The tests are not part of the default
+  build.
 #>
 [CmdletBinding()]
 param()
@@ -21,12 +26,65 @@ $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if (-not (Test-Path -LiteralPath (Join-Path $buildDir 'build.ninja'))) { Stop-Tool 'Run tools\build.ps1 first: it configures the build.' }
 $null = Sync-GpuDependencies
 
+# The report Worker's tests and the launcher's end-to-end tests run its code under Node; without Node they cannot pass.
+$node = Get-Command node -ErrorAction SilentlyContinue
+if (-not $node) { Stop-Tool 'Node.js 22.15 or later is needed for the report Worker tests: install it from https://nodejs.org.' }
+$nodeVersion = (& $node.Source --version) -replace '^v', ''
+if ([version]$nodeVersion -lt [version]'22.15') { Stop-Tool "Node.js $nodeVersion is too old for the report Worker tests: 22.15 or later is needed." }
+$env:CFB_NODE = $node.Source
+$workerDir = Join-Path $script:RepoRoot 'server\reports'
+
+Write-Step "Running the report Worker tests (Node.js $nodeVersion, in-memory storage: reports, receipts, repeated requests and what they reveal, statuses, player feedback, crash dumps, retention, limits stored across restarts of the object, taken atomically, gone only once refilled, a full table refusing new addresses without dropping an active bucket, repeats limited, deleted and expired reports never made again by a repeat and their receipts never given back, the identity route, the dashboard, its light design and its authentication)"
+Push-Location -LiteralPath $workerDir
+try {
+    & $node.Source --test (Get-ChildItem -LiteralPath (Join-Path $workerDir 'test') -Filter '*.test.js' | ForEach-Object { $_.FullName })
+    $workerTests = $LASTEXITCODE
+} finally {
+    Pop-Location
+}
+if ($workerTests -ne 0) { exit $workerTests }
+
+Write-Step 'Running the tools\worker.ps1 tests (configuration checks, missing npx, working directory, arguments, exit code; a recording npx, nothing deployed)'
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\worker_script_tests.ps1')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Step 'Running the report endpoint configuration tests (CFB_REPORT_SERVICE_URL kept by later configurations and Ninja; a throwaway CMake project in a temporary folder)'
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\report_endpoint_config_tests.ps1')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# The real dry run only with a Wrangler already installed: the tests never download one.
+$env:WRANGLER_SEND_METRICS = 'false'
+Push-Location -LiteralPath $workerDir
+$preference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $null = & npx --no-install wrangler --version 2>&1
+    $wranglerHere = $LASTEXITCODE -eq 0
+} catch {
+    $wranglerHere = $false
+} finally {
+    $ErrorActionPreference = $preference
+    Pop-Location
+}
+if ($wranglerHere) {
+    Write-Step 'Running tools\worker.ps1 -DryRun (npx wrangler deploy --dry-run: bundles and checks the Worker, uploads nothing)'
+    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tools\worker.ps1') -DryRun
+    $dryRun = $LASTEXITCODE
+    $cache = [IO.Path]::GetFullPath((Join-Path $workerDir '.wrangler'))
+    if ($cache -eq [IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'server\reports\.wrangler')) -and (Test-Path -LiteralPath $cache)) {
+        Remove-Item -LiteralPath $cache -Recurse -Force
+    }
+    if ($dryRun -ne 0) { exit $dryRun }
+} else {
+    Write-Warn 'Wrangler is not installed on this PC, so the real Wrangler dry run was NOT run (install it with npm install -g wrangler)'
+}
+
 Write-Step 'Running the patch workflow tests'
 & cmake "-DCFB_TEST_DIR=$((Join-Path $buildDir 'patch-workflow-tests').Replace('\', '/'))" -P (Join-Path $script:RepoRoot 'tests\patch_workflow_tests.cmake')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-device-lost-tests cfb-present-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-report-tests cfb-report-page-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
@@ -52,6 +110,8 @@ $tests = [ordered]@{
     'cfb-launcher-render-tests' = 'launcher renderer and loop tests (Windows: Direct3D 11 first with d3d11.dll and dxgi.dll pinned before its window and renderer exist and never released by any teardown, then software; elsewhere SDL''s first working renderer then software; --launcher-renderer software opens software only and pins nothing; each attempt counts only after its window, renderer, Dear ImGui context, both backends, a synthetic texture upload, clear, draw and present, then the launcher''s own fonts, textures and pages and its real first frame (font atlas upload, clear, flushed draw, present, three presents at most) all worked; a failure at any of them, the synthetic frame passing and the real one failing included, releases only what that attempt opened (content before textures, context, renderer and window), once, keeps both modules pinned and opens software on a new window with the content loaded again; startup stages of a rejected attempt never reach the log and an accepted one writes each stage once; both failing leaves only SDL and no renderer claimed; request, attempt and selection lines; simulated VSync off so one limiter paces; 60 Hz deadlines for an hour with no drift under timer overshoot, fast, slow and blocking presents, short and long stalls without catch-up bursts, no busy wait; 60, 120, 144, 165, 240 and 360 Hz displays with blocking VSync presents, fast presents and software presents all capped at 60 without bursts or excessive rate reports; minimized: no frames, events every 30 ms, close and restore answered within one sleep, schedule restarted on restore, repeated transitions; telemetry: effective rate, build, submit, present and wait times, UI thread CPU read only per 5 s window, unavailable CPU, one present stall and one excessive rate report, no warnings from idle or minimized time, bounded lines; on a simulated clock with fake SDL calls)'
     'cfb-launcher-ui-tests'    = 'launcher window tests (placement: saved window restored as saved on any display, negative coordinates included, rejected when its display is gone or it lies off the usable area with maximized and fullscreen kept, moved the least needed when its title bar cannot be reached and never otherwise, default 1280x720 centred in the primary''s usable area for taskbars on any side, fitted to small desktops, at 100, 150 and 225 percent with the minimum never above the window, the minimum updated on a display or scale change, display, placement and window lines with numbers only and bounded; startup: stages logged once each in order, skipped but never back, slow apart from failed, the renderer and each Dear ImGui part failing with nothing after it, the next launch naming where a launcher stopped and no hang note once shown or closed, no launcher watchdog thread, a game hang report keeping its log; first frame: drawn and presented while hidden, shown once only after a successful present, a failed present retried and recovered, a permanent failure logged with the renderer error, never shown, released once and sent down the window failure path, never shown for page screenshots, outside the frame cap and idle gate; idle: no frames while minimized or hidden after showing, page screenshots still drawn hidden and unpaced; Escape on real Dear ImGui and TRG: a bare or held Escape never quits, it cancels a key capture keeping the previous key, closes confirmations, dropdowns, the graphics dialog and text fields without quitting, never cancels an installation; Quit, Alt+F4 and the close button still quit; launcher without Vulkan: the Vulkan probe on a scripted system stops at the first failing step (loader, entry points, version query, old version, no driver, instance, enumeration, no usable card) with an explanation and no card names in the log; the probe answer file written by the probe process read back, cut, foreign and contradictory files refused; the probe process on a simulated clock answering, crashing, exiting without an answer, never ending (killed at 15 s, waited for at most one poll and the 1 s kill wait, even when it cannot be ended at once), cancelled while it hangs and unable to start, its result never read after a kill; the graphics card probe once after three complete frames and half a second, on a worker thread while frames go on, not on its own in software recovery mode or after a probe that crashed, hung or was cut short (on no start), the marker in a temporary folder kept for those, removed by an answer or a cancel, stale text ignored and removed; the saved card shown until a probe answers, a loading note only after 0.75 s, failed refreshes keeping the earlier list and the saved card, stale and repeated answers refused; closing during a probe that never ends cancelling it within a second and dropping its late result; Play waiting, drawing, for a probe in every mode, recovery and interrupted included, starting only after Vulkan was found usable and refused with the reason for missing Vulkan, an incompatible card, an old Vulkan, a crashed, hung or unstarted probe, then asking again on the next Play; sidebar on real Dear ImGui and TRG at 100, 150 and 225 percent: no scrollbar when every page fits, only the page list scrolls in a short window, the wheel scrolls what is under it, the current page brought into view on change and resize and the scroll left alone otherwise, clicks on scrolled rows, arrows, Tab and D-pad, badge and label inside their row before the scrollbar, nothing drawn outside the sidebar)'
     'cfb-download-tests'       = 'download tests on scripted loopback servers (finite default limits, zero or negative limits refused before any request, explicit metadata and checksum limits; connection, receive and total timeouts, a slow but steady body; Content-Length exact, missing, chunked, short, cut chunked, invalid, conflicting and beside a transfer coding; size limits while receiving; 408, 429, 500, 502, 503 and 504 and dropped or cut connections retried at most max_retries times with doubling waits, recovery, exhaustion, Retry-After up to the caller''s bound and a longer one ending the retries, cancellation during the wait, one total deadline across attempts and redirects, no retry after final statuses, TLS, size, framing, address, redirect, file or verification failures; cancel while connecting, waiting, receiving and before the file is published; a private exclusive .part emptied between attempts, the previous file kept after failure, exhausted retries, cancellation, a rejected verification, a locked destination and a full disk, another program''s .part untouched, empty, dot and missing-folder destinations and junctions refused; one writer per destination in any process, a second refused at once with no request, a later one replacing the file, stale and linked lock files, different destinations side by side; redirects relative, rooted, chained, limited, looping, to unsupported schemes, malformed or not allowed, HTTPS to HTTP refused, caller headers and cookies kept from other ports and hosts; one bounded log line per request or retry with host, status, bytes, redirects, time and reason, never the path, query, headers or credentials; files only in a temporary folder outside the repository)'
+    'cfb-report-tests'         = 'Bug Report tests (the privacy filter: user and computer names, profile, install and private folders, network paths, passwords, tokens, receipts, PKG passcodes, URL credentials and query values, e-mail and IP addresses out, while hashes, NIDs, RVAs, modules, GPU, crash and stack lines and the diagnostics block stay byte for byte; the bounded log: start and end on whole lines with omission lines, an unsupported-build block kept whole, or its beginning, summary and end, metadata-only blocks; logs listed with the running one first, crashes, roles and diagnostics; the package, its preview and its request built from the same fields, a fresh request id per report, a missing log never replaced; crash dumps attached by default only when the Lote 4 checks pass, refused for missing, other-process, truncated, oversized, corrupt, misnamed, stale, linked and changed files; My reports saved atomically and readable only by its user, damaged files set aside without overwriting earlier copies, replies and updates per report across restarts, test answers per request, unavailable reports kept; the client on a scripted transport: missing endpoint, refusals, limits, timeouts and lost answers repeated once with the same request, wrong services and protocols, cancellation, feedback outcomes, three dump attempts at most, no receipt in any log line; the service identity asked first with nothing private, another game''s service, an unsupported protocol, a redirect, an unreachable or non-TLS server and http outside test loopback all refused before any report, receipt, answer or dump leaves, the identity kept per exact origin and dropped when the service answers as something else; approved requests kept before sending in a file only the user can open, never with the original log, forged and damaged entries refused, expiry, renewal and the submission lock; TRG''s HTTPS POST on loopback: body, content type, no redirect, retries only when asked, cancellation, the configured origin only; the launcher against the report Worker run by Node on loopback: a report stored as previewed, a lost answer giving back the same report, status, messages, player tests and feedback through the dashboard API, 64 KiB chunks after acceptance, an interrupted upload resumed from the stored offset, a retry after a restart, a changed dump refused, wrong receipts refused, deletion seen as no longer available; a report taken while its answers were lost recovered after a restart with the same request and no second report, its receipt and request id in no log or admin answer, other contents under the request id refused, two launchers recovering at once sending once, a report deleted after its answer was lost refused for good without its receipt)'
+    'cfb-report-page-tests'    = 'Bug Report page tests on real Dear ImGui and TRG without a window (logs listed in the background, the diagnostics log selected for an unsupported build, nothing sent before the previewed report is approved, late previews of a changed draft dropped, one request at a time, results collected on another page, the dump announced and uploaded only after acceptance and never when unticked, failures keeping the text, log and request id, one refresh at a time with the list kept, replies cleared per report and kept across restarts, first test answer final, a fresh form for a new report, shutdown cancelling within a second, nothing sent without a report service, 100, 150 and 225 percent with keyboard and controller navigation; a report whose answers were lost recovered on the next start without a second report, an accepted report kept with its receipt when My reports cannot be saved and moved there on the next start, an expired request never sent again by itself, another game''s service refused before anything private is sent, a report deleted while unconfirmed dropped from recovery for good)'
     'cfb-savedata-tests'       ='save data mount tests (the modes the game passes; failed mounts logged with name, call, error, mode and reason, first-run probes once)'
 }
 foreach ($test in $tests.Keys) {

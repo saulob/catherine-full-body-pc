@@ -9,8 +9,10 @@
 /dist/
 /out/
 
-# Local tooling
+# Local tooling; Wrangler's bundle cache and local state beside the report Worker
 /.venv/
+/server/reports/.wrangler/
+/server/reports/node_modules/
 __pycache__/
 *.py[cod]
 *.log

@@ -167,6 +167,18 @@ target_compile_definitions(cfb-crash-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURC
 target_compile_options(cfb-crash-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-crash-tests PRIVATE cfb_launcher_core cfb_startup)
 
+# Focused tests of Bug Report: privacy filter, bounded log, logs offered, package and preview, crash attachment, My reports,
+# the protocol client, TRG's POST on loopback and the launcher against the Worker run by Node on loopback (CFB_NODE), in
+# isolated temporary folders with synthetic logs and minidumps (tools\test.ps1); not part of the default build.
+add_executable(cfb-report-tests EXCLUDE_FROM_ALL tests/report_tests.cpp src/crash_dump.c src/crash_report.c src/runtime_log.c
+    src/runtime_session_log.c)
+set_target_properties(cfb-report-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-report-tests PRIVATE src launcher)
+target_compile_definitions(cfb-report-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
+    CFB_REPORT_SERVICE_URL_FOR_TESTS="${CFB_REPORT_SERVICE_URL}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
+target_compile_options(cfb-report-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-report-tests PRIVATE cfb_launcher_core cfb_startup ws2_32)
+
 # Focused tests of the swapchain policy and the vblank clock (tools\test.ps1); not part of the default build.
 add_executable(cfb-present-tests EXCLUDE_FROM_ALL tests/present_tests.cpp)
 set_target_properties(cfb-present-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -287,6 +299,16 @@ target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-launcher-ui-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launcher)
+
+# Focused tests of the Bug Report page on Dear ImGui and TRG's launcher without a window, against a scripted report
+# service in the same process (tools\test.ps1). Not part of the default build.
+add_executable(cfb-report-page-tests EXCLUDE_FROM_ALL tests/report_page_tests.cpp launcher/bug_report_page.cpp src/crash_dump.c
+    src/crash_report.c src/runtime_log.c src/runtime_session_log.c)
+set_target_properties(cfb-report-page-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-report-page-tests PRIVATE launcher src)
+target_compile_definitions(cfb-report-page-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-report-page-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-report-page-tests PRIVATE cfb_launcher_core trg_launcher cfb_startup)
 
 # Focused tests of TRG's downloads against scripted loopback servers: timeouts, lengths and limits, redirects, statuses,
 # cancellation, the temporary file and the previous file, diagnostics (tools\test.ps1); files only in a temporary folder

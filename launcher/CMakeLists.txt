@@ -25,13 +25,19 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp cpk_info.cpp crash_session.cpp crypto_win.cpp
-    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp options.cpp paths.cpp pkg_extract.cpp
-    session_diagnostics.cpp settings.cpp)
+    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp paths.cpp
+    pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp
+    settings.cpp)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
-# Hashes and ciphers: Windows CNG.
-target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup PRIVATE ZLIB::ZLIB bcrypt)
+# Hashes and ciphers: Windows CNG. The report history's access list: advapi32.
+target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup PRIVATE ZLIB::ZLIB bcrypt advapi32)
+# The bug report service (server/reports): an https:// origin, set only once its Worker is deployed. Empty, or anything
+# that is not one, leaves online reports off: the launcher then never sends a report anywhere.
+set(CFB_REPORT_SERVICE_URL "" CACHE STRING "https:// origin of the Catherine bug report Worker; empty disables online reports")
+target_compile_definitions(cfb_launcher_core PRIVATE CFB_REPORT_SERVICE_URL="${CFB_REPORT_SERVICE_URL}")
 
-add_library(cfb_launcher STATIC gpu_probe_process.cpp host.cpp launcher.cpp package_browser.cpp problem_dialog.cpp shift_key.cpp)
+add_library(cfb_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp launcher.cpp package_browser.cpp
+    problem_dialog.cpp shift_key.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
 target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl)

@@ -1,0 +1,164 @@
+diff --git a/include/trg/download.h b/include/trg/download.h
+index b6cb49c..c7bd5d5 100644
+--- a/include/trg/download.h
++++ b/include/trg/download.h
+@@ -78,6 +78,13 @@ bool SameOrigin(const std::string& a, const std::string& b);
+ std::string HttpGet(const std::string& url, std::string& out, Task* task = nullptr,
+                     const HttpOptions& options = {});
+ 
++// POSTs `body` as `content_type` to `url` and reads a 200 answer into `out`, with the same limits, timeouts,
++// cancellation and logging as HttpGet. A redirect is refused, never followed: a request that may change something
++// on the server is not sent again elsewhere. It is repeated only when options.max_retries asks for it, which a
++// caller sets only for a request that is safe to repeat. Not available with curl yet (Linux, macOS).
++std::string HttpPost(const std::string& url, const std::string& body, const std::string& content_type,
++                     std::string& out, Task* task = nullptr, const HttpOptions& options = {});
++
+ // Downloads `url` to `utf8_path` on a Task, through a `<path>.<pid>-<n>.part` file
+ // of its own in the same folder. Anything short of a complete, verified file
+ // removes only that file and leaves `<path>` as it was. A link at `<path>` is refused,
+diff --git a/src/download.cpp b/src/download.cpp
+index 9a7ad71..ad00bfc 100644
+--- a/src/download.cpp
++++ b/src/download.cpp
+@@ -48,6 +48,11 @@ namespace {
+ using Clock = std::chrono::steady_clock;
+ using Sink = std::function<bool(const char*, size_t)>;
+ 
++struct PostBody {
++  const std::string* data = nullptr;
++  std::string content_type;
++};
++
+ constexpr const char* kTooSlow = "The server took too long to answer.";
+ constexpr const char* kInterrupted = "The download was interrupted.";
+ constexpr const char* kUnreachable = "Could not reach the server. Check your internet connection and try again.";
+@@ -601,7 +606,8 @@ struct Handles {
+ };
+ 
+ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool send_headers, const HttpOptions& options,
+-             const Sink& sink, Task* task, HttpReport& report, std::string& error, std::string& location) {
++             const PostBody* post, const Sink& sink, Task* task, HttpReport& report, std::string& error,
++             std::string& location) {
+   report.host = target.host;
+   report.status = 0;
+   report.expected = -1;
+@@ -615,7 +621,8 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+     error = FailureFor(GetLastError(), dog.reason(), false, report);
+     return Hop::kFailed;
+   }
+-  handles.request = WinHttpOpenRequest(handles.connection, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
++  handles.request = WinHttpOpenRequest(handles.connection, post ? L"POST" : L"GET", path.c_str(), nullptr,
++                                       WINHTTP_NO_REFERER,
+                                        WINHTTP_DEFAULT_ACCEPT_TYPES, target.Secure() ? WINHTTP_FLAG_SECURE : 0);
+   if (!handles.request) {
+     error = FailureFor(GetLastError(), dog.reason(), false, report);
+@@ -633,10 +640,16 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+       headers += Widen(header.name + ": " + header.value + "\r\n");
+     }
+   }
++  if (post) {
++    headers += Widen("Content-Type: " + post->content_type + "\r\n");
++  }
++  // WinHTTP only reads the request body during the call.
++  void* data = post && !post->data->empty() ? const_cast<char*>(post->data->data()) : WINHTTP_NO_REQUEST_DATA;
++  const DWORD size = post ? DWORD(post->data->size()) : 0;
+ 
+   dog.Arm(handles.request, options.connect_timeout_ms + options.receive_timeout_ms);
+   if (!WinHttpSendRequest(handles.request, headers.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : headers.c_str(),
+-                          DWORD(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) ||
++                          DWORD(headers.size()), data, size, size, 0) ||
+       !WinHttpReceiveResponse(handles.request, nullptr)) {
+     error = FailureFor(GetLastError(), dog.reason(), false, report);
+     return Hop::kFailed;
+@@ -716,8 +729,8 @@ Hop FetchHop(HINTERNET session, Watchdog& dog, const ParsedUrl& target, bool sen
+   return Hop::kDone;
+ }
+ 
+-std::string Attempt(const ParsedUrl& first, const Sink& sink, Task* task, const HttpOptions& options,
+-                    HttpReport& report, Clock::time_point started) {
++std::string Attempt(const ParsedUrl& first, const PostBody* post, const Sink& sink, Task* task,
++                    const HttpOptions& options, HttpReport& report, Clock::time_point started) {
+   const std::wstring user_agent = Widen(options.user_agent);
+   if (user_agent.empty()) {
+     return kBadAddress;
+@@ -735,7 +748,7 @@ std::string Attempt(const ParsedUrl& first, const Sink& sink, Task* task, const
+   const std::string error = FollowRedirects(
+       first, options, report, started,
+       [&](const ParsedUrl& target, bool same_origin, std::string& hop_error, std::string& location) {
+-        return FetchHop(session, dog, target, same_origin, options, sink, task, report, hop_error, location);
++        return FetchHop(session, dog, target, same_origin, options, post, sink, task, report, hop_error, location);
+       });
+   WinHttpCloseHandle(session);
+   return error;
+@@ -1093,7 +1106,8 @@ Hop FetchHop(const std::string& url, const ParsedUrl& target, bool send_headers,
+   return Hop::kFailed;
+ }
+ 
+-std::string Attempt(const ParsedUrl& first, const Sink& sink, Task* task, const HttpOptions& options,
++// HttpPost refuses curl, so `post` is always null here.
++std::string Attempt(const ParsedUrl& first, const PostBody*, const Sink& sink, Task* task, const HttpOptions& options,
+                     HttpReport& report, Clock::time_point started) {
+   return FollowRedirects(
+       first, options, report, started,
+@@ -1178,7 +1192,7 @@ bool Backoff(Task* task, long long delay_ms) {
+ 
+ // `restart` discards what a failed attempt delivered before the next one begins.
+ std::string Transfer(const std::string& url, const Sink& sink, const std::function<bool()>& restart, Task* task,
+-                     const HttpOptions& options) {
++                     const HttpOptions& options, const PostBody* post = nullptr) {
+   HttpReport local;
+   HttpReport& report = options.report ? *options.report : local;
+   report = HttpReport{};
+@@ -1199,7 +1213,7 @@ std::string Transfer(const std::string& url, const Sink& sink, const std::functi
+     report = HttpReport{};
+     report.host = first.host;
+     report.attempts = attempt;
+-    std::string error = Attempt(first, sink, task, options, report, started);
++    std::string error = Attempt(first, post, sink, task, options, report, started);
+     if (error.empty()) {
+       return error;
+     }
+@@ -1259,6 +1273,43 @@ std::string HttpGet(const std::string& url, std::string& out, Task* task, const
+   return error;
+ }
+ 
++std::string HttpPost(const std::string& url, const std::string& body, const std::string& content_type,
++                     std::string& out, Task* task, const HttpOptions& options) {
++  out.clear();
++#if defined(_WIN32)
++  if (content_type.empty() || content_type.find_first_of("\r\n") != std::string::npos ||
++      body.size() > std::numeric_limits<DWORD>::max()) {
++    return "The request is not valid.";
++  }
++  HttpOptions post_options = options;
++  post_options.max_redirects = 0;
++  const PostBody post{&body, content_type};
++  const Sink sink = [&out](const char* data, size_t size) {
++    out.append(data, size);
++    return true;
++  };
++  const auto restart = [&out] {
++    out.clear();
++    return true;
++  };
++  std::string error = Transfer(url, sink, restart, task, post_options, &post);
++  if (!error.empty()) {
++    out.clear();
++  }
++  return error;
++#else
++  (void)url;
++  (void)body;
++  (void)content_type;
++  (void)task;
++  if (options.report) {
++    *options.report = HttpReport{};
++    options.report->reason = "unsupported";
++  }
++  return "Sending is not available on this platform yet.";
++#endif
++}
++
+ namespace {
+ 
+ std::string LocalFailure(const HttpOptions& options, HttpReport& report, const char* stage, unsigned long code,

@@ -18,6 +18,7 @@ const char* PageName(PageId page) {
     case PageId::kPlay: return "Play";
     case PageId::kDisplay: return "Display";
     case PageId::kControls: return "Controls";
+    case PageId::kBugReport: return "Bug Report";
     case PageId::kAbout: return "About";
     }
     return "";

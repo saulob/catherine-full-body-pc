@@ -60,10 +60,18 @@ Graphics card detection runs in a separate background process, so a driver that 
 close the launcher; it is stopped after 15 seconds or when the launcher closes. If it hung or crashed, later starts do not
 detect on their own (`user\gpu_probe.pending` records why) until a **PLAY** check succeeds.
 
+The **Bug Report** page sends a description and one session log, after a privacy filter, to the developer, only when
+**Send report** is pressed and only exactly what its preview shows. A crash report (minidump) of that session goes along
+unless unticked; it is not filtered. **My reports** follows each report's status and the developer's replies, and asks
+whether a fix worked. Builds without a configured report service (`CFB_REPORT_SERVICE_URL`, see `server/reports`)
+prepare and preview reports but never send them.
+
 ## Your data
 
 Everything stays next to the program: `user\cfb.ini` (settings), `user\savedata\`, the shader cache under `user\`,
-and one log per run in `logs\` (`build\logs\` for development builds). The installed game lives in `game\`; the `.pkg`
+`user\bug_reports.json` (My reports and their private receipts) and `user\bug_report_pending.json` (sent reports not yet
+confirmed), both readable by your Windows account only, and one log per run in `logs\` (`build\logs\` for development
+builds). The installed game lives in `game\`; the `.pkg`
 is only read.
 
 ## Controllers
