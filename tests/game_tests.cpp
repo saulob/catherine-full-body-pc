@@ -260,10 +260,10 @@ void TestNoUnsupportedOptions() {
     // The other ports' game-specific settings.
     // One Frame rate: the game's own rate is not a setting of its own (gameplay_frame_rate).
     const char* unsupported[] = {"aspect_ratio", "true_ultrawide", "gameplay_frame_rate", "renderer",
-                                 "controller_prompts", "menu_button_layout", "asian_menu_buttons", "voice_language",
+                                 "menu_button_layout", "controller_rumble", "asian_menu_buttons", "voice_language",
                                  "unlock_hermes_mode", "unlock_the_pit"};
     const char* generic[] = {"presentation", "fsr1", "rcas", "rcas_strength", "smaa", "anisotropy", "show_fps",
-                             "show_fps_title", "show_resolution_title", "controller_rumble", "trophy_notifications",
+                             "show_fps_title", "show_resolution_title", "trophy_notifications",
                              "frame_rate"};
     const std::string renderer = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "gpu" / "shim" / "cfb_settings.cpp");
     for (const char* key : unsupported) {
@@ -278,6 +278,10 @@ void TestNoUnsupportedOptions() {
         CHECK(renderer.find(std::string("key == \"") + key + "\"") != std::string::npos);
     }
     CHECK(renderer.find("key == \"vsync\"") != std::string::npos);
+    // Controller prompts are applied by the game process before the guest starts, never by the video core.
+    CHECK(std::any_of(ManagedSettings().begin(), ManagedSettings().end(),
+                      [](const ManagedSetting& setting) { return setting.key == "controller_prompts"; }));
+    CHECK(renderer.find("key == \"controller_prompts\"") == std::string::npos);
     CHECK(renderer.find("key == \"graphics_card\"") != std::string::npos);
     const std::string launcher = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "launcher.cpp");
     CHECK(launcher.find("PageTrophies") != std::string::npos);

@@ -88,6 +88,18 @@ int64_t runtime_file_lseek(int fd, int64_t offset, int whence);
 int64_t runtime_file_stat(const char *path, void *guest_stat);
 int64_t runtime_file_fstat(int fd, void *guest_stat);
 int64_t runtime_file_getdents(int fd, char *buffer, uint64_t size, int64_t *base);
+typedef struct {
+    uint64_t offset, size;
+    const unsigned char *data;
+    const char *label; /* optional: named once in the log when the guest first reads the patch */
+} RuntimeFilePatch;
+/* The guest sees `guest` as `length` bytes: the host file, zeros past its end, and the patches on top. The patches' data
+ * is borrowed and must outlive the process. Before the guest starts only; -1 with nothing registered when the table is
+ * full, the path already has one or a patch falls outside `length`. */
+int runtime_file_overlay(const char *guest, uint64_t length, const RuntimeFilePatch *patches, size_t count);
+size_t runtime_file_overlay_count(void);
+/* Drops the overlays registered after the first `count`, before the guest starts only. */
+void runtime_file_overlay_truncate(size_t count);
 void runtime_thread_keys_cleanup(void);
 /* Cancellation points (runtime_thread.c). With `mutex` held, a blocking pthread_cond wait calls wait_enter, which
  * returns nonzero when a cancellation is already pending, then wait_end once the wait returned, and test_cancel once

@@ -74,8 +74,6 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.show_fps_title = ParseBool(value, v.show_fps_title);
     } else if (key == "show_resolution_title") {
         v.show_resolution_title = ParseBool(value, v.show_resolution_title);
-    } else if (key == "controller_rumble") {
-        v.controller_rumble = ParseBool(value, v.controller_rumble);
     } else if (key == "trophy_notifications") {
         v.trophy_notifications = ParseBool(value, v.trophy_notifications);
     } else if (key == "graphics_card") {

@@ -36,7 +36,6 @@ struct Values {
     // keeps the display's refresh, which bounds the repeats.
     std::atomic<int> frame_rate{30};
     std::atomic<double> display_refresh_hz{0.0};
-    std::atomic<bool> controller_rumble{true};
     std::atomic<bool> trophy_notifications{true};
     // Port hotkey as an SDL scancode (cfb_keys.h): the window mode switch.
     std::atomic<int> window_mode_key{SDL_SCANCODE_F11};

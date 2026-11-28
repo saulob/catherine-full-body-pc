@@ -337,10 +337,6 @@ extern "C" int cfbgpu_ui_captures_input(void) {
     return CfbOverlay::CapturesInput() ? 1 : 0;
 }
 
-extern "C" int cfbgpu_controller_rumble(void) {
-    return CfbSettings::Get().controller_rumble ? 1 : 0;
-}
-
 extern "C" void cfbgpu_trophy_notice(int id, int grade, const char* name_utf8, const char* icon_path_utf8) {
     CfbOverlay::PostTrophy(id, grade, name_utf8 ? name_utf8 : "", icon_path_utf8 ? icon_path_utf8 : "");
 }

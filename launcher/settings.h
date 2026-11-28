@@ -31,7 +31,8 @@ inline constexpr char kFrameRateKey[] = "frame_rate";
 inline constexpr char kFrameCounterKey[] = "show_fps";
 inline constexpr char kFpsInTitleKey[] = "show_fps_title";
 inline constexpr char kResolutionInTitleKey[] = "show_resolution_title";
-inline constexpr char kControllerRumbleKey[] = "controller_rumble";
+// The button art the game shows (launcher/controller_prompts.h), read when the game starts. Automatic by default.
+inline constexpr char kControllerPromptsKey[] = "controller_prompts";
 // Windows: Play starts the game as a process of its own (launcher/game_process.h). Off by default.
 inline constexpr char kAllowOverlayProgramsKey[] = "allow_overlay_programs";
 // A cfb_resolutions key (src/render_resolution.h), read when the game starts. Native by default.

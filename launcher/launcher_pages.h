@@ -25,7 +25,7 @@ void GameplayRows(trg::Ui& ui, bool separate_process_available);
 // "None connected..." or the connected controllers' names, in order.
 std::string ControllersText(const std::vector<std::string>& names);
 
-// The connected controllers, Controller Rumble, the optional gamecontrollerdb.txt with a button that opens the folder
+// The connected controllers, Controller prompts, the optional gamecontrollerdb.txt with a button that opens the folder
 // that holds it, then the keyboard.
 void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder);
 

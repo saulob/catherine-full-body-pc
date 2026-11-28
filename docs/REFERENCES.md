@@ -15,7 +15,7 @@ The launcher's look and its generic pages follow
 [Shadow of the Beast PC](https://github.com/saulob/shadow-of-the-beast-pc) at `0c4c946`: TRG patches `0003` to `0015`
 and `0021` to `0023` (God of War's `0003` to `0015` and `0018` to `0020`, unchanged), the sidebar scrolling of Shadow of
 the Beast's `0020` as `0019`, the page icons, nanosvg, the sponsor card, the application icon and
-its tool, the palette structure, Controller Rumble, the controller rebinding page and its capture (`launcher/pad_capture.cpp`,
+its tool, the palette structure, the controller rebinding page and its capture (`launcher/pad_capture.cpp`,
 adapted to this runtime's `CFB_PAD_MAP` mapping) and the default controller layout table, and the Display and Graphics
 rows of the video core's options.
 

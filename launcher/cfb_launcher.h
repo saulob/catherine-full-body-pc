@@ -65,6 +65,12 @@ const char *cfb_frame_rate_label(const char *settings_file);
 /* 1 when the saved Frame rate is 60 FPS (Experimental): the engine at 60 Hz around the 30 Hz simulation. */
 int cfb_frame_rate_engine_60(const char *settings_file);
 
+/* Resolves the Controller prompts setting (controller_prompts) against the connected controller and, for Xbox prompts,
+ * serves the game's prompt art and words from verified in-memory archive overlays. Before the guest starts only; the
+ * original files are used whenever any replacement cannot be verified. `build_label` is NULL for an unsupported
+ * build. 1 when Xbox prompts are installed. */
+int cfb_controller_prompts_install(const char *settings_file, const char *app0, const char *build_label);
+
 /* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
 int cfb_launcher_keep_log(void);
 

@@ -54,7 +54,10 @@ constexpr char kTrophyNotificationsHelp[] =
 constexpr char kAllowOverlayProgramsHelp[] =
     "For programs that draw over games (recording, chat, store and performance overlays). On, PLAY starts the game as a "
     "separate program from this launcher, so they can attach to it cleanly. Off starts the game the usual way.";
-constexpr char kRumbleHelp[] = "Off keeps the controller still when the game asks it to vibrate.";
+constexpr char kControllerPromptsHelp[] =
+    "The button art and button names the game shows. Automatic shows PlayStation buttons for a DualShock or DualSense "
+    "controller and Xbox buttons for any other controller, or when none is connected. Only the pictures and words "
+    "change, never the bindings. Applies at the next game start.";
 constexpr char kMappingHelp[] =
     "A controller that does nothing needs a line in the optional gamecontrollerdb.txt beside cfb.ini. The log names its "
     "GUID (joystick without a gamepad mapping). Read when the game starts.";
@@ -125,7 +128,8 @@ std::string ControllersText(const std::vector<std::string>& names) {
 void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder) {
     const std::string connected = ControllersText(controllers);
     ui.Info("Controller", connected.c_str());
-    ui.Toggle("Controller Rumble", kRumbleHelp, kControllerRumbleKey, true, "Off", "On");
+    ui.Combo("Controller prompts", kControllerPromptsHelp, kControllerPromptsKey, "auto",
+             {{"auto", "Automatic (Recommended)"}, {"xbox", "Xbox"}, {"playstation", "PlayStation"}});
     if (ui.ButtonRow("Controller mappings", kMappingHelp, "Open user folder") && open_mapping_folder) {
         open_mapping_folder();
     }

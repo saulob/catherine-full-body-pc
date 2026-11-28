@@ -915,6 +915,8 @@ int main(int argc, char **argv) {
     runtime_set_language(cfb_text_language(settings_file));
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
+        /* Before anything of the game is read: its textures and messages are loaded once and kept. */
+        if (!check_imports) cfb_controller_prompts_install(settings_file,app0,known_build ? game_build.label : NULL);
         char sfo[4096], id[16]="";
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))

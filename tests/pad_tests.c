@@ -31,8 +31,6 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 void runtime_user_login(int player) { (void)player; }
 int runtime_user_player(int32_t user) { return user>=1 && user<=4 ? user : 0; }
 int cfbgpu_ui_captures_input(void) { return 0; }
-static int rumble_setting=1;
-int cfbgpu_controller_rumble(void) { return rumble_setting; }
 void cfbgpu_choice_set_input(uint32_t (*buttons)(void)) { (void)buttons; }
 
 typedef int32_t (ABI *Init)(void);
@@ -515,6 +513,28 @@ static int scenario_saved_env(const char *dir) {
     return 0;
 }
 
+/* The launcher's former Controller Rumble line no longer reaches the controller: the game's own Vibration option decides
+ * by calling scePadSetVibration or not. */
+static int scenario_legacy_rumble(const char *dir) {
+    scenario_start(dir);
+    char settings[600];
+    snprintf(settings,sizeof(settings),"%s/cfb.ini",dir);
+    write_text(settings,"controller_rumble = 0\n");
+    init_sdl();
+    Virtual v=attach_gamepad(1);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    const uint8_t on[2]={200,100}, off[2]={0,0};
+    rumbles=0;
+    CHECK(((Vibrate)pad("scePadSetVibration"))(p1,on)==0);
+    CHECK(rumbles==1);
+    CHECK(((Vibrate)pad("scePadSetVibration"))(p1,off)==0);
+    CHECK(rumbles==2);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
 static int run_scenario(const char *name, const char *dir) {
     int result=0;
     if (!strcmp(name,"valid")) result=scenario_valid(dir);
@@ -522,6 +542,7 @@ static int run_scenario(const char *name, const char *dir) {
     else if (!strcmp(name,"rebind")) result=scenario_rebind(dir);
     else if (!strcmp(name,"saved")) result=scenario_saved(dir);
     else if (!strcmp(name,"saved_env")) result=scenario_saved_env(dir);
+    else if (!strcmp(name,"legacy_rumble")) result=scenario_legacy_rumble(dir);
     else result=scenario_unmapped(name,dir);
     printf("scenario %s: %s (%d checks, %d failures)\n",name,failures ? "FAILED" : "ok",checks,failures);
     SDL_Quit();
@@ -551,7 +572,7 @@ static void remove_scenario_files(const char *dir, const char *temp) {
 }
 
 static void run_scenarios(const char *self) {
-    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind","saved","saved_env"};
+    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind","saved","saved_env","legacy_rumble"};
     const char *temp=SDL_getenv("TEMP");
     if (!temp || !*temp) temp=SDL_getenv("TMPDIR");
     if (!temp || !*temp) temp="/tmp";
@@ -725,11 +746,6 @@ static void default_input_tests(void) {
     CHECK(((Vibrate)pad("scePadSetVibration"))(p1,rumble)==0);
     CHECK(((Vibrate)pad("scePadSetVibration"))(p2,rumble)==0);
     CHECK(rumbles==1);
-    /* Controller Rumble off: the call still succeeds for the game, and nothing reaches the controller. */
-    rumble_setting=0;
-    CHECK(((Vibrate)pad("scePadSetVibration"))(p1,rumble)==0);
-    CHECK(rumbles==1);
-    rumble_setting=1;
     const uint8_t stronger[2]={255,255};  /* SDL drops a repeat of the request still playing */
     CHECK(((Vibrate)pad("scePadSetVibration"))(p1,stronger)==0);
     CHECK(rumbles==2);

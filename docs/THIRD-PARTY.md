@@ -38,6 +38,37 @@ change.
   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Xbox controller prompts
+
+Compiled into the executable as `assets/controller_prompts/xbox-prompts.cfbp` (`docs/CONTROLLER_PROMPTS.md`);
+`assets/source/controller/SOURCES.md` records the source and the changes.
+
+- Xbox Series X controller illustration: Gamepad Asset Pack by Al. Lopez, https://github.com/AL2009man/Gamepad-Asset-Pack,
+  `Controller Asset Pack/Xbox Wireless Controller Images/Default Theme/Theme SVG/Xbox Series X Color/Xbox Series X
+  Controller VSCView Black.svg`. MIT License (`assets/source/controller/LICENSE-Gamepad-Asset-Pack.txt`). Adapted as
+  in Alienation PC (dark body, light outlines), then placed, lit and shadowed for the game's tutorial pictures. The pack
+  notes that parts of it are based on official controller graphics; Xbox and the controller's design are Microsoft's
+  trademarks, and this port is not endorsed by Microsoft.
+
+  Copyright (c) 2024 Al. Lopez
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+  documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+  rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+  persons to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+  WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+  COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+- Button letters and names: drawn with Noto Sans (SIL Open Font License 1.1, `third_party/fonts`).
+
+## Other artwork
+
 - Sponsor heart (`assets/launcher/sponsor-heart.svg`, `.png`): SVG Repo, https://www.svgrepo.com/svg/532473/heart, CC0.
   Modified to a white filled heart; the path is unchanged.
 - Application icon (`packaging/icons/app-icon.svg` and its renderings): SVG Repo, svgrepo.com/svg/425126, collection

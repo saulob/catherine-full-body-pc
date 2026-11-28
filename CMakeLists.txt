@@ -298,6 +298,24 @@ target_compile_definitions(cfb-savedata-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_
 target_compile_options(cfb-savedata-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-savedata-tests PRIVATE -pthread)
 
+# Focused tests of the runtime's file overlays (tools\test.ps1); not part of the default build.
+add_executable(cfb-file-overlay-tests EXCLUDE_FROM_ALL tests/file_overlay_tests.c src/compat_win.c)
+target_include_directories(cfb-file-overlay-tests PRIVATE src)
+target_compile_definitions(cfb-file-overlay-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-file-overlay-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-file-overlay-tests PRIVATE bcrypt -pthread)
+
+# Focused tests of the controller prompts: setting, archives, BC3 and the Xbox set (tools\test.ps1); not part of the
+# default build.
+# The game process's install entry is linked with the runtime file system it registers overlays with, as in the game.
+add_executable(cfb-controller-prompts-tests EXCLUDE_FROM_ALL tests/controller_prompts_tests.cpp
+    launcher/controller_prompts_install.cpp src/runtime_file.c src/compat_win.c)
+set_target_properties(cfb-controller-prompts-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-controller-prompts-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-controller-prompts-tests PRIVATE src launcher)
+target_compile_definitions(cfb-controller-prompts-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-controller-prompts-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
 # Focused tests of scePthreadCancel and its cancellation points (tools\test.ps1); not part of the default build.
 add_executable(cfb-thread-cancel-tests EXCLUDE_FROM_ALL tests/thread_cancel_tests.c src/runtime_thread.c src/runtime_kernel.c
     src/runtime_mutex.c src/runtime_sema.c src/runtime_eventflag.c src/compat_win.c)

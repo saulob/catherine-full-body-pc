@@ -2475,7 +2475,7 @@ void TestSettingsPages() {
         // Defaults: everything off, as the game ran before these rows existed.
         CHECK(ui.settings().Get(kPresentationKey, "letterbox") == "letterbox" && !ui.settings().GetBool(kUpscaleKey, false) &&
               !ui.settings().GetBool(kSharpenKey, false) && ui.settings().GetInt(kSharpenStrengthKey, 75) == 75 &&
-              ui.settings().Get(kAnisotropyKey, "0") == "0" && ui.settings().GetBool(kControllerRumbleKey, true));
+              ui.settings().Get(kAnisotropyKey, "0") == "0");
 
         // Sharpening strength is not reachable while sharpening is off.
         Walk walk = WalkPage(ui, false);
@@ -2521,15 +2521,16 @@ void TestSettingsPages() {
         // The first row is Frame rate: its next choice after 30 FPS (Original) is 60 FPS (Experimental).
         CHECK(ui.settings().Get(kFrameRateKey, "") == "60");
 
-        // Controls: simulated controllers listed by name, Rumble bound, the mapping folder opened through the callback.
+        // Controls: simulated controllers listed by name, Controller prompts bound, the mapping folder opened through the
+        // callback.
         ui.controllers = {"Xbox Series X Controller", "", "A controller with a rather long name that has to wrap in its row"};
         ui.GoTo(3);
         walk = WalkPage(ui);
         CheckLayout(ui, walk, "Controls");
-        // Off, then On: both buttons write the setting.
-        CHECK(walk.changed == std::set<std::string>{kControllerRumbleKey} && ui.settings().GetBool(kControllerRumbleKey, false));
+        // Controller prompts' next choice after Automatic is Xbox; nothing else on the page is a setting.
+        CHECK(walk.changed == std::set<std::string>{kControllerPromptsKey});
+        CHECK(ui.settings().Get(kControllerPromptsKey, "") == "xbox");
         CHECK(ui.folder_opens >= 1);
-        ui.settings().SetBool(kControllerRumbleKey, false);
 
         // Saved, then read back by a new launcher and by the video core itself.
         CHECK(ui.settings().Save());
@@ -2542,7 +2543,7 @@ void TestSettingsPages() {
         CHECK(core.smaa == reloaded.GetBool(kAntiAliasingKey, false) && core.smaa);
         CHECK(core.anisotropy == reloaded.GetInt(kAnisotropyKey, 0) && core.anisotropy == 2);
         CHECK(core.show_fps && core.show_fps_title && core.show_resolution_title);
-        CHECK(!core.controller_rumble && !reloaded.GetBool(kControllerRumbleKey, true));
+        CHECK(reloaded.Get(kControllerPromptsKey, "") == "xbox");
         CHECK(cfb_text_language(Utf8(file).c_str()) == 2 && SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 2);
         CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
         CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
@@ -2716,7 +2717,7 @@ void TestSettingsFiles() {
         CHECK(settings.Get(kDisplayModeKey, "") == "borderless" && !settings.GetBool(kVSyncKey, true));
         CHECK(settings.Get(kPresentationKey, "letterbox") == "letterbox" && core.presentation == 0);
         CHECK(!core.fsr1 && !core.rcas && core.rcas_strength == 75 && !core.smaa && core.anisotropy == 0 && !core.show_fps &&
-              !core.show_fps_title && !core.show_resolution_title && core.controller_rumble);
+              !core.show_fps_title && !core.show_resolution_title);
     }
     // Invalid values: the launcher shows the default the video core uses for them.
     const std::filesystem::path bad = temp.path / "bad.ini";
@@ -2733,7 +2734,23 @@ void TestSettingsFiles() {
         CHECK(settings.GetBool(kAntiAliasingKey, false) && core.smaa);
         CHECK(settings.Get(kAnisotropyKey, "0") == "0" && core.anisotropy == 0);
         CHECK(settings.GetBool(kFrameCounterKey, false) && core.show_fps);
-        CHECK(!settings.GetBool(kControllerRumbleKey, true) && !core.controller_rumble);
+    }
+    // The removed Controller Rumble line: read by nothing, left out of the file on the next save, the rest kept.
+    const std::filesystem::path legacy = temp.path / "legacy.ini";
+    std::ofstream(legacy) << "# kept\nvsync = 0\ncontroller_rumble = 0\npad_cross = b\nunknown_line = 1\n";
+    {
+        LauncherSettings settings(legacy);
+        settings.Set(kAnisotropyKey, "4");
+        CHECK(settings.Save());
+    }
+    {
+        std::ifstream in(legacy);
+        const std::string text((std::istreambuf_iterator<char>(in)), {});
+        CHECK(text.find("controller_rumble") == std::string::npos);
+        CHECK(text.find("# kept") != std::string::npos && text.find("vsync = 0") != std::string::npos &&
+              text.find("pad_cross = b") != std::string::npos && text.find("unknown_line = 1") != std::string::npos);
+        const LauncherSettings reread(legacy);
+        CHECK(reread.Get(kAnisotropyKey, "") == "4" && !reread.GetBool(kVSyncKey, true) && reread.Get("pad_cross", "") == "b");
     }
     for (const char* value : {"0", "2", "4", "8", "16"}) CHECK(IsValidSetting(kAnisotropyKey, value));
     for (const char* value : {"", "1", "32", "-2", "4x"}) CHECK(!IsValidSetting(kAnisotropyKey, value));
@@ -2749,8 +2766,7 @@ void TestSettingsFiles() {
         LauncherSettings settings(file);
         for (const auto& [key, value] : std::map<std::string, std::string>{{kPresentationKey, "stretch"}, {kUpscaleKey, "1"},
                                                                            {kSharpenKey, "1"}, {kSharpenStrengthKey, "40"},
-                                                                           {kAntiAliasingKey, "1"}, {kAnisotropyKey, "16"},
-                                                                           {kControllerRumbleKey, "0"}}) {
+                                                                           {kAntiAliasingKey, "1"}, {kAnisotropyKey, "16"}}) {
             settings.Set(key, value);
         }
         CHECK(settings.SaveNow({{kLauncherWidthKey, "1000"}}) && settings.Save());
@@ -2760,7 +2776,7 @@ void TestSettingsFiles() {
     const LauncherSettings after(file);
     CHECK(after.Get(kPresentationKey, "") == "letterbox" && after.Get(kUpscaleKey, "") == "0" && after.Get(kSharpenKey, "") == "0" &&
           after.Get(kSharpenStrengthKey, "") == "75" && after.Get(kAntiAliasingKey, "") == "0" &&
-          after.Get(kAnisotropyKey, "") == "0" && after.Get(kControllerRumbleKey, "") == "1");
+          after.Get(kAnisotropyKey, "") == "0");
     CHECK(after.Get(kLauncherWidthKey, "") == "1000");
     std::ifstream save(saves / "data.bin");
     std::string kept;

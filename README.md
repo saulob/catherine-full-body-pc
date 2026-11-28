@@ -46,7 +46,7 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
   voices are chosen in the game's own options),
   the frame rate and render resolution in the window title, the frame counter, Skip Intro, Trophy notifications and, on
   Windows, Allow overlay programs
-- **Controls**: connected controllers, Controller Rumble, the optional `gamecontrollerdb.txt`, a binding for every PS4
+- **Controls**: connected controllers, Controller prompts (Automatic, Xbox, PlayStation), the optional `gamecontrollerdb.txt`, a binding for every PS4
   button (press the controller button to use; Esc cancels) and the default controller layout; every keyboard binding
   and the window-mode hotkey
 - **Trophies**: the game's 56 trophies with their progress, kept on this PC (see below)

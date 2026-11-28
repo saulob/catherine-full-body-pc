@@ -6,6 +6,7 @@
 #include <deque>
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -38,7 +39,7 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kFrameCounterKey, "0"},
     {kFpsInTitleKey, "0"},
     {kResolutionInTitleKey, "0"},
-    {kControllerRumbleKey, "1"},
+    {kControllerPromptsKey, "auto"},
     {kAllowOverlayProgramsKey, "0"},
     {kRenderResolutionKey, kNativeResolution},
     {kSkipIntroKey, "0"},
@@ -52,6 +53,49 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kLauncherMaximizedKey, "0"},
     {kLauncherFullscreenKey, "0"},
 };
+
+// Settings the launcher no longer has: nothing reads them, and the next save leaves them out of the file.
+constexpr std::string_view kRemovedKeys[] = {"controller_rumble"};
+
+bool IsRemovedSettingLine(std::string_view line) {
+    const size_t start = line.find_first_not_of(" \t");
+    if (start == std::string_view::npos) return false;
+    const size_t equals = line.find('=', start);
+    if (equals == std::string_view::npos) return false;
+    std::string_view key = line.substr(start, equals - start);
+    key = key.substr(0, key.find_last_not_of(" \t") + 1);
+    return std::find(std::begin(kRemovedKeys), std::end(kRemovedKeys), key) != std::end(kRemovedKeys);
+}
+
+// The file without the lines of removed settings, replaced whole and only when it held one.
+bool DropRemovedSettings(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return true;
+    std::string text((std::istreambuf_iterator<char>(in)), {}), kept;
+    in.close();
+    bool dropped = false;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        const std::string_view line(text.data() + at, end - at);
+        if (IsRemovedSettingLine(line)) {
+            dropped = true;
+        } else {
+            kept.append(line);
+            if (end < text.size()) kept.push_back('\n');
+        }
+        at = end + 1;
+    }
+    if (!dropped) return true;
+    std::filesystem::path temp = file;
+    temp += ".tmp";
+    {
+        std::ofstream out(temp, std::ios::binary | std::ios::trunc);
+        if (!(out << kept) || !out.flush()) return false;
+    }
+    std::error_code ec;
+    std::filesystem::rename(temp, file, ec);
+    return !ec;
+}
 
 constexpr std::string_view kPlacementKeys[] = {kLauncherXKey,         kLauncherYKey,         kLauncherWidthKey,
                                                 kLauncherHeightKey,    kLauncherMaximizedKey, kLauncherFullscreenKey};
@@ -102,6 +146,9 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         return std::any_of(std::begin(kTextLanguages), std::end(kTextLanguages),
                            [&](const TextLanguage& language) { return language.key == value; });
     }
+    if (key == kControllerPromptsKey) {
+        return one_of({"auto", "xbox", "playstation"});
+    }
     if (key == kAnisotropyKey) {
         return one_of({"0", "2", "4", "8", "16"});
     }
@@ -117,7 +164,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         return error == std::errc() && end == value.data() + value.size() && strength >= 0 && strength <= 100;
     }
     if (key == kUpscaleKey || key == kSharpenKey || key == kAntiAliasingKey || key == kFrameCounterKey ||
-        key == kFpsInTitleKey || key == kResolutionInTitleKey || key == kControllerRumbleKey ||
+        key == kFpsInTitleKey || key == kResolutionInTitleKey ||
         key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
         key == kSkipIntroKey || key == kTrophyNotificationsKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
@@ -203,6 +250,8 @@ bool LauncherSettings::WriteFile(const Values& changes) {
     std::filesystem::create_directories(file_.parent_path(), ec);
     if (!std::filesystem::exists(file_, ec)) {
         std::ofstream(file_) << kFileHeader;
+    } else if (!DropRemovedSettings(file_)) {
+        return false;
     }
     trg::TextFileSettings file(Utf8(file_));
     for (const auto& [key, value] : changes) {

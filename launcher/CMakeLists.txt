@@ -24,7 +24,8 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
-add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp cpk_info.cpp crash_session.cpp crypto_win.cpp
+add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
+    crash_session.cpp crypto_win.cpp prompt_archive.cpp prompt_texture.cpp
     file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp pad_capture.cpp
     page_icons.cpp paths.cpp pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp
     session_diagnostics.cpp settings.cpp game_process.cpp trophy_content.cpp
@@ -53,7 +54,20 @@ add_custom_command(OUTPUT ${CFB_PAGE_ICON_SOURCE}
     COMMENT "Embedding the page icons")
 target_sources(cfb_launcher_core PRIVATE ${CFB_PAGE_ICON_SOURCE})
 
-add_library(cfb_launcher STATIC bug_report_page.cpp gpu_probe_process.cpp host.cpp launcher.cpp launcher_pages.cpp
+# The Xbox controller prompt set (tools/prompts/build_xbox_prompts.py), controller_prompts.cpp.
+set(CFB_PROMPT_PACK ${PROJECT_SOURCE_DIR}/assets/controller_prompts/xbox-prompts.cfbp)
+set(CFB_PROMPT_LIST ${CMAKE_BINARY_DIR}/generated/controller_prompts.txt)
+file(CONFIGURE OUTPUT ${CFB_PROMPT_LIST} CONTENT "${CFB_PROMPT_PACK}")
+set(CFB_PROMPT_SOURCE ${CMAKE_BINARY_DIR}/generated/controller_prompt_data.cpp)
+add_custom_command(OUTPUT ${CFB_PROMPT_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${CFB_PROMPT_LIST} -DOUTPUT=${CFB_PROMPT_SOURCE} -DSYMBOL=kControllerPromptFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${CFB_PROMPT_LIST} ${CFB_PROMPT_PACK} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the controller prompt set")
+target_sources(cfb_launcher_core PRIVATE ${CFB_PROMPT_SOURCE})
+
+add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp gpu_probe_process.cpp host.cpp
+    launcher.cpp launcher_pages.cpp
     package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
