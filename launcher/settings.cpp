@@ -43,6 +43,7 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kAllowOverlayProgramsKey, "0"},
     {kRenderResolutionKey, kNativeResolution},
     {kSkipIntroKey, "0"},
+    {kEnableDlcContentKey, "0"},
     {kTrophyNotificationsKey, "1"},
     {kTextLanguageKey, kDefaultTextLanguage},
     {kDetailedLoggingKey, "1"},
@@ -166,7 +167,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     if (key == kUpscaleKey || key == kSharpenKey || key == kAntiAliasingKey || key == kFrameCounterKey ||
         key == kFpsInTitleKey || key == kResolutionInTitleKey ||
         key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
-        key == kSkipIntroKey || key == kTrophyNotificationsKey) {
+        key == kSkipIntroKey || key == kEnableDlcContentKey || key == kTrophyNotificationsKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
         return one_of({"1", "on", "yes", "true", "0", "off", "no", "false"});
     }

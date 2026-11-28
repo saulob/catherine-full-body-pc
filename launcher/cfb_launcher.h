@@ -65,6 +65,10 @@ const char *cfb_frame_rate_label(const char *settings_file);
 /* 1 when the saved Frame rate is 60 FPS (Experimental): the engine at 60 Hz around the 30 Hz simulation. */
 int cfb_frame_rate_engine_60(const char *settings_file);
 
+/* 1 when Enable DLC Content is on (enable_dlc_content; off by default) and the boot image's build has the verified
+ * built-in content; logs the decision. */
+int cfb_dlc_content(const char *settings_file, const char *image_dir);
+
 /* Resolves the Controller prompts setting (controller_prompts) against the connected controller and, for Xbox prompts,
  * serves the game's prompt art and words from verified in-memory archive overlays. Before the guest starts only; the
  * original files are used whenever any replacement cannot be verified. `build_label` is NULL for an unsupported
@@ -96,7 +100,7 @@ int cfb_build_boot_image(const char *app0, const char *out, char *error, size_t 
 
 typedef struct {
     const char *label;
-    const char *key; /* the build's folder name, which keys its verified patch sites */
+    const char *key; /* the build's executable family, which keys its verified patch sites */
 } CfbGameBuild;
 
 /* The supported game build a boot image folder was built from (its image.json); 0 when it is not one. */

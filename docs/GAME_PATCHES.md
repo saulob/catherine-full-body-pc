@@ -1,6 +1,8 @@
 # Game patches
 
-In-memory changes to the supported executable (CUSA14836 1.00, `eboot.bin` SHA-256 `715325ea…f96d`). The loader plans
+In-memory changes to the supported executable (CUSA14836 1.00, `eboot.bin` SHA-256 `715325ea…f96d`). The European
+builds share its executable family (`launcher/game_profile.cpp`): their code and every site below are byte-identical,
+which `cfb-build-compat-tests` checks on the real images. The loader plans
 them on the boot image as read and writes them after relocations, before guest code is protected and run
 (`src/loader.c`). Every change is checked against the bytes it replaces, and every anchor must occur exactly once in the
 image. A feature whose check fails, or whose bytes a relocation would rewrite, is left off and the log says why. Changes

@@ -50,6 +50,9 @@ void runtime_audio_report(void);
 uintptr_t runtime_platform_resolve(const char *name);
 uintptr_t runtime_content_resolve(const char *name);
 void runtime_content_report(void);
+/* Lists the add-ons whose content the game's archives hold (Enable DLC Content); before AppContent starts. The
+ * number listed. */
+size_t runtime_content_enable_builtin(void);
 uintptr_t runtime_zlib_resolve(const char *name);
 void runtime_zlib_report(void);
 uintptr_t runtime_extra_resolve(const char *name);
@@ -97,6 +100,8 @@ typedef struct {
  * is borrowed and must outlive the process. Before the guest starts only; -1 with nothing registered when the table is
  * full, the path already has one or a patch falls outside `length`. */
 int runtime_file_overlay(const char *guest, uint64_t length, const RuntimeFilePatch *patches, size_t count);
+/* A read-only file that exists only in memory (`data` borrowed for the process); before the guest starts only. */
+int runtime_file_memory(const char *guest, const uint8_t *data, uint64_t length);
 size_t runtime_file_overlay_count(void);
 /* Drops the overlays registered after the first `count`, before the guest starts only. */
 void runtime_file_overlay_truncate(size_t count);

@@ -40,6 +40,9 @@ inline constexpr char kRenderResolutionKey[] = "render_resolution";
 inline constexpr char kNativeResolution[] = "native";
 // Skips the start-up logos and the opening movie (src/skip_intro.h), read when the game starts. Off by default.
 inline constexpr char kSkipIntroKey[] = "skip_intro";
+// Lists the add-ons whose content the game's archives hold (src/runtime_content.c), read when the game starts. Off by
+// default.
+inline constexpr char kEnableDlcContentKey[] = "enable_dlc_content";
 // The in-game notice of a trophy just earned, drawn by the video core. On by default.
 inline constexpr char kTrophyNotificationsKey[] = "trophy_notifications";
 // The game's menus and subtitles: the PS4 system language the game reads at start. English by default.

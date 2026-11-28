@@ -104,8 +104,8 @@ def extract(pkg_path, target, only, label):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--game-root', type=Path, default=ROOT / 'game')
-    parser.add_argument('--title', help='title to prepare: CUSA14836')
-    parser.add_argument('--version', help='profile version to prepare (1.00)')
+    parser.add_argument('--title', help='title to prepare: CUSA14836 or CUSA15036')
+    parser.add_argument('--version', help='profile version to prepare (1.00, 1.01)')
     parser.add_argument('--scope', choices=('core', 'full'), default='core',
                         help='core: executables, modules and metadata only; full: all game data')
     args = parser.parse_args()

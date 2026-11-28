@@ -48,6 +48,9 @@ constexpr char kVoiceLanguageHelp[] =
 constexpr char kSkipIntroHelp[] =
     "Skips the ATLUS and CRI logos and the opening movie when the game starts; the title screen follows. Story "
     "movies and the title screen's demo movie play as usual. Applies at the next game start.";
+constexpr char kEnableDlcHelp[] =
+    "Enable all additional characters, alternate voices and bonus content already included in the game files. "
+    "Requires a game restart.";
 constexpr char kTrophyNotificationsHelp[] =
     "On PS4 the system shows trophies, not the game; this PC version shows its own short notice in a corner when one is "
     "earned. It never pauses the game or takes its input. Off hides the notice; trophies are still earned and saved.";
@@ -110,6 +113,7 @@ void GameplayRows(trg::Ui& ui, bool separate_process_available) {
     ui.Toggle("Render resolution in title", kResolutionInTitleHelp, kResolutionInTitleKey, false, "Off", "On");
     ui.Toggle("Frame counter", kFrameCounterHelp, kFrameCounterKey, false, "Hidden", "Shown");
     ui.Toggle("Skip Intro", kSkipIntroHelp, kSkipIntroKey, false, "Off", "On");
+    ui.Toggle("Enable DLC Content", kEnableDlcHelp, kEnableDlcContentKey, false, "Off", "On");
     ui.Toggle("Trophy notifications", kTrophyNotificationsHelp, kTrophyNotificationsKey, true, "Off", "On");
     if (separate_process_available) {
         ui.Toggle("Allow overlay programs", kAllowOverlayProgramsHelp, kAllowOverlayProgramsKey, false, "Off", "On");

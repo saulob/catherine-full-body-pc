@@ -290,6 +290,14 @@ add_executable(cfb-isa-tests EXCLUDE_FROM_ALL tests/isa_tests.c src/isa_emulate.
 target_include_directories(cfb-isa-tests PRIVATE src)
 target_compile_options(cfb-isa-tests PRIVATE -Wall -Wextra -Werror)
 
+# Focused tests of the AppContent add-ons in the order the game calls them (tools\test.ps1); not part of the default
+# build.
+add_executable(cfb-addcont-tests EXCLUDE_FROM_ALL tests/addcont_tests.c)
+target_include_directories(cfb-addcont-tests PRIVATE src)
+target_compile_definitions(cfb-addcont-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
+    CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-addcont-tests PRIVATE -Wall -Wextra -Werror)
+
 # Focused tests of the save-data mounts with the modes the game passes (tools\test.ps1); not part of the default build.
 add_executable(cfb-savedata-tests EXCLUDE_FROM_ALL tests/savedata_tests.c)
 target_include_directories(cfb-savedata-tests PRIVATE src)
@@ -391,6 +399,15 @@ target_include_directories(cfb-game-patch-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-game-patch-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-game-patch-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-game-patch-tests PRIVATE cfb_launcher_core cfb_game_patches)
+
+# The builds of one executable family on their real boot images, when present (tools\test.ps1); not part of the
+# default build.
+add_executable(cfb-build-compat-tests EXCLUDE_FROM_ALL tests/build_compat_tests.cpp)
+set_target_properties(cfb-build-compat-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-build-compat-tests PRIVATE launcher src)
+target_compile_definitions(cfb-build-compat-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-build-compat-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-build-compat-tests PRIVATE cfb_launcher_core cfb_game_patches)
 
 # Focused tests of the trophies on this PC: TRP archives, keys, the store, the service behind the runtime's sceNpTrophy
 # imports and the launcher's view, on synthetic packs in an isolated temporary folder (tools\test.ps1).

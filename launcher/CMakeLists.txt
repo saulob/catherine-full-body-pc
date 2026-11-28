@@ -25,7 +25,7 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
-    crash_session.cpp crypto_win.cpp prompt_archive.cpp prompt_texture.cpp
+    crash_session.cpp crypto_win.cpp dlc_content.cpp prompt_archive.cpp prompt_texture.cpp
     file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp pad_capture.cpp
     page_icons.cpp paths.cpp pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp
     session_diagnostics.cpp settings.cpp game_process.cpp trophy_content.cpp

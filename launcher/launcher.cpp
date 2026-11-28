@@ -212,7 +212,10 @@ GameCheck CheckAndLog(const GamePaths& paths) {
     Log("game files in %s: %s%s%s%s", Utf8(paths.app0).c_str(), StateName(check.state), check.detail.empty() ? "" : " (",
         check.detail.c_str(), check.detail.empty() ? "" : ")");
     if (check.build) {
-        Log("build %s", check.build->label);
+        Log("build %s: executable family %s, assets %s, trophies %s%s", check.build->label,
+            ExecutableFamily(*check.build), check.build->asset_family ? check.build->asset_family : "unknown",
+            check.build->np_comm_id ? check.build->np_comm_id : "unknown",
+            check.build->backport ? "; a backport of the same code, not a gameplay update" : "");
     }
     if (!check.eboot_sha256.empty()) {
         Log("eboot.bin SHA-256 %s", check.eboot_sha256.c_str());

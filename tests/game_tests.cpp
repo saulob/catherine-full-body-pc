@@ -126,7 +126,7 @@ std::string SfoText(const std::filesystem::path& dir, std::vector<std::pair<std:
 
 void TestProfile() {
     const std::span<const GameBuild> builds = SupportedBuilds();
-    CHECK(builds.size() == 1);
+    CHECK(builds.size() == 3);
     const GameBuild& build = builds[0];
     CHECK(std::string(kGameTitle) == "Catherine: Full Body");
     CHECK(std::string(build.title_id) == "CUSA14836");
@@ -145,22 +145,100 @@ void TestProfile() {
     CHECK(BaseBuildOf(build) == nullptr);
     CHECK(UpdateBuildOf(build) == nullptr);
     CHECK(BuildMetadataText(build) == "APP_VER 1.00 \xC2\xB7 VERSION 1.00");
-    CHECK(SupportedBuildsText() == "CUSA14836 1.00 USA");
+    CHECK(SupportedBuildsText() == "CUSA14836 1.00 USA, CUSA15036 1.00 EU and CUSA15036 1.01 EU (SDK 5.05 backport)");
+    CHECK(std::string(ExecutableFamily(build)) == "CUSA14836-1.00");
+    CHECK(std::string(build.np_comm_id) == "NPWR17582_00");
+    CHECK(!build.backport);
     CHECK(std::string(kPreparedMarker) == ".cfb_view.json");
     const std::vector<std::string> shared(std::begin(kSharedGameFiles), std::end(kSharedGameFiles));
     CHECK(shared.size() == 5);
     CHECK(std::string(kBundledModules[0]) == "libc.prx");
     CHECK(std::string(kBundledModules[1]) == "libSceFios2.prx");
 
-    // scripts/game_profiles.py mirrors the identity fields.
+    // scripts/game_profiles.py mirrors the identity fields of every build.
     const std::string python = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "scripts" / "game_profiles.py");
-    CHECK(python.find(std::string("'") + build.title_id + "'") != std::string::npos);
-    CHECK(python.find(std::string("'") + build.content_id + "'") != std::string::npos);
-    CHECK(python.find(std::string("'") + build.eboot_sha256 + "'") != std::string::npos);
-    CHECK(python.find(std::string("'") + build.folder + "'") != std::string::npos);
-    for (const char* file : build.data_files) {
-        CHECK(python.find(std::string("'") + file + "'") != std::string::npos);
+    for (const GameBuild& each : builds) {
+        CHECK(python.find(std::string("'") + each.title_id + "'") != std::string::npos);
+        CHECK(python.find(std::string("'") + each.content_id + "'") != std::string::npos);
+        CHECK(python.find(std::string("'") + each.eboot_sha256 + "'") != std::string::npos);
+        CHECK(python.find(std::string("'") + each.folder + "'") != std::string::npos);
+        for (const char* file : each.data_files) {
+            CHECK(python.find(std::string("'") + file + "'") != std::string::npos);
+        }
+        for (const char* file : each.extra_files) {
+            CHECK(python.find(std::string("'") + file + "'") != std::string::npos);
+        }
     }
+}
+
+// The European builds share the USA executable family, archives and trophies, never its identity or add-ons.
+void TestEuropeanBuilds() {
+    const std::span<const GameBuild> builds = SupportedBuilds();
+    const GameBuild &usa = builds[0], &europe = builds[1], &backport = builds[2];
+    CHECK(std::string(europe.title_id) == "CUSA15036" && std::string(backport.title_id) == "CUSA15036");
+    CHECK(std::string(europe.content_id) == "EP0177-CUSA15036_00-CATHERINEFBEU009");
+    CHECK(std::string(backport.content_id) == europe.content_id);
+    CHECK(std::string(europe.eboot_sha256) == "c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942");
+    CHECK(std::string(backport.eboot_sha256) == "77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0");
+    CHECK(std::string(europe.folder) == "CUSA15036-1.00" && std::string(backport.folder) == "CUSA15036-1.01");
+    CHECK(std::string(europe.label) == "CUSA15036 1.00 EU" && std::string(europe.region) == "Europe");
+    CHECK(std::string(ExecutableFamily(europe)) == ExecutableFamily(usa));
+    CHECK(std::string(ExecutableFamily(backport)) == ExecutableFamily(usa));
+    CHECK(std::string(europe.asset_family) == usa.asset_family && std::string(backport.asset_family) == usa.asset_family);
+    CHECK(std::string(europe.np_comm_id) == usa.np_comm_id && std::string(backport.np_comm_id) == usa.np_comm_id);
+    CHECK(HasBuiltinAddons(usa) && HasBuiltinAddons(europe) && HasBuiltinAddons(backport));
+    CHECK(!europe.backport && backport.backport);
+    CHECK(europe.data_files.size() == usa.data_files.size());
+    CHECK(backport.extra_files.size() == 1 && std::string(backport.extra_files[0]) == "sce_discmap_patch.plt");
+    CHECK(backport.layers.size() == 2 && backport.layers[1].update && std::string(backport.layers[1].app_ver) == "01.01");
+    CHECK(BaseBuildOf(backport) == &europe);
+    // A backport is not an update the Play page offers.
+    CHECK(UpdateBuildOf(europe) == nullptr);
+    CHECK(BaseBuildOf(europe) == nullptr && BaseBuildOf(usa) == nullptr);
+    for (const GameBuild& a : builds) {
+        for (const GameBuild& b : builds) {
+            CHECK(&a == &b || std::string(a.folder) != b.folder);
+            CHECK(&a == &b || std::string(a.eboot_sha256) != b.eboot_sha256);
+        }
+    }
+
+    const std::filesystem::path dir = TempDir("europe");
+    const std::vector<std::pair<std::string, std::string>> europe_sfo = {
+        {"TITLE", "Catherine: Full Body"}, {"TITLE_ID", "CUSA15036"}, {"CONTENT_ID", europe.content_id},
+        {"CATEGORY", "gd"}, {"APP_VER", "01.00"}, {"VERSION", "01.00"},
+    };
+    CHECK(CheckSfoIdentity(SfoText(dir, europe_sfo)).build == &europe);
+    CHECK(CheckSfoIdentity(SfoText(dir, europe_sfo, "APP_VER", "01.01")).build == &backport);
+    CHECK(CheckPackageIdentity(SfoText(dir, europe_sfo, "CATEGORY", "gp")).state == GameFileState::kDifferentVersion);
+    std::vector<std::pair<std::string, std::string>> update_sfo = europe_sfo;
+    update_sfo[3].second = "gp";
+    update_sfo[4].second = "01.01";
+    const GameCheck layer = CheckPackageIdentity(SfoText(dir, update_sfo));
+    CHECK(layer.build == &backport && layer.layer == 1);
+    // A USA CONTENT_ID with the European TITLE_ID, or the other way, is no build.
+    CHECK(CheckSfoIdentity(SfoText(dir, europe_sfo, "CONTENT_ID", usa.content_id)).state == GameFileState::kDifferentVersion);
+    CHECK(CheckSfoIdentity(SfoText(dir, kUsaSfo, "CONTENT_ID", europe.content_id)).state == GameFileState::kDifferentVersion);
+    CHECK(CheckSfoIdentity(SfoText(dir, europe_sfo, "CONTENT_ID", "EP0177-CUSA15036_00-CATHERINEFBEU000")).state ==
+          GameFileState::kDifferentVersion);
+
+    // The loader keys the patch sites by the family: every European build gets the USA sites, by its own fingerprint.
+    for (const GameBuild* build : {&usa, &europe, &backport}) {
+        const std::filesystem::path image = dir / build->folder;
+        std::filesystem::create_directories(image);
+        std::ofstream(image / "image.json") << "{\n  \"title_id\": \"" << build->title_id << "\",\n  \"app_ver\": \""
+                                             << FinishedLayer(*build).app_ver << "\",\n  \"eboot_sha256\": \""
+                                             << build->eboot_sha256 << "\"\n}\n";
+        CfbGameBuild found{};
+        CHECK(cfb_game_build(Utf8(image).c_str(), &found) == 1);
+        CHECK(found.label && std::string(found.label) == build->label);
+        CHECK(found.key && std::string(found.key) == "CUSA14836-1.00");
+    }
+    const std::filesystem::path wrong = dir / "wrong";
+    std::filesystem::create_directories(wrong);
+    std::ofstream(wrong / "image.json") << "{\"title_id\": \"CUSA15036\", \"app_ver\": \"01.00\", \"eboot_sha256\": \""
+                                        << usa.eboot_sha256 << "\"}\n";
+    CfbGameBuild none{};
+    CHECK(cfb_game_build(Utf8(wrong).c_str(), &none) == 0);
 }
 
 void TestSfoIdentity() {
@@ -254,6 +332,83 @@ void TestSettings() {
     CHECK(LauncherWanted(false, false, false, true));
 }
 
+void TestDlcSetting() {
+    const std::filesystem::path dir = TempDir("dlc-setting");
+    const auto all = ManagedSettings();
+    const auto managed = std::find_if(all.begin(), all.end(),
+                                      [](const ManagedSetting& setting) { return setting.key == kEnableDlcContentKey; });
+    CHECK(managed != all.end() && managed->default_value == "0");
+    CHECK(std::string(kEnableDlcContentKey) == "enable_dlc_content");
+    CHECK(IsValidSetting(kEnableDlcContentKey, "1") && IsValidSetting(kEnableDlcContentKey, "0"));
+    CHECK(!IsValidSetting(kEnableDlcContentKey, "maybe"));
+
+    // Older files have no line: Off. An invalid value reads as Off too.
+    std::ofstream(dir / "cfb.ini") << "skip_intro = 1\nframe_rate = 60\n";
+    LauncherSettings legacy(dir / "cfb.ini");
+    CHECK(!legacy.GetBool(kEnableDlcContentKey, false));
+    std::ofstream(dir / "bad.ini") << "enable_dlc_content = maybe\n";
+    CHECK(!LauncherSettings(dir / "bad.ini").GetBool(kEnableDlcContentKey, false));
+
+    // Saved and read back without touching the other gameplay settings; Reset to Default turns it off again.
+    legacy.Set(kEnableDlcContentKey, "1");
+    CHECK(legacy.Save());
+    LauncherSettings reloaded(dir / "cfb.ini");
+    CHECK(reloaded.GetBool(kEnableDlcContentKey, false));
+    CHECK(reloaded.GetBool(kSkipIntroKey, false) && reloaded.Get(kFrameRateKey, "") == "60");
+    CHECK(ReadFile(dir / "cfb.ini").find("enable_dlc_content = 1") != std::string::npos);
+    reloaded.ResetToDefaults();
+    CHECK(!reloaded.GetBool(kEnableDlcContentKey, true) && !reloaded.GetBool(kSkipIntroKey, true));
+    CHECK(reloaded.Save());
+    CHECK(!LauncherSettings(dir / "cfb.ini").GetBool(kEnableDlcContentKey, true));
+}
+
+// The launcher decides once at start: the setting, and a build whose archives were verified to hold the content.
+void TestDlcContent() {
+    const std::filesystem::path root = TempDir("dlc-content");
+    std::ofstream(root / "on.ini") << "enable_dlc_content = 1\n";
+    std::ofstream(root / "off.ini") << "enable_dlc_content = 0\nskip_intro = 1\n";
+    const std::string on = Utf8(root / "on.ini"), off = Utf8(root / "off.ini");
+    for (const GameBuild& build : SupportedBuilds()) {
+        CHECK(HasBuiltinAddons(build));
+        const std::filesystem::path image = root / build.folder;
+        std::filesystem::create_directories(image);
+        std::ofstream(image / "image.json") << "{\"title_id\": \"" << build.title_id << "\", \"app_ver\": \""
+                                            << FinishedLayer(build).app_ver << "\", \"eboot_sha256\": \""
+                                            << build.eboot_sha256 << "\"}\n";
+        CHECK(cfb_dlc_content(on.c_str(), Utf8(image).c_str()) == 1);
+        CHECK(cfb_dlc_content(off.c_str(), Utf8(image).c_str()) == 0);
+        CHECK(cfb_dlc_content(nullptr, Utf8(image).c_str()) == 0);
+    }
+    // An unknown executable, or a build whose archives were not verified, gets nothing.
+    const std::filesystem::path unknown = root / "unknown";
+    std::filesystem::create_directories(unknown);
+    std::ofstream(unknown / "image.json") << "{\"title_id\": \"CUSA14836\", \"app_ver\": \"01.00\", \"eboot_sha256\": \""
+                                          << std::string(64, '0') << "\"}\n";
+    CHECK(cfb_dlc_content(on.c_str(), Utf8(unknown).c_str()) == 0);
+    CHECK(cfb_dlc_content(on.c_str(), Utf8(root / "missing").c_str()) == 0);
+    GameBuild other = SupportedBuilds()[0];
+    other.asset_family = "CFB-OTHER";
+    CHECK(!HasBuiltinAddons(other));
+    other.asset_family = nullptr;
+    CHECK(!HasBuiltinAddons(other));
+    // No add-on files are looked for: nothing next to the game is read or created.
+    CHECK(!std::filesystem::exists(root / "addcont"));
+    const std::string runtime = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "src" / "runtime_content.c");
+    for (const char* label : {"DLCPLAYER0000000", "DLCCATHERINEV000", "DLCCATHERINEV001", "DLCCATHERINEV002",
+                              "DLCPERSONA5SPPLY", "DLCEROMEGANESP00"}) {
+        CHECK(runtime.find(label) != std::string::npos);
+    }
+    // The package import of the earlier design is gone.
+    CHECK(!std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "dlc_content.h"));
+    const std::string install = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "game_install.cpp");
+    const std::string pages = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "launcher_pages.cpp");
+    CHECK(install.find("Addon") == std::string::npos && install.find("DLC") == std::string::npos);
+    CHECK(pages.find("Install DLC package") == std::string::npos);
+    CHECK(pages.find("Enable all additional characters, alternate voices and bonus content already included in the game") !=
+              std::string::npos &&
+          pages.find("files. \"\n    \"Requires a game restart.") != std::string::npos);
+}
+
 // Options that need Catherine-specific work are neither offered by the launcher nor read by the renderer; the video
 // core's generic presentation, post-processing and readouts are both, under the same keys.
 void TestNoUnsupportedOptions() {
@@ -287,7 +442,8 @@ void TestNoUnsupportedOptions() {
     CHECK(launcher.find("PageTrophies") != std::string::npos);
     CHECK(launcher.find("updater") == std::string::npos);
     // Read by the launcher and the loader only: the video core has no use for them.
-    for (const char* key : {"text_language", "allow_overlay_programs", "render_resolution", "skip_intro"}) {
+    for (const char* key : {"text_language", "allow_overlay_programs", "render_resolution", "skip_intro",
+                            "enable_dlc_content"}) {
         const auto& all = ManagedSettings();
         CHECK(std::any_of(all.begin(), all.end(), [&](const ManagedSetting& setting) { return setting.key == key; }));
         CHECK(renderer.find(std::string("key == \"") + key + "\"") == std::string::npos);
@@ -844,10 +1000,13 @@ void TestCrashReportReachesSessionLog() {
 
 int main() {
     TestProfile();
+    TestEuropeanBuilds();
     TestSfoIdentity();
     TestGameTree();
     TestBuildSelection();
     TestSettings();
+    TestDlcSetting();
+    TestDlcContent();
     TestNoUnsupportedOptions();
     TestGraphicsCard();
     TestKeys();

@@ -19,7 +19,8 @@ void PresentationRows(trg::Ui& ui);
 // SMAA and forced texture filtering.
 void GraphicsRows(trg::Ui& ui);
 
-// The title readouts and the frame counter, then Allow overlay programs where the game can run as its own process.
+// The title readouts and the frame counter, Enable DLC Content, then Allow overlay programs where the game can run as
+// its own process.
 void GameplayRows(trg::Ui& ui, bool separate_process_available);
 
 // "None connected..." or the connected controllers' names, in order.

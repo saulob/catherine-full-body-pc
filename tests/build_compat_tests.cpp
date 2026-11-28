@@ -1,0 +1,363 @@
+// Builds that share an executable family, checked on their real boot images, read only: build\image\<folder>\boot.bin
+// of each installed build, and any boot.bin listed in CFB_COMPAT_IMAGES (';' separated, image.json beside each). Every
+// image must map like its family's reference and get the same production changes, none on a byte the builds differ in.
+// Skipped when no second image is present.
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "engine_probe.h"
+#include "frame_timing.h"
+#include "game_files.h"
+#include "game_patch.h"
+#include "game_profile.h"
+#include "game_timing.h"
+#include "gameplay_probe.h"
+#include "render_resolution.h"
+#include "skip_intro.h"
+#include "utf8.h"
+
+#ifndef CFB_SOURCE_DIR
+#define CFB_SOURCE_DIR "."
+#endif
+
+using namespace cfb;
+namespace fs = std::filesystem;
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+#define CHECK(condition)                                                                                       \
+    do {                                                                                                       \
+        ++g_checks;                                                                                            \
+        if (!(condition)) {                                                                                    \
+            ++g_failures;                                                                                      \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #condition);                                  \
+        }                                                                                                      \
+    } while (0)
+
+// The most bytes two builds of one family may differ in: regional NP data and SDK version stamps.
+constexpr size_t kMaxRegionalBytes = 512;
+constexpr uint64_t kScreenSetter = 0x7ff000, kHold = 0x7fe000, kTickThunk = 0x7fd000;
+constexpr uint64_t kProbeReset = 0x7fc000, kProbeTick = 0x7fb000, kProbeBlock = 0x7fa000;
+
+struct BootImage {
+    fs::path file;
+    const GameBuild* build = nullptr;
+    uint64_t entry = 0, init_env = 0, procparam = 0;
+    std::vector<uint64_t> header, segments, bindings, relocations, reloc_targets;
+    std::vector<std::string> names;
+    std::vector<uint8_t> image;
+};
+
+uint64_t Read64(std::ifstream& in) {
+    uint64_t value = 0;
+    in.read(reinterpret_cast<char*>(&value), 8);
+    return value;
+}
+
+std::vector<uint64_t> ReadWords(std::ifstream& in, uint64_t count) {
+    std::vector<uint64_t> words(count);
+    in.read(reinterpret_cast<char*>(words.data()), std::streamsize(count * 8));
+    return words;
+}
+
+// The loader's CFBBOOT1 layout (src/loader.c).
+std::optional<BootImage> Load(const fs::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    char magic[8] = {};
+    if (!in.read(magic, 8) || std::memcmp(magic, "CFBBOOT1", 8) != 0) {
+        return std::nullopt;
+    }
+    BootImage boot;
+    boot.file = file;
+    const uint64_t size = Read64(in);
+    boot.entry = Read64(in);
+    const uint64_t segments = Read64(in), relocations = Read64(in), names = Read64(in);
+    boot.init_env = Read64(in);
+    boot.procparam = Read64(in);
+    boot.header = ReadWords(in, 4);
+    const uint64_t modules = Read64(in);
+    std::vector<uint64_t> table = ReadWords(in, modules * 7);
+    boot.header.insert(boot.header.end(), table.begin(), table.end());
+    boot.bindings = ReadWords(in, Read64(in) * 3);
+    boot.segments = ReadWords(in, segments * 3);
+    for (uint64_t i = 0; i < names; ++i) {
+        char name[128] = {};
+        in.read(name, 128);
+        boot.names.emplace_back(name, strnlen(name, 128));
+    }
+    boot.relocations = ReadWords(in, relocations * 4);
+    for (uint64_t i = 0; i < relocations; ++i) {
+        boot.reloc_targets.push_back(boot.relocations[i * 4]);
+    }
+    boot.image.resize(size);
+    in.read(reinterpret_cast<char*>(boot.image.data()), std::streamsize(size));
+    if (!in || !size) {
+        return std::nullopt;
+    }
+    boot.build = BuildOfImageDir(Utf8(file.parent_path()).c_str());
+    return boot;
+}
+
+std::string Describe(const CfbPatchSet& set) {
+    std::string text;
+    char line[96];
+    for (size_t i = 0; i < set.count; ++i) {
+        const CfbPatch& patch = set.items[i];
+        std::snprintf(line, sizeof(line), "%s@%llx:", patch.what, static_cast<unsigned long long>(patch.offset));
+        text += line;
+        for (uint8_t b = 0; b < patch.length; ++b) {
+            std::snprintf(line, sizeof(line), "%02x>%02x", patch.original[b], patch.replacement[b]);
+            text += line;
+        }
+        text += ';';
+    }
+    return text;
+}
+
+struct Plan {
+    std::vector<std::string> sets;          // every feature's changes, in a fixed order
+    std::vector<uint8_t> thunks;            // the host copies built from the image
+    std::vector<std::pair<uint64_t, uint64_t>> spans; // every byte any change writes
+    std::string failure;
+};
+
+void Add(Plan& plan, const char* what, const CfbPatchSet& set, const BootImage& boot) {
+    char error[256] = "";
+    if (!cfb_patch_check(boot.image.data(), boot.image.size(), &set, error, sizeof(error)) ||
+        !cfb_patch_check_relocations(&set, boot.reloc_targets.data(), boot.reloc_targets.size(), error, sizeof(error))) {
+        plan.failure += std::string(what) + ": " + error + "; ";
+    }
+    plan.sets.push_back(std::string(what) + "=" + Describe(set));
+    for (size_t i = 0; i < set.count; ++i) {
+        plan.spans.emplace_back(set.items[i].offset, set.items[i].offset + set.items[i].length);
+    }
+}
+
+// The thunks jump back into the image by its host address: every image is planned from this one buffer.
+std::vector<uint8_t> g_planned(64u << 20);
+
+// What the loader plans for every setting, with the family's verified sites.
+Plan PlanAll(const BootImage& boot, const char* family) {
+    Plan plan;
+    if (boot.image.size() > g_planned.size()) {
+        plan.failure = "image larger than the planning buffer";
+        return plan;
+    }
+    std::memcpy(g_planned.data(), boot.image.data(), boot.image.size());
+    const uint8_t* image = g_planned.data();
+    const uint64_t size = boot.image.size();
+    char error[256] = "";
+    const auto fail = [&](const char* what) { plan.failure += std::string(what) + ": " + error + "; "; };
+    CfbPatchSet set{};
+    for (const CfbResolution& resolution : cfb_resolutions) {
+        if (!cfb_resolution_plan(image, size, cfb_resolution_sites(family), &resolution, kScreenSetter, &set, error,
+                                 sizeof(error))) {
+            fail(resolution.key);
+            continue;
+        }
+        Add(plan, resolution.key, set, boot);
+    }
+    CfbPatchSet skip{};
+    if (cfb_skip_intro_plan(image, size, cfb_skip_intro_sites(family), &skip, error, sizeof(error))) {
+        Add(plan, "skip intro", skip, boot);
+    } else {
+        fail("skip intro");
+    }
+    if (!cfb_frame_timing_check(image, size, cfb_frame_timing_sites(family), error, sizeof(error))) {
+        fail("30 FPS frame timing");
+    }
+    CfbPatchSet vblank{}, timing{};
+    uint8_t thunk[CFB_TIMING_TICK_THUNK_BYTES] = {};
+    const CfbTimingSites* timing_sites = cfb_timing_sites(family);
+    if (!cfb_frame_timing_plan_every_vblank(image, size, cfb_frame_timing_sites(family), &vblank, error, sizeof(error))) {
+        fail("60 FPS flip rate");
+    } else if (!timing_sites || !cfb_timing_build_tick_thunk(thunk, kTickThunk, image, timing_sites, kHold)) {
+        std::snprintf(error, sizeof(error), "no 30 Hz action thunk");
+        fail("60 FPS timing");
+    } else if (!cfb_timing_plan_with(image, size, timing_sites, CFB_TIMING_DEFAULT, kTickThunk, &timing, error,
+                                     sizeof(error))) {
+        fail("60 FPS timing");
+    } else {
+        Add(plan, "60 FPS flip rate", vblank, boot);
+        Add(plan, "60 FPS timing", timing, boot);
+        plan.thunks.insert(plan.thunks.end(), std::begin(thunk), std::end(thunk));
+    }
+    CfbPatchSet probe{};
+    uint8_t block[CFB_PROBE_BLOCK_BYTES] = {};
+    const CfbProbeHooks hooks{kProbeReset, kProbeTick, kProbeBlock};
+    if (!cfb_probe_check(image, size, cfb_probe_sites(family), error, sizeof(error)) ||
+        !cfb_probe_plan(image, size, cfb_probe_sites(family), &hooks, &probe, error, sizeof(error)) ||
+        !cfb_probe_build_thunks(block, kProbeBlock, image, cfb_probe_sites(family))) {
+        fail("gameplay probe");
+    } else {
+        Add(plan, "gameplay probe", probe, boot);
+        plan.thunks.insert(plan.thunks.end(), std::begin(block), std::end(block));
+    }
+    if (!cfb_engine_check(image, size, cfb_engine_sites(family), error, sizeof(error))) {
+        fail("engine probe");
+    }
+
+    // The largest set the loader writes at once: 4K, Skip Intro and 60 FPS with the probe, without overlaps.
+    CfbPatchSet all{}, four_k{};
+    if (cfb_resolution_plan(image, size, cfb_resolution_sites(family), &cfb_resolutions[CFB_RESOLUTION_COUNT - 1],
+                            kScreenSetter, &four_k, error, sizeof(error))) {
+        if (!cfb_patch_merge(&all, &four_k, error, sizeof(error)) || !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &vblank, error, sizeof(error)) || !cfb_patch_merge(&all, &timing, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &probe, error, sizeof(error))) {
+            fail("all features together");
+        } else {
+            std::vector<uint8_t> patched = boot.image;
+            if (!cfb_patch_apply(patched.data(), patched.size(), &all, error, sizeof(error))) {
+                fail("apply");
+            }
+            Add(plan, "all", all, boot);
+        }
+    }
+    return plan;
+}
+
+std::vector<std::pair<std::string, uint64_t>> Locate(const BootImage& boot) {
+    std::vector<std::pair<std::string, uint64_t>> found;
+    const auto scan = [&](const CfbLocator* locators, size_t count) {
+        for (size_t i = 0; i < count; ++i) {
+            uint64_t first = 0;
+            const uint32_t matches = cfb_pattern_count(boot.image.data(), boot.image.size(), locators[i].pattern,
+                                                       locators[i].count, 2, &first);
+            found.emplace_back(std::string(locators[i].name) + " x" + std::to_string(matches), first);
+        }
+    };
+    size_t count = 0;
+    const CfbLocator* locators = cfb_resolution_locators(&count);
+    scan(locators, count);
+    locators = cfb_skip_intro_locators(&count);
+    scan(locators, count);
+    locators = cfb_frame_timing_locators(&count);
+    scan(locators, count);
+    locators = cfb_timing_locators(&count);
+    scan(locators, count);
+    locators = cfb_probe_locators(&count);
+    scan(locators, count);
+    locators = cfb_engine_locators(&count);
+    scan(locators, count);
+    return found;
+}
+
+void Compare(const BootImage& reference, const Plan& reference_plan, const BootImage& other) {
+    const char* family = ExecutableFamily(*other.build);
+    std::printf("%s against %s (family %s)\n", other.build->label, reference.build->label, family);
+    CHECK(other.image.size() == reference.image.size());
+    CHECK(other.entry == reference.entry && other.init_env == reference.init_env && other.procparam == reference.procparam);
+    CHECK(other.header == reference.header && other.segments == reference.segments);
+    CHECK(other.bindings == reference.bindings && other.names == reference.names);
+    CHECK(other.relocations == reference.relocations);
+    if (other.image.size() != reference.image.size()) {
+        return;
+    }
+    std::set<uint64_t> differing;
+    for (uint64_t i = 0; i < other.image.size(); ++i) {
+        if (other.image[i] != reference.image[i]) {
+            differing.insert(i);
+        }
+    }
+    std::printf("  %zu image bytes differ\n", differing.size());
+    CHECK(differing.size() <= kMaxRegionalBytes);
+
+    const Plan plan = PlanAll(other, family);
+    if (!plan.failure.empty()) {
+        std::printf("  %s\n", plan.failure.c_str());
+    }
+    CHECK(plan.failure.empty());
+    CHECK(plan.sets == reference_plan.sets);
+    CHECK(plan.thunks == reference_plan.thunks);
+    size_t touched = 0;
+    for (const auto& [from, to] : plan.spans) {
+        const auto it = differing.lower_bound(from);
+        touched += it != differing.end() && *it < to ? 1 : 0;
+    }
+    CHECK(touched == 0);
+    CHECK(Locate(other) == Locate(reference));
+    std::printf("  %zu planned sets, %zu thunk bytes, %zu locators: identical; no change touches a differing byte\n",
+                plan.sets.size(), plan.thunks.size(), Locate(other).size());
+}
+
+std::vector<fs::path> ImageFiles() {
+    std::vector<fs::path> files;
+    for (const GameBuild& build : SupportedBuilds()) {
+        const fs::path file = fs::path(CFB_SOURCE_DIR) / "build" / "image" / build.folder / "boot.bin";
+        std::error_code ec;
+        if (fs::is_regular_file(file, ec)) {
+            files.push_back(file);
+        }
+    }
+    if (const char* listed = std::getenv("CFB_COMPAT_IMAGES")) {
+        std::string text = listed;
+        for (size_t at = 0; at <= text.size();) {
+            const size_t end = std::min(text.find(';', at), text.size());
+            if (end > at) {
+                files.push_back(PathFromUtf8(text.substr(at, end - at)));
+            }
+            at = end + 1;
+        }
+    }
+    return files;
+}
+
+} // namespace
+
+int main() {
+    std::map<std::string, BootImage> by_folder;
+    for (const fs::path& file : ImageFiles()) {
+        std::optional<BootImage> boot = Load(file);
+        CHECK(boot && boot->build);
+        if (!boot || !boot->build) {
+            std::printf("not a boot image of a supported build: %s\n", Utf8(file.filename()).c_str());
+            continue;
+        }
+        by_folder.emplace(boot->build->folder, std::move(*boot));
+    }
+    // The comparison is not vacuous: one byte changed under a planned change is refused.
+    for (const auto& [folder, boot] : by_folder) {
+        if (folder != ExecutableFamily(*boot.build)) {
+            continue;
+        }
+        const Plan plan = PlanAll(boot, folder.c_str());
+        CHECK(plan.failure.empty() && !plan.spans.empty());
+        if (plan.spans.empty()) {
+            continue;
+        }
+        BootImage changed = boot;
+        changed.image[plan.spans.front().first] ^= 0xff;
+        CHECK(!PlanAll(changed, folder.c_str()).failure.empty());
+    }
+    size_t compared = 0;
+    for (const auto& [folder, boot] : by_folder) {
+        const char* family = ExecutableFamily(*boot.build);
+        const auto reference = by_folder.find(family);
+        if (reference == by_folder.end() || folder == family) {
+            continue;
+        }
+        const Plan reference_plan = PlanAll(reference->second, family);
+        CHECK(reference_plan.failure.empty());
+        Compare(reference->second, reference_plan, boot);
+        ++compared;
+    }
+    if (!compared) {
+        std::printf("build compatibility: no second image of a shared family present, skipped (%zu image(s))\n",
+                    by_folder.size());
+    }
+    std::printf("%s (%d checks, %d failures)\n", g_failures ? "FAILED" : "OK", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

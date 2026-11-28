@@ -1067,6 +1067,7 @@ struct Context {
     std::vector<const GameBuild*> same_title;
     bool version_known = false;
     std::string classification, imports_summary;
+    std::vector<std::string> compatibility;
     Executable eboot;
     BootImageInspection image;
     Outcome outcome;
@@ -1135,6 +1136,38 @@ std::string ExecutableUnavailable(const Context& c) {
                               : "the package's file system cannot be read: " + unreadable;
 }
 
+// What the executable's fingerprint and the metadata say about each compatibility of the selection.
+void DescribeCompatibility(Report& out, Context& c, const GameBuild* executable) {
+    const Classification& cls = c.cls;
+    std::string category;
+    if (!cls.sfo_valid || !cls.content.well_formed || !cls.conflicts.empty()) {
+        category = "invalid package metadata";
+    } else if (executable && cls.content_id == executable->content_id &&
+               cls.app_ver == FinishedLayer(*executable).app_ver && cls.version == FinishedLayer(*executable).sfo_version) {
+        category = std::string(executable->backport ? "compatible backport " : "supported regional build ") + executable->label;
+    } else if (executable) {
+        category = std::string("supported executable with alternate packaging (the executable of ") + executable->label + ")";
+    } else if (cls.Update()) {
+        category = "unsupported game update";
+    } else {
+        category = "unknown executable";
+    }
+    const std::string family = executable ? ExecutableFamily(*executable) : "";
+    c.compatibility = {
+        "compatibility: " + category,
+        "executable family: " + (executable ? family : "none: the executable matches no verified fingerprint"),
+        "code patches: " + (executable ? "the verified sites of " + family
+                                       : std::string("not verified for this executable (see PRODUCTION LOCATORS)")),
+        std::string("assets: ") + (executable && executable->asset_family ? executable->asset_family : "not established"),
+        std::string("trophies: ") + (executable && executable->np_comm_id ? executable->np_comm_id : "not established"),
+        std::string("built-in DLC content: ") +
+            (executable && HasBuiltinAddons(*executable) ? "verified" : "not verified for this build"),
+    };
+    for (const std::string& line : c.compatibility) {
+        out.Line("  " + line);
+    }
+}
+
 void Compare(Report& out, Context& c) {
     const Classification& cls = c.cls;
     out.Section("SUPPORTED BUILD COMPARISON");
@@ -1184,6 +1217,7 @@ void Compare(Report& out, Context& c) {
         c.classification = "candidate with incomplete identity";
     }
     out.Line("  classification: " + c.classification);
+    DescribeCompatibility(out, c, fingerprint_build);
 }
 
 std::set<std::string> ExpectedFiles(const Context& c) {
@@ -1591,6 +1625,9 @@ std::vector<std::string> Summary(const Context& c, const std::string& output_lim
                                                      : "incomplete: a candidate from metadata alone, not confirmed"));
     if (!c.classification.empty()) {
         summary.Line("  classification: " + c.classification);
+    }
+    for (const std::string& line : c.compatibility) {
+        summary.Line("  " + line);
     }
     summary.Line(std::string("  package: ") + (cls.Update() ? "update" : cls.category == "gd" ? "base" : "unknown") + ", " +
                  c.source.Kind() + (c.source.Unreadable().empty() ? "" : ", file system NOT READABLE"));

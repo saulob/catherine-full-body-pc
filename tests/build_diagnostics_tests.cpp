@@ -1323,6 +1323,52 @@ void TestIdentity() {
     CHECK(Has(DiagnoseFolder(root / "revision", builds).lines, "classification: the supported build CUSA14836 1.00 USA"));
 }
 
+// The compatibility lines tell the executable's family and the metadata apart, for every kind of selection.
+void TestCompatibilityDiagnostics() {
+    const fs::path root = TempDir("compatibility");
+    const std::string sha = Sha(UnknownEboot());
+    const std::vector<GameBuild> builds = SyntheticBuilds(sha);
+    constexpr char kEuContent[] = "EP0177-CUSA15036_00-CATHERINEFBEU009";
+
+    WriteTree(root / "supported", GameTree(GameSfo("CUSA14836", kUsaContent, "01.00"), UnknownEboot()));
+    std::vector<std::string> lines = DiagnoseFolder(root / "supported", builds).lines;
+    CHECK(Has(lines, "compatibility: supported regional build CUSA14836 1.00 USA"));
+    CHECK(Has(lines, "executable family: CUSA14836-1.00") && Has(lines, "code patches: the verified sites of CUSA14836-1.00"));
+    CHECK(Has(lines, "built-in DLC content: not verified for this build"));
+
+    WriteTree(root / "repackaged", GameTree(GameSfo("CUSA15036", kEuContent, "01.00"), UnknownEboot()));
+    lines = DiagnoseFolder(root / "repackaged", builds).lines;
+    CHECK(Has(lines, "compatibility: supported executable with alternate packaging (the executable of CUSA14836 1.00 USA)"));
+
+    // The real European identity with an executable that is none of the verified ones.
+    lines = DiagnoseFolder(root / "repackaged").lines;
+    CHECK(Has(lines, "compatibility: unknown executable"));
+    CHECK(Has(lines, "executable family: none: the executable matches no verified fingerprint"));
+    CHECK(Has(lines, "code patches: not verified for this executable"));
+    CHECK(Has(lines, "assets: not established") && Has(lines, "trophies: not established"));
+    CHECK(Has(lines, "built-in DLC content: not verified for this build"));
+
+    static constexpr PackageLayer kBackportLayers[] = {{"01.00", "01.00", false}, {"01.01", "01.00", true}};
+    std::vector<GameBuild> with_backport = builds;
+    with_backport.push_back({"CUSA14836", kUsaContent, "1.01", "CUSA14836-1.01", with_backport[0].eboot_sha256, {},
+                             kDataFiles, "CUSA14836 1.01 USA (backport)", "USA", kBackportLayers, "CUSA14836-1.00",
+                             "CFB-WEST-1.00", "NPWR17582_00", true});
+    with_backport[0].eboot_sha256 = "0000000000000000000000000000000000000000000000000000000000000000";
+    WriteTree(root / "backport", UpdateTree(GameSfo("CUSA14836", kUsaContent, "01.01", "gp"), UnknownEboot()));
+    lines = DiagnoseFolder(root / "backport", with_backport).lines;
+    CHECK(Has(lines, "compatibility: compatible backport CUSA14836 1.01 USA (backport)"));
+    CHECK(Has(lines, "assets: CFB-WEST-1.00") && Has(lines, "trophies: NPWR17582_00"));
+    CHECK(Has(lines, "built-in DLC content: verified"));
+
+    ModuleSpec other = EbootSpec();
+    other.code[0x10] = 0x90;
+    WriteTree(root / "update", UpdateTree(GameSfo("CUSA14836", kUsaContent, "01.02", "gp"), MakeModule(other)));
+    CHECK(Has(DiagnoseFolder(root / "update", builds).lines, "compatibility: unsupported game update"));
+
+    WriteTree(root / "conflict", GameTree(GameSfo("CUSA14836", "UP2611-CUSA99999_00-CATHERINEFBUS009", "01.00"), UnknownEboot()));
+    CHECK(Has(DiagnoseFolder(root / "conflict", builds).lines, "compatibility: invalid package metadata"));
+}
+
 void TestPackagesAndFolders() {
     const fs::path root = TempDir("packages");
     const SfoValues update_sfo = GameSfo("CUSA14836", kUsaContent, "01.01", "gp");
@@ -1530,6 +1576,25 @@ void TestInstaller() {
     WriteTree(sources / "incomplete-other", incomplete_other);
     CHECK(InstallGame(sources / "incomplete-other", install.roots(), {}, builds).status == InstallStatus::kUnsupportedBuild);
     CHECK(Snapshot(install.root / "game") == game_before);
+}
+
+// An add-on package is not a game: refused like any other, nothing is written, the installed game and saves unchanged.
+void TestAddonPackageRefused() {
+    const std::vector<GameBuild> builds = SyntheticBuilds(Sha(UnknownEboot()));
+    const Install install = InstalledGame("addon-refused", builds);
+    const auto game_before = Snapshot(install.root / "game");
+    const auto user_before = Snapshot(install.user);
+    Tree tree;
+    tree["sce_sys/param.sfo"] = Text(MakeSfo({{"TITLE", "Playable Character Set"}, {"TITLE_ID", "CUSA14836"},
+                                              {"CONTENT_ID", "UP2611-CUSA14836_00-DLCPLAYER0000000"},
+                                              {"CATEGORY", "ac"}, {"VERSION", "01.00"}}));
+    tree["DLCPLAYER0000000.txt"] = Bytes{0xEF, 0xBB, 0xBF};
+    WriteBytes(install.root / "dlc" / "player.pkg", BuildPkg("UP2611-CUSA14836_00-DLCPLAYER0000000", tree));
+    const InstallResult result = InstallGame(install.root / "dlc" / "player.pkg", install.roots(), {}, builds);
+    CHECK(!result.ok() && result.status == InstallStatus::kWrongGame && result.diagnostics.empty());
+    CHECK(Snapshot(install.root / "game") == game_before);
+    CHECK(Snapshot(install.user) == user_before);
+    CHECK(!fs::exists(install.root / "game" / "addcont"));
 }
 
 void TestCancellationAndConcurrency() {
@@ -1893,8 +1958,17 @@ void TestEncryptedPackages() {
 }
 
 void TestNoEnablement() {
-    CHECK(SupportedBuilds().size() == 1 && std::string(SupportedBuilds()[0].eboot_sha256) ==
-                                               "715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d");
+    // Only the verified fingerprints are supported; a TITLE_ID alone never is.
+    const char* verified[] = {"715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d",
+                              "c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942",
+                              "77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0"};
+    CHECK(SupportedBuilds().size() == std::size(verified));
+    for (size_t i = 0; i < SupportedBuilds().size() && i < std::size(verified); ++i) {
+        CHECK(std::string(SupportedBuilds()[i].eboot_sha256) == verified[i]);
+    }
+    WriteTree(TempDir("enablement-eu") / "source",
+              GameTree(GameSfo("CUSA15036", "EP0177-CUSA15036_00-CATHERINEFBEU009", "01.00"), UnknownEboot()));
+    CHECK(CheckGameTree(TestRoot() / "enablement-eu" / "source").state == GameFileState::kDifferentVersion);
     const fs::path root = TempDir("enablement");
     WriteTree(root / "source", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), UnknownEboot()));
     const GameRoots roots{root / "prepared", root / "image"};
@@ -1933,9 +2007,11 @@ int main() {
     TestLocators();
     TestCpkReader();
     TestIdentity();
+    TestCompatibilityDiagnostics();
     TestPatchLocators();
     TestPackagesAndFolders();
     TestInstaller();
+    TestAddonPackageRefused();
     TestCancellationAndConcurrency();
     TestLimitsAndOutput();
     TestRuntimeImports();

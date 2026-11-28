@@ -16,8 +16,16 @@ boot image builder, and the runtime provides 644 of the game's 661 imports. The 
 
 | | |
 | --- | --- |
-| Supported build | `CUSA14836`, `UP2611-CUSA14836_00-CATHERINEFBUS009`, `APP_VER` 01.00, `VERSION` 01.00 (USA) |
-| `eboot.bin` SHA-256 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` |
+| Supported build | `eboot.bin` SHA-256 |
+| --- | --- |
+| `CUSA14836` USA, `UP2611-CUSA14836_00-CATHERINEFBUS009`, `APP_VER` 01.00 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` |
+| `CUSA15036` Europe, `EP0177-CUSA15036_00-CATHERINEFBEU009`, `APP_VER` 01.00 | `c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942` |
+| `CUSA15036` Europe, SDK 5.05 backport package, `APP_VER` 01.01 | `77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0` |
+
+The European executables are the USA code with regional NP data (title ID, NP title secret, age rating 18); the
+backport only lowers the SDK version stamps. They share the USA patch sites, archives (`data/*.cpk`) and trophy set
+`NPWR17582_00`. Saves are kept per title ID. A package is recognized by its metadata and executable, never by its
+file name.
 
 ## Building
 
@@ -44,8 +52,8 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
   with its time step, clock, scripts and timed waits converted, not yet validated; 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
   repeat the last game frame up to the display's refresh), Text Language (English, French, Italian, German, Spanish;
   voices are chosen in the game's own options),
-  the frame rate and render resolution in the window title, the frame counter, Skip Intro, Trophy notifications and, on
-  Windows, Allow overlay programs
+  the frame rate and render resolution in the window title, the frame counter, Skip Intro, Enable DLC Content (see
+  below), Trophy notifications and, on Windows, Allow overlay programs
 - **Controls**: connected controllers, Controller prompts (Automatic, Xbox, PlayStation), the optional `gamecontrollerdb.txt`, a binding for every PS4
   button (press the controller button to use; Esc cancels) and the default controller layout; every keyboard binding
   and the window-mode hotkey
@@ -82,6 +90,22 @@ The **Bug Report** page sends a description and one session log, after a privacy
 unless unticked; it is not filtered. **My reports** follows each report's status and the developer's replies, and asks
 whether a fix worked. Builds without a configured report service (`CFB_REPORT_SERVICE_URL`, see `server/reports`)
 prepare and preview reports but never send them.
+
+### Enable DLC Content
+
+The six additional content sets are already inside the supported builds' game files (`data/Base.cpk`). **Gameplay,
+Enable DLC Content** makes them available in the game on this PC; nothing is installed or downloaded, and no DLC
+package is needed. It is **off** by default, and a change applies the next time the game starts.
+
+- Playable Character Set
+- Catherine Ideal Voice: Pretty Set
+- Catherine Ideal Voice: Lovely Set
+- Catherine Ideal Voice: Sexy Set
+- Persona 5: Joker and Phantom Thieves Commentary
+- Horn-Rimmed Glasses
+
+The option only affects this game on this PC: it is not a PlayStation Network purchase, ownership record or online
+entitlement. With it off, the game behaves as the base game. Saves are never changed by it.
 
 ## Render resolution and Skip Intro
 

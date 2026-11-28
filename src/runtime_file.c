@@ -50,7 +50,7 @@ _Static_assert(sizeof(GuestStat)==120,"FreeBSD stat layout");
 typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Listing;
 /* A game file the guest reads with byte ranges replaced and possibly past its end; the host file is never written. */
 typedef struct { uint64_t offset, size; const unsigned char *data; const char *label; int seen; } OverlayPatch;
-typedef struct { char guest[512]; uint64_t length; OverlayPatch *patches; size_t count; } Overlay;
+typedef struct { char guest[512]; uint64_t length; OverlayPatch *patches; size_t count; int in_memory; } Overlay;
 typedef struct { int used, host; Listing *dir; size_t position; char path[512]; const Overlay *overlay; } File;
 typedef struct { char guest[64]; char host[512]; } Mount;
 #define MAX_OVERLAYS 64
@@ -127,6 +127,12 @@ int runtime_file_overlay(const char *guest,uint64_t length,const RuntimeFilePatc
     }
     absolute_guest_path(guest,o.guest,sizeof(o.guest));
     overlays[overlay_count++]=o;
+    return 0;
+}
+int runtime_file_memory(const char *guest,const uint8_t *data,uint64_t length) {
+    const RuntimeFilePatch patch={0,length,data,NULL};
+    if (!data || !length || runtime_file_overlay(guest,length,&patch,1)) return -1;
+    overlays[overlay_count-1].in_memory=1;
     return 0;
 }
 size_t runtime_file_overlay_count(void) { return overlay_count; }
@@ -275,8 +281,20 @@ static int game_path(const char *p) {
 static int64_t do_open(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x200|0x400|0x800))) return -EROFS;
     char path[1024];
-    int e=translate(guest,path,sizeof(path));
-    if (e) return -e;
+    const Overlay *memory=overlay_of(guest);
+    if (memory && memory->in_memory) {
+        if (flags & (3|0x200|0x400|0x800)) return -EROFS;
+        /* The overlay supplies every byte; the null device is only a readable descriptor. */
+#ifdef _WIN32
+        snprintf(path,sizeof(path),"NUL");
+#else
+        snprintf(path,sizeof(path),"/dev/null");
+#endif
+    } else {
+        int e=translate(guest,path,sizeof(path));
+        if (e) return -e;
+    }
+    int e=0;
 #ifdef _WIN32
     /* Windows cannot open a directory as a CRT descriptor: directories are listings only. */
     (void)mode;

@@ -8,27 +8,50 @@ from pathlib import Path
 
 from ps4_module import parse_sfo
 
+DATA_FILES = ('data/Base.cpk', 'data/Model.cpk', 'data/Patch.cpk', 'data/Puzzle.cpk', 'data/Shader.cpk',
+              'data/keyfree.cpk')
+BASE_LAYER = {'app_ver': '01.00', 'sfo_version': '01.00', 'update': False}
+COMMON = {
+    'entry': 'eboot.bin',
+    'extra_executables': (),
+    # Linked after the eboot in this order (libc.prx needs libSceFios2.prx).
+    'modules': ('libc.prx', 'libSceFios2.prx'),
+    # What the loader needs; the game data (data/) is only unpacked with --scope full.
+    'core_patterns': ('eboot.bin', 'sce_module/*', 'sce_sys/*', '*.plt'),
+}
+
 PROFILES = {
-    'CUSA14836': {
+    'CUSA14836': dict(COMMON, **{
         'name': 'Catherine: Full Body',
         'region': 'USA',
         'content_id': 'UP2611-CUSA14836_00-CATHERINEFBUS009',
         'versions': {
             '1.00': {
-                'layers': ({'app_ver': '01.00', 'sfo_version': '01.00', 'update': False},),
+                'layers': (BASE_LAYER,),
                 'eboot_sha256': '715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d',
-                'folder': 'CUSA14836-1.00', 'extra_files': (),
-                'data_files': ('data/Base.cpk', 'data/Model.cpk', 'data/Patch.cpk', 'data/Puzzle.cpk',
-                               'data/Shader.cpk', 'data/keyfree.cpk'),
+                'folder': 'CUSA14836-1.00', 'extra_files': (), 'data_files': DATA_FILES,
             },
         },
-        'entry': 'eboot.bin',
-        'extra_executables': (),
-        # Linked after the eboot in this order (libc.prx needs libSceFios2.prx).
-        'modules': ('libc.prx', 'libSceFios2.prx'),
-        # What the loader needs; the game data (data/) is only unpacked with --scope full.
-        'core_patterns': ('eboot.bin', 'sce_module/*', 'sce_sys/*', '*.plt'),
-    },
+    }),
+    'CUSA15036': dict(COMMON, **{
+        'name': 'Catherine: Full Body',
+        'region': 'Europe',
+        'content_id': 'EP0177-CUSA15036_00-CATHERINEFBEU009',
+        'versions': {
+            '1.00': {
+                'layers': (BASE_LAYER,),
+                'eboot_sha256': 'c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942',
+                'folder': 'CUSA15036-1.00', 'extra_files': (), 'data_files': DATA_FILES,
+            },
+            # The SDK 5.05 backport: the 1.00 code with older SDK version stamps, not a gameplay update.
+            '1.01': {
+                'layers': (BASE_LAYER, {'app_ver': '01.01', 'sfo_version': '01.00', 'update': True}),
+                'eboot_sha256': '77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0',
+                'folder': 'CUSA15036-1.01', 'extra_files': ('sce_discmap_patch.plt',), 'data_files': DATA_FILES,
+                'backport': True,
+            },
+        },
+    }),
 }
 
 

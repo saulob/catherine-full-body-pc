@@ -32,7 +32,19 @@ struct GameBuild {
     const char* label;            // the name the log, the launcher and the loader show
     const char* region;
     std::span<const PackageLayer> layers; // base package first; the last layer is the finished game
+    // Builds whose mapped executable code is byte-identical share one family: it keys the verified patch sites.
+    const char* executable_family = nullptr;
+    const char* asset_family = nullptr; // builds whose data archives are byte-identical
+    const char* np_comm_id = nullptr;   // the trophy set (sce_sys/npbind.dat)
+    // A repack of another build's code for older system software: never offered as an update.
+    bool backport = false;
 };
+
+// The key of the build's verified patch sites (CfbGameBuild.key).
+const char* ExecutableFamily(const GameBuild& build);
+
+// True when the build's data archives are the verified ones whose dlc/DLC.bin lists the built-in add-ons.
+bool HasBuiltinAddons(const GameBuild& build);
 
 std::span<const GameBuild> SupportedBuilds();
 

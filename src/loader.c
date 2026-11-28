@@ -922,6 +922,8 @@ int main(int argc, char **argv) {
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))
             runtime_savedata_configure(id);
         trophy_runtime_configure(app0, user_dir ? user_dir : "user");
+        if (cfb_dlc_content(settings_file,paths.image_dir))
+            printf("DLC content: built-in content entries exposed: %zu\n",runtime_content_enable_builtin());
     }
     cfbgpu_register_kernel();
 #ifdef _WIN32

@@ -128,6 +128,21 @@ int main(void) {
     CHECK(do_pread(plain, buffer, 400, 3900) == 400 && !memcmp(buffer, host_bytes + 3900, 400));
     do_close(plain);
 
+    /* A file that exists only in memory, under a guest folder with no host mount: read-only, its own bytes and size. */
+    static const unsigned char marker[] = {0xef, 0xbb, 0xbf};
+    CHECK(runtime_file_memory("/addcont0/DLCPLAYER0000000.txt", marker, sizeof(marker)) == 0);
+    CHECK(runtime_file_memory("/addcont1/empty.txt", marker, 0) == -1);
+    const int memory = (int)do_open("/addcont0/DLCPLAYER0000000.txt", 0, 0);
+    CHECK(memory >= 3);
+    memset(buffer, 0xEE, 8);
+    CHECK(do_read(memory, buffer, 8) == 3 && !memcmp(buffer, marker, 3));
+    CHECK(do_fstat(memory, &st) == 0 && st.size == 3);
+    CHECK(do_close(memory) == 0);
+    CHECK(do_open("/addcont0/DLCPLAYER0000000.txt", 2, 0) == -EROFS);
+    CHECK(do_open("/addcont0/DLCPERSONA5SPPLY.txt", 0, 0) < 0);
+    runtime_file_overlay_truncate(0);
+    CHECK(do_open("/addcont0/DLCPLAYER0000000.txt", 0, 0) < 0);
+
     remove_folder();
     if (failures) {
         fprintf(stderr, "%d file overlay check(s) failed\n", failures);

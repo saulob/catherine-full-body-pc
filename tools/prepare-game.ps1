@@ -7,16 +7,16 @@
   Needs Python with the cryptography package (tools\setup.ps1 -InstallPython). tools\build.ps1 then builds the boot
   image. Players and the launcher do not use this: Install game... unpacks the .pkg natively.
 .PARAMETER Title
-  CUSA14836 (USA). Empty: the title of the packages.
+  CUSA14836 (USA) or CUSA15036 (Europe). Empty: the title of the packages.
 .PARAMETER Version
-  1.00. Empty: the one build the packages complete.
+  1.00, or 1.01 (the European SDK 5.05 backport). Empty: the one build the packages complete.
 .PARAMETER Scope
   core: executables, modules and metadata only (about 25 MB). full: all game data (about 12.4 GB: CPK archives, movies, sound).
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('', 'CUSA14836')][string]$Title = '',
-    [ValidateSet('', '1.00')][string]$Version = '',
+    [ValidateSet('', 'CUSA14836', 'CUSA15036')][string]$Title = '',
+    [ValidateSet('', '1.00', '1.01')][string]$Version = '',
     [ValidateSet('core', 'full')][string]$Scope = 'full',
     [string]$GameRoot
 )

@@ -2467,7 +2467,7 @@ void TestSettingsPages() {
     // The readouts moved here from Graphics keep their keys, so earlier choices stay as they were.
     const std::set<std::string> gameplay = {kFrameRateKey,    kTextLanguageKey,        kFpsInTitleKey,
                                             kResolutionInTitleKey, kFrameCounterKey,   kSkipIntroKey,
-                                            kTrophyNotificationsKey, kAllowOverlayProgramsKey};
+                                            kEnableDlcContentKey, kTrophyNotificationsKey, kAllowOverlayProgramsKey};
     for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         const std::filesystem::path file = temp.path / ("cfb-" + std::to_string(int(scale * 100)) + ".ini");
         HeadlessPages ui(scale, file);

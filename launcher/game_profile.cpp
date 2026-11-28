@@ -16,23 +16,30 @@ std::string DisplayVersion(std::string_view version) {
 }
 
 constexpr PackageLayer kUsaLayers[] = {{"01.00", "01.00", false}};
+constexpr PackageLayer kEuropeLayers[] = {{"01.00", "01.00", false}};
+constexpr PackageLayer kEuropeBackportLayers[] = {{"01.00", "01.00", false}, {"01.01", "01.00", true}};
 
-constexpr const char* kUsaDataFiles[] = {"data/Base.cpk",   "data/Model.cpk",  "data/Patch.cpk",
-                                         "data/Puzzle.cpk", "data/Shader.cpk", "data/keyfree.cpk"};
+constexpr const char* kDataFiles[] = {"data/Base.cpk",   "data/Model.cpk",  "data/Patch.cpk",
+                                      "data/Puzzle.cpk", "data/Shader.cpk", "data/keyfree.cpk"};
+constexpr const char* kBackportFiles[] = {"sce_discmap_patch.plt"};
 
+constexpr char kWesternCode[] = "CUSA14836-1.00";
+constexpr char kWesternAssets[] = "CFB-WEST-1.00";
+constexpr char kWesternTrophies[] = "NPWR17582_00";
+
+// The European executables differ from the USA one only in regional NP data (title ID, NP title secret, the
+// sceNpSetContentRestriction age 18 for 17) and, for the backport, the SDK version stamps.
 constexpr GameBuild kGameBuilds[] = {
-    {
-        "CUSA14836",
-        "UP2611-CUSA14836_00-CATHERINEFBUS009",
-        "1.00",
-        "CUSA14836-1.00",
-        "715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d",
-        {},
-        kUsaDataFiles,
-        "CUSA14836 1.00 USA",
-        "USA",
-        kUsaLayers,
-    },
+    {"CUSA14836", "UP2611-CUSA14836_00-CATHERINEFBUS009", "1.00", "CUSA14836-1.00",
+     "715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d", {}, kDataFiles, "CUSA14836 1.00 USA", "USA",
+     kUsaLayers, kWesternCode, kWesternAssets, kWesternTrophies},
+    {"CUSA15036", "EP0177-CUSA15036_00-CATHERINEFBEU009", "1.00", "CUSA15036-1.00",
+     "c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942", {}, kDataFiles, "CUSA15036 1.00 EU", "Europe",
+     kEuropeLayers, kWesternCode, kWesternAssets, kWesternTrophies},
+    {"CUSA15036", "EP0177-CUSA15036_00-CATHERINEFBEU009", "1.01", "CUSA15036-1.01",
+     "77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0", kBackportFiles, kDataFiles,
+     "CUSA15036 1.01 EU (SDK 5.05 backport)", "Europe", kEuropeBackportLayers, kWesternCode, kWesternAssets,
+     kWesternTrophies, true},
 };
 
 bool SameLayer(const PackageLayer& a, const PackageLayer& b) {
@@ -68,10 +75,19 @@ const GameBuild* BaseBuildOf(const GameBuild& build, std::span<const GameBuild> 
     return nullptr;
 }
 
+const char* ExecutableFamily(const GameBuild& build) {
+    return build.executable_family ? build.executable_family : build.folder;
+}
+
+bool HasBuiltinAddons(const GameBuild& build) {
+    return build.asset_family && std::string_view(build.asset_family) == kWesternAssets;
+}
+
 const GameBuild* UpdateBuildOf(const GameBuild& build, std::span<const GameBuild> builds) {
     const GameBuild* found = nullptr;
     for (const GameBuild& candidate : builds) {
-        if (std::string_view(candidate.title_id) != build.title_id || candidate.layers.size() <= build.layers.size()) {
+        if (candidate.backport || std::string_view(candidate.title_id) != build.title_id ||
+            candidate.layers.size() <= build.layers.size()) {
             continue;
         }
         if (!std::equal(build.layers.begin(), build.layers.end(), candidate.layers.begin(), SameLayer)) {
