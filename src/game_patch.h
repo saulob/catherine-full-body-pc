@@ -10,8 +10,15 @@
 extern "C" {
 #endif
 
+/* Host routines the game's code calls or jumps to directly use its calling convention. */
+#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
+#define CFB_GUEST_ABI __attribute__((sysv_abi))
+#else
+#define CFB_GUEST_ABI
+#endif
+
 #define CFB_PATCH_MAX_BYTES 16
-#define CFB_PATCH_SET_MAX 16
+#define CFB_PATCH_SET_MAX 96
 #define CFB_ANY (-1) /* a wildcard in a byte pattern */
 
 typedef struct {

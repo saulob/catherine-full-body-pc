@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include "common/types.h"
 #include "cfb_cursor.h"
+#include "cfb_frame_report.h"
 #include "cfb_present.h"
 
 struct SDL_Window;
@@ -57,6 +58,7 @@ private:
     void ApplyDisplayMode(int mode);
     void ToggleBorderless();
     void UpdateFpsTitle();
+    void UpdateDisplayRefresh();
     void UpdateCursor();
     bool TrackControllerEvent(const SDL_Event& event);
     std::unordered_map<u32, PadActivity> pad_activity; ///< window thread
@@ -64,8 +66,10 @@ private:
     CfbCursor::PointerMotionFilter pointer_motion; ///< window thread
     void RefreshTitle();
     std::chrono::steady_clock::time_point fps_started{};
-    u64 fps_frames = 0;
-    double fps = -1.0; ///< frame rate shown in the title; negative: none
+    CfbFrameReport::Counters fps_counters{};
+    double fps = -1.0;           ///< the game's frame rate shown in the title; negative: none
+    double presented_fps = -1.0; ///< presents per second shown beside it when they differ
+    double simulation_fps = -1.0; ///< 60 FPS (Experimental): the game's logic steps per second
     std::string title_shown;
     int text_state{};
     std::string text, text_prompt, base_title;

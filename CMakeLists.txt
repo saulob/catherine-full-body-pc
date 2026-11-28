@@ -45,7 +45,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
 
@@ -207,6 +207,38 @@ set_target_properties(cfb-present-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_
 target_include_directories(cfb-present-tests PRIVATE gpu/shim gpu/shadps4)
 target_compile_definitions(cfb-present-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-present-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the Frame rate: choices, repeat pacing, the guest flip rate, the frame report and their wiring
+# (tools\test.ps1); not part of the default build.
+add_executable(cfb-frame-pacing-tests EXCLUDE_FROM_ALL tests/frame_pacing_tests.cpp)
+set_target_properties(cfb-frame-pacing-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-frame-pacing-tests PRIVATE gpu/shim gpu/shadps4 src)
+target_compile_definitions(cfb-frame-pacing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-frame-pacing-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the engine probe and its timeline, and the hang watchdog's engine-progress rule (tools	est.ps1);
+# not part of the default build.
+add_executable(cfb-engine-probe-tests EXCLUDE_FROM_ALL tests/engine_probe_tests.cpp)
+set_target_properties(cfb-engine-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-engine-probe-tests PRIVATE gpu/shim src)
+target_compile_definitions(cfb-engine-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-engine-probe-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-engine-probe-tests PRIVATE cfb_game_patches)
+
+# Focused tests of the 60 FPS (Experimental) authored timing: its sites, its 30 Hz clock and its hooks (tools\test.ps1);
+# not part of the default build.
+add_executable(cfb-game-timing-tests EXCLUDE_FROM_ALL tests/game_timing_tests.cpp)
+set_target_properties(cfb-game-timing-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-game-timing-tests PRIVATE src)
+target_compile_definitions(cfb-game-timing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-game-timing-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-game-timing-tests PRIVATE cfb_game_patches)
+add_executable(cfb-gameplay-probe-tests EXCLUDE_FROM_ALL tests/gameplay_probe_tests.cpp)
+set_target_properties(cfb-gameplay-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-gameplay-probe-tests PRIVATE src)
+target_compile_definitions(cfb-gameplay-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-gameplay-probe-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-gameplay-probe-tests PRIVATE cfb_game_patches)
 
 # Focused tests of the low video memory fallbacks and sampler lifetime (tools\test.ps1); not part of the default build.
 add_executable(cfb-render-lifetime-tests EXCLUDE_FROM_ALL tests/render_lifetime_tests.cpp)

@@ -30,6 +30,7 @@
 #include <imgui_internal.h>
 #include <SDL3/SDL_gamepad.h>
 
+#include "cfb_frame_rate.h"
 #include "cfb_settings.h"
 #include "cfb_vulkan_probe.h"
 #include "embedded_file.h"
@@ -2464,8 +2465,9 @@ void TestSettingsPages() {
     const std::set<std::string> display = {kPresentationKey, kUpscaleKey, kSharpenKey, kSharpenStrengthKey};
     const std::set<std::string> graphics = {kRenderResolutionKey, kAntiAliasingKey, kAnisotropyKey};
     // The readouts moved here from Graphics keep their keys, so earlier choices stay as they were.
-    const std::set<std::string> gameplay = {kTextLanguageKey, kFpsInTitleKey,   kResolutionInTitleKey,  kFrameCounterKey,
-                                            kSkipIntroKey,    kTrophyNotificationsKey, kAllowOverlayProgramsKey};
+    const std::set<std::string> gameplay = {kFrameRateKey,    kTextLanguageKey,        kFpsInTitleKey,
+                                            kResolutionInTitleKey, kFrameCounterKey,   kSkipIntroKey,
+                                            kTrophyNotificationsKey, kAllowOverlayProgramsKey};
     for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         const std::filesystem::path file = temp.path / ("cfb-" + std::to_string(int(scale * 100)) + ".ini");
         HeadlessPages ui(scale, file);
@@ -2504,7 +2506,8 @@ void TestSettingsPages() {
         }
 
         CHECK(ui.settings().Get(kTextLanguageKey, kDefaultTextLanguage) == "english" &&
-              !ui.settings().GetBool(kAllowOverlayProgramsKey, false));
+              !ui.settings().GetBool(kAllowOverlayProgramsKey, false) &&
+              ui.settings().Get(kFrameRateKey, frame_rate::kDefault.id) == "30");
         ui.GoTo(2);
         walk = WalkPage(ui);
         CheckLayout(ui, walk, "Gameplay");
@@ -2515,6 +2518,8 @@ void TestSettingsPages() {
             CHECK(gameplay.count(key) == 1);
         }
         CHECK(ui.settings().Get(kTextLanguageKey, "") == "french" && ui.settings().GetBool(kAllowOverlayProgramsKey, false));
+        // The first row is Frame rate: its next choice after 30 FPS (Original) is 60 FPS (Experimental).
+        CHECK(ui.settings().Get(kFrameRateKey, "") == "60");
 
         // Controls: simulated controllers listed by name, Rumble bound, the mapping folder opened through the callback.
         ui.controllers = {"Xbox Series X Controller", "", "A controller with a rather long name that has to wrap in its row"};
@@ -2542,10 +2547,43 @@ void TestSettingsPages() {
         CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
         CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
         CHECK(core.trophy_notifications == reloaded.GetBool(kTrophyNotificationsKey, false) && core.trophy_notifications);
+        CHECK(core.frame_rate == 60 && reloaded.Get(kFrameRateKey, "") == "60" &&
+              std::string(cfb_frame_rate_label(Utf8(file).c_str())) == "60 FPS (Experimental)" && cfb_frame_rate_engine_60(Utf8(file).c_str()) == 1);
     }
 
     CHECK(ControllersText({}).find("None connected") == 0);
     CHECK(ControllersText({"Pad A", "", "Pad B"}) == "Pad A, Controller, Pad B");
+}
+
+// Every Frame rate choice the launcher saves is read the same by the video core; a missing, older or invalid value is
+// the original 30 FPS on both sides, and Reset brings it back.
+void TestFrameRateReadByVideoCore() {
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    const std::filesystem::path file = temp.path / "cfb.ini";
+    const auto core_rate = [&] {
+        CfbSettings::Values core;
+        CfbSettings::Read(Utf8(file), core);
+        return core.frame_rate.load();
+    };
+    CHECK(core_rate() == 30);
+    for (const frame_rate::Choice& choice : frame_rate::kChoices) {
+        LauncherSettings settings(file);
+        settings.Set(kFrameRateKey, choice.id);
+        CHECK(settings.Save() && core_rate() == choice.presented && LauncherSettings(file).Get(kFrameRateKey, "") == choice.id);
+    }
+    for (const char* invalid : {"59", "15", "abc", "", "30fps"}) {
+        std::ofstream(file, std::ios::trunc) << "frame_rate = " << invalid << "\r\nvsync = 0\r\n";
+        CHECK(core_rate() == 30 && LauncherSettings(file).Get(kFrameRateKey, "30") == "30");
+    }
+    LauncherSettings settings(file);
+    settings.Set(kFrameRateKey, "0");
+    CHECK(settings.Save() && core_rate() == 0);
+    settings.ResetToDefaults();
+    CHECK(settings.Save() && core_rate() == 30 && LauncherSettings(file).Get(kFrameRateKey, "") == "30");
 }
 
 // ---- Palette, page order, the separate game process and the text language ----
@@ -3001,6 +3039,7 @@ int main() {
     TestUtf8Text();
     TestApplicationIcon();
     TestSettingsPages();
+    TestFrameRateReadByVideoCore();
     TestSettingsFiles();
     TestPaletteContrast();
     TestPageOrder();

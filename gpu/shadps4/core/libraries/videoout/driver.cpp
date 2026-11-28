@@ -14,7 +14,14 @@
 #ifndef _WIN32
 #include <sys/resource.h>
 #endif
+#include <string>
+#include <thread>
 #include "common/assert.h"
+#include "cfb_engine_timeline.h"
+#include "cfb_frame_pacing.h"
+#include "cfb_frame_rate.h"
+#include "cfb_frame_report.h"
+#include "cfb_settings.h"
 #include "cfb_toggles.h"
 #include "cfb_overlay.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
@@ -48,6 +55,10 @@ extern std::atomic<u32> g_cfb_pending_draws;
 static std::atomic<u64> g_cfb_presented_frames;
 extern "C" uint64_t cfbgpu_presented_frames(void) {
     return g_cfb_presented_frames.load(std::memory_order_relaxed);
+}
+static std::atomic<u64> g_cfb_vblanks;
+extern "C" uint64_t cfbgpu_vblank_count(void) {
+    return g_cfb_vblanks.load(std::memory_order_relaxed);
 }
 
 namespace Libraries::VideoOut {
@@ -305,7 +316,46 @@ int VideoOutDriver::ChangeBufferAttribute(VideoOutPort* port, s32 attributeIndex
     return 0;
 }
 
+namespace {
+// DEBUG_SAULO: what the completed guest flips of a 10 s window showed. Present thread only, but the request count.
+struct DebugFlips {
+    u64 flips = 0, blank = 0, no_draw = 0, draws_min = ~0ull, draws_max = 0, draws_sum = 0, draws_at_flip = 0;
+    u64 last_address = 0;
+    u32 index_mask = 0;
+    s32 last_index = -1;
+
+    void Note(s32 index, u64 address, u64 draws) {
+        const u64 between = draws - draws_at_flip;
+        draws_at_flip = draws;
+        ++flips;
+        draws_min = std::min(draws_min, between);
+        draws_max = std::max(draws_max, between);
+        draws_sum += between;
+        no_draw += between == 0;
+        last_index = index;
+        last_address = address;
+        if (index < 0) {
+            ++blank;
+        } else if (index < 32) {
+            index_mask |= 1u << index;
+        }
+    }
+
+    void Restart() { *this = DebugFlips{.draws_at_flip = draws_at_flip}; }
+};
+
+DebugFlips& DebugFlipWindow() {
+    static DebugFlips flips;
+    return flips;
+}
+
+std::atomic<u64> g_debug_flip_requests{0};
+} // namespace
+
 void VideoOutDriver::Flip(const Request& req) {
+    CfbOverlay::LogGuestFlip();
+    DebugFlipWindow().Note(req.index, req.index >= 0 ? req.port->buffer_slots[req.index].address_left : 0,
+                           CfbStats::draws.load(std::memory_order_relaxed));
     // Update HDR status before presenting, then present the frame on the swap thread.
     RunPresenter([this, frame = req.frame, hdr = req.port->is_hdr] {
         presenter->SetHDR(hdr);
@@ -603,6 +653,133 @@ void VideoOutDriver::DrawLastFrame() {
     }, true);
 }
 
+// The finished frame shown again: no guest work, flip or vblank. Skipped while the swap thread is busy, so a new frame
+// never waits behind repeats.
+void VideoOutDriver::RepeatLastFrame() {
+    DrawLastFrame();
+}
+
+namespace {
+// Sleeps only: a repeat that wakes a little late is still shown, and the plan drops slots a late wake passed.
+void WaitUntilSlot(std::chrono::steady_clock::time_point slot) {
+    const auto wait = slot - std::chrono::steady_clock::now();
+    if (wait <= std::chrono::steady_clock::duration::zero()) {
+        return;
+    }
+#ifdef _WIN32
+    thread_local const HANDLE timer =
+        CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    LARGE_INTEGER due;
+    due.QuadPart = -std::max<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count() / 100, 1);
+    if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
+        WaitForSingleObject(timer, INFINITE);
+        return;
+    }
+#endif
+    std::this_thread::sleep_for(wait);
+}
+
+// Present thread: the game and presented frame rates and the vblank stalls, a line each minute and when the window
+// closes.
+class FrameRateSummary {
+public:
+    explicit FrameRateSummary(std::chrono::steady_clock::time_point now)
+        : clock_{now}, counters_{CfbOverlay::FrameCounters()}, debug_start_{now}, debug_counters_{counters_} {}
+
+    void Tick(std::chrono::steady_clock::time_point now, std::chrono::nanoseconds period, int flip_rate) {
+        DebugSimulation(now, flip_rate);
+        if (stalls_.Tick(now, period)) {
+            std::printf("VideoOut: a vblank started %.0f ms after the previous one (first stall this minute)\n",
+                        stalls_.LongestMs());
+        }
+        auto& final_summary = CfbFrameReport::WindowCloseSummary();
+        const auto report = CfbFrameReport::ReportDue(clock_, now, final_summary.Pending());
+        if (report == CfbFrameReport::Report::None) {
+            return;
+        }
+        if (report != CfbFrameReport::Report::FinalTooShort) {
+            const double seconds = clock_.Seconds(now);
+            const CfbFrameReport::Counters counters = CfbOverlay::FrameCounters();
+            const CfbFrameReport::Rates rates = CfbFrameReport::RatesBetween(counters_, counters, seconds);
+            if (rates.game_fps > 0.0 || rates.presented_fps > 0.0) {
+                if (report == CfbFrameReport::Report::Final) {
+                    std::printf("%s\n", CfbFrameReport::FinalHeader(seconds).c_str());
+                }
+                std::printf("%s\n", CfbFrameReport::SummaryLine(rates, stalls_.Count(), stalls_.LongestMs()).c_str());
+            }
+            counters_ = counters;
+            stalls_.Take();
+            clock_.Restart(now);
+        }
+        if (report != CfbFrameReport::Report::Minute) {
+            final_summary.Done();
+        }
+    }
+
+private:
+    // DEBUG_SAULO: every 10 s, the engine's own progress sampled each vblank and what the guest and the window saw in
+    // the same window. Runs only with the engine probe.
+    void DebugSimulation(std::chrono::steady_clock::time_point now, int flip_rate) {
+        CfbGpuEngineSample engine{};
+        if (!CfbFrameReport::Engine().sample.load(std::memory_order_relaxed)) {
+            return;
+        }
+        CfbEngineTimeline::Sample sample;
+        if (CfbFrameReport::Engine().Sample(engine)) {
+            sample.valid = true;
+            sample.frame_count = engine.frame_count;
+            sample.flags = engine.flags;
+            sample.buffer = engine.buffer;
+            sample.labels_valid = engine.labels_valid != 0;
+            sample.labels[0] = engine.labels[0];
+            sample.labels[1] = engine.labels[1];
+        }
+        ++debug_vblanks_;
+        const CfbFrameReport::Counters now_counters = CfbOverlay::FrameCounters();
+        timeline_.Vblank(now, sample, now_counters.guest_flips, now_counters.presents,
+                         CfbStats::draws.load(std::memory_order_relaxed));
+        const double seconds = std::chrono::duration<double>(now - debug_start_).count();
+        if (seconds < 10.0) {
+            return;
+        }
+        std::printf("%s\n", timeline_.Report(now, seconds).c_str());
+        if (const auto timing = CfbFrameReport::Engine().timing_report.load(std::memory_order_acquire)) {
+            char line[4096];
+            if (timing(seconds, line, sizeof(line))) {
+                std::printf("%s\n", line);
+            }
+        }
+        const CfbFrameReport::Rates rates = CfbFrameReport::RatesBetween(debug_counters_, now_counters, seconds);
+        DebugFlips& flips = DebugFlipWindow();
+        const u64 requests = g_debug_flip_requests.exchange(0, std::memory_order_relaxed);
+        std::printf("DEBUG_SAULO VideoOut (%.1f s): vblank %.1f/s, guest flips (rendered frames) %.1f/s, presents "
+                    "%.1f/s (repeats %.1f/s), engine %.1f frames/s, guest flip rate %d; flip requests %.1f/s, "
+                    "buffers shown 0x%x, last buffer %d at 0x%llx, blank flips %llu; draws between flips %llu/%.0f/%llu "
+                    "(min/mean/max), flips with no draw %llu\n",
+                    seconds, debug_vblanks_ / seconds, rates.game_fps, rates.presented_fps, rates.repeat_fps,
+                    std::max(rates.simulation_fps, 0.0), flip_rate, requests / seconds, flips.index_mask,
+                    flips.last_index, static_cast<unsigned long long>(flips.last_address),
+                    static_cast<unsigned long long>(flips.blank),
+                    static_cast<unsigned long long>(flips.flips ? flips.draws_min : 0),
+                    flips.flips ? double(flips.draws_sum) / double(flips.flips) : 0.0,
+                    static_cast<unsigned long long>(flips.draws_max),
+                    static_cast<unsigned long long>(flips.no_draw));
+        flips.Restart();
+        debug_start_ = now;
+        debug_counters_ = now_counters;
+        debug_vblanks_ = 0;
+    }
+
+    CfbFrameReport::SummaryClock clock_;
+    CfbFrameReport::Counters counters_;
+    CfbFrameReport::StallMonitor stalls_;
+    std::chrono::steady_clock::time_point debug_start_;
+    CfbFrameReport::Counters debug_counters_;
+    u64 debug_vblanks_ = 0;
+    CfbEngineTimeline::Timeline timeline_;
+};
+} // namespace
+
 bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
                                 bool is_eop /*= false*/) {
     {
@@ -616,6 +793,7 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
             ++port->flip_status.gc_queue_num;
         }
         ++port->flip_status.flip_pending_num; // integral GPU and CPU pending flips counter
+        g_debug_flip_requests.fetch_add(1, std::memory_order_relaxed);
         port->flip_status.submit_tsc = Libraries::Kernel::sceKernelReadTsc();
     }
 
@@ -665,8 +843,26 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     Common::SetCurrentThreadRealtime(vblank_period);
 
     // A stall is not repaid with vblanks back to back: the game would run those frames faster than real time.
-    Common::AccurateTimer timer{EmulatorSettings.GetVblankFrequency(), 2};
-    std::printf("VideoOut: vblank %u Hz\n", EmulatorSettings.GetVblankFrequency());
+    const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();
+    Common::AccurateTimer timer{vblank_hz, 2};
+    auto& settings = CfbSettings::Get();
+    int frame_rate = settings.frame_rate.load();
+    bool vsync = settings.vsync.load();
+    double display_hz = settings.display_refresh_hz.load();
+    CfbFramePacing::RepeatPlan repeats;
+    const auto start_pacing = [&] {
+        const unsigned cadence = CfbFramePacing::RepeatCadenceHz(frame_rate, display_hz);
+        repeats = CfbFramePacing::RepeatPlan{cadence, vblank_hz};
+        std::printf("VideoOut: vblank %u Hz, frame rate %s (game %d FPS), repeat cadence %s, VSync %s, display "
+                    "%.2f Hz\n",
+                    vblank_hz, CfbFramePacing::ModeName(frame_rate).c_str(),
+                    cfb::frame_rate::Parse(std::to_string(frame_rate)).gameplay,
+                    cadence ? (std::to_string(cadence) + " a second").c_str() : "none", vsync ? "on" : "off",
+                    display_hz);
+    };
+    start_pacing();
+    FrameRateSummary summary{std::chrono::steady_clock::now()};
+    int logged_flip_rate = -1;
 
     const auto receive_request = [this] -> Request {
         std::scoped_lock lk{mutex};
@@ -680,6 +876,14 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
     while (!token.stop_requested()) {
         timer.Start();
+        const auto tick_start = std::chrono::steady_clock::now();
+        if (settings.frame_rate.load() != frame_rate || settings.vsync.load() != vsync ||
+            settings.display_refresh_hz.load() != display_hz) {
+            frame_rate = settings.frame_rate.load();
+            vsync = settings.vsync.load();
+            display_hz = settings.display_refresh_hz.load();
+            start_pacing();
+        }
 
         if (DebugState.IsGuestThreadsPaused()) {
             DrawLastFrame();
@@ -688,8 +892,15 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
 
         // Check if it's time to take a request.
+        bool new_frame = false;
         auto& vblank_status = main_port.vblank_status;
-        if (vblank_status.count % (main_port.flip_rate + 1) == 0) {
+        const int flip_rate = main_port.flip_rate;
+        if (flip_rate != logged_flip_rate) {
+            logged_flip_rate = flip_rate;
+            std::printf("VideoOut: guest flip rate %d (a flip every %d vblanks, at most %d FPS)\n", flip_rate,
+                        std::max(flip_rate, 0) + 1, int(vblank_hz) / (std::max(flip_rate, 0) + 1));
+        }
+        if (CfbFramePacing::GuestFlipDue(flip_rate, vblank_status.count)) {
             const auto request = receive_request();
             if (!request) {
                 // The save list and the text entry stay live while the game draws nothing.
@@ -707,6 +918,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     }
                 }
             } else {
+                new_frame = true;
                 Flip(request);
                 FRAME_END;
             }
@@ -731,9 +943,25 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
 
             // Update vblank status
             vblank_status.count++;
+            g_cfb_vblanks.fetch_add(1, std::memory_order_relaxed);
             vblank_status.process_time = Libraries::Kernel::sceKernelGetProcessTime();
             vblank_status.tsc = Libraries::Kernel::sceKernelReadTsc();
             main_port.vblank_cv.notify_all();
+        }
+        summary.Tick(tick_start, vblank_period, flip_rate);
+
+        // The guest already has its vblank and flip; the slots left before the next vblank show the last frame again.
+        repeats.BeginInterval(tick_start, vblank_period, new_frame);
+        while (main_port.is_open && !token.stop_requested()) {
+            const auto slot = repeats.NextRepeat();
+            if (!slot) {
+                break;
+            }
+            if (std::chrono::steady_clock::now() < *slot) {
+                WaitUntilSlot(*slot);
+            }
+            RepeatLastFrame();
+            repeats.Repeated(std::chrono::steady_clock::now());
         }
 
         timer.End();

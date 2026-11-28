@@ -83,7 +83,13 @@ static int32_t ensure_mutex(GuestMutex **mutex) {
 static ABI int32_t mutex_lock(GuestMutex **mutex) {
     int32_t e = ensure_mutex(mutex);
     if (e) return e;
-    e = orbis_error(pthread_mutex_lock(&(*mutex)->native));
+    int host = pthread_mutex_trylock(&(*mutex)->native);
+    if (host == EBUSY) {
+        runtime_thread_wait_note("mutex lock", *mutex);
+        host = pthread_mutex_lock(&(*mutex)->native);
+        runtime_thread_wait_done();
+    }
+    e = orbis_error(host);
     if (!e) ++locks;
     return e;
 }
@@ -191,9 +197,11 @@ static ABI int32_t cond_destroy(GuestCond **cond) {
 /* A cancellation point: as on FreeBSD, a cancelled waiter leaves holding the mutex again. */
 static int cond_block(GuestCond *c, GuestMutex *m, const struct timespec *end) {
     int e = 0;
+    runtime_thread_wait_note(end ? "timed condition wait" : "condition wait", c);
     if (!runtime_thread_wait_enter(&c->native, &m->native))
         e = end ? pthread_cond_timedwait(&c->native, &m->native, end) : pthread_cond_wait(&c->native, &m->native);
     runtime_thread_wait_end();
+    runtime_thread_wait_done();
     runtime_thread_test_cancel("condition wait");
     return e;
 }

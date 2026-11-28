@@ -14,6 +14,7 @@
 #include "common/device_lost.h"
 #include "common/polyfill_thread.h"
 #include "cfb_copy_pool.h"
+#include "cfb_frame_report.h"
 #include "cfb_overlay.h"
 #include "cfb_png.h"
 #include "cfb_settings.h"
@@ -217,6 +218,8 @@ extern "C" int cfbgpu_init(const CfbGpuConfig* config) {
         // A clean exit here would cut short the device-lost report being written.
         if (Common::DeviceLost::IsLost()) {
             Common::DeviceLost::Global().Observe("closing the window");
+        } else {
+            CfbFrameReport::WindowCloseSummary().RequestAndWait(std::chrono::milliseconds(250));
         }
         LOG_INFO(Frontend, "Window closed by user");
         runtime_log_mark_clean_exit();
@@ -340,6 +343,14 @@ extern "C" int cfbgpu_controller_rumble(void) {
 
 extern "C" void cfbgpu_trophy_notice(int id, int grade, const char* name_utf8, const char* icon_path_utf8) {
     CfbOverlay::PostTrophy(id, grade, name_utf8 ? name_utf8 : "", icon_path_utf8 ? icon_path_utf8 : "");
+}
+
+extern "C" void cfbgpu_set_engine_probe(int (*sample)(CfbGpuEngineSample*)) {
+    CfbFrameReport::Engine().sample.store(sample, std::memory_order_release);
+}
+
+extern "C" void cfbgpu_set_timing_report(int (*report)(double, char*, size_t)) {
+    CfbFrameReport::Engine().timing_report.store(report, std::memory_order_release);
 }
 
 extern "C" int cfbgpu_text_input_begin(const char* initial, const char* prompt) {

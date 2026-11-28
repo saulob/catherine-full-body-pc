@@ -486,7 +486,8 @@ void TestProductionWiring() {
     CHECK(presenter.find("swapchain.Recreate(") == std::string::npos);
     CHECK(presenter.find("swapchain.AcquireNextImage(") == std::string::npos);
 
-    CHECK(Count(driver, "Common::AccurateTimer timer{EmulatorSettings.GetVblankFrequency(), 2};") == 1);
+    CHECK(InOrder(driver, "const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();",
+                  "Common::AccurateTimer timer{vblank_hz, 2};"));
     CHECK(Count(driver, "AccurateTimer") == 1);
     CHECK(InOrder(driver, "void VideoOutDriver::Flip(", "RunPresenter("));
     const std::string timer = thread.substr(thread.find("AccurateTimer::AccurateTimer("));

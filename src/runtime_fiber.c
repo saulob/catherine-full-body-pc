@@ -34,6 +34,7 @@ typedef struct HostFiber {
     uint64_t arg_on_initialize, arg_to_deliver;
     uint64_t *resume_out; /* where this fiber's own Switch/ReturnToThread stores its next argOnRun */
     int started, running;
+    int park; /* its slot in `parks`, or -1 */
     char name[32];
 } HostFiber;
 /* The guest SceFiber is opaque to the game; its first 16 bytes hold the magic and the host object. */
@@ -48,6 +49,78 @@ static __thread struct {
     uint64_t *thread_return_out;
 } fiber_tls;
 static unsigned long fibers_created, fiber_runs, fiber_switches;
+
+/* Hang diagnostics: where each live fiber last gave up its thread, written by that thread and read by the watchdog
+ * without a lock. */
+enum { PARK_SLOTS = 64, PARK_DEPTH = 4, PARK_STACK_SPAN = 1 << 20 };
+typedef struct {
+    int used;
+    char name[32];
+    uint64_t at[PARK_DEPTH];
+    uint64_t switches;
+} Park;
+static Park parks[PARK_SLOTS];
+
+static int park_claim(const char *name) {
+    for (int i = 0; i < PARK_SLOTS; ++i) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(&parks[i].used, &expected, -1, 0, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+            memset(parks[i].at, 0, sizeof(parks[i].at));
+            parks[i].switches = 0;
+            snprintf(parks[i].name, sizeof(parks[i].name), "%s", name);
+            __atomic_store_n(&parks[i].used, 1, __ATOMIC_RELEASE);
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* `frame` is the guest-called export's own frame: [0] the guest's rbp, [1] its return address. Guest code keeps frame
+ * pointers, so the chain above it stays on this fiber's stack. */
+static void park_record(HostFiber *f, const uint64_t *frame) {
+    if (!f || f->park < 0) return;
+    Park *p = &parks[f->park];
+    uint64_t at[PARK_DEPTH] = {frame[1]};
+    uint64_t rbp = frame[0];
+    for (int i = 1; i < PARK_DEPTH; ++i) {
+        if (rbp <= (uint64_t)(uintptr_t)frame || rbp - (uint64_t)(uintptr_t)frame > PARK_STACK_SPAN || (rbp & 7)) break;
+        at[i] = ((const uint64_t *)(uintptr_t)rbp)[1];
+        rbp = ((const uint64_t *)(uintptr_t)rbp)[0];
+    }
+    for (int i = 0; i < PARK_DEPTH; ++i) __atomic_store_n(&p->at[i], at[i], __ATOMIC_RELAXED);
+    __atomic_add_fetch(&p->switches, 1, __ATOMIC_RELAXED);
+}
+
+size_t runtime_fiber_format_parks(char *out, size_t size,
+                                  int (*guest_location)(uintptr_t address, uint64_t *offset, int *moved)) {
+    if (!size) return 0;
+    size_t at = 0;
+    out[0] = 0;
+    for (int i = 0; i < PARK_SLOTS && at < size; ++i) {
+        if (__atomic_load_n(&parks[i].used, __ATOMIC_ACQUIRE) != 1) continue;
+        char name[sizeof(parks[i].name)];
+        memcpy(name, parks[i].name, sizeof(name));
+        name[sizeof(name) - 1] = 0;
+        int n = snprintf(out + at, size - at, "Fiber '%s': gave up its thread %llu times, last from", name,
+                         (unsigned long long)__atomic_load_n(&parks[i].switches, __ATOMIC_RELAXED));
+        for (int d = 0; n >= 0 && d < PARK_DEPTH; ++d) {
+            const uint64_t address = __atomic_load_n(&parks[i].at[d], __ATOMIC_RELAXED);
+            if (!address) break;
+            at = at + (size_t)n < size ? at + (size_t)n : size - 1;
+            uint64_t offset = 0;
+            int moved = 0;
+            n = guest_location && guest_location((uintptr_t)address, &offset, &moved)
+                    ? snprintf(out + at, size - at, "%s guest offset 0x%llx", d ? " <" : "", (unsigned long long)offset)
+                    : snprintf(out + at, size - at, "%s 0x%llx", d ? " <" : "", (unsigned long long)address);
+        }
+        if (n < 0) break;
+        at = at + (size_t)n < size ? at + (size_t)n : size - 1;
+        n = snprintf(out + at, size - at, "\n");
+        if (n < 0) break;
+        at = at + (size_t)n < size ? at + (size_t)n : size - 1;
+    }
+    return at;
+}
 
 static HostFiber *fiber_of(void *guest) {
     GuestFiber *g = guest;
@@ -139,6 +212,7 @@ static ABI int32_t fiber_initialize(void *guest, const char *name, FiberEntry en
     if (!f) return FIBER_ERR_INVALID;
     f->guest = guest; f->entry = entry; f->arg_on_initialize = arg_on_initialize;
     snprintf(f->name, sizeof(f->name), "%s", name ? name : "");
+    f->park = park_claim(f->name);
     size_t size = context_size < FIBER_MIN_STACK ? FIBER_MIN_STACK : (size_t)context_size;
     if (!host_fiber_create(f, size)) { free(f); return FIBER_ERR_INVALID; }
     ((GuestFiber *)guest)->magic = FIBER_MAGIC;
@@ -152,6 +226,7 @@ static ABI int32_t fiber_finalize(void *guest) {
     if (!f) return FIBER_ERR_INVALID;
     if (f->running) return FIBER_ERR_STATE;
     ((GuestFiber *)guest)->magic = 0;
+    if (f->park >= 0) __atomic_store_n(&parks[f->park].used, 0, __ATOMIC_RELEASE);
     host_fiber_destroy(f);
     free(f);
     return 0;
@@ -161,6 +236,7 @@ static void fiber_enter(HostFiber *f, uint64_t arg) {
     f->arg_to_deliver = arg;
     f->started = 1; f->running = 1;
     fiber_tls.current = f;
+    runtime_thread_note_fiber(f->name);
 }
 static ABI int32_t fiber_run(void *guest, uint64_t arg_on_run_to, uint64_t *arg_on_return) {
     HostFiber *f = fiber_of(guest);
@@ -183,6 +259,7 @@ static ABI int32_t fiber_switch(void *guest, uint64_t arg_on_run_to, uint64_t *a
     if (!from) return FIBER_ERR_PERMISSION;
     if (to->running) return FIBER_ERR_STATE;
     from->resume_out = arg_on_run; from->running = 0;
+    park_record(from, __builtin_frame_address(0));
     __atomic_add_fetch(&fiber_switches, 1, __ATOMIC_RELAXED);
     fiber_enter(to, arg_on_run_to);
     host_switch_fiber(from, to);
@@ -193,7 +270,9 @@ static ABI int32_t fiber_return_to_thread(uint64_t arg_on_return, uint64_t *arg_
     if (!from) return FIBER_ERR_PERMISSION;
     if (fiber_tls.thread_return_out) *fiber_tls.thread_return_out = arg_on_return;
     from->resume_out = arg_on_run; from->running = 0;
+    park_record(from, __builtin_frame_address(0));
     fiber_tls.current = NULL;
+    runtime_thread_note_fiber(NULL);
     host_return_to_thread(from);
     return 0;
 }
@@ -210,6 +289,7 @@ static const RuntimeExport exports[] = {
     {"sceFiberReturnToThread", fiber_return_to_thread}, {"sceFiberGetSelf", fiber_get_self},
 };
 uintptr_t runtime_fiber_resolve(const char *name) { return RUNTIME_LOOKUP(exports, name); }
+uint64_t runtime_fiber_switch_count(void) { return __atomic_load_n(&fiber_switches, __ATOMIC_RELAXED); }
 void runtime_fiber_report(void) {
     printf("Runtime: fibers created=%lu, runs=%lu, switches=%lu\n", fibers_created, fiber_runs, fiber_switches);
 }

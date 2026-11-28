@@ -1,0 +1,133 @@
+/* 60 FPS (Experimental): the game's authored timing under an engine that runs and draws every 60 Hz vblank. Every
+ * engine frame, script pass and fiber runs as the original does; only verified timing values change, in groups that
+ * can be planned on their own. */
+#ifndef CFB_GAME_TIMING_H
+#define CFB_GAME_TIMING_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "game_patch.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    const char *build;          /* CfbGameBuild key */
+    uint32_t framework;         /* +4 total time, +0xc frame count */
+    uint32_t app_step_init;     /* the app's step fields: +0x64 base, +0x68, +0x70 eased, +0x74 target, +0x78 gain */
+    uint32_t app_clock;         /* each frame: app+0x6c += +0x68, or the eased +0x70 during a slow-motion effect */
+    uint32_t app_gains[6];      /* slow-motion resets: +0x70 = +0x74 = +0x64, +0x78 = 0.1 */
+    uint32_t app_counter;       /* the app callback's +0x7c play time in 60 Hz units: +1 or +2 by the native-60 flag */
+    uint32_t native_60;         /* the flag's getter; nothing in the game sets the flag */
+    uint32_t app_getter;        /* returns the app singleton */
+    uint32_t app_singleton;
+    uint32_t script_sync;       /* flow-script SYNC: done once its command has waited argument 0 script frames */
+    uint32_t script_frames;     /* returns the current script's +0x214, the frames its command has waited */
+    uint32_t script_context;    /* the current script; +0x210 counts all its frames */
+    uint32_t action_done;       /* puzzle character: action counter +0x17c >= its motion's length x 30 */
+    uint32_t action_length;     /* the motion's length x 30, for fractions of it */
+    uint32_t action_counter;    /* reset (with the action at +0x178), then +1 an action update */
+    uint32_t action_windows;    /* counter < N per state flag */
+    uint32_t cancel_windows;    /* counter > N per state flag */
+    uint32_t sixty;             /* a 60.0f constant in read-only data */
+    uint32_t scr_time, get_time, iftime_start; /* script commands acting at script frame 2, checked from frame 11 */
+    uint32_t event_fade;        /* a per-call counter / 20 (or / 20 and / 40 by the native-60 flag) until 1.0 */
+    uint32_t forty;             /* the native-60 table's 40.0 */
+    uint32_t frame_spin;        /* a per-frame angle step: speed x 1/30, or x 1/60 by the native-60 flag */
+    uint32_t event_counter;     /* event actor: +0x3c counts frames up to the duration at +0x40 */
+    uint32_t event_doublings[3]; /* the native-60 flag doubles +0x40 after each duration it writes */
+    uint32_t event_sway;        /* a phase of +0x3c frames x 0.9, or x 0.45 by the native-60 flag */
+    uint32_t action_loop;       /* in the character update: run the action step +0x240 times, then the exit */
+} CfbTimingSites;
+
+/* Independent corrections; each one keeps the original when it is left out. */
+enum {
+    CFB_TIMING_STEP = 1u << 0,        /* app step 1/30 -> 1/60: the game clock and every step consumer */
+    CFB_TIMING_EASING = 1u << 1,      /* slow-motion easing gain per frame, at its start-up value and all resets */
+    CFB_TIMING_COUNTER = 1u << 2,     /* the play-time counter takes the game's own 60 FPS increment */
+    CFB_TIMING_SCRIPT_WAITS = 1u << 3, /* SYNC waits twice as many script frames */
+    CFB_TIMING_PLAYER_ACTIONS = 1u << 4, /* puzzle character action counter in 60 Hz frames */
+    CFB_TIMING_SCRIPT_TIMERS = 1u << 5,  /* SCR_TIME, GET_TIME, IFTIME_START frame checks in 60 Hz frames */
+    CFB_TIMING_NATIVE_60 = 1u << 6,      /* the game's own 60 FPS values where a per-frame step reads the flag */
+    CFB_TIMING_EVENT_FRAMES = 1u << 7,   /* the event actor's frame-counted durations and sway, by the same flag */
+    CFB_TIMING_PLAYER_TICKS = 1u << 8,   /* puzzle characters run their action step on 30 Hz ticks only */
+    CFB_TIMING_ALL = 0x1ffu,
+    /* Two ways to time the same actions; never both. */
+    CFB_TIMING_DEFAULT = CFB_TIMING_ALL & ~CFB_TIMING_PLAYER_ACTIONS,
+};
+
+const CfbTimingSites *cfb_timing_sites(const char *build);
+const CfbLocator *cfb_timing_locators(size_t *count);
+
+/* "step+easing+...+event-frames", or "none". */
+const char *cfb_timing_groups_text(unsigned groups, char *out, size_t size);
+/* DEBUG_SAULO developer control: "default", "none" or names joined by '+' or ','; 0 for an unknown name. */
+int cfb_timing_groups_parse(const char *text, unsigned *groups);
+
+/* The corrections in `groups`, on top of a verified original frame timing; 0 with a message and `out` empty
+ * otherwise. Every site is verified whatever the groups. Reads only. player-ticks needs `tick_thunk`, built by
+ * cfb_timing_build_tick_thunk; it and player-actions exclude each other. */
+int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                         uint64_t tick_thunk, CfbPatchSet *out, char *error, size_t error_size);
+int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                    CfbPatchSet *out, char *error, size_t error_size);
+
+#define CFB_TIMING_TICK_THUNK_BYTES 96
+/* The action loop's replacement: asks `hold` (CFB_GUEST_ABI int (const uint8_t *character)); on a hold it marks the
+ * character busy, as the step does, and skips the loop; otherwise it runs the original loop. */
+int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *sites,
+                                uint64_t hold);
+
+#define CFB_TIMING_HZ 30
+#define CFB_TIMING_STALL_SECONDS 0.25f
+
+typedef struct {
+    double phase; /* time toward the next tick; at most one owed tick is kept */
+    int started;
+} CfbTimingClock;
+
+/* 1 when this frame of `frame_seconds` is a 30 Hz tick: at most one a frame, a stall is one tick without catch-up. */
+int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds);
+
+/* The shared tick, decided once per engine frame from the frame state at `framework` (+4 total, +8 frame time). */
+void cfb_timing_ticks_start(const uint8_t *framework);
+CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character);
+/* DEBUG_SAULO: action loops run and held since the start. */
+void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_steps);
+
+/* DEBUG_SAULO telemetry: sampled from another thread through `read`, which fails instead of faulting. */
+typedef int (*CfbTimingRead)(uint64_t address, void *out, size_t size, void *context);
+
+typedef struct {
+    uint64_t framework, app_singleton, script_context; /* guest addresses */
+    unsigned groups;
+    CfbTimingRead read;
+    void *read_context;
+    uint64_t (*fiber_switches)(void); /* may be NULL */
+} CfbTimingProbe;
+
+void cfb_timing_start(const CfbTimingProbe *probe);
+int cfb_timing_active(void);
+
+typedef struct {
+    uint32_t frame_count, play_counter, script_frames, app_flags;
+    float total_time, game_clock, step, base_step;
+    uint64_t script_context, fiber_switches;
+    int has_app, has_script;
+} CfbTimingSample;
+
+int cfb_timing_sample(CfbTimingSample *out);
+
+/* One line comparing two samples; `seconds` is the real time between them. */
+size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *after, double seconds, unsigned groups,
+                         char *line, size_t size);
+/* One line for the window since the previous call; 0 before cfb_timing_start. One caller thread. */
+int cfb_timing_report(double seconds, char *line, size_t size);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

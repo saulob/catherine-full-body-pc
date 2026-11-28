@@ -17,11 +17,18 @@ typedef struct {
     uint64_t (*frames)(void); /* frames presented so far */
     /* 1 for guest code or a moved-access stub, with the guest offset and whether it is a stub. */
     int (*guest_location)(uintptr_t address, uint64_t *offset, int *moved);
+    /* Optional, each read without locks: the engine's own frame count (1 when read), the VideoOut vblanks, and text
+     * blocks for the report (the engine's state; the guest threads' waits and fibers). */
+    int (*engine_frames)(uint64_t *frames);
+    uint64_t (*vblanks)(void);
+    size_t (*engine_state)(char *out, size_t size);
+    size_t (*guest_state)(char *out, size_t size);
 } HangWatchdogConfig;
 
-/* Windows only. Writes a hang report (hang_report.h) when the game window stops answering for 5 s, or when no
- * frame is presented for 15 s while the window is in front and not minimized, after the first frame. It never
- * stops the game. Reports at most HANG_REPORT_MAX_PER_RUN times, once per freeze. */
+/* Windows only. Writes a hang report (hang_report.h) when the game window stops answering for 5 s, when no frame is
+ * presented for 15 s while the window is in front and not minimized, or when the engine's frame count stays the same
+ * for 5 s while the vblank keeps running and the window is not minimized, after the first frame. It never stops or
+ * changes the game. Reports at most HANG_REPORT_MAX_PER_RUN times, once per freeze. */
 void hang_watchdog_start(const HangWatchdogConfig *config);
 
 #ifdef __cplusplus

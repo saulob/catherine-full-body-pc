@@ -163,6 +163,12 @@ static void *ABI event_flag_waiter(void *argument) {
 }
 static atomic_int destructor_runs;
 static void ABI count_destructor(void *value) { if (value) atomic_fetch_add(&destructor_runs, 1); }
+static void *ABI mutex_locker(void *argument) {
+    atomic_store(&stage, 1);
+    mutex_lock(&guest_mutex);
+    mutex_unlock(&guest_mutex);
+    return argument;
+}
 static void *ABI keyed_sleeper(void *argument) {
     key_set(key, argument);
     return long_sleeper(argument);
@@ -309,6 +315,67 @@ static void test_event_flag_wait_is_a_cancellation_point(void) {
     CHECK(ef_set(event_flag, 1) == 0);
     uint64_t bits = 0;
     CHECK(ef_poll(event_flag, 1, 1, &bits) == 0 && bits == 1);
+}
+
+static int has_line(const char *text, const char *thread, const char *wait) {
+    for (const char *line = text; line && *line;) {
+        const char *end = strchr(line, '\n');
+        const size_t length = end ? (size_t)(end - line) : strlen(line);
+        char copy[512];
+        snprintf(copy, sizeof(copy), "%.*s", (int)length, line);
+        if (strstr(copy, thread) && strstr(copy, wait)) return 1;
+        line = end ? end + 1 : NULL;
+    }
+    return 0;
+}
+
+/* The hang report's view of each blocked guest thread: what it waits on and for how long, read without locks while
+ * the threads stay blocked; a finished thread says so. */
+static void test_wait_notes_name_each_blocked_wait(void) {
+    reset();
+    CHECK(mutex_init(&guest_mutex, NULL, "notes") == 0 && cond_init(&guest_cond, NULL, "notes") == 0);
+    CHECK(sem_create(&semaphore, "notes", 1, 0, 4, NULL) == 0);
+    CHECK(ef_create(&event_flag, "notes", 0, 0, NULL) == 0);
+    void *condition = start(condition_waiter, NULL, "note-condition");
+    CHECK(wait_until(&stage, 1, 5000));
+    CHECK(mutex_lock(&guest_mutex) == 0); /* the waiter is inside its wait once its mutex is free */
+    reset();
+    void *locker = start(mutex_locker, NULL, "note-mutex");
+    CHECK(wait_until(&stage, 1, 5000));
+    reset();
+    void *sema = start(semaphore_waiter, NULL, "note-semaphore");
+    CHECK(wait_until(&stage, 1, 5000));
+    reset();
+    void *flag = start(event_flag_waiter, NULL, "note-event-flag");
+    CHECK(wait_until(&stage, 1, 5000));
+    reset();
+    void *sleeper = start(long_sleeper, NULL, "note-sleep");
+    CHECK(wait_until(&stage, 1, 5000));
+    sleep_ms(100);
+    static char text[16384];
+    const size_t length = runtime_thread_format_waits(text, sizeof(text), 0, NULL);
+    CHECK(length > 0 && length < sizeof(text) && text[length] == 0);
+    CHECK(has_line(text, "'note-condition'", ": condition wait on 0x"));
+    CHECK(has_line(text, "'note-mutex'", ": mutex lock on 0x"));
+    CHECK(has_line(text, "'note-semaphore'", ": semaphore wait on 0x"));
+    CHECK(has_line(text, "'note-event-flag'", ": event flag wait on 0x"));
+    CHECK(has_line(text, "'note-sleep'", ": sleep loop on 0x"));
+    CHECK(has_line(text, "'note-sleep'", " ms"));
+    CHECK(has_line(text, "'note-sleep'", "(host "));
+    /* Bounded: a short buffer is cut and stays terminated. */
+    char small[48];
+    const size_t cut = runtime_thread_format_waits(small, sizeof(small), 0, NULL);
+    CHECK(cut < sizeof(small) && small[cut] == 0);
+    CHECK(runtime_thread_format_waits(small, 0, 0, NULL) == 0);
+    CHECK(mutex_unlock(&guest_mutex) == 0);
+    CHECK(joined(locker) == NULL);
+    CHECK(thread_cancel(condition) == 0 && joined(condition) == CANCELED);
+    CHECK(thread_cancel(sema) == 0 && joined(sema) == CANCELED);
+    CHECK(thread_cancel(flag) == 0 && joined(flag) == CANCELED);
+    CHECK(thread_cancel(sleeper) == 0 && joined(sleeper) == CANCELED);
+    runtime_thread_format_waits(text, sizeof(text), 0, NULL);
+    CHECK(has_line(text, "'note-mutex'", ": finished") && has_line(text, "'note-sleep'", ": finished") &&
+          has_line(text, "'note-condition'", ": finished"));
 }
 
 /* A detached thread leaves at its cancellation point, runs its key destructor once and is gone. */
@@ -506,6 +573,7 @@ int main(void) {
     test_cancel_while_holding_the_waiters_mutex();
     test_concurrent_cancels();
     test_cancel_racing_natural_termination();
+    test_wait_notes_name_each_blocked_wait();
     runtime_thread_report();
     printf("thread cancel tests: %d checks, %d failures\n", atomic_load(&checks), atomic_load(&failures));
     return atomic_load(&failures) ? 1 : 0;

@@ -1303,6 +1303,14 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             }
             case PM4ItOpcode::IndirectBuffer: {
                 const auto* indirect_buffer = reinterpret_cast<const PM4CmdIndirectBuffer*>(header);
+                // A chained buffer replaces this one on hardware (upstream shadPS4 #5542, not applied here).
+                if (indirect_buffer->chain) {
+                    static std::atomic_flag noted;
+                    if (!noted.test_and_set()) {
+                        std::printf("GPU: the game chains a graphics indirect buffer; it runs nested here, then the "
+                                    "rest of the buffer that chained it\n");
+                    }
+                }
                 auto task = ProcessGraphics(
                     {indirect_buffer->Address<const u32>(), indirect_buffer->ib_size}, {});
                 // Tasks start suspended: the nested body (and its scan) runs on this resume.

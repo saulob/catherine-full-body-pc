@@ -19,6 +19,10 @@
 #include "broken_pipe.h"
 #include "startup_stage.h"
 #include "trophies/trophy_runtime.h"
+#include "frame_timing.h"
+#include "engine_probe.h"
+#include "game_timing.h"
+#include "gameplay_probe.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include <stddef.h>
@@ -49,6 +53,8 @@ typedef struct { uint64_t target, kind, value, addend; } Reloc;
 static char (*names)[128];
 static uint64_t import_count;
 static unsigned char *image;
+static uint64_t image_bytes;
+static const CfbEngineSites *engine_sites; /* verified before the image runs */
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
 static LinkedModule modules[CFB_BOOT_MAX_MODULES];
@@ -109,11 +115,100 @@ static void fail_running(const char *message) { fprintf(stderr, "ERROR: %s\n", m
 
 static void log_ui(const char *line) { puts(line); }
 
+static unsigned timing_groups=CFB_TIMING_DEFAULT;
+/* Executable thunks: the 30 Hz action loop first, then the DEBUG_SAULO gameplay probe's. */
+static uint8_t *thunk_page;
+static uint8_t *probe_block;
+static int probe_planned;
+static char probe_mode[160];
+/* DEBUG_SAULO: CFB_DEV_TIMING_GROUPS ("default", "none", or group names from game_timing.h joined by +) isolates the
+ * 60 FPS timing corrections for a test run; read once at start-up, never offered in the launcher. */
+static unsigned dev_timing_groups(void) {
+    const char *text=getenv("CFB_DEV_TIMING_GROUPS");
+    unsigned groups=CFB_TIMING_DEFAULT;
+    if (text && *text && !cfb_timing_groups_parse(text,&groups)) {
+        printf("DEBUG_SAULO Timing: CFB_DEV_TIMING_GROUPS=\"%s\" is not understood; the default corrections stay on\n",
+               text);
+        groups=CFB_TIMING_DEFAULT;
+    }
+    return groups;
+}
+
+static uint8_t *executable_thunks(void) {
+#ifdef _WIN32
+    if (!thunk_page) thunk_page=VirtualAlloc(NULL,4096,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
+#endif
+    return thunk_page;
+}
+
+/* The timing corrections; player-ticks also builds its thunk from the image as read. */
+static int plan_timing(const unsigned char *image, uint64_t size, const char *build, CfbPatchSet *timing, char *error,
+                       size_t error_size) {
+    const CfbTimingSites *sites=cfb_timing_sites(build);
+    uint64_t thunk=0;
+    if (timing_groups&CFB_TIMING_PLAYER_TICKS) {
+        uint8_t *page=executable_thunks();
+        if (!page || !sites || !cfb_timing_build_tick_thunk(page,(uint64_t)(uintptr_t)page,image,sites,
+                                                            (uint64_t)(uintptr_t)cfb_timing_hold_action_step)) {
+            snprintf(error,error_size,"no executable memory for the 30 Hz action loop");
+            return 0;
+        }
+        thunk=(uint64_t)(uintptr_t)page;
+    }
+    return cfb_timing_plan_with(image,size,sites,timing_groups,thunk,timing,error,error_size);
+}
+
+/* DEBUG_SAULO: the gameplay probe, with 60 FPS (Experimental) or, for the 30 FPS comparison, CFB_DEV_GAMEPLAY_PROBE=1.
+ * It only counts and replays the game's own writes; any failure leaves it out and changes nothing else. */
+static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const char *build, int engine_60,
+                                const uint64_t *targets, uint64_t nr, CfbPatchSet *patches) {
+    const char *dev=getenv("CFB_DEV_GAMEPLAY_PROBE");
+    char error[256]="", groups[192];
+    probe_planned=0;
+    if (!engine_60 && !(dev && dev[0]=='1')) return;
+#ifdef _WIN32
+    const CfbProbeSites *sites=cfb_probe_sites(build);
+    probe_block=executable_thunks() ? executable_thunks()+CFB_TIMING_TICK_THUNK_BYTES : NULL;
+    CfbPatchSet set;
+    const CfbProbeHooks hooks={(uint64_t)(uintptr_t)cfb_probe_action_reset,(uint64_t)(uintptr_t)cfb_probe_action_tick,
+                               (uint64_t)(uintptr_t)probe_block};
+    if (!probe_block) snprintf(error,sizeof(error),"no executable memory for its thunks");
+    else if (sites && cfb_probe_plan(image,size,sites,&hooks,&set,error,sizeof(error)) &&
+             cfb_probe_build_thunks(probe_block,(uint64_t)(uintptr_t)probe_block,image,sites) &&
+             cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
+             cfb_patch_merge(patches,&set,error,sizeof(error))) {
+        probe_planned=1;
+        snprintf(probe_mode,sizeof(probe_mode),"%s",engine_60 ? "60 FPS (Experimental) " : "30 FPS");
+        if (engine_60) snprintf(probe_mode+strlen(probe_mode),sizeof(probe_mode)-strlen(probe_mode),"%s",
+                                cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
+        puts("DEBUG_SAULO Gameplay probe: planned; the action reset and counter helpers run as host copies and four "
+             "entries count their calls");
+        return;
+    } else if (!sites) snprintf(error,sizeof(error),"not a supported game build");
+#else
+    (void)image; (void)size; (void)build; (void)targets; (void)nr; (void)patches; (void)groups;
+    snprintf(error,sizeof(error),"Windows only");
+#endif
+    printf("DEBUG_SAULO Gameplay probe: unavailable (%s)\n",error);
+}
+
+/* DEBUG_SAULO: the Timing line with 60 FPS (Experimental), then the gameplay probe's block. */
+static int debug_report(double seconds, char *line, size_t size) {
+    size_t at=0;
+    if (cfb_timing_active() && cfb_timing_report(seconds,line,size)) at=strlen(line);
+    if (cfb_probe_active() && at+2<size) {
+        if (at) line[at++]='\n';
+        line[at]=0;
+        at+=cfb_probe_report(seconds,line+at,size-at);
+    }
+    return at>0;
+}
+
 /* The render resolution and Skip Intro changes for the image as read; a feature whose sites do not verify, or whose
  * bytes a relocation rewrites, is left off and the game runs as it was made. Returns the render size the changes give. */
 static const CfbResolution *plan_game_patches(const unsigned char *image, uint64_t size, const char *build,
                                               const char *settings_file, const Reloc *relocs, uint64_t nr,
-                                              CfbPatchSet *patches) {
+                                              CfbPatchSet *patches, int *engine_60) {
     char error[256]="";
     CfbPatchSet set;
     uint64_t *targets=calloc(nr ? nr : 1,sizeof(*targets));
@@ -149,6 +244,38 @@ static const CfbResolution *plan_game_patches(const unsigned char *image, uint64
             printf("Skip Intro: unavailable (%s); the logos and the opening movie play\n",error);
         else
             puts("Skip Intro: on; the start-up logos and the opening movie (mov150) are skipped");
+    }
+    printf("Frame rate: %s\n",cfb_frame_rate_label(settings_file));
+    if (cfb_frame_timing_check(image,size,cfb_frame_timing_sites(build),error,sizeof(error)))
+        puts("Frame timing: verified; the engine asks for 30 FPS, requests flip rate 1 each frame and steps its game "
+             "processes once a frame");
+    else
+        printf("Frame timing: not verified (%s); presentation follows the game's own flip rate\n",error);
+    *engine_60=0;
+    if (cfb_frame_rate_engine_60(settings_file)) {
+        CfbPatchSet timing;
+        char groups[192];
+        timing_groups=dev_timing_groups();
+        if (!cfb_frame_timing_plan_every_vblank(image,size,cfb_frame_timing_sites(build),&set,error,sizeof(error)) ||
+            !plan_timing(image,size,build,&timing,error,sizeof(error)) ||
+            !cfb_patch_merge(&set,&timing,error,sizeof(error)) ||
+            !cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) ||
+            !cfb_patch_merge(patches,&set,error,sizeof(error)))
+            printf("Frame rate: 60 FPS (Experimental) is unavailable (%s); the game runs at the original 30 FPS\n",error);
+        else {
+            *engine_60=1;
+            printf("Frame rate: 60 FPS (Experimental) planned: flip rate 0, so the whole original engine frame (task "
+                   "manager, app callback, scripts, render, fibers) runs every vblank; timing corrections: %s\n",
+                   cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
+        }
+    }
+    plan_gameplay_probe(image,size,build,*engine_60,targets,nr,patches);
+    engine_sites=NULL;
+    if (cfb_engine_check(image,size,cfb_engine_sites(build),error,sizeof(error))) {
+        engine_sites=cfb_engine_sites(build);
+        puts("Engine probe: verified; hang reports include the engine's frame state, GPU labels, job queues and fibers");
+    } else {
+        printf("Engine probe: unavailable (%s); hang reports show thread stacks only\n",error);
     }
     free(targets);
     return render;
@@ -244,6 +371,34 @@ static int guest_location(uintptr_t address, uint64_t *offset, int *moved) {
     *moved=0;
     if (image && address-(uintptr_t)image<0x20000000) { *offset=address-(uintptr_t)image; return 1; }
     return *moved=runtime_redzone_site(address,offset);
+}
+/* The watchdog's reads of guest memory: a page the game unmapped fails instead of faulting. */
+static int read_guest(uint64_t address, void *out, size_t size, void *context) {
+    (void)context;
+    SIZE_T got=0;
+    return ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,out,size,&got) && got==size;
+}
+static int engine_progress(uint64_t *frames) {
+    int ok=0;
+    if (engine_sites && image) *frames=cfb_engine_frame_count((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&ok);
+    return ok;
+}
+static int engine_sample(CfbGpuEngineSample *out) {
+    CfbEngineTick tick;
+    if (!engine_sites || !image || !cfb_engine_tick((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&tick)) return 0;
+    out->frame_count=tick.frame_count; out->flags=tick.flags; out->buffer=tick.buffer;
+    out->labels_valid=tick.labels_valid; out->labels[0]=tick.labels[0]; out->labels[1]=tick.labels[1];
+    return 1;
+}
+static size_t guest_state(char *out, size_t size) {
+    size_t at=runtime_thread_format_waits(out,size,0,guest_location);
+    return at+runtime_fiber_format_parks(out+at,size-at,guest_location);
+}
+static size_t engine_state(char *out, size_t size) {
+    if (!engine_sites || !image) return 0;
+    static CfbEngineSnapshot snapshot; /* the watchdog thread only */
+    cfb_engine_snapshot((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&snapshot);
+    return cfb_engine_format(&snapshot,(uint64_t)(uintptr_t)image,image_bytes,out,size);
 }
 static int fatal_reported;
 static DWORD fatal_thread;
@@ -887,13 +1042,15 @@ int main(int argc, char **argv) {
         }
     }
     image = allocate(round_page(size));
+    image_bytes = size;
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
     cfb_startup_stage(CFB_STARTUP_BOOT_IMAGE,NULL);
     /* Before the guest memory pool exists, which a larger GPU heap grows; no relocation touches the changed bytes. */
     CfbPatchSet game_patches={0};
+    int engine_60=0;
     const CfbResolution *render=plan_game_patches(image,size,known_build ? game_build.key : NULL,settings_file,relocs,nr,
-                                                  &game_patches);
+                                                  &game_patches,&engine_60);
     if (runtime_memory_prepare()) {
 #ifdef _WIN32
         MessageBoxW(NULL,L"Catherine: Full Body could not reserve or commit guest memory. Freeing virtual memory or disk space for the page file may help. Your saved data has not been opened.",
@@ -920,8 +1077,11 @@ int main(int argc, char **argv) {
         cfb_startup_stage(CFB_STARTUP_GPU_READY,NULL);
 #ifdef _WIN32
         const HangWatchdogConfig watchdog={cfbgpu_native_window(),log_folder,log_path[0] ? log_path : NULL,CFB_VERSION_STRING,
-                                           crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location};
+                                           crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location,
+                                           engine_sites ? engine_progress : NULL,cfbgpu_vblank_count,
+                                           engine_sites ? engine_state : NULL,guest_state};
         hang_watchdog_start(&watchdog);
+        if (engine_sites) cfbgpu_set_engine_probe(engine_sample);
 #endif
     }
     unsigned char *traps = allocate(round_page((import_count + 1) * 32));
@@ -975,11 +1135,33 @@ int main(int argc, char **argv) {
     if (game_patches.count) {
         char error[256];
         if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {
-            char applied[1024]="";
+            char applied[2048]="";
             for (size_t i=0;i<game_patches.count;++i)
                 snprintf(applied+strlen(applied),sizeof(applied)-strlen(applied),"%s%s",i ? ", " : "",
                          game_patches.items[i].what);
             printf("Game patches: %zu changes applied: %s\n",game_patches.count,applied);
+#ifdef _WIN32
+            if (probe_planned) {
+                const CfbProbeContext context={(uint64_t)(uintptr_t)image,cfb_probe_sites(game_build.key),probe_block,
+                                               read_guest,NULL,probe_mode};
+                cfb_probe_start(&context);
+                if (gpu_enabled) cfbgpu_set_timing_report(debug_report);
+            }
+#endif
+            if (engine_60) {
+                char groups[192];
+#ifdef _WIN32
+                const CfbTimingSites *timing=cfb_timing_sites(game_build.key);
+                const uint64_t base=(uint64_t)(uintptr_t)image;
+                const CfbTimingProbe probe={base+timing->framework,base+timing->app_singleton,base+timing->script_context,
+                                            timing_groups,read_guest,NULL,runtime_fiber_switch_count};
+                cfb_timing_start(&probe);
+                if (timing_groups&CFB_TIMING_PLAYER_TICKS) cfb_timing_ticks_start(image+timing->framework);
+                if (gpu_enabled) cfbgpu_set_timing_report(debug_report);
+#endif
+                printf("Frame rate: 60 FPS (Experimental) active: the whole engine at 60 Hz; timing corrections: %s\n",
+                       cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
+            }
         } else {
             printf("Game patches: none applied (%s); the game runs as it was made\n",error);
             render=&cfb_resolutions[0];

@@ -32,6 +32,10 @@ struct Values {
     std::atomic<int> requested_width{0}, requested_height{0};
     std::atomic<int> monitor{1};
     std::atomic<bool> show_fps_title{false}, show_resolution_title{false};
+    // Presents a second the Frame rate asks for (src/cfb_frame_rate.h): 30 adds none, 0 is Unlimited. The window
+    // keeps the display's refresh, which bounds the repeats.
+    std::atomic<int> frame_rate{30};
+    std::atomic<double> display_refresh_hz{0.0};
     std::atomic<bool> controller_rumble{true};
     std::atomic<bool> trophy_notifications{true};
     // Port hotkey as an SDL scancode (cfb_keys.h): the window mode switch.

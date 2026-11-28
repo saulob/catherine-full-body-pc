@@ -44,6 +44,7 @@ int32_t *runtime_errno(void);
 uintptr_t runtime_sema_resolve(const char *name);
 uintptr_t runtime_fiber_resolve(const char *name);
 void runtime_fiber_report(void);
+uint64_t runtime_fiber_switch_count(void); /* DEBUG_SAULO; any thread */
 uintptr_t runtime_audio_resolve(const char *name);
 void runtime_audio_report(void);
 uintptr_t runtime_platform_resolve(const char *name);
@@ -96,6 +97,17 @@ void runtime_thread_test_cancel(const char *point);
 int runtime_thread_wait_enter(void *cond, void *mutex);
 void runtime_thread_wait_end(void);
 void runtime_thread_sleep_ns(uint64_t ns);
+/* Hang diagnostics, kept without locks: what the calling guest thread waits on (the runtime object, or the guest
+ * caller of a sleep) and the fiber it runs. `what` must be a string literal. */
+void runtime_thread_wait_note(const char *what, const void *object);
+void runtime_thread_wait_done(void);
+void runtime_thread_note_fiber(const char *name);
+/* One line per live fiber: where it last switched away, as guest return addresses (runtime_fiber.c). */
+size_t runtime_fiber_format_parks(char *out, size_t size,
+                                  int (*guest_location)(uintptr_t address, uint64_t *offset, int *moved));
+/* One line per guest thread: host id, fiber, and its wait with how long it has lasted. Any thread, no locks. */
+size_t runtime_thread_format_waits(char *out, size_t size, uint64_t now_ms,
+                                   int (*guest_location)(uintptr_t address, uint64_t *offset, int *moved));
 /* Guest-visible errno values are FreeBSD's. */
 int32_t runtime_guest_errno(int host_errno);
 void *runtime_low_map(size_t size, int prot);

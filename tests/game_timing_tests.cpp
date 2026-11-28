@@ -1,0 +1,812 @@
+// Focused tests of the 60 FPS (Experimental) timing corrections (src/game_timing.c): the verified sites on a synthetic
+// image and, when the prepared boot image is present, on the real executable (read only); each correction group on
+// its own; the SYNC bytes run by a tiny interpreter; the DEBUG_SAULO telemetry on a model of guest memory. No game, no
+// window, no device.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "frame_timing.h"
+#include "game_timing.h"
+
+namespace {
+
+int g_checks = 0;
+int g_failures = 0;
+
+#define CHECK(cond)                                             \
+    do {                                                        \
+        ++g_checks;                                             \
+        if (!(cond)) {                                          \
+            std::printf("FAIL line %d: %s\n", __LINE__, #cond); \
+            ++g_failures;                                       \
+        }                                                       \
+    } while (0)
+
+constexpr char kBuild[] = "CUSA14836-1.00";
+constexpr uint64_t kImageSize = 0xd50000;
+
+std::vector<uint8_t> Hex(const char* text) {
+    std::vector<uint8_t> bytes;
+    std::istringstream in(text);
+    for (std::string byte; in >> byte;) bytes.push_back(uint8_t(std::stoul(byte, nullptr, 16)));
+    return bytes;
+}
+
+void Put(std::vector<uint8_t>& image, uint64_t at, const std::vector<uint8_t>& bytes) {
+    std::copy(bytes.begin(), bytes.end(), image.begin() + std::ptrdiff_t(at));
+}
+
+std::string ReadSource(const char* relative) {
+    std::ifstream in(std::filesystem::path(CFB_SOURCE_DIR) / relative, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+bool Has(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+bool InOrder(const std::string& text, std::initializer_list<const char*> parts) {
+    size_t at = 0;
+    for (const char* part : parts) {
+        at = text.find(part, at);
+        if (at == std::string::npos) return false;
+        at += std::strlen(part);
+    }
+    return true;
+}
+
+// The supported build's instructions at the timing sites, the original frame timing, and the script process, VM,
+// WaitFrame and padding the removed hooks used, which must stay untouched; everything else is zero.
+std::vector<uint8_t> SupportedImage() {
+    std::vector<uint8_t> image(kImageSize, 0);
+    Put(image, 0x335b52, Hex("4c 8d 15 f7 16 00 00 48 8d 05 70 16 00 00 48 8d 7d c8 be 00 00 00 00 41 b8 01 00 00 00 41 b9 "
+                             "01 00 00 00"));
+    Put(image, 0x3371d0, Hex("55 48 89 e5 41 57 41 56 53 48 83 ec 18 4c 8b 3d a4 84 50 00 48 8d 0d 55 89 4f 00 4c 8d 75 d0 "
+                             "49 8b 07 48 83 c1 10 48 89 45 e0 48 89 4d d0 48 8b 47 08 4c 89 f7 48 89 45 d8 e8 32 9f da "
+                             "ff 48 89 c7 e8 da 00 00 00"));
+    Put(image, 0x337331, Hex("83 f8 01 74 da 83 f8 02 74 15 85 c0 75 db c7 83 14 02 00 00 00 00 00 00 b8 02 00 00 00 eb 11 "
+                             "ff 83 14 02 00 00 ff 83 10 02 00 00 b8 01 00 00 00"));
+    Put(image, 0xdebf0, Hex("55 48 89 e5 41 56 53 e8 b4 b1 2c 00 41 89 c6 90 e8 eb 29 35 00 e8 a6 b1 2c 00 89 c3 44 39 f3 "
+                            "75 0d bf c8 00 00 00 e8 25 3e 35 00 44 89 f3 e8 4d 2c 35 00 41 89 de 84 c0 74 d6 5b 41 5e 5d "
+                            "c3"));
+    Put(image, 0x431870, Hex("48 8d 05 c9 3e 91 00 8a 00 c0 e8 04 24 01 c3"));
+    Put(image, 0x41842b, Hex("e8 a0 b6 16 00 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90"));
+    Put(image, 0x16b6b, Hex("e8 60 cf 56 00 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90 90"));
+    // The flow-script SYNC command and the reader of its frame count.
+    Put(image, 0x334950, Hex("55 48 89 e5 53 50 31 ff e8 33 2a 00 00 85 c0 7e 19 e8 ca 2b 00 00 31 ff 89 c3 e8 21 2a 00 00 "
+                             "89 c1 31 c0 39 cb 0f 9d c0 eb 05 b8 01 00 00 00 48 83 c4 08 5b 5d c3"));
+    Put(image, 0x337530, Hex("48 8b 05 c1 01 84 00 8b 80 14 02 00 00 c3"));
+    // The app's step fields, its clock update, the six slow-motion gain writes, its 60 Hz counter, the native-60 flag
+    // getter and the app getter.
+    Put(image, 0xddd32, Hex("48 b8 89 88 08 3d 89 88 08 3d 48 ba 00 00 00 00 89 88 08 3d 48 b9 89 88 08 3d cd cc cc 3d 48 "
+                            "89 43 64 48 89 53 6c 48 89 4b 74"));
+    Put(image, 0xde9b3, Hex("48 8b 03 f6 40 10 01 75 07 c5 fa 10 40 68 eb 24 c5 fa 10 40 70 c5 fa 10 48 74 c5 f8 2e c1 75 "
+                            "02 7b 12 c5 f2 5c c8 c5 f2 59 48 78 c5 fa 58 c1 c5 fa 11 40 70 c5 fa 58 40 6c c5 fa 11 40 6c"));
+    for (const uint64_t at : {uint64_t(0x2044fc), uint64_t(0x2cafe4), uint64_t(0x2cb3d2), uint64_t(0x2d9848),
+                              uint64_t(0x2dfd32), uint64_t(0x2fb29d)}) {
+        Put(image, at, Hex("c7 40 78 cd cc cc 3d"));
+    }
+    Put(image, 0xde6ba, Hex("48 89 fb e8 7e ae 06 00 3c 01 8b 4b 7c 8b 43 10 83 d1 00"));
+    Put(image, 0x149540, Hex("8a 05 3a 63 9f 00 c3"));
+    Put(image, 0xdde50, Hex("48 8d 05 d1 ee a5 00 48 8b 00 c3"));
+    // The puzzle character's action completion, motion length, counter and its comparisons, the three script
+    // commands with frame checks and the 30.0 and 60.0 constants they use.
+    Put(image, 0x234e70, Hex("55 48 89 e5 41 57 41 56 41 54 53 48 89 fb 41 89 d6 41 89 f7 48 8b 7b 20 48 85 ff 0f 84 bc 00 "
+                             "00 00 e8 4a e0 e8 ff 85 c0 7e 11 48 8b 7b 20 44 89 fe e8 fa e0 e8 ff 4c 63 e0 eb 03 45 31 e4 "
+                             "48 8b 7b 20 44 89 fe e8 86 e2 e8 ff c5 f0 57 c9 c5 f8 2e c1 76 38 c5 fa 10 0d 18 46 3f 00 c5 "
+                             "f2 5e c0 c5 fa 5a c0 c5 fb 59 05 1c 46 3f 00 c5 fb 58 05 1c 46 3f 00 c5 fb 2c c0 c5 ea 2a c0 "
+                             "c5 fa 5a c0 c5 fb 59 05 10 46 3f 00 c5 fb 5a c8 48 8b 83 d8 00 00 00 c4 a1 72 59 04 a0 c5 fa "
+                             "5a c0 c5 fb 59 05 e3 45 3f 00 c5 fb 58 05 e3 45 3f 00 c5 fb 2c c0 c5 ea 2a c0 c5 fa 5a c0 c5 "
+                             "fb 59 05 d7 45 3f 00 c5 fb 5a c0 c5 fa 59 05 ab 45 3f 00 e8 2e f5 34 00 c5 fa 2c c8 b0 01 44 "
+                             "39 f1 7e 02 31 c0 5b 41 5c 41 5e 41 5f 5d c3"));
+    Put(image, 0x234f80, Hex("55 48 89 e5 41 57 41 56 53 50 48 89 fb 41 89 f6 48 8b 7b 20 48 85 ff 74 1a e8 42 df e8 ff 85 "
+                             "c0 7e 1a 48 8b 7b 20 44 89 f6 e8 f2 df e8 ff 4c 63 f8 eb 0c c5 f8 57 c0 e9 9f 00 00 00 45 31 "
+                             "ff 48 8b 7b 20 44 89 f6 e8 75 e1 e8 ff c5 f0 57 c9 c5 f8 2e c1 76 38 c5 fa 10 0d 0f 45 3f 00 "
+                             "c5 f2 5e c0 c5 fa 5a c0 c5 fb 59 05 23 45 3f 00 c5 fb 58 05 23 45 3f 00 c5 fb 2c c0 c5 ea 2a "
+                             "c0 c5 fa 5a c0 c5 fb 59 05 17 45 3f 00 c5 fb 5a c8 48 8b 83 d8 00 00 00 c4 a1 72 59 04 b8 c5 "
+                             "fa 5a c0 c5 fb 59 05 ea 44 3f 00 c5 fb 58 05 ea 44 3f 00 c5 fb 2c c0 c5 ea 2a c0 c5 fa 5a c0 "
+                             "c5 fb 59 05 de 44 3f 00 c5 fb 5a c0 c5 fa 59 05 a2 44 3f 00 e8 1d f4 34 00 c5 fa 2c c0 c5 ea "
+                             "2a c0 48 83 c4 08 5b 41 5e 41 5f 5d c3"));
+    Put(image, 0x195210, Hex("c7 87 7c 01 00 00 00 00 00 00 89 b7 78 01 00 00 c3 90 90 90 90 90 90 90 90 90 90 90 90 90 90 "
+                             "90 ff 87 7c 01 00 00 c3"));
+    Put(image, 0x194b10, Hex("8b 8f 8c 01 00 00 f6 c5 20 74 0b 83 bf 7c 01 00 00 03 b0 01 7c 42 f6 c5 40 74 0b 83 bf 7c 01 "
+                             "00 00 07 b0 01 7c 32 66 85 c9 79 0b 83 bf 7c 01 00 00 07 b0 01 7c 22 f6 c1 20 74 0b 83 bf 7c "
+                             "01 00 00 03 b0 01 7c 12 f6 c1 10 74 0b 83 bf 7c 01 00 00 05 b0 01 7c 02 31 c0 c3"));
+    Put(image, 0x194b70, Hex("55 48 89 e5 41 57 41 56 41 54 53 45 31 c0 49 89 cc 49 89 d6 49 89 f7 48 89 fb e8 11 fd ff ff "
+                             "8b 8b 8c 01 00 00 f6 c1 08 75 46 f6 c5 20 74 09 83 bb 7c 01 00 00 02 7f 38 f6 c5 40 74 09 83 "
+                             "bb 7c 01 00 00 06 7f 2a 66 85 c9 79 09 83 bb 7c 01 00 00 06 7f 1c f6 c1 20 74 09 83 bb 7c 01 "
+                             "00 00 02 7f 0e f6 c1 10 74 66 83 bb 7c 01 00 00 05 7c 5d"));
+    Put(image, 0xab5b0, Hex("55 48 89 e5 e8 77 bf 28 00 83 f8 02 75 17 bf 0b 00 00 00 31 f6 31 d2 b9 02 00 00 00 e8 9f 3b "
+                             "03 00 31 c0 5d c3 83 f8 0b 7c 0a e8 e1 3f 03 00 83 f8 ff 74 04 31 c0 5d c3 b8 01 00 00 00 5d "
+                             "c3"));
+    Put(image, 0xaba40, Hex("55 48 89 e5 e8 e7 ba 28 00 83 f8 02 75 17 bf 0c 00 00 00 31 f6 31 d2 b9 02 00 00 00 e8 0f 37 "
+                             "03 00 31 c0 5d c3 83 f8 0b 7c 0a e8 51 3b 03 00 83 f8 ff 74 04 31 c0 5d c3 b8 01 00 00 00 5d "
+                             "c3"));
+    Put(image, 0x129fd7, Hex("e8 54 d5 20 00 83 f8 02 75 28 48 b8 0a 00 00 00 06 00 00 00 48 8d 75 e0 bf 0e 00 00 00 ba 0c "
+                             "00 00 00 b9 02 00 00 00 48 89 45 e0 e8 69 51 fb ff eb 0f 83 f8 0b 7c 0a e8 ad 55 fb ff 83 f8 "
+                             "ff 74 12"));
+    Put(image, 0x629094, Hex("00 00 70 42"));
+    Put(image, 0x6294e8, Hex("00 00 f0 41"));
+    Put(image, 0x6294f0, Hex("00 00 f0 41"));
+    Put(image, 0x18ee6d, Hex("83 bb 7c 01 00 00 02 0f 8f 43 01"));
+    Put(image, 0x18eedd, Hex("83 bb 7c 01 00 00 02 0f 8f d3 00"));
+    Put(image, 0x18ef19, Hex("83 bb 7c 01 00 00 04 0f 8f 97 00"));
+    Put(image, 0x18efde, Hex("83 bb 7c 01 00 00 06 0f 8c f5 00"));
+    Put(image, 0x18f0f3, Hex("83 bb 7c 01 00 00 08 0f 8c c0 00"));
+    Put(image, 0x18f173, Hex("83 bb 7c 01 00 00 04 7c 44 48 8d"));
+    Put(image, 0x18f22e, Hex("83 bb 7c 01 00 00 08 7c 93 8b b3"));
+    Put(image, 0x18f2c2, Hex("83 bb 7c 01 00 00 05 0f 8c fb fe"));
+    Put(image, 0x19f276, Hex("41 83 bd 7c 01 00 00 08 0f 8c 6a"));
+    Put(image, 0x1a0b5d, Hex("41 83 bd 7c 01 00 00 05 75 20 41"));
+    Put(image, 0x1a7308, Hex("41 83 bd 7c 01 00 00 03 0f 8f 0d"));
+    // The event overlay fade and the per-frame spin step that read the native-60 flag, and their tables.
+    Put(image, 0x805f0, Hex("55 48 89 e5 53 50 48 8d 1d f3 aa ab 00 ff 03 e8 bc ef 05 00 83 f8 0d 75 1a e8 32 8f 0c 00 31 "
+                             "c9 84 c0 48 8d 05 cb 60 51 00 0f 94 c1 c5 fa 10 04 88 eb 08 c5 fa 10 05 95 60 51 00 c5 f2 2a "
+                             "0b c5 f2 5e c0 c5 fa 10 0d 89 60 51 00"));
+    Put(image, 0x5966c0, Hex("00 00 a0 41 00 00 80 3f"));
+    Put(image, 0x5966e4, Hex("00 00 20 42 00 00 a0 41"));
+    Put(image, 0xd29a6, Hex("e8 a5 b4 00 00 f6 40 11 04 c5 d8 57 e4 75 33 e8 86 6b 07 00 31 c9 84 c0 0f 94 c0 41 80 bf eb "
+                             "2c 00 00 00 74 06 c5 d8 57 e4 eb 17 c4 c1 7a 10 87 f0 2c 00 00 88 c1 48 8d 05 1d 89 4d 00 c5 "
+                             "fa 59 24 88 c4 c1 5a 58 97 b8 2c 00"));
+    Put(image, 0x5ab300, Hex("89 88 88 3c 89 88 08 3d"));
+    // The event actor's frame counter, its three native-60 duration doublings and its sway with the table.
+    Put(image, 0xa1a61, Hex("41 8b 4c 24 3c 41 8b 44 24 38 ff c1 41 89 84 24 88 00 00 00 c4 c1 7a 11 8c 24 c0 00 00 00 c4 "
+                             "c1 7a 11 84 24 c4 00 00 00 41 89 84 24 c8 00 00 00 41 89 4c 24 3c 41 3b 4c 24 40 0f 8c 18 09 "
+                             "00 00 41 c7"));
+    Put(image, 0xa1fe5, Hex("e8 56 75 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa22a9, Hex("e8 92 72 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa27d6, Hex("e8 65 6d 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa2cce, Hex("c4 c1 62 2a 46 3c c5 fa 11 85 6c fd ff ff e8 5f 68 0a 00 31 c9 84 c0 c5 fa 10 85 6c fd ff ff "
+                             "48 8d 05 10 56 4f 00 0f 94 c1"));
+    Put(image, 0x598304, Hex("66 66 e6 3e 66 66 66 3f"));
+    // The character update's action loop.
+    Put(image, 0x19e7e3, Hex("e8 d8 cd 00 00 48 8d 75 cf 4c 89 f7 88 45 cf e8 49 2f 01 00 41 8b 9e 40 02 00 00 85 db 7e 1d "
+                             "4c 8d 7d cf 66 2e 0f 1f 84 00 00 00 00 00 4c 89 f7 4c 89 fe e8 a5 01 00 00 ff cb 75 f1 4c 89 "
+                             "f7 e8 29 30 01 00 41 83 be f0 06 00 00 00 78 04 c6 45 cf 01"));
+    // The original frame timing (src/frame_timing.c), which the corrections require.
+    Put(image, 0xe17b6, Hex("48 b8 00 00 00 04 1e 00 00 00 c4 e1 f9 6e c9"));
+    Put(image, 0x40a058, Hex("41 8b 46 0c 48 8d 1d dd b6 93 00 b9 1e 00 00 00 ba 18 00 00 00 4c 89 e6 85 c0 48 8d 7b 14 0f "
+                             "45 c8 89 4b 2c"));
+    Put(image, 0x40ce0c, Hex("48 8d 0d 2d 89 93 00 8b 71 2c e8 85 89 00 00"));
+    Put(image, 0x4157a0, Hex("8b 7f 20 31 c0 83 fe 1e 0f 94 c0 83 fe 0f be 02 00 00 00 0f 45 f0 e9 65 fc 16 00"));
+    Put(image, 0x585420, Hex("ff 25 7a b4 2b 00"));
+    Put(image, 0xdff6e, Hex("48 8b 4f 48 48 8b 81 50 01 00 00 48 85 c0 0f 84 b5 00 00 00 f6 81 20 01 00 00 01 0f 85 a8 00 "
+                            "00 00"));
+    return image;
+}
+
+constexpr uint64_t kTickThunk = 0x7ff000;
+
+bool Plan(const std::vector<uint8_t>& image, CfbPatchSet& set, unsigned groups = CFB_TIMING_DEFAULT,
+          std::string* why = nullptr) {
+    char error[256] = "";
+    const int ok = cfb_timing_plan_with(image.data(), image.size(), cfb_timing_sites(kBuild), groups, kTickThunk, &set,
+                                        error, sizeof(error));
+    if (why) *why = error;
+    return ok != 0;
+}
+
+bool Apply(std::vector<uint8_t>& image, const CfbPatchSet& set) {
+    char error[256] = "";
+    return cfb_patch_apply(image.data(), image.size(), &set, error, sizeof(error)) != 0;
+}
+
+bool Same(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b, uint64_t from, uint64_t to) {
+    return std::equal(a.begin() + std::ptrdiff_t(from), a.begin() + std::ptrdiff_t(to), b.begin() + std::ptrdiff_t(from));
+}
+
+float FloatAt(const std::vector<uint8_t>& image, uint64_t at) {
+    float value = 0.0f;
+    std::memcpy(&value, image.data() + at, 4);
+    return value;
+}
+
+// SYNC's comparison, from its argument in eax and the frame count in ebx to the jump that returns eax; only the
+// instructions the original and the corrected bytes use. -1 for anything else.
+int64_t RunSyncCompare(const std::vector<uint8_t>& image, uint64_t at, uint32_t argument, uint32_t frames) {
+    uint32_t eax = argument, ebx = frames, ecx = 0;
+    bool cf = false, sf = false, of = false;
+    auto compare = [&](uint32_t a, uint32_t b) {
+        const uint32_t r = a - b;
+        cf = a < b;
+        sf = (r >> 31) != 0;
+        of = (((a ^ b) & (a ^ r)) >> 31) != 0;
+    };
+    for (int steps = 0; steps < 16; ++steps) {
+        const uint8_t* p = image.data() + at;
+        if (p[0] == 0x89 && p[1] == 0xc1) {
+            ecx = eax;
+            at += 2;
+        } else if (p[0] == 0x31 && p[1] == 0xc0) {
+            eax = 0;
+            cf = of = sf = false;
+            at += 2;
+        } else if (p[0] == 0x39 && p[1] == 0xcb) {
+            compare(ebx, ecx);
+            at += 2;
+        } else if (p[0] == 0x39 && p[1] == 0xc3) {
+            compare(ebx, eax);
+            at += 2;
+        } else if (p[0] == 0x0f && p[1] == 0x9d && p[2] == 0xc0) {
+            eax = (eax & ~0xffu) | (sf == of ? 1u : 0u);
+            at += 3;
+        } else if (p[0] == 0x01 && p[1] == 0xc0) {
+            eax += eax;
+            at += 2;
+        } else if (p[0] == 0x19 && p[1] == 0xc0) {
+            eax = cf ? 0xffffffffu : 0u;
+            at += 2;
+        } else if (p[0] == 0xff && p[1] == 0xc0) {
+            eax += 1;
+            at += 2;
+        } else if (p[0] == 0x90) {
+            at += 1;
+        } else if (p[0] == 0xeb) {
+            return eax;
+        } else {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+constexpr uint64_t kSyncCompare = 0x33496f;
+const uint64_t kGains[] = {0x2044fc, 0x2cafe4, 0x2cb3d2, 0x2d9848, 0x2dfd32, 0x2fb29d};
+
+// The action counter comparisons: site, cmp length, branch offset, threshold, jcc condition.
+struct ActionCompare {
+    uint64_t at;
+    int length, branch_at, threshold, condition;
+};
+const ActionCompare kCompares[] = {
+    {0x18ee6d, 7, 7, 2, 0xf}, {0x18eedd, 7, 7, 2, 0xf}, {0x18ef19, 7, 7, 4, 0xf}, {0x18efde, 7, 7, 6, 0xc},
+    {0x18f0f3, 7, 7, 8, 0xc}, {0x18f173, 7, 7, 4, 0xc}, {0x18f22e, 7, 7, 8, 0xc}, {0x18f2c2, 7, 7, 5, 0xc},
+    {0x194b1b, 7, 9, 3, 0xc}, {0x194b2b, 7, 9, 7, 0xc}, {0x194b3b, 7, 9, 7, 0xc}, {0x194b4b, 7, 9, 3, 0xc},
+    {0x194b5b, 7, 9, 5, 0xc}, {0x194b9f, 7, 7, 2, 0xf}, {0x194bad, 7, 7, 6, 0xf}, {0x194bbb, 7, 7, 6, 0xf},
+    {0x194bc9, 7, 7, 2, 0xf}, {0x194bd7, 7, 7, 5, 0xc}, {0x19f276, 8, 8, 8, 0xc}, {0x1a0b5d, 8, 8, 5, 0x5},
+    {0x1a7308, 8, 8, 3, 0xf},
+};
+
+// The condition the image's own cmp and jcc bytes test for a counter value; -1 for bytes it does not know.
+int Taken(const std::vector<uint8_t>& image, const ActionCompare& c, int32_t counter) {
+    const uint8_t* p = image.data() + c.at;
+    const int32_t threshold = int8_t(p[c.length - 1]);
+    const uint8_t* b = p + c.branch_at;
+    const int condition = b[0] == 0x0f ? b[1] - 0x80 : b[0] - 0x70;
+    switch (condition) {
+    case 0x4: return counter == threshold;
+    case 0x5: return counter != threshold;
+    case 0xc: return counter < threshold;
+    case 0xd: return counter >= threshold;
+    case 0xe: return counter <= threshold;
+    case 0xf: return counter > threshold;
+    default: return -1;
+    }
+}
+
+// The rip-relative scale a completion routine multiplies the motion length by.
+float ScaleAt(const std::vector<uint8_t>& image, uint64_t instruction) {
+    return FloatAt(image, cfb_rel32_target(image.data(), image.size(), instruction, 8));
+}
+
+// What each group writes, and that a group left out keeps the original bytes.
+void CheckGroupBytes(const std::vector<uint8_t>& image, const std::vector<uint8_t>& original, unsigned groups) {
+    const bool step = groups & CFB_TIMING_STEP, easing = groups & CFB_TIMING_EASING;
+    const bool counter = groups & CFB_TIMING_COUNTER, waits = groups & CFB_TIMING_SCRIPT_WAITS;
+    const float base = step ? 1.0f / 60.0f : FloatAt(original, 0xddd34);
+    CHECK(FloatAt(image, 0xddd34) == base && FloatAt(image, 0xddd38) == base && FloatAt(image, 0xddd42) == base &&
+          FloatAt(image, 0xddd48) == base);
+    const float gain = easing ? 1.0f - std::sqrt(0.9f) : 0.1f;
+    CHECK(std::fabs(FloatAt(image, 0xddd4c) - gain) < 1e-6f);
+    for (const uint64_t at : kGains) CHECK(FloatAt(image, at + 3) == FloatAt(image, 0xddd4c) && image[at] == 0xc7);
+    CHECK(counter ? image[0xde6bd] == 0xb0 && image[0xde6be] == 0x01 : Same(image, original, 0xde6bd, 0xde6c2));
+    CHECK(waits ? image[kSyncCompare] == 0x01 : Same(image, original, kSyncCompare, kSyncCompare + 9));
+    // player-ticks: the action loop jumps to its thunk; nothing else of the character update changes.
+    const bool ticks = groups & CFB_TIMING_PLAYER_TICKS;
+    uint64_t thunk = 0;
+    std::memcpy(&thunk, image.data() + 0x19e7f7 + 6, 8);
+    CHECK(ticks ? image[0x19e7f7] == 0xff && image[0x19e7f8] == 0x25 && thunk == kTickThunk
+                : Same(image, original, 0x19e7f7, 0x19e805));
+    CHECK(Same(image, original, 0x19e7e3, 0x19e7f7) && Same(image, original, 0x19e805, 0x19e835));
+    const bool actions = groups & CFB_TIMING_PLAYER_ACTIONS, timers = groups & CFB_TIMING_SCRIPT_TIMERS;
+    CHECK(ScaleAt(image, 0x234f35) == (actions ? 60.0f : 30.0f) && ScaleAt(image, 0x235046) == (actions ? 60.0f : 30.0f));
+    for (const ActionCompare& c : kCompares) {
+        const uint8_t expected = uint8_t(actions ? (c.condition == 0xf ? 2 * c.threshold + 1 : 2 * c.threshold) : c.threshold);
+        CHECK(image[c.at + c.length - 1] == expected && Same(image, original, c.at, c.at + c.length - 1) &&
+              Same(image, original, c.at + c.length, c.at + c.branch_at + 2));
+    }
+    for (const uint64_t at : {uint64_t(0xab5bb), uint64_t(0xaba4b), uint64_t(0x129fde)})
+        CHECK(image[at] == (timers ? 4 : 2));
+    for (const uint64_t at : {uint64_t(0xab5d7), uint64_t(0xaba67), uint64_t(0x12a00b)})
+        CHECK(image[at] == (timers ? 22 : 11));
+    // The native-60 tables' own values: the fade divides by 40 on both paths, the spin steps a 60th of its speed.
+    const bool native = groups & CFB_TIMING_NATIVE_60;
+    CHECK(image[0x8061a] == (native ? 0x95 : 0x94) && image[0xd29bf] == (native ? 0x95 : 0x94));
+    CHECK(FloatAt(image, cfb_rel32_target(image.data(), image.size(), 0x80623, 8)) == (native ? 40.0f : 20.0f));
+    CHECK(Same(image, original, 0x805f0, 0x8061a) && Same(image, original, 0x8061b, 0x80627) &&
+          Same(image, original, 0x8062b, 0x8063b) && Same(image, original, 0xd29a6, 0xd29bf) &&
+          Same(image, original, 0xd29c0, 0xd29f0));
+    // The event actor: its durations doubled after every write, its sway at the table's 0.45 a frame.
+    const bool event = groups & CFB_TIMING_EVENT_FRAMES;
+    for (const uint64_t at : {uint64_t(0xa1fe5), uint64_t(0xa22a9), uint64_t(0xa27d6)})
+        CHECK(event ? image[at + 7] == 0x66 && image[at + 8] == 0x90 && image[at + 9] == 0x41
+                    : Same(image, original, at, at + 14));
+    CHECK(image[0xa2cf5] == (event ? 0x95 : 0x94) && Same(image, original, 0xa1a61, 0xa1aa3));
+}
+
+void TestSitesAndPlan() {
+    const CfbTimingSites* sites = cfb_timing_sites(kBuild);
+    CHECK(sites && !cfb_timing_sites("CUSA14836-1.01") && !cfb_timing_sites(nullptr));
+    CHECK(sites->framework == cfb_frame_timing_sites(kBuild)->framework);
+    const std::vector<uint8_t> original = SupportedImage();
+    size_t count = 0;
+    const CfbLocator* locators = cfb_timing_locators(&count);
+    CHECK(count == 18);
+    for (size_t i = 0; i < count; ++i) {
+        uint64_t first = 0;
+        CHECK(cfb_pattern_count(original.data(), original.size(), locators[i].pattern, locators[i].count, 2, &first) == 1);
+    }
+    std::vector<uint8_t> image = original;
+    CfbPatchSet set{};
+    std::string why;
+    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == 26);
+    if (!why.empty()) std::printf("  plan: %s\n", why.c_str());
+    CHECK(Apply(image, set));
+    CheckGroupBytes(image, original, CFB_TIMING_DEFAULT);
+    // The app clock keeps adding the step each frame; the native-60 getter itself is not written.
+    CHECK(Same(image, original, 0xde9b3, 0xde9f1) && Same(image, original, 0x149540, 0x149547));
+    // Original execution: the script process creation, its step, the VM's frame accounting, WaitFrame with its yield
+    // and flag check, the flag itself and both padding runs keep the original bytes.
+    CHECK(Same(image, original, 0x335b52, 0x335b75) && Same(image, original, 0x3371d0, 0x33721a) &&
+          Same(image, original, 0x337331, 0x337361) && Same(image, original, 0xdebf0, 0xdec2f) &&
+          Same(image, original, 0x431870, 0x43187f) && Same(image, original, 0x41842b, 0x418440) &&
+          Same(image, original, 0x16b6b, 0x16b80));
+    CHECK(image[0xdec00] == 0xe8 && cfb_rel32_target(image.data(), image.size(), 0xdec1e, 5) == 0x431870 &&
+          cfb_rel32_target(image.data(), image.size(), 0x335b59, 7) == 0x3371d0);
+    size_t changed = 0;
+    for (uint64_t i = 0; i < kImageSize; ++i) changed += image[i] != original[i];
+    CHECK(changed <= 8 + 4 + 4 + 7 * 4 + 5 + 9 + 2 * 4 + 21 + 6 + 2 + 4 + 3 * 2 + 1);
+    CHECK(!Plan(image, set) && set.count == 0); // a patched image is not the verified one
+
+    // SYNC: the original waits `argument` script frames, the corrected one twice as many, for every count it meets.
+    int mismatches = 0;
+    for (uint32_t argument = 1; argument <= 300; argument += 7)
+        for (uint32_t frames = 0; frames <= 700; ++frames) {
+            mismatches += RunSyncCompare(original, kSyncCompare, argument, frames) != (frames >= argument ? 1 : 0);
+            mismatches += RunSyncCompare(image, kSyncCompare, argument, frames) != (frames >= 2 * argument ? 1 : 0);
+        }
+    CHECK(mismatches == 0);
+    CHECK(RunSyncCompare(image, kSyncCompare, 0x3fffffff, 0x7ffffffd) == 0 &&
+          RunSyncCompare(image, kSyncCompare, 0x3fffffff, 0x7ffffffe) == 1);
+
+    // player-actions (not in the default; it excludes player-ticks): every action window, run from its own bytes, at 30
+    // counts a second in the original and 60 corrected, agrees at every 60 Hz frame and an equality fires on one frame.
+    std::vector<uint8_t> doubled = original;
+    CfbPatchSet actions{};
+    CHECK(Plan(doubled, actions, CFB_TIMING_PLAYER_ACTIONS) && actions.count == 23 && Apply(doubled, actions));
+    int window_mismatches = 0, unknown = 0;
+    for (const ActionCompare& c : kCompares) {
+        int fired = 0;
+        for (int32_t frame60 = 0; frame60 < 64; ++frame60) {
+            const int before = Taken(original, c, frame60 / 2), after = Taken(doubled, c, frame60);
+            unknown += before < 0 || after < 0;
+            if (c.condition == 0x5) fired += !after;
+            else window_mismatches += before != after;
+        }
+        if (c.condition == 0x5) window_mismatches += fired != 1 || Taken(doubled, c, 2 * c.threshold) != 0;
+    }
+    CHECK(window_mismatches == 0 && unknown == 0);
+    // The completion threshold is the motion's length at 60 frames a second, and nothing else in the routines changed.
+    CHECK(ScaleAt(original, 0x234f35) == 30.0f && ScaleAt(doubled, 0x234f35) == 60.0f &&
+          ScaleAt(doubled, 0x235046) == 60.0f && Same(doubled, original, 0x234e70, 0x234f39) &&
+          Same(doubled, original, 0x234f3d, 0x234f58) && Same(doubled, original, 0x234f80, 0x23504a) &&
+          Same(doubled, original, 0x23504e, 0x235066));
+    // The default keeps every action threshold and the 30.0 scale: its actions run on 30 Hz ticks instead.
+    CHECK(ScaleAt(image, 0x234f35) == 30.0f && ScaleAt(image, 0x235046) == 30.0f);
+    for (const ActionCompare& c : kCompares) CHECK(Same(image, original, c.at, c.at + c.length));
+    // The counter itself still counts one an update and resets to 0.
+    CHECK(Same(image, original, 0x195210, 0x195237));
+    // A script command that acted at frame 2 acts at frame 4 and checks its fade from frame 22.
+    CHECK(image[0xab5bb] == 4 && image[0xab5d7] == 22 && image[0xaba4b] == 4 && image[0xaba67] == 22 &&
+          image[0x129fde] == 4 && image[0x12a00b] == 22);
+}
+
+void TestGroups() {
+    const std::vector<uint8_t> original = SupportedImage();
+    char error[160];
+    size_t planned_sets = 0;
+    for (unsigned groups = 0; groups <= CFB_TIMING_ALL; ++groups) {
+        std::vector<uint8_t> image = original;
+        CfbPatchSet set{}, flip{}, all{};
+        std::string why;
+        const bool both = (groups & CFB_TIMING_PLAYER_ACTIONS) && (groups & CFB_TIMING_PLAYER_TICKS);
+        if (both) {
+            // Doubled action thresholds with 30 Hz action steps would double the actions' length: refused.
+            CHECK(!Plan(image, set, groups, &why) && set.count == 0 && Has(why, "both time the actions"));
+            continue;
+        }
+        const bool planned = Plan(image, set, groups, &why);
+        CHECK(planned);
+        if (!planned) std::printf("  groups 0x%x: %s\n", groups, why.c_str());
+        const size_t expected = (groups & CFB_TIMING_STEP ? 3 : 0) + (groups & CFB_TIMING_EASING ? 7 : 0) +
+                                (groups & CFB_TIMING_COUNTER ? 1 : 0) + (groups & CFB_TIMING_SCRIPT_WAITS ? 1 : 0) +
+                                (groups & CFB_TIMING_PLAYER_ACTIONS ? 23 : 0) +
+                                (groups & CFB_TIMING_SCRIPT_TIMERS ? 6 : 0) + (groups & CFB_TIMING_NATIVE_60 ? 3 : 0) +
+                                (groups & CFB_TIMING_EVENT_FRAMES ? 4 : 0) + (groups & CFB_TIMING_PLAYER_TICKS ? 1 : 0);
+        CHECK(set.count == expected);
+        planned_sets++;
+        // Every combination fits with the flip rate, which stays the one change the engine loop gets.
+        CHECK(cfb_frame_timing_plan_every_vblank(original.data(), original.size(), cfb_frame_timing_sites(kBuild), &flip,
+                                                 error, sizeof(error)) &&
+              cfb_patch_merge(&all, &flip, error, sizeof(error)) && cfb_patch_merge(&all, &set, error, sizeof(error)) &&
+              all.count == expected + 1);
+        CHECK(Apply(image, all) && image[0x4157a7] == 0x1f);
+        CheckGroupBytes(image, original, groups);
+    }
+    CHECK(planned_sets == 384);
+    // player-ticks needs its thunk.
+    CfbPatchSet unthunked{};
+    CHECK(!cfb_timing_plan(original.data(), original.size(), cfb_timing_sites(kBuild), CFB_TIMING_PLAYER_TICKS,
+                           &unthunked, error, sizeof(error)) &&
+          Has(error, "player-ticks has no thunk"));
+    CfbPatchSet set{};
+    CHECK(!Plan(original, set, CFB_TIMING_ALL + 1) && set.count == 0);
+    char text[64];
+    char wide[160];
+    CHECK(std::string(cfb_timing_groups_text(CFB_TIMING_ALL, wide, sizeof(wide))) ==
+          "step+easing+counter+script-waits+player-actions+script-timers+native-60+event-frames+player-ticks");
+    CHECK(std::string(cfb_timing_groups_text(0, text, sizeof(text))) == "none");
+    CHECK(std::string(cfb_timing_groups_text(CFB_TIMING_COUNTER, text, sizeof(text))) == "counter");
+    unsigned groups = 99;
+    CHECK(cfb_timing_groups_parse("all", &groups) && groups == CFB_TIMING_DEFAULT);
+    CHECK(cfb_timing_groups_parse("default", &groups) && groups == CFB_TIMING_DEFAULT &&
+          !(groups & CFB_TIMING_PLAYER_ACTIONS) && (groups & CFB_TIMING_PLAYER_TICKS));
+    CHECK(cfb_timing_groups_parse("none", &groups) && groups == 0);
+    CHECK(cfb_timing_groups_parse("step+script-waits", &groups) &&
+          groups == (CFB_TIMING_STEP | CFB_TIMING_SCRIPT_WAITS));
+    CHECK(cfb_timing_groups_parse("counter,easing", &groups) && groups == (CFB_TIMING_COUNTER | CFB_TIMING_EASING));
+    CHECK(cfb_timing_groups_parse("player-actions+script-timers", &groups) &&
+          groups == (CFB_TIMING_PLAYER_ACTIONS | CFB_TIMING_SCRIPT_TIMERS));
+    groups = 7;
+    CHECK(!cfb_timing_groups_parse("step+fast", &groups) && !cfb_timing_groups_parse("", &groups) &&
+          !cfb_timing_groups_parse("ste", &groups) && !cfb_timing_groups_parse(nullptr, &groups) && groups == 7);
+}
+
+void TestRefusals() {
+    const std::vector<uint8_t> original = SupportedImage();
+    CfbPatchSet set{};
+    std::string why;
+    // Every verified instruction refuses all of it, whichever groups are asked for.
+    for (const uint64_t at : {uint64_t(0x4157a7), uint64_t(0xddd36), uint64_t(0xddd5b), uint64_t(0xde9e5),
+                              uint64_t(0x2d984b), uint64_t(0xde6c6), uint64_t(0x149542), uint64_t(0xdde5a),
+                              uint64_t(0x334955), uint64_t(0x33495f), uint64_t(0x334975), uint64_t(0x334980),
+                              uint64_t(0x337538), uint64_t(0x234e75), uint64_t(0x234f4b), uint64_t(0x234f85),
+                              uint64_t(0x195232), uint64_t(0x195219), uint64_t(0x194b24), uint64_t(0x194bde),
+                              uint64_t(0x18ee73), uint64_t(0x18ee75), uint64_t(0x1a0b65), uint64_t(0x1a730f),
+                              uint64_t(0x629096), uint64_t(0x6294ea), uint64_t(0x6294f2), uint64_t(0xab5bb),
+                              uint64_t(0xaba67), uint64_t(0x12a00b), uint64_t(0x8061a), uint64_t(0x80626),
+                              uint64_t(0x5966e4 + 2), uint64_t(0xd29bf), uint64_t(0x5ab302)}) {
+        for (const unsigned groups : {unsigned(CFB_TIMING_DEFAULT), unsigned(CFB_TIMING_STEP), 0u}) {
+            std::vector<uint8_t> bad = original;
+            bad[at] ^= 0x01;
+            const bool refused = !Plan(bad, set, groups, &why) && set.count == 0 && !why.empty();
+            CHECK(refused);
+            if (!refused) std::printf("  damage at 0x%llx accepted\n", (unsigned long long)at);
+        }
+    }
+    // A SYNC that no longer reads the script frame count, or a reader of another script, is refused.
+    std::vector<uint8_t> moved = original;
+    moved[0x334962] ^= 0x10;
+    CHECK(!Plan(moved, set, CFB_TIMING_DEFAULT, &why) && Has(why, "script SYNC"));
+    moved = original;
+    moved[0x337534] ^= 0x10;
+    CHECK(!Plan(moved, set, CFB_TIMING_DEFAULT, &why) && Has(why, "script frame count"));
+    // A seventh write of the 0.1 gain would keep a 30 Hz easing somewhere: refused.
+    moved = original;
+    Put(moved, 0x300000, Hex("c7 40 78 cd cc cc 3d"));
+    CHECK(!Plan(moved, set, CFB_TIMING_DEFAULT, &why) && Has(why, "slow-motion gain"));
+    moved = original;
+    moved[0x19e7fa] ^= 0x01;
+    CHECK(!Plan(moved, set, CFB_TIMING_DEFAULT, &why) && Has(why, "character action loop"));
+    char error[128];
+    CHECK(!cfb_timing_plan(original.data(), original.size(), nullptr, CFB_TIMING_STEP, &set, error, sizeof(error)));
+    CHECK(!cfb_timing_plan(original.data(), 0x300000, cfb_timing_sites(kBuild), CFB_TIMING_STEP, &set, error,
+                           sizeof(error)));
+
+    // With the flip rate: one set, no overlap; a relocation over a changed byte refuses it.
+    CfbPatchSet all{}, flip{};
+    CHECK(cfb_frame_timing_plan_every_vblank(original.data(), original.size(), cfb_frame_timing_sites(kBuild), &flip,
+                                             error, sizeof(error)) &&
+          cfb_patch_merge(&all, &flip, error, sizeof(error)) && Plan(original, set) &&
+          cfb_patch_merge(&all, &set, error, sizeof(error)) && all.count == 27);
+    for (const uint64_t over : {uint64_t(0xddd30), uint64_t(0xddd48), uint64_t(0x2cafe7), uint64_t(0xde6bb),
+                                uint64_t(0x334970), uint64_t(0x19e7f8), uint64_t(0xa1fec), uint64_t(0xab5b8)}) {
+        const uint64_t targets[] = {over};
+        CHECK(!cfb_patch_check_relocations(&all, targets, 1, error, sizeof(error)));
+    }
+    const uint64_t clear[] = {0xddd60, 0x334950, 0xdec1b, 0x335b58};
+    CHECK(cfb_patch_check_relocations(&all, clear, 4, error, sizeof(error)));
+}
+
+void TestRealImage() {
+    const auto path = std::filesystem::path(CFB_SOURCE_DIR) / "build" / "image" / kBuild / "boot.bin";
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        std::printf("real image: not present, skipped\n");
+        return;
+    }
+    char magic[8];
+    uint64_t size = 0;
+    in.read(magic, 8);
+    in.read(reinterpret_cast<char*>(&size), 8);
+    in.seekg(0, std::ios::end);
+    const auto total = uint64_t(in.tellg());
+    std::vector<uint8_t> image(size);
+    in.seekg(std::streamoff(total - size));
+    in.read(reinterpret_cast<char*>(image.data()), std::streamsize(size));
+    const std::vector<uint8_t> original = image;
+    CfbPatchSet set{};
+    std::string why;
+    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == 26);
+    if (!why.empty()) std::printf("  real image: %s\n", why.c_str());
+    CHECK(Apply(image, set));
+    CheckGroupBytes(image, original, CFB_TIMING_DEFAULT);
+    int mismatches = 0;
+    for (uint32_t argument = 1; argument <= 120; ++argument)
+        for (const uint32_t frames : {0u, argument - 1, argument, 2 * argument - 1, 2 * argument, 3 * argument})
+            mismatches += RunSyncCompare(image, kSyncCompare, argument, frames) != (frames >= 2 * argument ? 1 : 0);
+    CHECK(mismatches == 0);
+    // WaitFrame and the script process keep the game's own code in the real executable too.
+    CHECK(Same(image, original, 0xdebf0, 0xdec2f) && Same(image, original, 0x335b52, 0x335b75) &&
+          Same(image, original, 0x3371d0, 0x33721a));
+    std::printf("real image: timing sites verified\n");
+}
+
+// A model of the guest memory the telemetry reads: the engine's frame state, the app and the current script.
+struct Guest {
+    alignas(16) uint8_t framework[0x40]{};
+    alignas(16) uint8_t app[0x100]{};
+    alignas(16) uint8_t script[0x220]{};
+    uint64_t app_pointer = 0, script_pointer = 0;
+    bool unreadable = false;
+    uint64_t switches = 0;
+};
+Guest g_guest;
+
+int ReadModel(uint64_t address, void* out, size_t size, void*) {
+    if (g_guest.unreadable || !address) return 0;
+    std::memcpy(out, reinterpret_cast<const void*>(uintptr_t(address)), size);
+    return 1;
+}
+uint64_t Switches() { return g_guest.switches; }
+
+template <typename T> void Store(uint8_t* base, size_t at, T value) { std::memcpy(base + at, &value, sizeof(value)); }
+template <typename T> T Load(const uint8_t* base, size_t at) {
+    T value{};
+    std::memcpy(&value, base + at, sizeof(value));
+    return value;
+}
+
+// One engine frame as the game runs it: frame time, total and count, the clock by the step, the play counter, the
+// script's frames and the fibers' yields.
+void GuestFrame(float dt, uint32_t counter_step = 1, uint32_t script_frames = 1, uint64_t switches = 3) {
+    Store(g_guest.framework, 8, dt);
+    Store(g_guest.framework, 4, Load<float>(g_guest.framework, 4) + dt);
+    Store(g_guest.framework, 0xc, Load<uint32_t>(g_guest.framework, 0xc) + 1);
+    const uint32_t flags = Load<uint32_t>(g_guest.app, 0x10);
+    const float step = Load<float>(g_guest.app, (flags & 1) ? 0x70 : 0x68);
+    Store(g_guest.app, 0x6c, Load<float>(g_guest.app, 0x6c) + step);
+    Store(g_guest.app, 0x7c, Load<uint32_t>(g_guest.app, 0x7c) + counter_step);
+    Store(g_guest.script, 0x210, Load<uint32_t>(g_guest.script, 0x210) + script_frames);
+    g_guest.switches += switches;
+}
+
+void Frames(int count, uint32_t counter_step = 1, uint32_t script_frames = 1, uint64_t switches = 3) {
+    for (int i = 0; i < count; ++i) GuestFrame(1.0f / 60.0f, counter_step, script_frames, switches);
+}
+
+void TestTelemetry() {
+    g_guest = Guest{};
+    g_guest.app_pointer = uint64_t(uintptr_t(g_guest.app));
+    g_guest.script_pointer = uint64_t(uintptr_t(g_guest.script));
+    const float sixtieth = 1.0f / 60.0f;
+    for (const size_t at : {size_t(0x64), size_t(0x68), size_t(0x70), size_t(0x74)}) Store(g_guest.app, at, sixtieth);
+    char line[1024];
+    CHECK(!cfb_timing_report(10.0, line, sizeof(line))); // not started
+    CfbTimingProbe probe{uint64_t(uintptr_t(g_guest.framework)), uint64_t(uintptr_t(&g_guest.app_pointer)),
+                         uint64_t(uintptr_t(&g_guest.script_pointer)), CFB_TIMING_ALL, ReadModel, nullptr,
+                         Switches};
+    cfb_timing_start(&probe);
+    CHECK(cfb_timing_active());
+    CHECK(!cfb_timing_report(10.0, line, sizeof(line))); // the first call is the baseline
+    // Ten seconds at 60 with every correction: the game clock follows engine time, the play counter steps once a frame.
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)));
+    CHECK(Has(line, "DEBUG_SAULO Timing (10.0 s): groups step+easing+counter+script-waits+player-actions+script-timers+"
+                    "native-60+event-frames+player-ticks; engine 60.0 frames/s") &&
+          Has(line, "game clock +10.00 s over 10.00 s of engine time (1.00x; 1.00x its 600 stepped frames), step 16.67 "
+                    "ms (base 16.67 ms)") &&
+          Has(line, "play counter 60.0/s (1.00 a frame, 1 expected)") && Has(line, "script frames 60.0/s (1.00 a frame)") &&
+          Has(line, "fiber switches 180.0/s (3.00 a frame)") && Has(line, "anomaly: none"));
+    if (!Has(line, "anomaly: none")) std::printf("  %s\n", line);
+    // Session 016's hang: the fibers keep switching with no engine frame.
+    g_guest.switches += 17558;
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "engine 0.0 frames/s") &&
+          Has(line, "anomaly: fibers switch without engine frames (a fiber is spinning)"));
+    CHECK(cfb_timing_report(1.0, line, sizeof(line)) && Has(line, "anomaly: no engine frame"));
+    // The game clock at twice engine time: the 30 Hz step at 60 frames a second.
+    Store(g_guest.app, 0x68, 1.0f / 30.0f);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "(2.00x; 2.00x its 600 stepped frames)") &&
+          Has(line, "anomaly: the game clock runs ahead of its frames"));
+    // Frames that took longer than a 60th (a hitch, a load) leave the fixed-step clock behind real time: no anomaly.
+    Store(g_guest.app, 0x68, sixtieth);
+    for (int i = 0; i < 500; ++i) GuestFrame(1.0f / 50.0f);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "(0.83x; 1.00x its 500 stepped frames)") &&
+          Has(line, "anomaly: none"));
+    Store(g_guest.app, 0x68, 1.0f / 30.0f);
+    // A slow-motion effect eases the step on purpose: no clock anomaly while it lasts.
+    Store(g_guest.app, 0x10, 1u);
+    Store(g_guest.app, 0x70, sixtieth * 0.25f);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, ", slow motion; ") && Has(line, "step 4.17 ms") &&
+          Has(line, "anomaly: none"));
+    Store(g_guest.app, 0x10, 0u);
+    Store(g_guest.app, 0x68, sixtieth);
+    Frames(60);
+    cfb_timing_report(1.0, line, sizeof(line));
+    // The play counter at the 30 FPS increment while the counter correction is on.
+    Frames(600, 2);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "play counter 120.0/s (2.00 a frame, 1 expected)") &&
+          Has(line, "anomaly: the play counter steps differ from the expected"));
+    // Session 017: a save sets the play counter outright, once; that window is named and the next one is normal.
+    Store(g_guest.app, 0x7c, Load<uint32_t>(g_guest.app, 0x7c) - 7024080u);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "play counter set by the game (") &&
+          !Has(line, "428794321") && Has(line, "anomaly: none"));
+    Store(g_guest.app, 0x7c, Load<uint32_t>(g_guest.app, 0x7c) + 9000000u);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "play counter set by the game (") &&
+          Has(line, "anomaly: none"));
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "play counter 60.0/s (1.00 a frame, 1 expected)"));
+    // A script stepped more than once per engine frame.
+    Frames(600, 1, 2);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "anomaly: more script frames than engine frames"));
+    // A new script is not compared with the previous one; fibers yielding many times a frame are named.
+    g_guest.script_pointer += 0x10;
+    Frames(600, 1, 1, 9);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) &&
+          Has(line, "script frames 0.0/s (0.00 a frame, script changed or none)") &&
+          Has(line, "anomaly: more than 6 fiber switches per engine frame"));
+    g_guest.script_pointer -= 0x10;
+    cfb_timing_report(1.0, line, sizeof(line));
+    // Without the counter correction the 30 FPS increment of two is the expected one.
+    probe.groups = CFB_TIMING_STEP;
+    cfb_timing_start(&probe);
+    cfb_timing_report(1.0, line, sizeof(line));
+    Frames(600, 2);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "groups step;") &&
+          Has(line, "(2.00 a frame, 2 expected)") && Has(line, "anomaly: none"));
+    // Unreadable memory reports nothing; a short buffer is truncated, never overrun.
+    g_guest.unreadable = true;
+    CHECK(!cfb_timing_report(10.0, line, sizeof(line)));
+    g_guest.unreadable = false;
+    cfb_timing_report(1.0, line, sizeof(line));
+    char small[16];
+    Frames(60, 2);
+    CHECK(cfb_timing_report(1.0, small, sizeof(small)) && std::strlen(small) < sizeof(small));
+}
+
+// The shared 30 Hz tick and the hold decision, on a model of the engine's frame state.
+void TestTicks() {
+    CfbTimingClock clock{};
+    int ticks = 0;
+    for (int i = 0; i < 6000; ++i) ticks += cfb_timing_clock_tick(&clock, 1.0f / 60.0f);
+    CHECK(std::abs(ticks - 3000) <= 1);
+    clock = CfbTimingClock{};
+    ticks = 0;
+    for (int i = 0; i < 3000; ++i) ticks += cfb_timing_clock_tick(&clock, 1.0f / 30.0f);
+    CHECK(ticks == 3000);
+    clock = CfbTimingClock{};
+    ticks = 0;
+    for (int i = 0; i < 1440; ++i) ticks += cfb_timing_clock_tick(&clock, 1.0f / 144.0f);
+    CHECK(std::abs(ticks - 300) <= 1);
+    CHECK(cfb_timing_clock_tick(&clock, 2.0f) && cfb_timing_clock_tick(&clock, NAN)); // a stall is one tick
+
+    alignas(16) uint8_t framework[0x20] = {};
+    alignas(16) uint8_t vincent[0x300] = {}, sheep[0x300] = {};
+    int32_t one = 1, two = 2;
+    std::memcpy(vincent + 0x240, &one, 4);
+    std::memcpy(sheep + 0x240, &one, 4);
+    CHECK(cfb_timing_hold_action_step(vincent) == 0); // before the start the loop always runs
+    cfb_timing_ticks_start(framework);
+    uint64_t run0, held0, other0;
+    cfb_timing_ticks_counts(&run0, &held0, &other0);
+    // 60 engine frames a second: every character runs its step on the same 30 of them, held on the others, and
+    // asking twice in one engine frame gives the same answer.
+    int ran = 0, disagreements = 0;
+    float total = 0.0f;
+    for (int frame = 0; frame < 600; ++frame) {
+        const float dt = 1.0f / 60.0f;
+        total += dt;
+        std::memcpy(framework + 4, &total, 4);
+        std::memcpy(framework + 8, &dt, 4);
+        const int a = cfb_timing_hold_action_step(vincent), b = cfb_timing_hold_action_step(sheep),
+                  c = cfb_timing_hold_action_step(vincent);
+        disagreements += a != b || a != c;
+        ran += !a;
+    }
+    CHECK(ran == 300 && disagreements == 0);
+    // 30 frames a second: never held, the original behaviour.
+    for (int frame = 0; frame < 300; ++frame) {
+        const float dt = 1.0f / 30.0f;
+        total += dt;
+        std::memcpy(framework + 4, &total, 4);
+        std::memcpy(framework + 8, &dt, 4);
+        CHECK(!cfb_timing_hold_action_step(vincent));
+    }
+    // A character stepping more than once an update (+0x240 = 2) is never held.
+    std::memcpy(sheep + 0x240, &two, 4);
+    total += 1.0f / 60.0f;
+    std::memcpy(framework + 4, &total, 4);
+    CHECK(!cfb_timing_hold_action_step(sheep));
+    uint64_t run, held, other;
+    cfb_timing_ticks_counts(&run, &held, &other);
+    CHECK(run - run0 == 900 + 300 && held - held0 == 900 && other - other0 == 1);
+}
+
+void TestWiring() {
+    const std::string loader = ReadSource("src/loader.c");
+    CHECK(InOrder(loader, {"if (cfb_frame_rate_engine_60(settings_file)) {", "timing_groups=dev_timing_groups();",
+                           "cfb_frame_timing_plan_every_vblank(image,size,cfb_frame_timing_sites(build),&set,",
+                           "plan_timing(image,size,build,&timing,error,sizeof(error))",
+                           "cfb_patch_merge(&set,&timing,", "cfb_patch_check_relocations(&set,targets,",
+                           "cfb_patch_merge(patches,&set,", "the game runs at the original 30 FPS", "*engine_60=1;",
+                           "timing corrections: %s"}));
+    CHECK(InOrder(loader, {"if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {", "if (engine_60) {",
+                           "cfb_timing_start(&probe);", "cfbgpu_set_timing_report(debug_report);",
+                           "timing corrections: %s", "} else {", "Game patches: none applied"}));
+    // The developer control is read once at start-up and offered nowhere in the launcher.
+    CHECK(Has(loader, "getenv(\"CFB_DEV_TIMING_GROUPS\")"));
+    for (const char* other : {"launcher/settings.cpp", "launcher/launcher_pages.cpp", "launcher/settings.h",
+                              "src/cfb_frame_rate.h"})
+        CHECK(!Has(ReadSource(other), "CFB_DEV_TIMING") && !Has(ReadSource(other), "timing_groups"));
+    // No hook remains: nothing intercepts WaitFrame or the script process, and nothing holds the engine loop, a task,
+    // render or a fiber yield.
+    const std::string timing = ReadSource("src/game_timing.c") + ReadSource("src/game_timing.h");
+    for (const char* gone : {"wait_frame", "script_step", "0xdec1e", "0x335b59", "0x418430", "0x16b70", "0x414b",
+                             "0x4315f0", "0xdff50", "0x3a9ab0", "trampoline"}) {
+        CHECK(!Has(timing, gone) && !Has(loader, std::string("cfb_timing_") + gone));
+        if (Has(timing, gone)) std::printf("  src/game_timing still names %s\n", gone);
+    }
+    // The Timing line and the gameplay probe share the one report callback.
+    CHECK(Has(loader, "static int debug_report(double seconds, char *line, size_t size) {") &&
+          !Has(loader, "cfbgpu_set_timing_report(cfb_timing_report)"));
+    CHECK(InOrder(ReadSource("gpu/shadps4/core/libraries/videoout/driver.cpp"),
+                  {"timeline_.Report(now, seconds)", "Engine().timing_report.load(", "timing(seconds, line, sizeof(line))"}));
+}
+
+} // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+    TestSitesAndPlan();
+    TestGroups();
+    TestRefusals();
+    TestRealImage();
+    TestTelemetry();
+    TestTicks();
+    TestWiring();
+    std::printf("game timing tests: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

@@ -32,6 +32,9 @@
 #include "game_files.h"
 #include "game_install.h"
 #include "game_profile.h"
+#include "frame_timing.h"
+#include "engine_probe.h"
+#include "game_timing.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "pkg_extract.h"
@@ -1132,8 +1135,8 @@ Bytes PatternBytes(const CfbLocator& locator) {
     return bytes;
 }
 
-// The Render resolution and Skip Intro patterns are counted in the mapped executable: all found once is accepted; one
-// missing or found twice rejects that feature and names the pattern.
+// The Render resolution, Skip Intro and Frame timing patterns are counted in the mapped executable: all found once is
+// accepted; one missing or found twice rejects that feature and names the pattern.
 void TestPatchLocators() {
     const fs::path root = TempDir("locators");
     std::vector<Bytes> patterns;
@@ -1144,6 +1147,21 @@ void TestPatchLocators() {
     }
     const size_t skip_first = count;
     locators = cfb_skip_intro_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const size_t timing_first = patterns.size();
+    locators = cfb_frame_timing_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const size_t timing_patterns_first = patterns.size();
+    locators = cfb_timing_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const size_t probe_first = patterns.size();
+    locators = cfb_engine_locators(&count);
     for (size_t i = 0; i < count; ++i) {
         patterns.push_back(PatternBytes(locators[i]));
     }
@@ -1162,12 +1180,56 @@ void TestPatchLocators() {
     const size_t none = patterns.size();
     WriteTree(root / "found", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(none, none)));
     UnsupportedBuildReport report = DiagnoseFolder(root / "found");
+    const std::vector<std::string> lines_found = report.lines;
     CHECK(Delimited(report.lines) && CleanLines(report.lines));
     CHECK(Has(report.lines, "  Render resolution patterns (src/render_resolution.c; works today in: ") &&
           Has(report.lines, "): ACCEPTED, 7 of 7 found once") && Has(report.lines, "): ACCEPTED, 4 of 4 found once"));
     CHECK(Has(report.lines, "    [pass] target-bind screen size: once, at 0x") &&
           Has(report.lines, "    [pass] attract movie call: once, at 0x"));
     CHECK(Has(report.lines, "    Render resolution: fully mapped") && Has(report.lines, "    Skip Intro: fully mapped"));
+    CHECK(Has(report.lines, "  Frame timing patterns (src/frame_timing.c; works today in: ") &&
+          Has(report.lines, "): ACCEPTED, 5 of 5 found once") &&
+          Has(report.lines, "    [pass] flip rate setter: once, at 0x") &&
+          Has(report.lines, "    [pass] game process step: once, at 0x") && Has(report.lines, "    Frame timing: fully mapped"));
+
+    // The timing is only checked, never patched: a build without it keeps its presentation and is named as such.
+    WriteTree(root / "timing", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(timing_first + 3, timing_first)));
+    report = DiagnoseFolder(root / "timing");
+    CHECK(Has(report.lines, "): REJECTED, 3 of 5 found once") && Has(report.lines, "    [FAIL] flip rate setter: not found") &&
+          Has(report.lines, "    [FAIL] start-up frame rate request: more than once"));
+    CHECK(Has(report.lines, "    reason: the game's original 30 FPS timing is unverified for this build; the presentation "
+                            "still follows its own flip rate; 1 missing, 1 ambiguous"));
+    CHECK(Has(report.lines, "    Frame timing: partially mapped") && Has(report.lines, "): ACCEPTED, 7 of 7 found once"));
+
+    // The engine probe the hang reports read: all ten found once accepted; a missing one leaves the reports with thread
+    // stacks only, and nothing about the game changes.
+    CHECK(Has(lines_found, "  Engine probe patterns (src/engine_probe.c; works today in: ") &&
+          Has(lines_found, "): ACCEPTED, 10 of 10 found once") &&
+          Has(lines_found, "    [pass] engine probe: fiber list: once, at 0x") &&
+          Has(lines_found, "    [pass] engine probe: render buffer toggle: once, at 0x") &&
+          Has(lines_found, "    Engine probe: fully mapped"));
+    // 60 FPS (Experimental) timing corrections: all eighteen found once accepted; a missing one keeps the original 30 FPS.
+    CHECK(Has(lines_found, "  Authored timing patterns (src/game_timing.c; works today in: ") &&
+          Has(lines_found, "): ACCEPTED, 18 of 18 found once") &&
+          Has(lines_found, "    [pass] timing: script SYNC: once, at 0x") &&
+          Has(lines_found, "    [pass] timing: action completion: once, at 0x") &&
+          Has(lines_found, "    [pass] timing: per-frame spin step: once, at 0x") &&
+          Has(lines_found, "    [pass] timing: event sway phase: once, at 0x") &&
+          Has(lines_found, "    [pass] timing: character action loop: once, at 0x") &&
+          Has(lines_found, "    [pass] timing: app step: once, at 0x") && Has(lines_found, "    Authored timing: fully mapped"));
+    WriteTree(root / "authored", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(timing_patterns_first, none)));
+    report = DiagnoseFolder(root / "authored");
+    CHECK(Has(report.lines, "): REJECTED, 17 of 18 found once") &&
+          Has(report.lines, "    [FAIL] timing: app step: not found") &&
+          Has(report.lines, "    reason: 60 FPS (Experimental) stays off and the game runs at 30 FPS; 1 missing, 0 ambiguous") &&
+          Has(report.lines, "    Authored timing: partially mapped"));
+    WriteTree(root / "probe", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(probe_first, none)));
+    report = DiagnoseFolder(root / "probe");
+    CHECK(Has(report.lines, "): REJECTED, 9 of 10 found once") &&
+          Has(report.lines, "    [FAIL] engine probe: fiber list: not found") &&
+          Has(report.lines, "    reason: hang reports show thread stacks only, without the engine's state; 1 missing, 0 "
+                            "ambiguous") &&
+          Has(report.lines, "    Engine probe: partially mapped"));
 
     WriteTree(root / "damaged", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(4, skip_first)));
     report = DiagnoseFolder(root / "damaged");
@@ -1567,9 +1629,9 @@ void TestLimitsAndOutput() {
     for (const std::string& line : report.lines) {
         accepted += line.find("): ACCEPTED,") != std::string::npos ? 1 : 0;
     }
-    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 2 rejected, 0 not evaluated");
+    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 5 rejected, 0 not evaluated");
     CHECK(accepted == 2);
-    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 2 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
+    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 5 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
     CHECK(Has(report.lines, "registry: NOT AVAILABLE in this process"));
     CHECK(Has(report.lines, "Runtime import coverage: not evaluated"));
     CHECK(Has(report.lines, "analysis limits reached: none"));
@@ -1794,9 +1856,11 @@ void TestEncryptedPackages() {
     CHECK(Has(lines, "package: base, PKG, file system NOT READABLE"));
     CHECK(Has(lines, "executable mapping: not evaluated") && Has(lines, "modules: not evaluated"));
     CHECK(Has(lines, "runtime imports: not evaluated: the package's files cannot be read"));
-    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 8 not evaluated"));
-    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 4 not evaluated"));
-    CHECK(Has(lines, "  Render resolution patterns: NOT EVALUATED, 0 checks") && Has(lines, "  Skip Intro patterns: NOT EVALUATED"));
+    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 11 not evaluated"));
+    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 7 not evaluated"));
+    CHECK(Has(lines, "  Render resolution patterns: NOT EVALUATED, 0 checks") && Has(lines, "  Skip Intro patterns: NOT EVALUATED") &&
+          Has(lines, "  Frame timing patterns: NOT EVALUATED") && Has(lines, "  Engine probe patterns: NOT EVALUATED") &&
+          Has(lines, "  Authored timing patterns: NOT EVALUATED"));
     CHECK(Has(lines, "  missing information: eboot.bin and its SHA-256"));
     CHECK(Has(lines, "a fake (decrypted) PKG or the extracted folder"));
     CHECK(Has(lines, "eboot SHA-256 (not available)"));

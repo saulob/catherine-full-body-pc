@@ -9,7 +9,7 @@
 #include <string.h>
 #include <tlhelp32.h>
 
-enum { WINDOW_TIMEOUT_MS = 5000, FRAME_STALL_MS = 15000, POLL_MS = 1000, WALK_TIMEOUT_MS = 500 };
+enum { WINDOW_TIMEOUT_MS = 5000, FRAME_STALL_MS = 15000, ENGINE_STALL_MS = 5000, POLL_MS = 1000, WALK_TIMEOUT_MS = 500 };
 
 static HangWatchdogConfig config;
 static char logs_dir[4200], session_log[260], version[64], game_build[128], os_name[192];
@@ -30,6 +30,7 @@ static DWORD thread_ids[HANG_REPORT_MAX_THREADS];
 static DWORD64 frames[HANG_REPORT_MAX_FRAMES];
 static char where[HANG_REPORT_MAX_FRAMES][160];
 static char text[32768];
+static char state[65536];
 
 static int readable(DWORD64 address, size_t bytes) {
     MEMORY_BASIC_INFORMATION info;
@@ -238,6 +239,23 @@ static void write_report(const char *reason) {
                          config.frames(), total, count};
     size_t length = hang_report_format(&report, text, sizeof(text)), used = length;
     put(file, text, length);
+    /* Before the stacks: suspending threads one by one takes time, and the engine may move on meanwhile. */
+    if (config.vblanks) {
+        length = (size_t)snprintf(state, sizeof(state), "\nVideoOut vblanks: %llu\n",
+                                  (unsigned long long)config.vblanks());
+        put(file, state, length);
+        used += length;
+    }
+    size_t (*const blocks[])(char *, size_t) = {config.engine_state, config.guest_state};
+    for (size_t b = 0; b < sizeof(blocks) / sizeof(*blocks); ++b) {
+        if (!blocks[b]) continue;
+        state[0] = '\n';
+        length = blocks[b](state + 1, sizeof(state) - 1);
+        if (length) {
+            put(file, state, length + 1);
+            used += length + 1;
+        }
+    }
     const DWORD window_thread = GetWindowThreadProcessId(window, NULL);
     for (unsigned i = 0; i < count; ++i) {
         char thread_name[64];
@@ -264,11 +282,39 @@ static void write_report(const char *reason) {
     log_line(line);
 }
 
+/* The engine's frame count against the vblank: a frame count that stops while vblanks go on is an engine that no
+ * longer finishes frames, whatever the presentation does. */
+typedef struct {
+    int known, reported;
+    uint64_t frames, vblanks;
+    ULONGLONG changed;
+} EngineWatch;
+
+static int engine_stalled(EngineWatch *w, ULONGLONG now, int minimized) {
+    uint64_t frames = 0;
+    if (!config.engine_frames || !config.vblanks || !config.engine_frames(&frames)) return 0;
+    const uint64_t vblanks = config.vblanks();
+    if (!w->known || frames != w->frames || minimized) {
+        if (w->reported && frames != w->frames) {
+            char line[160];
+            snprintf(line, sizeof(line), "Hang watch: the engine finished a frame again after %.1f s\n",
+                     (double)(now - w->changed) / 1000.0);
+            log_line(line);
+        }
+        *w = (EngineWatch){1, 0, frames, vblanks, now};
+        return 0;
+    }
+    if (w->reported || vblanks == w->vblanks || now - w->changed < ENGINE_STALL_MS) return 0;
+    w->reported = 1;
+    return 1;
+}
+
 static DWORD WINAPI watch(LPVOID unused) {
     (void)unused;
     int reports = 0, window_hung = 0, stalled = 0;
     uint64_t last_frames = config.frames();
     ULONGLONG changed = GetTickCount64();
+    EngineWatch engine = {0};
     while (reports < HANG_REPORT_MAX_PER_RUN) {
         Sleep(POLL_MS);
         if (!IsWindow(window)) return 0;
@@ -282,6 +328,11 @@ static DWORD WINAPI watch(LPVOID unused) {
         window_hung = !answered;
         const ULONGLONG now = GetTickCount64();
         const uint64_t frames_now = config.frames();
+        if (frames_now && engine_stalled(&engine, now, IsIconic(window)) && reports < HANG_REPORT_MAX_PER_RUN) {
+            write_report("the engine finished no frame for 5 s while the vblank kept running");
+            ++reports;
+            stalled = 1; /* the same freeze */
+        }
         /* Minimized or in the background, the game may stop presenting on purpose. */
         if (frames_now != last_frames || IsIconic(window) || GetForegroundWindow() != window) {
             last_frames = frames_now;

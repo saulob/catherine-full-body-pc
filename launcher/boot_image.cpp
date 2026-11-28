@@ -18,6 +18,9 @@
 #include "game_files.h"
 #include "game_profile.h"
 #include "render_resolution.h"
+#include "frame_timing.h"
+#include "engine_probe.h"
+#include "game_timing.h"
 #include "skip_intro.h"
 #include "utf8.h"
 
@@ -1152,6 +1155,12 @@ BootImageInspection InspectBootImage(const std::vector<uint8_t>& eboot,
     scan_locators("Render resolution", locators, locator_count);
     locators = cfb_skip_intro_locators(&locator_count);
     scan_locators("Skip Intro", locators, locator_count);
+    locators = cfb_frame_timing_locators(&locator_count);
+    scan_locators("Frame timing", locators, locator_count);
+    locators = cfb_engine_locators(&locator_count);
+    scan_locators("Engine probe", locators, locator_count);
+    locators = cfb_timing_locators(&locator_count);
+    scan_locators("Authored timing", locators, locator_count);
 
     out.tcb_evaluated = true;
     for (const auto& [address, size, flags] : builder.segments) {

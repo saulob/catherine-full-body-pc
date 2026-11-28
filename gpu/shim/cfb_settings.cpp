@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "cfb_settings.h"
+#include "cfb_frame_rate.h"
 #include "cfb_graphics.h"
 #include "cfb_keys.h"
 
@@ -67,6 +68,8 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.anisotropy = CfbGraphics::ParseAnisotropy(ParseInt(value, 0));
     } else if (key == "show_fps") {
         v.show_fps = ParseBool(value, v.show_fps);
+    } else if (key == "frame_rate") {
+        v.frame_rate = cfb::frame_rate::Parse(value).presented;
     } else if (key == "show_fps_title") {
         v.show_fps_title = ParseBool(value, v.show_fps_title);
     } else if (key == "show_resolution_title") {

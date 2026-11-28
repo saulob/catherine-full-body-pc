@@ -689,7 +689,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
         cmdbuf.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
                                vk::PipelineStageFlagBits::eAllCommands,
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
-        CfbOverlay::LogPresent(!is_reusing_frame && is_game_frame);
+        CfbOverlay::LogPresent(is_reusing_frame);
         if (ui) {
             CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
             const vk::ImageMemoryBarrier to_present{

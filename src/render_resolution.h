@@ -67,12 +67,6 @@ int cfb_resolution_plan(const uint8_t *image, uint64_t size, const CfbResolution
 #define CFB_UI_WIDTH CFB_NATIVE_WIDTH
 #define CFB_UI_HEIGHT CFB_NATIVE_HEIGHT
 
-#if defined(__x86_64__) && (defined(__clang__) || defined(__GNUC__))
-#define CFB_GUEST_ABI __attribute__((sysv_abi))
-#else
-#define CFB_GUEST_ABI
-#endif
-
 typedef void (*CfbUiLog)(const char *line);
 
 /* Sets the render size whose targets the 2D layer covers from the 1920x1080 canvas; 0 x 0 turns that off. `log`, when

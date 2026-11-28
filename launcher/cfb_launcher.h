@@ -60,6 +60,11 @@ int cfb_render_resolution(const char *settings_file);
 /* 1 when Skip Intro is on (skip_intro; off by default). */
 int cfb_skip_intro(const char *settings_file);
 
+/* The label of the saved Frame rate (frame_rate): 30 FPS (Original, Recommended) by default or for an unknown value. */
+const char *cfb_frame_rate_label(const char *settings_file);
+/* 1 when the saved Frame rate is 60 FPS (Experimental): the engine at 60 Hz around the 30 Hz simulation. */
+int cfb_frame_rate_engine_60(const char *settings_file);
+
 /* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
 int cfb_launcher_keep_log(void);
 

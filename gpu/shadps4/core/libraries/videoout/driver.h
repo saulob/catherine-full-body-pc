@@ -111,6 +111,7 @@ private:
     void Flip(const Request& req);
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
+    void RepeatLastFrame(); // Frame rate repeats between the game's flips
     void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
     void PresentThread(std::stop_token token);
     /// Runs presenter work (acquire, blit, vkQueuePresent) off the vblank thread, in order:

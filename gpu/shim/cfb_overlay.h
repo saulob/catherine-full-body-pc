@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 #include "common/types.h"
+#include "cfb_frame_report.h"
 #include "cfb_png.h"
 #include "video_core/renderer_vulkan/vk_common.h"
 
@@ -33,10 +34,11 @@ void SetBackgroundLoading(u32 done, u32 total);
 /// Whether anything is drawn this frame (a dialog, the loading screen or the frame counter).
 bool Visible();
 
-/// Counts a presented frame the game finished (the frame rate in the title and the frame counter); a repeat of the last
-/// picture, drawn while the game submits nothing, is not one.
-void LogPresent(bool game_frame);
-u64 PresentedFrames();
+/// Counts a present to the window; `repeat` for a frame already shown (a Frame rate repeat, a redraw while the game
+/// submits nothing). The game's own frames are its completed flips (LogGuestFlip).
+void LogPresent(bool repeat);
+void LogGuestFlip();
+CfbFrameReport::Counters FrameCounters();
 
 /// Present thread: draws into `view` (layout ColorAttachmentOptimal). `cmdbuf` belongs to `scheduler`, which frees a
 /// notice's icon once the GPU is done with it.

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "cfb_frame_rate.h"
 #include "cfb_keys.h"
 #include "cfb_pad_bindings.h"
 #include "cfb_launcher.h"
@@ -33,6 +34,7 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kSharpenStrengthKey, "75"},
     {kAntiAliasingKey, "0"},
     {kAnisotropyKey, "0"},
+    {kFrameRateKey, frame_rate::kDefault.id},
     {kFrameCounterKey, "0"},
     {kFpsInTitleKey, "0"},
     {kResolutionInTitleKey, "0"},
@@ -105,6 +107,9 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     }
     if (key == kRenderResolutionKey) {
         return cfb_resolution_find(std::string(value).c_str()) >= 0;
+    }
+    if (key == kFrameRateKey) {
+        return frame_rate::Find(value) != nullptr;
     }
     if (key == kSharpenStrengthKey) {
         int strength = -1;
@@ -247,6 +252,24 @@ extern "C" int cfb_render_resolution(const char* settings_file) {
     }
     const LauncherSettings settings(PathFromUtf8(settings_file));
     return cfb_resolution_index(settings.Get(kRenderResolutionKey, kNativeResolution).c_str());
+}
+
+extern "C" const char* cfb_frame_rate_label(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return frame_rate::kDefault.label;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).label;
+}
+
+extern "C" int cfb_frame_rate_engine_60(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return frame_rate::kDefault.engine_60 ? 1 : 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).engine_60 ? 1 : 0;
 }
 
 extern "C" int cfb_skip_intro(const char* settings_file) {

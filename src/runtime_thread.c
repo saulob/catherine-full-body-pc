@@ -55,6 +55,12 @@ typedef struct GuestThread {
     pthread_mutex_t *wait_mutex;
     int wakes_in_flight;
     pthread_cond_t wake_done;      /* with *wait_mutex: a wake in flight finished */
+    /* Diagnostics for the hang report, read by the watchdog without a lock. */
+    const char *wait_what;
+    uintptr_t wait_object;
+    uint64_t wait_since_ms;
+    uint64_t host_id;
+    char fiber[32];
 #ifdef _WIN32
     cfb_jmp_buf exit_jump; /* no SEH unwinding through guest frames */
 #else
@@ -140,6 +146,11 @@ static void attach(GuestThread *t) {
     tcb[2]=(uint64_t)(uintptr_t)t;           /* tcb_thread */
     t->tls_block=block; t->tcb=tcb;
     set_gs(tcb);
+#ifdef _WIN32
+    t->host_id=GetCurrentThreadId();
+#else
+    t->host_id=(uint64_t)syscall(SYS_gettid);
+#endif
     current=t;
 }
 static GuestThread *new_thread(void) {
@@ -150,8 +161,9 @@ static GuestThread *new_thread(void) {
     t->attr=(ThreadAttr){.magic=ATTR_MAGIC,.policy=1,.prio=DEFAULT_PRIO,.stack=DEFAULT_STACK,.affinity=0x7f};
     return t;
 }
+/* Release order: the watchdog walks the list without the lock, and records are never freed. */
 static void publish(GuestThread *t) {
-    pthread_mutex_lock(&lock); t->next=threads; threads=t; pthread_mutex_unlock(&lock);
+    pthread_mutex_lock(&lock); t->next=threads; __atomic_store_n(&threads,t,__ATOMIC_RELEASE); pthread_mutex_unlock(&lock);
 }
 /* Host threads that call into guest code without being created by the guest
  * (the main thread, test threads) get a record on first use. */
@@ -393,6 +405,61 @@ static void wake_waiter(GuestThread *t) {
         pthread_attr_destroy(&attr);
     }
     if (e) { fprintf(stderr,"STOP: cannot wake a cancelled thread: %d\n",e); exit(21); }
+}
+static uint64_t monotonic_ms(void) {
+#ifdef _WIN32
+    return GetTickCount64();
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC,&now);
+    return (uint64_t)now.tv_sec*1000u+(uint64_t)now.tv_nsec/1000000u;
+#endif
+}
+void runtime_thread_wait_note(const char *what,const void *object) {
+    GuestThread *t=current;
+    if (!t) return;
+    __atomic_store_n(&t->wait_object,(uintptr_t)object,__ATOMIC_RELAXED);
+    __atomic_store_n(&t->wait_since_ms,monotonic_ms(),__ATOMIC_RELAXED);
+    __atomic_store_n(&t->wait_what,what,__ATOMIC_RELEASE);
+}
+void runtime_thread_wait_done(void) {
+    GuestThread *t=current;
+    if (t) __atomic_store_n(&t->wait_what,NULL,__ATOMIC_RELEASE);
+}
+void runtime_thread_note_fiber(const char *name) {
+    GuestThread *t=current;
+    if (t) snprintf(t->fiber,sizeof(t->fiber),"%s",name ? name : "");
+}
+size_t runtime_thread_format_waits(char *out,size_t size,uint64_t now_ms,
+                                   int (*guest_location)(uintptr_t address,uint64_t *offset,int *moved)) {
+    if (!size) return 0;
+    size_t at=0;
+    out[0]=0;
+    if (!now_ms) now_ms=monotonic_ms();
+    for (GuestThread *t=__atomic_load_n(&threads,__ATOMIC_ACQUIRE);t && at<size;t=t->next) {
+        char name[sizeof(t->name)], fiber[sizeof(t->fiber)], object[64];
+        memcpy(name,t->name,sizeof(name)); name[sizeof(name)-1]=0;
+        memcpy(fiber,t->fiber,sizeof(fiber)); fiber[sizeof(fiber)-1]=0;
+        const char *what=__atomic_load_n(&t->wait_what,__ATOMIC_ACQUIRE);
+        const uintptr_t at_object=__atomic_load_n(&t->wait_object,__ATOMIC_RELAXED);
+        const uint64_t since=__atomic_load_n(&t->wait_since_ms,__ATOMIC_RELAXED);
+        uint64_t offset=0;
+        int moved=0;
+        if (guest_location && at_object && guest_location(at_object,&offset,&moved))
+            snprintf(object,sizeof(object),"guest offset 0x%llx",(unsigned long long)offset);
+        else
+            snprintf(object,sizeof(object),"0x%llx",(unsigned long long)at_object);
+        char wait[160];
+        if (__atomic_load_n(&t->finished,__ATOMIC_RELAXED)) snprintf(wait,sizeof(wait),"finished");
+        else if (what) snprintf(wait,sizeof(wait),"%s on %s for %llu ms",what,object,
+                                (unsigned long long)(now_ms>since ? now_ms-since : 0));
+        else snprintf(wait,sizeof(wait),"running or in a wait the runtime does not track");
+        int n=snprintf(out+at,size-at,"Guest thread '%s' (host %llu)%s%s%s: %s\n",name[0] ? name : "?",
+                       (unsigned long long)t->host_id,fiber[0] ? ", fiber '" : "",fiber,fiber[0] ? "'" : "",wait);
+        if (n<0) break;
+        at=at+(size_t)n<size ? at+(size_t)n : size-1;
+    }
+    return at;
 }
 static void host_sleep(uint64_t ns) {
 #ifdef _WIN32

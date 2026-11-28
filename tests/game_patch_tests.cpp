@@ -16,8 +16,12 @@
 #include <string>
 #include <vector>
 
+#include "cfb_frame_rate.h"
 #include "cfb_launcher.h"
 #include "cfb_title.h"
+#include "frame_timing.h"
+#include "game_timing.h"
+#include "gameplay_probe.h"
 #include "game_patch.h"
 #include "render_resolution.h"
 #include "settings.h"
@@ -41,7 +45,7 @@ void Check(bool condition, const char* what, int line) {
 #define CHECK(condition) Check((condition), #condition, __LINE__)
 
 constexpr char kBuild[] = "CUSA14836-1.00";
-constexpr uint64_t kImageSize = 0xbb0000;
+constexpr uint64_t kImageSize = 0xd50000;
 constexpr uint64_t kScreenRoutine = 0x1122334455667788;
 
 std::vector<uint8_t> Hex(const char* text) {
@@ -121,7 +125,121 @@ std::vector<uint8_t> SupportedImage() {
     Put(image, 0x388581, Hex("44 89 f0"));
     PutText(image, 0x65ce28, "title/ATLUS_logo.dds");
     PutText(image, 0x65ce3d, "title/cri_logo.dds");
+    // Frame timing: the rest of the start-up request after the settings copy, the engine's default, the per-frame flip
+    // rate request, the setter and its import stub, and the game process step.
+    Put(image, 0xe17c0, Hex("c4 e1 f9 6e c9"));
+    Put(image, 0x40a058, Hex("41 8b 46 0c 48 8d 1d dd b6 93 00 b9 1e 00 00 00 ba 18 00 00 00 4c 89 e6 85 c0 48 8d 7b 14 0f "
+                             "45 c8 89 4b 2c"));
+    Put(image, 0x40ce0c, Hex("48 8d 0d 2d 89 93 00 8b 71 2c e8 85 89 00 00"));
+    Put(image, 0x4157a0, Hex("8b 7f 20 31 c0 83 fe 1e 0f 94 c0 83 fe 0f be 02 00 00 00 0f 45 f0 e9 65 fc 16 00"));
+    Put(image, 0x585420, Hex("ff 25 7a b4 2b 00"));
+    Put(image, 0xdff6e, Hex("48 8b 4f 48 48 8b 81 50 01 00 00 48 85 c0 0f 84 b5 00 00 00 f6 81 20 01 00 00 01 0f 85 a8 00 "
+                            "00 00"));
+    // 60 FPS (Experimental) timing corrections: the flow-script SYNC command and its frame-count reader.
+    Put(image, 0x334950, Hex("55 48 89 e5 53 50 31 ff e8 33 2a 00 00 85 c0 7e 19 e8 ca 2b 00 00 31 ff 89 c3 e8 21 2a 00 00 "
+                             "89 c1 31 c0 39 cb 0f 9d c0 eb 05 b8 01 00 00 00 48 83 c4 08 5b 5d c3"));
+    Put(image, 0x337530, Hex("48 8b 05 c1 01 84 00 8b 80 14 02 00 00 c3"));
+    // The app's step fields, its clock update, the six slow-motion gain writes, its 60 Hz counter, the native-60 flag
+    // getter and the app getter.
+    Put(image, 0xddd32, Hex("48 b8 89 88 08 3d 89 88 08 3d 48 ba 00 00 00 00 89 88 08 3d 48 b9 89 88 08 3d cd cc cc 3d 48 "
+                            "89 43 64 48 89 53 6c 48 89 4b 74"));
+    Put(image, 0xde9b3, Hex("48 8b 03 f6 40 10 01 75 07 c5 fa 10 40 68 eb 24 c5 fa 10 40 70 c5 fa 10 48 74 c5 f8 2e c1 75 "
+                            "02 7b 12 c5 f2 5c c8 c5 f2 59 48 78 c5 fa 58 c1 c5 fa 11 40 70 c5 fa 58 40 6c c5 fa 11 40 6c"));
+    for (const uint64_t at : {uint64_t(0x2044fc), uint64_t(0x2cafe4), uint64_t(0x2cb3d2), uint64_t(0x2d9848),
+                              uint64_t(0x2dfd32), uint64_t(0x2fb29d)}) {
+        Put(image, at, Hex("c7 40 78 cd cc cc 3d"));
+    }
+    Put(image, 0xde6ba, Hex("48 89 fb e8 7e ae 06 00 3c 01 8b 4b 7c 8b 43 10 83 d1 00"));
+    Put(image, 0x149540, Hex("8a 05 3a 63 9f 00 c3"));
+    Put(image, 0xdde50, Hex("48 8d 05 d1 ee a5 00 48 8b 00 c3"));
+    // The puzzle character's action completion, motion length, counter and its comparisons, the three script
+    // commands with frame checks and the 30.0 and 60.0 constants they use.
+    Put(image, 0x234e70, Hex("55 48 89 e5 41 57 41 56 41 54 53 48 89 fb 41 89 d6 41 89 f7 48 8b 7b 20 48 85 ff 0f 84 bc 00 "
+                             "00 00 e8 4a e0 e8 ff 85 c0 7e 11 48 8b 7b 20 44 89 fe e8 fa e0 e8 ff 4c 63 e0 eb 03 45 31 e4 "
+                             "48 8b 7b 20 44 89 fe e8 86 e2 e8 ff c5 f0 57 c9 c5 f8 2e c1 76 38 c5 fa 10 0d 18 46 3f 00 c5 "
+                             "f2 5e c0 c5 fa 5a c0 c5 fb 59 05 1c 46 3f 00 c5 fb 58 05 1c 46 3f 00 c5 fb 2c c0 c5 ea 2a c0 "
+                             "c5 fa 5a c0 c5 fb 59 05 10 46 3f 00 c5 fb 5a c8 48 8b 83 d8 00 00 00 c4 a1 72 59 04 a0 c5 fa "
+                             "5a c0 c5 fb 59 05 e3 45 3f 00 c5 fb 58 05 e3 45 3f 00 c5 fb 2c c0 c5 ea 2a c0 c5 fa 5a c0 c5 "
+                             "fb 59 05 d7 45 3f 00 c5 fb 5a c0 c5 fa 59 05 ab 45 3f 00 e8 2e f5 34 00 c5 fa 2c c8 b0 01 44 "
+                             "39 f1 7e 02 31 c0 5b 41 5c 41 5e 41 5f 5d c3"));
+    Put(image, 0x234f80, Hex("55 48 89 e5 41 57 41 56 53 50 48 89 fb 41 89 f6 48 8b 7b 20 48 85 ff 74 1a e8 42 df e8 ff 85 "
+                             "c0 7e 1a 48 8b 7b 20 44 89 f6 e8 f2 df e8 ff 4c 63 f8 eb 0c c5 f8 57 c0 e9 9f 00 00 00 45 31 "
+                             "ff 48 8b 7b 20 44 89 f6 e8 75 e1 e8 ff c5 f0 57 c9 c5 f8 2e c1 76 38 c5 fa 10 0d 0f 45 3f 00 "
+                             "c5 f2 5e c0 c5 fa 5a c0 c5 fb 59 05 23 45 3f 00 c5 fb 58 05 23 45 3f 00 c5 fb 2c c0 c5 ea 2a "
+                             "c0 c5 fa 5a c0 c5 fb 59 05 17 45 3f 00 c5 fb 5a c8 48 8b 83 d8 00 00 00 c4 a1 72 59 04 b8 c5 "
+                             "fa 5a c0 c5 fb 59 05 ea 44 3f 00 c5 fb 58 05 ea 44 3f 00 c5 fb 2c c0 c5 ea 2a c0 c5 fa 5a c0 "
+                             "c5 fb 59 05 de 44 3f 00 c5 fb 5a c0 c5 fa 59 05 a2 44 3f 00 e8 1d f4 34 00 c5 fa 2c c0 c5 ea "
+                             "2a c0 48 83 c4 08 5b 41 5e 41 5f 5d c3"));
+    Put(image, 0x195210, Hex("c7 87 7c 01 00 00 00 00 00 00 89 b7 78 01 00 00 c3 90 90 90 90 90 90 90 90 90 90 90 90 90 90 "
+                             "90 ff 87 7c 01 00 00 c3"));
+    Put(image, 0x194b10, Hex("8b 8f 8c 01 00 00 f6 c5 20 74 0b 83 bf 7c 01 00 00 03 b0 01 7c 42 f6 c5 40 74 0b 83 bf 7c 01 "
+                             "00 00 07 b0 01 7c 32 66 85 c9 79 0b 83 bf 7c 01 00 00 07 b0 01 7c 22 f6 c1 20 74 0b 83 bf 7c "
+                             "01 00 00 03 b0 01 7c 12 f6 c1 10 74 0b 83 bf 7c 01 00 00 05 b0 01 7c 02 31 c0 c3"));
+    Put(image, 0x194b70, Hex("55 48 89 e5 41 57 41 56 41 54 53 45 31 c0 49 89 cc 49 89 d6 49 89 f7 48 89 fb e8 11 fd ff ff "
+                             "8b 8b 8c 01 00 00 f6 c1 08 75 46 f6 c5 20 74 09 83 bb 7c 01 00 00 02 7f 38 f6 c5 40 74 09 83 "
+                             "bb 7c 01 00 00 06 7f 2a 66 85 c9 79 09 83 bb 7c 01 00 00 06 7f 1c f6 c1 20 74 09 83 bb 7c 01 "
+                             "00 00 02 7f 0e f6 c1 10 74 66 83 bb 7c 01 00 00 05 7c 5d"));
+    Put(image, 0xab5b0, Hex("55 48 89 e5 e8 77 bf 28 00 83 f8 02 75 17 bf 0b 00 00 00 31 f6 31 d2 b9 02 00 00 00 e8 9f 3b "
+                             "03 00 31 c0 5d c3 83 f8 0b 7c 0a e8 e1 3f 03 00 83 f8 ff 74 04 31 c0 5d c3 b8 01 00 00 00 5d "
+                             "c3"));
+    Put(image, 0xaba40, Hex("55 48 89 e5 e8 e7 ba 28 00 83 f8 02 75 17 bf 0c 00 00 00 31 f6 31 d2 b9 02 00 00 00 e8 0f 37 "
+                             "03 00 31 c0 5d c3 83 f8 0b 7c 0a e8 51 3b 03 00 83 f8 ff 74 04 31 c0 5d c3 b8 01 00 00 00 5d "
+                             "c3"));
+    Put(image, 0x129fd7, Hex("e8 54 d5 20 00 83 f8 02 75 28 48 b8 0a 00 00 00 06 00 00 00 48 8d 75 e0 bf 0e 00 00 00 ba 0c "
+                             "00 00 00 b9 02 00 00 00 48 89 45 e0 e8 69 51 fb ff eb 0f 83 f8 0b 7c 0a e8 ad 55 fb ff 83 f8 "
+                             "ff 74 12"));
+    Put(image, 0x629094, Hex("00 00 70 42"));
+    Put(image, 0x6294e8, Hex("00 00 f0 41"));
+    Put(image, 0x6294f0, Hex("00 00 f0 41"));
+    Put(image, 0x18ee6d, Hex("83 bb 7c 01 00 00 02 0f 8f 43 01"));
+    Put(image, 0x18eedd, Hex("83 bb 7c 01 00 00 02 0f 8f d3 00"));
+    Put(image, 0x18ef19, Hex("83 bb 7c 01 00 00 04 0f 8f 97 00"));
+    Put(image, 0x18efde, Hex("83 bb 7c 01 00 00 06 0f 8c f5 00"));
+    Put(image, 0x18f0f3, Hex("83 bb 7c 01 00 00 08 0f 8c c0 00"));
+    Put(image, 0x18f173, Hex("83 bb 7c 01 00 00 04 7c 44 48 8d"));
+    Put(image, 0x18f22e, Hex("83 bb 7c 01 00 00 08 7c 93 8b b3"));
+    Put(image, 0x18f2c2, Hex("83 bb 7c 01 00 00 05 0f 8c fb fe"));
+    Put(image, 0x19f276, Hex("41 83 bd 7c 01 00 00 08 0f 8c 6a"));
+    Put(image, 0x1a0b5d, Hex("41 83 bd 7c 01 00 00 05 75 20 41"));
+    Put(image, 0x1a7308, Hex("41 83 bd 7c 01 00 00 03 0f 8f 0d"));
+    // The event overlay fade and the per-frame spin step that read the native-60 flag, and their tables.
+    Put(image, 0x805f0, Hex("55 48 89 e5 53 50 48 8d 1d f3 aa ab 00 ff 03 e8 bc ef 05 00 83 f8 0d 75 1a e8 32 8f 0c 00 31 "
+                             "c9 84 c0 48 8d 05 cb 60 51 00 0f 94 c1 c5 fa 10 04 88 eb 08 c5 fa 10 05 95 60 51 00 c5 f2 2a "
+                             "0b c5 f2 5e c0 c5 fa 10 0d 89 60 51 00"));
+    Put(image, 0x5966c0, Hex("00 00 a0 41 00 00 80 3f"));
+    Put(image, 0x5966e4, Hex("00 00 20 42 00 00 a0 41"));
+    Put(image, 0xd29a6, Hex("e8 a5 b4 00 00 f6 40 11 04 c5 d8 57 e4 75 33 e8 86 6b 07 00 31 c9 84 c0 0f 94 c0 41 80 bf eb "
+                             "2c 00 00 00 74 06 c5 d8 57 e4 eb 17 c4 c1 7a 10 87 f0 2c 00 00 88 c1 48 8d 05 1d 89 4d 00 c5 "
+                             "fa 59 24 88 c4 c1 5a 58 97 b8 2c 00"));
+    Put(image, 0x5ab300, Hex("89 88 88 3c 89 88 08 3d"));
+    // The event actor's frame counter, its three native-60 duration doublings and its sway with the table.
+    Put(image, 0xa1a61, Hex("41 8b 4c 24 3c 41 8b 44 24 38 ff c1 41 89 84 24 88 00 00 00 c4 c1 7a 11 8c 24 c0 00 00 00 c4 "
+                             "c1 7a 11 84 24 c4 00 00 00 41 89 84 24 c8 00 00 00 41 89 4c 24 3c 41 3b 4c 24 40 0f 8c 18 09 "
+                             "00 00 41 c7"));
+    Put(image, 0xa1fe5, Hex("e8 56 75 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa22a9, Hex("e8 92 72 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa27d6, Hex("e8 65 6d 0a 00 84 c0 74 05 41 d1 64 24 40"));
+    Put(image, 0xa2cce, Hex("c4 c1 62 2a 46 3c c5 fa 11 85 6c fd ff ff e8 5f 68 0a 00 31 c9 84 c0 c5 fa 10 85 6c fd ff ff "
+                             "48 8d 05 10 56 4f 00 0f 94 c1"));
+    Put(image, 0x598304, Hex("66 66 e6 3e 66 66 66 3f"));
+    // The gameplay probe's helpers and entries.
+    Put(image, 0x195237, Hex("90 90 90 90 90 90 90 90 90"));
+    Put(image, 0x199310, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 4c 8b 2d 60 63 6a 00 49 89 fe 49 8b 45 00 "
+                             "48 89 45 d0 e8 88 54 00 00 41 b7 01 84 c0 74 20"));
+    Put(image, 0x19e9c0, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 81 ec 78 0c 00 00 48 8b 05 ad 0c 6a 00 4c 8d 25 0e "
+                             "f3 9b 00 4c 8d 3d f7 49 69 00 49 89 fd 49 89 f6 48 8b 00 49 83 c7 10 48 89 45 d0"));
+    // The character update's action loop.
+    Put(image, 0x19e7e3, Hex("e8 d8 cd 00 00 48 8d 75 cf 4c 89 f7 88 45 cf e8 49 2f 01 00 41 8b 9e 40 02 00 00 85 db 7e 1d "
+                             "4c 8d 7d cf 66 2e 0f 1f 84 00 00 00 00 00 4c 89 f7 4c 89 fe e8 a5 01 00 00 ff cb 75 f1 4c 89 "
+                             "f7 e8 29 30 01 00 41 83 be f0 06 00 00 00 78 04 c6 45 cf 01"));
     return image;
+}
+
+bool CheckTiming(const std::vector<uint8_t>& image, std::string* why = nullptr) {
+    char error[256] = "";
+    const int ok = cfb_frame_timing_check(image.data(), image.size(), cfb_frame_timing_sites(kBuild), error, sizeof(error));
+    if (why) *why = error;
+    return ok != 0;
 }
 
 const CfbResolution& Resolution(const char* key) {
@@ -165,6 +283,7 @@ void TestPresets() {
     CHECK(cfb_resolution_index("8K") == 0 && cfb_resolution_index(nullptr) == 0 && cfb_resolution_index("4k") == 0);
     CHECK(cfb_resolution_sites(kBuild) && !cfb_resolution_sites("CUSA00000-1.00") && !cfb_resolution_sites(nullptr));
     CHECK(cfb_skip_intro_sites(kBuild) && !cfb_skip_intro_sites("CUSA14836-1.01") && !cfb_skip_intro_sites(nullptr));
+    CHECK(cfb_frame_timing_sites(kBuild) && !cfb_frame_timing_sites("CUSA14836-1.01") && !cfb_frame_timing_sites(nullptr));
 }
 
 // The GPU heap grows with the pixels above native, in 2 MiB steps, enough for 160 bytes a pixel; never below native.
@@ -367,6 +486,117 @@ void TestSkipIntro() {
     CHECK(!cfb_skip_intro_plan(original.data(), 0x388000, cfb_skip_intro_sites(kBuild), &set, error, sizeof(error)));
 }
 
+// The original 30 FPS timing every Frame rate keeps: checked, never written, each verified instruction refusing it.
+void TestFrameTiming() {
+    const std::vector<uint8_t> original = SupportedImage();
+    std::vector<uint8_t> image = original;
+    std::string why;
+    CHECK(CheckTiming(image, &why) && why.empty());
+    CHECK(image == original);
+    const CfbFrameTimingSites* sites = cfb_frame_timing_sites(kBuild);
+    CHECK(cfb_rel32_target(image.data(), image.size(), sites->flip_rate_request + 10, 5) == sites->flip_rate_setter &&
+          cfb_rel32_target(image.data(), image.size(), sites->engine_default + 4, 7) == sites->framework &&
+          image[sites->startup_request + 6] == 30 && image[sites->engine_default + 12] == 30);
+
+    struct Damage {
+        uint64_t at;
+        uint8_t value;
+        const char* reason;
+    };
+    const Damage damages[] = {
+        {0xe17bc, 0x3c, "start-up frame rate request differs"},
+        {0xe17c2, 0x00, "start-up frame rate request differs"},
+        {0x40a064, 0x3c, "engine's frame rate default differs"},
+        {0x40a07b, 0x30, "engine's frame rate default differs"},
+        {0x40a05f, 0xde, "engine's frame rate default differs"},
+        {0x40ce0f, 0x2e, "per-frame flip rate request differs"},
+        {0x40ce15, 0x30, "per-frame flip rate request differs"},
+        {0x40ce17, 0x86, "per-frame flip rate request differs"},
+        {0x4157a7, 0x3c, "flip rate setter differs"},
+        {0x4157ad, 0x0e, "flip rate setter differs"},
+        {0x585420, 0x90, "flip rate setter differs"},
+        {0xdff75, 0x58, "game process step differs"},
+    };
+    for (const Damage& damage : damages) {
+        std::vector<uint8_t> bad = original;
+        bad[damage.at] = damage.value;
+        const bool refused = !CheckTiming(bad, &why) && why.find(damage.reason) != std::string::npos;
+        CHECK(refused);
+        if (!refused) std::printf("  damage at 0x%llx: %s\n", (unsigned long long)damage.at, why.c_str());
+    }
+    std::vector<uint8_t> twice = original;
+    std::copy_n(original.begin() + 0x4157a0, 27, twice.begin() + 0x900000);
+    CHECK(!CheckTiming(twice, &why) && why.find("flip rate setter differs") != std::string::npos);
+    char error[128];
+    CHECK(!cfb_frame_timing_check(original.data(), original.size(), nullptr, error, sizeof(error)) &&
+          std::string(error) == "not a supported game build");
+    CHECK(!cfb_frame_timing_check(original.data(), 0xd00000, sites, error, sizeof(error)));
+
+    // No preset of Render resolution, with Skip Intro on or off, writes a byte of the timing it relies on.
+    for (const CfbResolution& preset : cfb_resolutions) {
+        for (const bool skip : {false, true}) {
+            std::vector<uint8_t> patched = original;
+            CfbPatchSet all{}, set;
+            CHECK(Plan(patched, preset.key, set) && cfb_patch_merge(&all, &set, error, sizeof(error)));
+            if (skip) CHECK(PlanSkip(patched, set) && cfb_patch_merge(&all, &set, error, sizeof(error)));
+            CHECK(Apply(patched, all) && CheckTiming(patched, &why));
+        }
+    }
+}
+
+// 60 FPS (Experimental): one byte of the flip rate setter, so 30 asks for flip rate 0 and 15 still for 2; the engine
+// loop, its tasks, the app callback and the fibers are left as they are. It merges with every Render resolution preset
+// and Skip Intro, a relocation over its byte refuses it, and a changed setter keeps the original 30 FPS.
+bool PlanEveryVblank(const std::vector<uint8_t>& image, CfbPatchSet& set, std::string* why = nullptr) {
+    char error[256] = "";
+    const int ok = cfb_frame_timing_plan_every_vblank(image.data(), image.size(), cfb_frame_timing_sites(kBuild), &set,
+                                                      error, sizeof(error));
+    if (why) *why = error;
+    return ok != 0;
+}
+
+void TestEveryVblank() {
+    const std::vector<uint8_t> original = SupportedImage();
+    std::vector<uint8_t> image = original;
+    CfbPatchSet set;
+    std::string why;
+    CHECK(PlanEveryVblank(image, set, &why) && set.count == 1);
+    CHECK(Apply(image, set, &why));
+    CHECK(image[0x4157a7] == 0x1f && image[0x4157ad] == 0x0f && image[0x4157af] == 0x02);
+    std::size_t changed = 0;
+    for (uint64_t i = 0; i < kImageSize; ++i) changed += image[i] != original[i];
+    CHECK(changed == 1);
+    CHECK(!PlanEveryVblank(image, set, &why) && set.count == 0); // a patched image is not the verified one
+    for (const uint64_t at : {uint64_t(0x4157a7), uint64_t(0x40a064), uint64_t(0x40ce16), uint64_t(0xdff70)}) {
+        std::vector<uint8_t> bad = original;
+        bad[at] ^= 0x01;
+        CHECK(!PlanEveryVblank(bad, set, &why) && set.count == 0 && !why.empty());
+    }
+    char error[128];
+    for (const CfbResolution& preset : cfb_resolutions) {
+        for (const bool skip : {false, true}) {
+            std::vector<uint8_t> patched = original;
+            CfbPatchSet all{}, part;
+            CHECK(Plan(patched, preset.key, part) && cfb_patch_merge(&all, &part, error, sizeof(error)));
+            if (skip) CHECK(PlanSkip(patched, part) && cfb_patch_merge(&all, &part, error, sizeof(error)));
+            CHECK(PlanEveryVblank(patched, part) && cfb_patch_merge(&all, &part, error, sizeof(error)));
+            CHECK(cfb_timing_plan_with(patched.data(), patched.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT,
+                                       0x7ff000, &part, error, sizeof(error)) &&
+                  cfb_patch_merge(&all, &part, error, sizeof(error)));
+            // The DEBUG_SAULO gameplay probe fits beside every preset, Skip Intro and every timing correction.
+            const CfbProbeHooks probe{0x1111222233334444, 0x5555666677778888, 0x10000};
+            CHECK(cfb_probe_plan(patched.data(), patched.size(), cfb_probe_sites(kBuild), &probe, &part, error,
+                                 sizeof(error)) &&
+                  part.count == 6 && cfb_patch_merge(&all, &part, error, sizeof(error)));
+            CHECK(all.count <= CFB_PATCH_SET_MAX && Apply(patched, all) && patched[0x4157a7] == 0x1f);
+        }
+    }
+    CHECK(PlanEveryVblank(original, set));
+    const uint64_t over[] = {0x4157a0}, beside[] = {0x4157a8, 0x41579f - 7};
+    CHECK(!cfb_patch_check_relocations(&set, over, 1, error, sizeof(error)));
+    CHECK(cfb_patch_check_relocations(&set, beside, 2, error, sizeof(error)));
+}
+
 // Changes are checked whole: inside the image, on their original bytes, never overlapping; a refused set writes nothing.
 void TestPatchSets() {
     std::vector<uint8_t> image(64, 0xaa);
@@ -548,6 +778,15 @@ void TestLocators() {
         CHECK(cfb_pattern_count(image.data(), image.size(), locators[i].pattern, locators[i].count, 2, &first) == 1 &&
               first == skip_at[i]);
     }
+    locators = cfb_frame_timing_locators(&count);
+    const uint64_t timing_at[] = {0xe17b6, 0x40a058, 0x40ce0c, 0x4157a0, 0xdff6e};
+    CHECK(count == std::size(timing_at));
+    for (std::size_t i = 0; i < count && i < std::size(timing_at); ++i) {
+        uint64_t first = 0;
+        CHECK(cfb_pattern_count(image.data(), image.size(), locators[i].pattern, locators[i].count, 2, &first) == 1 &&
+              first == timing_at[i] && locators[i].name && *locators[i].name);
+    }
+
 }
 
 constexpr const char* kRootPrefix = "cfb_game_patch_tests_";
@@ -611,6 +850,56 @@ void TestSettings(const fs::path& base) {
           reset.GetBool(kTrophyNotificationsKey, false));
 }
 
+// The Frame rate: one key, every choice saved and read back by the launcher and the game start; anything else is the
+// original 30 FPS, as is a missing file or key and Reset.
+void TestFrameRateSetting(const fs::path& base) {
+    using namespace cfb;
+    const fs::path file = base / "frame_rate.ini";
+    const std::string path = Utf8(file);
+    const std::string original = frame_rate::kDefault.label;
+    CHECK(original == "30 FPS (Original, Recommended)" && frame_rate::kDefault.presented == 30);
+    CHECK(cfb_frame_rate_label(path.c_str()) == original && cfb_frame_rate_label(nullptr) == original &&
+          cfb_frame_rate_label("") == original);
+    const auto all = ManagedSettings();
+    CHECK(std::count_if(all.begin(), all.end(), [](const ManagedSetting& s) {
+              return s.key == kFrameRateKey && s.default_value == "30";
+          }) == 1);
+    for (const frame_rate::Choice& choice : frame_rate::kChoices) {
+        CHECK(IsValidSetting(kFrameRateKey, choice.id) && choice.gameplay == (choice.engine_60 ? 60 : 30) &&
+              std::to_string(choice.presented) == choice.id);
+        {
+            LauncherSettings settings(file);
+            settings.Set(kFrameRateKey, choice.id);
+            CHECK(settings.Save());
+        }
+        const LauncherSettings reloaded(file);
+        CHECK(reloaded.Get(kFrameRateKey, "") == choice.id && cfb_frame_rate_label(path.c_str()) == std::string(choice.label));
+        CHECK(cfb_frame_rate_engine_60(path.c_str()) == (std::string(choice.id) == "60" ? 1 : 0));
+    }
+    CHECK(cfb_frame_rate_engine_60(nullptr) == 0 && cfb_frame_rate_engine_60("") == 0);
+    for (const char* invalid : {"", "59", "15", "45", "30.0", " 30", "unlimited", "Unlimited", "-1", "1000", "30 FPS"}) {
+        CHECK(!IsValidSetting(kFrameRateKey, invalid));
+        std::ofstream(file, std::ios::trunc) << "frame_rate = " << invalid << "\r\n";
+        const LauncherSettings settings(file);
+        CHECK(settings.Get(kFrameRateKey, frame_rate::kDefault.id) == "30" && cfb_frame_rate_label(path.c_str()) == original);
+    }
+    // A file from before the setting, then a choice, then Reset.
+    std::ofstream(file, std::ios::trunc) << "# older file\nskip_intro = 1\r\n";
+    CHECK(cfb_frame_rate_label(path.c_str()) == original);
+    {
+        LauncherSettings settings(file);
+        settings.Set(kFrameRateKey, "144");
+        CHECK(settings.Save());
+    }
+    CHECK(cfb_frame_rate_label(path.c_str()) == std::string("144 FPS (30 FPS gameplay + repeats)") && cfb_skip_intro(path.c_str()));
+    {
+        LauncherSettings settings(file);
+        settings.ResetToDefaults();
+        CHECK(settings.Save());
+    }
+    CHECK(LauncherSettings(file).Get(kFrameRateKey, "") == "30" && cfb_frame_rate_label(path.c_str()) == original);
+}
+
 std::string Source(const char* relative) {
     std::ifstream in(fs::path(CFB_SOURCE_DIR) / relative, std::ios::binary);
     std::ostringstream text;
@@ -672,6 +961,36 @@ void TestLoaderAndReadout() {
     CHECK(InOrder(pages, {"void GameplayRows(", "ui.Toggle(\"Frame counter\"", "ui.Toggle(\"Skip Intro\"",
                           "kSkipIntroKey, false", "ui.Toggle(\"Trophy notifications\"", "kTrophyNotificationsKey, true",
                           "\"Allow overlay programs\""}));
+    // Frame rate is the Gameplay page's first row; the rows that were there keep their order.
+    CHECK(InOrder(pages, {"void GameplayRows(", "ui.Combo(\"Frame rate\", frame_rate::kHelp, kFrameRateKey,",
+                          "ui.Combo(\"Text Language\"", "ui.Info(\"Voice Language\"", "ui.Toggle(\"Frame rate in title\"",
+                          "ui.Toggle(\"Render resolution in title\"", "ui.Toggle(\"Frame counter\"",
+                          "ui.Toggle(\"Skip Intro\"", "ui.Toggle(\"Trophy notifications\"", "\"Allow overlay programs\""}));
+    // The game start names the Frame rate and checks the timing after the game patches are planned; nothing is written.
+    CHECK(InOrder(loader, {"static const CfbResolution *plan_game_patches(", "cfb_skip_intro_plan(",
+                           "cfb_frame_rate_label(settings_file)", "cfb_frame_timing_check(image,size,"
+                           "cfb_frame_timing_sites(build),", "free(targets);"}));
+    CHECK(loader.find("cfb_frame_timing_check") < loader.find("cfb_patch_apply(image,size,&game_patches,"));
+    // 60 FPS (Experimental): planned only when chosen, with the relocation check and merged into the one set, so a
+    // refused or failed set leaves the original 30 FPS; it starts nothing of its own.
+    CHECK(InOrder(loader, {"*engine_60=0;", "if (cfb_frame_rate_engine_60(settings_file)) {",
+                           "cfb_frame_timing_plan_every_vblank(image,size,cfb_frame_timing_sites(build),&set,",
+                           "cfb_patch_check_relocations(&set,targets,", "cfb_patch_merge(patches,&set,",
+                           "the game runs at the original 30 FPS", "*engine_60=1;", "free(targets);"}));
+    CHECK(InOrder(loader, {"if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {",
+                           "if (engine_60) {", "cfb_timing_start(&probe);",
+                           "} else {", "Game patches: none applied"}));
+    CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 60.0, .simulation_fps = 30.0}) ==
+          "Catherine: Full Body | FPS: 60.00 (simulation 30.00)");
+    CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 60.0, .presented_fps = 144.0,
+                             .simulation_fps = 30.0}) == "Catherine: Full Body | FPS: 60.00 (simulation 30.00, presented 144.00)");
+    CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 30.0}) ==
+          "Catherine: Full Body | FPS: 30.00");
+    CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 30.0, .presented_fps = 144.0}) ==
+          "Catherine: Full Body | FPS: 30.00 (presented 144.00)");
+    CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_resolution = true, .width = 2560, .height = 1440,
+                             .show_fps = true, .fps = 29.97, .presented_fps = 30.2}) ==
+          "Catherine: Full Body | 2560x1440 | FPS: 29.97");
 }
 
 } // namespace
@@ -690,10 +1009,13 @@ int main() {
     TestResolutionPlans();
     TestResolutionRefusals();
     TestSkipIntro();
+    TestFrameTiming();
+    TestEveryVblank();
     TestPatchSets();
     TestUiCanvas();
     TestLocators();
     TestSettings(base);
+    TestFrameRateSetting(base);
     TestLoaderAndReadout();
     if (SafeRoot(base)) fs::remove_all(base, ec);
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

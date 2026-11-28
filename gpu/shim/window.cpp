@@ -127,6 +127,7 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     }
     ApplyDisplayMode(CfbSettings::Get().display_mode);
     SDL_ShowWindow(window);
+    UpdateDisplayRefresh();
     float pointer_x = 0, pointer_y = 0;
     SDL_GetGlobalMouseState(&pointer_x, &pointer_y);
     pointer_motion.Moved(pointer_x, pointer_y);
@@ -197,6 +198,8 @@ void WindowSDL::RefreshTitle() {
         .height = settings.image_height,
         .show_fps = settings.show_fps_title,
         .fps = fps,
+        .presented_fps = presented_fps,
+        .simulation_fps = simulation_fps,
         .entry = entry,
     });
     if (title != title_shown) {
@@ -205,26 +208,41 @@ void WindowSDL::RefreshTitle() {
     }
 }
 
-// The frame rate of the presented game frames, measured about once a second.
+// The refresh of the display the window is on bounds the Frame rate's repeats (VSync on or off).
+void WindowSDL::UpdateDisplayRefresh() {
+    if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) {
+        auto& refresh = CfbSettings::Get().display_refresh_hz;
+        if (refresh.exchange(mode->refresh_rate) != mode->refresh_rate) {
+            std::printf("Window: display refresh %.2f Hz\n", mode->refresh_rate);
+        }
+    }
+}
+
+// The game's frames and the presents per second, measured about once a second.
 void WindowSDL::UpdateFpsTitle() {
     if (!CfbSettings::Get().show_fps_title) {
         fps = -1.0;
+        presented_fps = -1.0;
+        simulation_fps = -1.0;
         return;
     }
     const auto now = std::chrono::steady_clock::now();
+    const CfbFrameReport::Counters counters = CfbOverlay::FrameCounters();
     if (fps_started == std::chrono::steady_clock::time_point{}) {
         fps_started = now;
-        fps_frames = CfbOverlay::PresentedFrames();
+        fps_counters = counters;
         return;
     }
     const double elapsed = std::chrono::duration<double>(now - fps_started).count();
     if (elapsed < 1.0) {
         return;
     }
-    const u64 frames = CfbOverlay::PresentedFrames();
-    fps = double(frames - fps_frames) / elapsed;
+    const CfbFrameReport::Rates rates = CfbFrameReport::RatesBetween(fps_counters, counters, elapsed);
+    fps = rates.game_fps;
+    presented_fps = rates.presented_fps;
+    simulation_fps = rates.simulation_fps;
     fps_started = now;
-    fps_frames = frames;
+    fps_counters = counters;
 }
 
 // F11: Windowed and Borderless, saved as the Display mode like the launcher's row.
@@ -375,6 +393,11 @@ bool WindowSDL::PollEvents() {
             height = h;
             break;
         }
+        case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+        case SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED:
+        case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+            UpdateDisplayRefresh();
+            break;
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
             is_open = false;

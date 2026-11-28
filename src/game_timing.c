@@ -1,0 +1,794 @@
+#include "game_timing.h"
+
+#include <math.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "frame_timing.h"
+
+#define ANY CFB_ANY
+#define COUNT(a) (sizeof(a) / sizeof(*(a)))
+
+static const CfbTimingSites kSites[] = {
+    {"CUSA14836-1.00", 0xd45740, 0xddd32, 0xde9b3, {0x2044fc, 0x2cafe4, 0x2cb3d2, 0x2d9848, 0x2dfd32, 0x2fb29d},
+     0xde6bd, 0x149540, 0xdde50, 0xb3cd28, 0x334950, 0x337530, 0xb776f8, 0x234e70, 0x234f80, 0x195210, 0x194b10,
+     0x194b70, 0x629094, 0xab5b0, 0xaba40, 0x129fd7, 0x805f0, 0x5966e4, 0xd29a6, 0xa1a61,
+     {0xa1fe5, 0xa22a9, 0xa27d6}, 0xa2cce, 0x19e7e3},
+};
+enum { kNative60Flag = 0xb3f880, kAppCounterCallAt = 3 };
+
+/* A comparison of the puzzle character's action counter with a constant, and the branch that reads its flags. */
+typedef struct {
+    uint32_t at;
+    uint8_t length;       /* of the cmp; its immediate is the last byte */
+    uint8_t branch_at;    /* from `at` */
+    uint8_t threshold;
+    uint8_t condition;    /* the jcc's condition nibble: 0x4 e, 0x5 ne, 0xc l, 0xd ge, 0xe le, 0xf g */
+} CfbActionCompare;
+
+static const CfbActionCompare kActionCompares[] = {
+    {0x18ee6d, 7, 7, 2, 0xf}, {0x18eedd, 7, 7, 2, 0xf}, {0x18ef19, 7, 7, 4, 0xf}, {0x18efde, 7, 7, 6, 0xc},
+    {0x18f0f3, 7, 7, 8, 0xc}, {0x18f173, 7, 7, 4, 0xc}, {0x18f22e, 7, 7, 8, 0xc}, {0x18f2c2, 7, 7, 5, 0xc},
+    {0x194b1b, 7, 9, 3, 0xc}, {0x194b2b, 7, 9, 7, 0xc}, {0x194b3b, 7, 9, 7, 0xc}, {0x194b4b, 7, 9, 3, 0xc},
+    {0x194b5b, 7, 9, 5, 0xc}, {0x194b9f, 7, 7, 2, 0xf}, {0x194bad, 7, 7, 6, 0xf}, {0x194bbb, 7, 7, 6, 0xf},
+    {0x194bc9, 7, 7, 2, 0xf}, {0x194bd7, 7, 7, 5, 0xc}, {0x19f276, 8, 8, 8, 0xc}, {0x1a0b5d, 8, 8, 5, 0x5},
+    {0x1a7308, 8, 8, 3, 0xf},
+};
+/* Where the completion and motion-length routines multiply a length in seconds by 30.0. */
+enum { kActionDoneScale = 0xc5, kActionLengthScale = 0xc6, kScaleLength = 8, kScriptFrameCheck = 9, kScriptWaitCheck = 0x25 };
+enum { kIfTimeFrameCheck = 5, kIfTimeWaitCheck = 0x32 };
+/* The native-60 flag's call and the setcc that indexes its table; the fade's plain divisor load. */
+enum { kFadeFlagCall = 0x19, kFadeSelect = 0x29, kFadeDivisor = 0x33, kSpinFlagCall = 0xf, kSpinSelect = 0x18 };
+enum { kDoublingSkip = 7, kSwayFlagCall = 0xe, kSwayTable = 0x1f, kSwaySelect = 0x26 };
+
+const CfbTimingSites *cfb_timing_sites(const char *build) {
+    for (size_t i = 0; build && i < COUNT(kSites); ++i)
+        if (!strcmp(build, kSites[i].build)) return &kSites[i];
+    return NULL;
+}
+
+/* movabs rax, 1/30:1/30; movabs rdx, 1/30:0; movabs rcx, 0.1:1/30; mov [rbx+0x64], rax; mov [rbx+0x6c], rdx;
+ * mov [rbx+0x74], rcx: the app's step fields, its clock at 0 and the slow-motion gain */
+static const short kAppStepInit[] = {0x48, 0xb8, 0x89, 0x88, 0x08, 0x3d, 0x89, 0x88, 0x08, 0x3d, 0x48, 0xba, 0x00, 0x00,
+                                     0x00, 0x00, 0x89, 0x88, 0x08, 0x3d, 0x48, 0xb9, 0x89, 0x88, 0x08, 0x3d, 0xcd, 0xcc,
+                                     0xcc, 0x3d, 0x48, 0x89, 0x43, 0x64, 0x48, 0x89, 0x53, 0x6c, 0x48, 0x89, 0x4b, 0x74};
+enum { kInitStepsAt = 2, kInitEasedAt = 16, kInitTargetAt = 22, kInitGainAt = 26 };
+/* step = flags & 1 ? (+0x70 += (+0x74 - +0x70) * +0x78) : +0x68; +0x6c += step */
+static const short kAppClock[] = {0x48, 0x8b, 0x03, 0xf6, 0x40, 0x10, 0x01, 0x75, 0x07, 0xc5, 0xfa, 0x10, 0x40, 0x68, 0xeb,
+                                  0x24, 0xc5, 0xfa, 0x10, 0x40, 0x70, 0xc5, 0xfa, 0x10, 0x48, 0x74, 0xc5, 0xf8, 0x2e, 0xc1,
+                                  0x75, 0x02, 0x7b, 0x12, 0xc5, 0xf2, 0x5c, 0xc8, 0xc5, 0xf2, 0x59, 0x48, 0x78, 0xc5, 0xfa,
+                                  0x58, 0xc1, 0xc5, 0xfa, 0x11, 0x40, 0x70, 0xc5, 0xfa, 0x58, 0x40, 0x6c, 0xc5, 0xfa, 0x11,
+                                  0x40, 0x6c};
+/* mov dword [rax+0x78], 0.1 */
+static const short kAppGain[] = {0xc7, 0x40, 0x78, 0xcd, 0xcc, 0xcc, 0x3d};
+enum { kGainImmediateAt = 3 };
+/* mov rbx, rdi; call native_60; cmp al, 1; mov ecx, [rbx+0x7c]; mov eax, [rbx+0x10]; adc ecx, 0 (then inc ecx) */
+static const short kAppCounter[] = {0x48, 0x89, 0xfb, 0xe8, ANY,  ANY,  ANY,  ANY,  0x3c, 0x01,
+                                    0x8b, 0x4b, 0x7c, 0x8b, 0x43, 0x10, 0x83, 0xd1, 0x00};
+/* mov al, [flag]; ret */
+static const short kNative60[] = {0x8a, 0x05, ANY, ANY, ANY, ANY, 0xc3};
+/* lea rax, app; mov rax, [rax]; ret */
+static const short kAppGetter[] = {0x48, 0x8d, 0x05, ANY, ANY, ANY, ANY, 0x48, 0x8b, 0x00, 0xc3};
+/* SYNC: argument 0 <= 0 is done, else frames = script_frames(); done = frames >= argument 0 (signed) */
+static const short kScriptSync[] = {0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x31, 0xff, 0xe8, ANY,  ANY,  ANY,  ANY,  0x85,
+                                    0xc0, 0x7e, 0x19, 0xe8, ANY,  ANY,  ANY,  ANY,  0x31, 0xff, 0x89, 0xc3, 0xe8, ANY,
+                                    ANY,  ANY,  ANY,  0x89, 0xc1, 0x31, 0xc0, 0x39, 0xcb, 0x0f, 0x9d, 0xc0, 0xeb, 0x05,
+                                    0xb8, 0x01, 0x00, 0x00, 0x00, 0x48, 0x83, 0xc4, 0x08, 0x5b, 0x5d, 0xc3};
+enum { kSyncArgumentCall = 0x08, kSyncFramesCall = 0x11, kSyncSecondArgumentCall = 0x1a, kSyncCompareAt = 0x1f };
+static const short kActionDone[] = {
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x48, 0x89, 0xfb,
+    0x41, 0x89, 0xd6, 0x41, 0x89, 0xf7, 0x48, 0x8b, 0x7b, 0x20, 0x48, 0x85, 0xff, 0x0f,
+    0x84, 0xbc, 0x00, 0x00, 0x00, 0xe8, ANY, ANY, ANY, ANY, ANY, ANY, ANY, 0x11,
+    0x48, 0x8b, 0x7b, 0x20, 0x44, 0x89, 0xfe, 0xe8, ANY, ANY, ANY, ANY, ANY, ANY,
+    ANY, 0xeb, 0x03, 0x45, 0x31, 0xe4, 0x48, 0x8b, 0x7b, 0x20, 0x44, 0x89, 0xfe, 0xe8,
+    ANY, ANY, ANY, ANY, ANY, ANY, ANY, 0xc9, 0xc5, 0xf8, 0x2e, 0xc1, 0x76, 0x38,
+    0xc5, 0xfa, 0x10, 0x0d, ANY, ANY, ANY, ANY, 0xc5, 0xf2, 0x5e, 0xc0, 0xc5, 0xfa,
+    0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x58, 0x05,
+    ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x2c, 0xc0, 0xc5, 0xea, 0x2a, 0xc0, 0xc5, 0xfa,
+    0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x5a, 0xc8,
+    0x48, 0x8b, 0x83, 0xd8, 0x00, 0x00, 0x00, 0xc4, 0xa1, 0x72, 0x59, 0x04, 0xa0, 0xc5,
+    0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x58,
+    0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x2c, 0xc0, 0xc5, 0xea, 0x2a, 0xc0, 0xc5,
+    0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x5a,
+    0xc0, 0xc5, 0xfa, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xe8, ANY, ANY, ANY, ANY,
+    0xc5, 0xfa, 0x2c, 0xc8, 0xb0, 0x01, 0x44, 0x39, 0xf1, 0x7e, 0x02, 0x31, 0xc0, 0x5b,
+    0x41, 0x5c, 0x41, 0x5e, 0x41, 0x5f, 0x5d, 0xc3,
+};
+static const short kActionLength[] = {
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53, 0x50, 0x48, 0x89, 0xfb, 0x41,
+    0x89, 0xf6, 0x48, 0x8b, 0x7b, 0x20, 0x48, 0x85, 0xff, 0x74, 0x1a, 0xe8, ANY, ANY,
+    ANY, ANY, ANY, ANY, ANY, 0x1a, 0x48, 0x8b, 0x7b, 0x20, 0x44, 0x89, 0xf6, 0xe8,
+    ANY, ANY, ANY, ANY, ANY, ANY, ANY, 0xeb, 0x0c, 0xc5, 0xf8, 0x57, 0xc0, 0xe9,
+    0x9f, 0x00, 0x00, 0x00, 0x45, 0x31, 0xff, 0x48, 0x8b, 0x7b, 0x20, 0x44, 0x89, 0xf6,
+    0xe8, ANY, ANY, ANY, ANY, ANY, ANY, ANY, 0xc9, 0xc5, 0xf8, 0x2e, 0xc1, 0x76,
+    0x38, 0xc5, 0xfa, 0x10, 0x0d, ANY, ANY, ANY, ANY, 0xc5, 0xf2, 0x5e, 0xc0, 0xc5,
+    0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x58,
+    0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x2c, 0xc0, 0xc5, 0xea, 0x2a, 0xc0, 0xc5,
+    0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x5a,
+    0xc8, 0x48, 0x8b, 0x83, 0xd8, 0x00, 0x00, 0x00, 0xc4, 0xa1, 0x72, 0x59, 0x04, 0xb8,
+    0xc5, 0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb,
+    0x58, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb, 0x2c, 0xc0, 0xc5, 0xea, 0x2a, 0xc0,
+    0xc5, 0xfa, 0x5a, 0xc0, 0xc5, 0xfb, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfb,
+    0x5a, 0xc0, 0xc5, 0xfa, 0x59, 0x05, ANY, ANY, ANY, ANY, 0xe8, ANY, ANY, ANY,
+    ANY, 0xc5, 0xfa, 0x2c, 0xc0, 0xc5, 0xea, 0x2a, 0xc0, 0x48, 0x83, 0xc4, 0x08, 0x5b,
+    0x41, 0x5e, 0x41, 0x5f, 0x5d, 0xc3,
+};
+static const short kActionCounter[] = {
+    0xc7, 0x87, 0x7c, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x89, 0xb7, 0x78, 0x01,
+    0x00, 0x00, 0xc3, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+    0x90, 0x90, 0x90, 0x90, 0xff, 0x87, 0x7c, 0x01, 0x00, 0x00, 0xc3,
+};
+static const short kActionWindows[] = {
+    0x8b, 0x8f, 0x8c, 0x01, 0x00, 0x00, 0xf6, 0xc5, 0x20, 0x74, 0x0b, 0x83, 0xbf, 0x7c,
+    0x01, 0x00, 0x00, 0x03, 0xb0, 0x01, 0x7c, 0x42, 0xf6, 0xc5, 0x40, 0x74, 0x0b, 0x83,
+    0xbf, 0x7c, 0x01, 0x00, 0x00, 0x07, 0xb0, 0x01, 0x7c, 0x32, 0x66, 0x85, 0xc9, 0x79,
+    0x0b, 0x83, 0xbf, 0x7c, 0x01, 0x00, 0x00, 0x07, 0xb0, 0x01, 0x7c, 0x22, 0xf6, 0xc1,
+    0x20, 0x74, 0x0b, 0x83, 0xbf, 0x7c, 0x01, 0x00, 0x00, 0x03, 0xb0, 0x01, 0x7c, 0x12,
+    0xf6, 0xc1, 0x10, 0x74, 0x0b, 0x83, 0xbf, 0x7c, 0x01, 0x00, 0x00, 0x05, 0xb0, 0x01,
+    0x7c, 0x02, 0x31, 0xc0, 0xc3,
+};
+static const short kCancelWindows[] = {
+    0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x53, 0x45, 0x31, 0xc0,
+    0x49, 0x89, 0xcc, 0x49, 0x89, 0xd6, 0x49, 0x89, 0xf7, 0x48, 0x89, 0xfb, 0xe8, ANY,
+    ANY, ANY, ANY, 0x8b, 0x8b, 0x8c, 0x01, 0x00, 0x00, 0xf6, 0xc1, 0x08, 0x75, 0x46,
+    0xf6, 0xc5, 0x20, 0x74, 0x09, 0x83, 0xbb, 0x7c, 0x01, 0x00, 0x00, 0x02, 0x7f, 0x38,
+    0xf6, 0xc5, 0x40, 0x74, 0x09, 0x83, 0xbb, 0x7c, 0x01, 0x00, 0x00, 0x06, 0x7f, 0x2a,
+    0x66, 0x85, 0xc9, 0x79, 0x09, 0x83, 0xbb, 0x7c, 0x01, 0x00, 0x00, 0x06, 0x7f, 0x1c,
+    0xf6, 0xc1, 0x20, 0x74, 0x09, 0x83, 0xbb, 0x7c, 0x01, 0x00, 0x00, 0x02, 0x7f, 0x0e,
+    0xf6, 0xc1, 0x10, 0x74, 0x66, 0x83, 0xbb, 0x7c, 0x01, 0x00, 0x00, 0x05, 0x7c, 0x5d,
+};
+static const short kScrTime[] = {
+    0x55, 0x48, 0x89, 0xe5, 0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0x02, 0x75, 0x17,
+    0xbf, 0x0b, 0x00, 0x00, 0x00, 0x31, 0xf6, 0x31, 0xd2, 0xb9, 0x02, 0x00, 0x00, 0x00,
+    0xe8, ANY, ANY, ANY, ANY, 0x31, 0xc0, 0x5d, 0xc3, 0x83, 0xf8, 0x0b, 0x7c, 0x0a,
+    0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0xff, 0x74, 0x04, 0x31, 0xc0, 0x5d, 0xc3,
+    0xb8, 0x01, 0x00, 0x00, 0x00, 0x5d, 0xc3,
+};
+static const short kGetTime[] = {
+    0x55, 0x48, 0x89, 0xe5, 0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0x02, 0x75, 0x17,
+    0xbf, 0x0c, 0x00, 0x00, 0x00, 0x31, 0xf6, 0x31, 0xd2, 0xb9, 0x02, 0x00, 0x00, 0x00,
+    0xe8, ANY, ANY, ANY, ANY, 0x31, 0xc0, 0x5d, 0xc3, 0x83, 0xf8, 0x0b, 0x7c, 0x0a,
+    0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0xff, 0x74, 0x04, 0x31, 0xc0, 0x5d, 0xc3,
+    0xb8, 0x01, 0x00, 0x00, 0x00, 0x5d, 0xc3,
+};
+static const short kIfTimeStart[] = {
+    0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0x02, 0x75, 0x28, 0x48, 0xb8, 0x0a, 0x00,
+    0x00, 0x00, 0x06, 0x00, 0x00, 0x00, 0x48, 0x8d, 0x75, 0xe0, 0xbf, 0x0e, 0x00, 0x00,
+    0x00, 0xba, 0x0c, 0x00, 0x00, 0x00, 0xb9, 0x02, 0x00, 0x00, 0x00, 0x48, 0x89, 0x45,
+    0xe0, 0xe8, ANY, ANY, ANY, ANY, 0xeb, 0x0f, 0x83, 0xf8, 0x0b, 0x7c, 0x0a, 0xe8,
+    ANY, ANY, ANY, ANY, 0x83, 0xf8, 0xff, 0x74, 0x12,
+};
+static const short kEventFade[] = {
+    0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x48, 0x8d, 0x1d, ANY, ANY, ANY, ANY, 0xff,
+    0x03, 0xe8, ANY, ANY, ANY, ANY, 0x83, 0xf8, 0x0d, 0x75, 0x1a, 0xe8, ANY, ANY,
+    ANY, ANY, 0x31, 0xc9, 0x84, 0xc0, 0x48, 0x8d, 0x05, ANY, ANY, ANY, ANY, 0x0f,
+    0x94, 0xc1, 0xc5, 0xfa, 0x10, 0x04, 0x88, 0xeb, 0x08, 0xc5, 0xfa, 0x10, 0x05, ANY,
+    ANY, ANY, ANY, 0xc5, 0xf2, 0x2a, 0x0b, 0xc5, 0xf2, 0x5e, 0xc0, 0xc5, 0xfa, 0x10,
+    0x0d, ANY, ANY, ANY, ANY,
+};
+static const short kFrameSpin[] = {
+    0xe8, ANY, ANY, ANY, ANY, 0xf6, 0x40, 0x11, 0x04, 0xc5, 0xd8, 0x57, 0xe4, 0x75,
+    0x33, 0xe8, ANY, ANY, ANY, ANY, 0x31, 0xc9, 0x84, 0xc0, 0x0f, 0x94, 0xc0, 0x41,
+    0x80, 0xbf, 0xeb, 0x2c, 0x00, 0x00, 0x00, 0x74, 0x06, 0xc5, 0xd8, 0x57, 0xe4, 0xeb,
+    0x17, 0xc4, 0xc1, 0x7a, 0x10, 0x87, 0xf0, 0x2c, 0x00, 0x00, 0x88, 0xc1, 0x48, 0x8d,
+    0x05, ANY, ANY, ANY, ANY, 0xc5, 0xfa, 0x59, 0x24, 0x88, 0xc4, 0xc1, 0x5a, 0x58,
+    0x97, 0xb8, 0x2c, 0x00,
+};
+/* ecx = +0x3c + 1; ... +0x3c = ecx; cmp ecx, +0x40; jl (still running) */
+static const short kEventCounter[] = {
+    0x41, 0x8b, 0x4c, 0x24, 0x3c, 0x41, 0x8b, 0x44, 0x24, 0x38, 0xff, 0xc1, 0x41, 0x89, 0x84, 0x24, 0x88, 0x00, 0x00,
+    0x00, 0xc4, 0xc1, 0x7a, 0x11, 0x8c, 0x24, 0xc0, 0x00, 0x00, 0x00, 0xc4, 0xc1, 0x7a, 0x11, 0x84, 0x24, 0xc4, 0x00,
+    0x00, 0x00, 0x41, 0x89, 0x84, 0x24, 0xc8, 0x00, 0x00, 0x00, 0x41, 0x89, 0x4c, 0x24, 0x3c, 0x41, 0x3b, 0x4c, 0x24,
+    0x40, 0x0f, 0x8c, ANY, ANY, ANY, ANY,
+};
+/* call native_60; test al, al; je +5; shl dword [r12+0x40], 1 */
+static const short kEventDoubling[] = {0xe8, ANY, ANY, ANY, ANY, 0x84, 0xc0, 0x74, 0x05, 0x41, 0xd1, 0x64, 0x24, 0x40};
+/* xmm0 = (float)[r14+0x3c]; call native_60; ...; lea rax, table; sete cl */
+static const short kEventSway[] = {
+    0xc4, 0xc1, 0x62, 0x2a, 0x46, 0x3c, 0xc5, 0xfa, 0x11, 0x85, 0x6c, 0xfd, 0xff, 0xff, 0xe8, ANY, ANY, ANY, ANY, 0x31,
+    0xc9, 0x84, 0xc0, 0xc5, 0xfa, 0x10, 0x85, 0x6c, 0xfd, 0xff, 0xff, 0x48, 0x8d, 0x05, ANY, ANY, ANY, ANY, 0x0f, 0x94,
+    0xc1,
+};
+/* The character update's action loop: busy flag, ebx = +0x240, run the step ebx times, then the exit routine. */
+static const short kActionLoop[] = {
+    0xe8, ANY, ANY, ANY, ANY, 0x48, 0x8d, 0x75, 0xcf, 0x4c, 0x89, 0xf7, 0x88, 0x45, 0xcf, 0xe8,
+    ANY, ANY, ANY, ANY, 0x41, 0x8b, 0x9e, 0x40, 0x02, 0x00, 0x00, 0x85, 0xdb, 0x7e, 0x1d, 0x4c,
+    0x8d, 0x7d, 0xcf, 0x66, 0x2e, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00, 0x4c, 0x89, 0xf7,
+    0x4c, 0x89, 0xfe, 0xe8, ANY, ANY, ANY, ANY, 0xff, 0xcb, 0x75, 0xf1, 0x4c, 0x89, 0xf7, 0xe8,
+    ANY, ANY, ANY, ANY, 0x41, 0x83, 0xbe, 0xf0, 0x06, 0x00, 0x00, 0x00, 0x78, 0x04, 0xc6, 0x45,
+    0xcf, 0x01,
+};
+enum { kLoopAt = 0x14, kLoopLength = 14, kLoopBody = 0x2d, kLoopExit = 0x3c };
+/* mov rax, [current script]; mov eax, [rax+0x214]; ret */
+static const short kScriptFrames[] = {0x48, 0x8b, 0x05, ANY, ANY, ANY, ANY, 0x8b, 0x80, 0x14, 0x02, 0x00, 0x00, 0xc3};
+
+static const CfbLocator kLocators[] = {
+    {"timing: app step", kAppStepInit, COUNT(kAppStepInit)},
+    {"timing: app clock", kAppClock, COUNT(kAppClock)},
+    {"timing: app 60 Hz counter", kAppCounter, COUNT(kAppCounter)},
+    {"timing: script SYNC", kScriptSync, COUNT(kScriptSync)},
+    {"timing: script frame count", kScriptFrames, COUNT(kScriptFrames)},
+    {"timing: action completion", kActionDone, COUNT(kActionDone)},
+    {"timing: action motion length", kActionLength, COUNT(kActionLength)},
+    {"timing: action counter", kActionCounter, COUNT(kActionCounter)},
+    {"timing: action windows", kActionWindows, COUNT(kActionWindows)},
+    {"timing: action cancel windows", kCancelWindows, COUNT(kCancelWindows)},
+    {"timing: script SCR_TIME", kScrTime, COUNT(kScrTime)},
+    {"timing: script GET_TIME", kGetTime, COUNT(kGetTime)},
+    {"timing: script IFTIME_START", kIfTimeStart, COUNT(kIfTimeStart)},
+    {"timing: event overlay fade", kEventFade, COUNT(kEventFade)},
+    {"timing: per-frame spin step", kFrameSpin, COUNT(kFrameSpin)},
+    {"timing: event frame counter", kEventCounter, COUNT(kEventCounter)},
+    {"timing: event sway phase", kEventSway, COUNT(kEventSway)},
+    {"timing: character action loop", kActionLoop, COUNT(kActionLoop)},
+};
+enum {
+    kLocStep, kLocClock, kLocCounter, kLocSync, kLocFrames, kLocActionDone, kLocActionLength, kLocActionCounter,
+    kLocActionWindows, kLocCancelWindows, kLocScrTime, kLocGetTime, kLocIfTime, kLocEventFade, kLocFrameSpin,
+    kLocEventCounter, kLocEventSway, kLocActionLoop,
+};
+
+const CfbLocator *cfb_timing_locators(size_t *count) {
+    *count = COUNT(kLocators);
+    return kLocators;
+}
+
+static const struct {
+    unsigned bit;
+    const char *name;
+} kGroups[] = {{CFB_TIMING_STEP, "step"},
+               {CFB_TIMING_EASING, "easing"},
+               {CFB_TIMING_COUNTER, "counter"},
+               {CFB_TIMING_SCRIPT_WAITS, "script-waits"},
+               {CFB_TIMING_PLAYER_ACTIONS, "player-actions"},
+               {CFB_TIMING_SCRIPT_TIMERS, "script-timers"},
+               {CFB_TIMING_NATIVE_60, "native-60"},
+               {CFB_TIMING_EVENT_FRAMES, "event-frames"},
+               {CFB_TIMING_PLAYER_TICKS, "player-ticks"}};
+
+const char *cfb_timing_groups_text(unsigned groups, char *out, size_t size) {
+    if (!out || !size) return "";
+    out[0] = 0;
+    size_t at = 0;
+    for (size_t i = 0; i < COUNT(kGroups); ++i) {
+        if (!(groups & kGroups[i].bit)) continue;
+        const int n = snprintf(out + at, size - at, "%s%s", at ? "+" : "", kGroups[i].name);
+        if (n < 0 || (size_t)n >= size - at) break;
+        at += (size_t)n;
+    }
+    if (!at) snprintf(out, size, "none");
+    return out;
+}
+
+int cfb_timing_groups_parse(const char *text, unsigned *groups) {
+    if (!text || !groups) return 0;
+    unsigned parsed = 0;
+    if (!strcmp(text, "default") || !strcmp(text, "all") || !strcmp(text, "none")) {
+        *groups = text[0] == 'n' ? 0 : CFB_TIMING_DEFAULT;
+        return 1;
+    }
+    for (const char *at = text; *at;) {
+        const size_t length = strcspn(at, "+,");
+        size_t i = 0;
+        while (i < COUNT(kGroups) && (strlen(kGroups[i].name) != length || strncmp(at, kGroups[i].name, length))) ++i;
+        if (i == COUNT(kGroups)) return 0;
+        parsed |= kGroups[i].bit;
+        at += length;
+        if (*at) ++at;
+    }
+    if (!parsed) return 0;
+    *groups = parsed;
+    return 1;
+}
+
+static int fail(char *error, size_t size, const char *what) {
+    if (error && size) snprintf(error, size, "%s", what);
+    return 0;
+}
+
+static int unique_at(const uint8_t *image, uint64_t size, uint64_t start, const CfbLocator *locator) {
+    uint64_t first = 0;
+    return cfb_pattern_at(image, size, start, locator->pattern, locator->count) &&
+           cfb_pattern_count(image, size, locator->pattern, locator->count, 2, &first) == 1 && first == start;
+}
+
+static int is_float(const uint8_t *image, uint64_t size, uint64_t at, float value) {
+    float found;
+    if (at > size || size - at < 4) return 0;
+    memcpy(&found, image + at, 4);
+    return found == value;
+}
+
+/* cmp dword [reg+0x17c], imm8 (+ a REX.B for r13), then its jcc, short or near. */
+static int is_action_compare(const uint8_t *image, uint64_t size, const CfbActionCompare *c) {
+    static const uint8_t field[4] = {0x7c, 0x01, 0x00, 0x00};
+    const uint64_t at = c->at;
+    if (at > size || size - at < 16u) return 0;
+    const uint8_t *p = image + at;
+    const int rex = c->length == 8;
+    if ((rex && p[0] != 0x41) || p[rex] != 0x83 || memcmp(p + rex + 2, field, 4) || p[c->length - 1] != c->threshold)
+        return 0;
+    const uint8_t modrm = p[rex + 1];
+    if (modrm != 0xbb && modrm != 0xbf && !(rex && modrm == 0xbd)) return 0;
+    const uint8_t *branch = p + c->branch_at;
+    if (c->branch_at == 9 && (p[7] != 0xb0 || p[8] != 0x01)) return 0; /* mov al, 1 leaves the flags */
+    return branch[0] == 0x70 + c->condition || (branch[0] == 0x0f && branch[1] == 0x80 + c->condition);
+}
+
+static int verify_actions(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error,
+                          size_t error_size) {
+    if (!unique_at(image, size, s->action_done, &kLocators[kLocActionDone]) ||
+        !is_float(image, size, cfb_rel32_target(image, size, (uint64_t)s->action_done + kActionDoneScale, kScaleLength), 30.0f))
+        return fail(error, error_size, kLocators[kLocActionDone].name);
+    if (!unique_at(image, size, s->action_length, &kLocators[kLocActionLength]) ||
+        !is_float(image, size, cfb_rel32_target(image, size, (uint64_t)s->action_length + kActionLengthScale, kScaleLength), 30.0f))
+        return fail(error, error_size, kLocators[kLocActionLength].name);
+    if (!unique_at(image, size, s->action_counter, &kLocators[kLocActionCounter]))
+        return fail(error, error_size, kLocators[kLocActionCounter].name);
+    if (!unique_at(image, size, s->action_windows, &kLocators[kLocActionWindows]))
+        return fail(error, error_size, kLocators[kLocActionWindows].name);
+    if (!unique_at(image, size, s->cancel_windows, &kLocators[kLocCancelWindows]))
+        return fail(error, error_size, kLocators[kLocCancelWindows].name);
+    if (!is_float(image, size, s->sixty, 60.0f) || s->sixty >= s->framework)
+        return fail(error, error_size, "timing: 60.0 constant");
+    for (size_t i = 0; i < COUNT(kActionCompares); ++i)
+        if (!is_action_compare(image, size, &kActionCompares[i]))
+            return fail(error, error_size, "timing: action counter comparisons");
+    return 1;
+}
+
+static int verify_script_timers(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error,
+                                size_t error_size) {
+    const uint32_t *commands[3] = {&s->scr_time, &s->get_time, &s->iftime_start};
+    for (int i = 0; i < 3; ++i) {
+        const CfbLocator *locator = &kLocators[kLocScrTime + i];
+        const uint64_t frames = cfb_rel32_target(image, size, (uint64_t)*commands[i] + (i == 2 ? 0 : 4), 5);
+        if (!unique_at(image, size, *commands[i], locator) || frames != s->script_frames)
+            return fail(error, error_size, locator->name);
+    }
+    return 1;
+}
+
+/* Both sites read the native-60 flag, which nothing in the game sets, through its getter and select with sete. */
+static int verify_native_60(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error,
+                            size_t error_size) {
+    static const uint8_t sete_cl[3] = {0x0f, 0x94, 0xc1}, sete_al[3] = {0x0f, 0x94, 0xc0};
+    const uint64_t fade = s->event_fade, spin = s->frame_spin;
+    if (!unique_at(image, size, fade, &kLocators[kLocEventFade]) ||
+        cfb_rel32_target(image, size, fade + kFadeFlagCall, 5) != s->native_60 ||
+        memcmp(image + fade + kFadeSelect, sete_cl, 3) || !is_float(image, size, s->forty, 40.0f) ||
+        !is_float(image, size, s->forty + 4, 20.0f) ||
+        cfb_rel32_target(image, size, fade + kFadeSelect - 7, 7) != s->forty ||
+        !is_float(image, size, cfb_rel32_target(image, size, fade + kFadeDivisor, 8), 20.0f))
+        return fail(error, error_size, kLocators[kLocEventFade].name);
+    if (!unique_at(image, size, spin, &kLocators[kLocFrameSpin]) ||
+        cfb_rel32_target(image, size, spin + kSpinFlagCall, 5) != s->native_60 ||
+        memcmp(image + spin + kSpinSelect, sete_al, 3) ||
+        !is_float(image, size, cfb_rel32_target(image, size, spin + 0x36, 7), 1.0f / 60.0f) ||
+        !is_float(image, size, cfb_rel32_target(image, size, spin + 0x36, 7) + 4, 1.0f / 30.0f))
+        return fail(error, error_size, kLocators[kLocFrameSpin].name);
+    return 1;
+}
+
+/* Every write of the event duration is followed by its native-60 doubling; the sway reads the same frame counter. */
+static int verify_event_frames(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error,
+                               size_t error_size) {
+    if (!unique_at(image, size, s->event_counter, &kLocators[kLocEventCounter]))
+        return fail(error, error_size, kLocators[kLocEventCounter].name);
+    uint64_t first = 0;
+    if (cfb_pattern_count(image, size, kEventDoubling, COUNT(kEventDoubling), COUNT(s->event_doublings) + 1, &first) !=
+        COUNT(s->event_doublings))
+        return fail(error, error_size, "timing: event duration doublings");
+    for (size_t i = 0; i < COUNT(s->event_doublings); ++i)
+        if (!cfb_pattern_at(image, size, s->event_doublings[i], kEventDoubling, COUNT(kEventDoubling)) ||
+            cfb_rel32_target(image, size, s->event_doublings[i], 5) != s->native_60)
+            return fail(error, error_size, "timing: event duration doublings");
+    const uint64_t sway = s->event_sway, table = cfb_rel32_target(image, size, sway + kSwayTable, 7);
+    if (!unique_at(image, size, sway, &kLocators[kLocEventSway]) ||
+        cfb_rel32_target(image, size, sway + kSwayFlagCall, 5) != s->native_60 || !is_float(image, size, table, 0.45f) ||
+        !is_float(image, size, table + 4, 0.9f))
+        return fail(error, error_size, kLocators[kLocEventSway].name);
+    return 1;
+}
+
+static int verify_action_loop(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error,
+                              size_t error_size) {
+    const uint64_t loop = s->action_loop;
+    if (!unique_at(image, size, loop, &kLocators[kLocActionLoop]) ||
+        cfb_rel32_target(image, size, loop + kLoopBody + 6, 5) != 0x19e9c0)
+        return fail(error, error_size, kLocators[kLocActionLoop].name);
+    return 1;
+}
+
+static int verify(const uint8_t *image, uint64_t size, const CfbTimingSites *s, char *error, size_t error_size) {
+    if (!unique_at(image, size, s->app_step_init, &kLocators[kLocStep])) return fail(error, error_size, kLocators[kLocStep].name);
+    if (!unique_at(image, size, s->app_clock, &kLocators[kLocClock])) return fail(error, error_size, kLocators[kLocClock].name);
+    /* Every write of the 0.1 gain in the game is one of the resets, so none is left at the 30 Hz value. */
+    uint64_t first = 0;
+    if (cfb_pattern_count(image, size, kAppGain, COUNT(kAppGain), COUNT(s->app_gains) + 1, &first) != COUNT(s->app_gains))
+        return fail(error, error_size, "timing: slow-motion gain writes");
+    for (size_t i = 0; i < COUNT(s->app_gains); ++i)
+        if (!cfb_pattern_at(image, size, s->app_gains[i], kAppGain, COUNT(kAppGain)))
+            return fail(error, error_size, "timing: slow-motion gain writes");
+    const uint64_t counter = (uint64_t)s->app_counter - kAppCounterCallAt;
+    if (!unique_at(image, size, counter, &kLocators[kLocCounter]) ||
+        cfb_rel32_target(image, size, s->app_counter, 5) != s->native_60 ||
+        !cfb_pattern_at(image, size, s->native_60, kNative60, COUNT(kNative60)) ||
+        cfb_rel32_target(image, size, s->native_60, 6) != kNative60Flag)
+        return fail(error, error_size, kLocators[kLocCounter].name);
+    if (!cfb_pattern_at(image, size, s->app_getter, kAppGetter, COUNT(kAppGetter)) ||
+        cfb_rel32_target(image, size, s->app_getter, 7) != s->app_singleton)
+        return fail(error, error_size, "timing: app getter");
+    const uint64_t sync = s->script_sync;
+    const uint64_t argument = cfb_rel32_target(image, size, sync + kSyncArgumentCall, 5);
+    if (!unique_at(image, size, sync, &kLocators[kLocSync]) || !argument ||
+        cfb_rel32_target(image, size, sync + kSyncSecondArgumentCall, 5) != argument ||
+        cfb_rel32_target(image, size, sync + kSyncFramesCall, 5) != s->script_frames)
+        return fail(error, error_size, kLocators[kLocSync].name);
+    if (!unique_at(image, size, s->script_frames, &kLocators[kLocFrames]) ||
+        cfb_rel32_target(image, size, s->script_frames, 7) != s->script_context)
+        return fail(error, error_size, kLocators[kLocFrames].name);
+    return verify_actions(image, size, s, error, error_size) && verify_script_timers(image, size, s, error, error_size) &&
+           verify_native_60(image, size, s, error, error_size) && verify_event_frames(image, size, s, error, error_size) &&
+           verify_action_loop(image, size, s, error, error_size);
+}
+
+static const uint8_t kThirtieth[4] = {0x89, 0x88, 0x08, 0x3d}, kSixtieth[4] = {0x89, 0x88, 0x88, 0x3c};
+/* An exponential gain of 0.1 per 30 Hz frame is 1 - sqrt(0.9) per 60 Hz frame. */
+static const uint8_t kGain30[4] = {0xcd, 0xcc, 0xcc, 0x3d}, kGain60[4] = {0x76, 0x31, 0x52, 0x3d};
+
+static int add_step(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error, size_t error_size) {
+    const uint64_t init = s->app_step_init;
+    uint8_t steps[8];
+    memcpy(steps, kSixtieth, 4);
+    memcpy(steps + 4, kSixtieth, 4);
+    return cfb_patch_add(set, "60 Hz app step", init + kInitStepsAt, image + init + kInitStepsAt, steps, 8, error,
+                         error_size) &&
+           cfb_patch_add(set, "60 Hz app eased step", init + kInitEasedAt, kThirtieth, kSixtieth, 4, error, error_size) &&
+           cfb_patch_add(set, "60 Hz app target step", init + kInitTargetAt, kThirtieth, kSixtieth, 4, error, error_size);
+}
+
+static int add_easing(CfbPatchSet *set, const CfbTimingSites *s, char *error, size_t error_size) {
+    if (!cfb_patch_add(set, "60 Hz slow-motion gain", (uint64_t)s->app_step_init + kInitGainAt, kGain30, kGain60, 4,
+                       error, error_size))
+        return 0;
+    for (size_t i = 0; i < COUNT(s->app_gains); ++i)
+        if (!cfb_patch_add(set, "60 Hz slow-motion gain reset", (uint64_t)s->app_gains[i] + kGainImmediateAt, kGain30,
+                           kGain60, 4, error, error_size))
+            return 0;
+    return 1;
+}
+
+static int add_counter(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error, size_t error_size) {
+    /* mov al, 1; nop: the counter takes the game's own 60 FPS increment. */
+    static const uint8_t native_60[5] = {0xb0, 0x01, 0x0f, 0x1f, 0x00};
+    return cfb_patch_add(set, "60 Hz play counter", s->app_counter, image + s->app_counter, native_60, 5, error,
+                         error_size);
+}
+
+static int add_script_waits(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+                            size_t error_size) {
+    /* add eax, eax; cmp ebx, eax; sbb eax, eax; inc eax; nop: done = frames >= 2 * argument. The argument is known to be
+     * positive here and the frame count never negative, so the unsigned compare matches the original signed one. */
+    static const uint8_t doubled[9] = {0x01, 0xc0, 0x39, 0xc3, 0x19, 0xc0, 0xff, 0xc0, 0x90};
+    const uint64_t at = (uint64_t)s->script_sync + kSyncCompareAt;
+    return cfb_patch_add(set, "60 Hz script SYNC", at, image + at, doubled, 9, error, error_size);
+}
+
+static void put_rel32(uint8_t *bytes, uint64_t end, uint64_t target) {
+    const int32_t displacement = (int32_t)((int64_t)target - (int64_t)end);
+    memcpy(bytes, &displacement, 4);
+}
+
+/* A counter that now advances 60 times a second keeps each authored threshold in time: c30 < N is c60 < 2N, and
+ * c30 > N is c60 > 2N + 1. An equality fires at the one 60 Hz frame 2N, so its event still happens once. */
+static uint8_t sixty_hz_threshold(uint8_t threshold, uint8_t condition) {
+    return (uint8_t)(condition == 0xf || condition == 0xe ? 2 * threshold + 1 : 2 * threshold);
+}
+
+static int add_scale(CfbPatchSet *set, const char *what, const uint8_t *image, uint64_t instruction, uint64_t target,
+                     char *error, size_t error_size) {
+    uint8_t displacement[4];
+    put_rel32(displacement, instruction + kScaleLength, target);
+    return cfb_patch_add(set, what, instruction + 4, image + instruction + 4, displacement, 4, error, error_size);
+}
+
+static int add_player_actions(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+                              size_t error_size) {
+    if (!add_scale(set, "60 Hz action completion", image, (uint64_t)s->action_done + kActionDoneScale, s->sixty, error,
+                   error_size) ||
+        !add_scale(set, "60 Hz action motion length", image, (uint64_t)s->action_length + kActionLengthScale, s->sixty,
+                   error, error_size))
+        return 0;
+    for (size_t i = 0; i < COUNT(kActionCompares); ++i) {
+        const CfbActionCompare *c = &kActionCompares[i];
+        const uint8_t threshold = sixty_hz_threshold(c->threshold, c->condition);
+        const uint64_t at = (uint64_t)c->at + c->length - 1;
+        if (!cfb_patch_add(set, "60 Hz action window", at, image + at, &threshold, 1, error, error_size)) return 0;
+    }
+    return 1;
+}
+
+static int add_frame_check(CfbPatchSet *set, const char *what, const uint8_t *image, uint64_t cmp, char *error,
+                           size_t error_size) {
+    const uint8_t threshold = (uint8_t)(2 * image[cmp + 2]);
+    return cfb_patch_add(set, what, cmp + 2, image + cmp + 2, &threshold, 1, error, error_size);
+}
+
+static int add_script_timers(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+                             size_t error_size) {
+    return add_frame_check(set, "60 Hz SCR_TIME", image, (uint64_t)s->scr_time + kScriptFrameCheck, error, error_size) &&
+           add_frame_check(set, "60 Hz SCR_TIME wait", image, (uint64_t)s->scr_time + kScriptWaitCheck, error, error_size) &&
+           add_frame_check(set, "60 Hz GET_TIME", image, (uint64_t)s->get_time + kScriptFrameCheck, error, error_size) &&
+           add_frame_check(set, "60 Hz GET_TIME wait", image, (uint64_t)s->get_time + kScriptWaitCheck, error, error_size) &&
+           add_frame_check(set, "60 Hz IFTIME_START", image, (uint64_t)s->iftime_start + kIfTimeFrameCheck, error,
+                           error_size) &&
+           add_frame_check(set, "60 Hz IFTIME_START wait", image, (uint64_t)s->iftime_start + kIfTimeWaitCheck, error,
+                           error_size);
+}
+
+/* setne picks the table's native-60 entry while the flag stays clear; the fade's other divisor takes the same 40. */
+static int add_native_60(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+                         size_t error_size) {
+    static const uint8_t setne_cl[3] = {0x0f, 0x95, 0xc1}, setne_al[3] = {0x0f, 0x95, 0xc0};
+    const uint64_t fade = s->event_fade, spin = s->frame_spin;
+    return cfb_patch_add(set, "60 Hz event fade (native)", fade + kFadeSelect, image + fade + kFadeSelect, setne_cl, 3,
+                         error, error_size) &&
+           add_scale(set, "60 Hz event fade", image, fade + kFadeDivisor, s->forty, error, error_size) &&
+           cfb_patch_add(set, "60 Hz spin step (native)", spin + kSpinSelect, image + spin + kSpinSelect, setne_al, 3,
+                         error, error_size);
+}
+
+static void put_jump(uint8_t *at, uint64_t target) {
+    static const uint8_t jump[6] = {0xff, 0x25, 0, 0, 0, 0}; /* jmp [rip]; the address follows */
+    memcpy(at, jump, 6);
+    memcpy(at + 6, &target, 8);
+}
+
+static int add_player_ticks(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, uint64_t thunk,
+                            char *error, size_t error_size) {
+    const uint64_t at = (uint64_t)s->action_loop + kLoopAt;
+    uint8_t jump[kLoopLength];
+    put_jump(jump, thunk);
+    return cfb_patch_add(set, "30 Hz puzzle action steps", at, image + at, jump, kLoopLength, error, error_size);
+}
+
+/* The doubling always runs (je becomes a 2-byte nop) and the sway takes the table's native-60 factor. */
+static int add_event_frames(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+                            size_t error_size) {
+    static const uint8_t nop2[2] = {0x66, 0x90}, setne_cl[3] = {0x0f, 0x95, 0xc1};
+    for (size_t i = 0; i < COUNT(s->event_doublings); ++i) {
+        const uint64_t at = (uint64_t)s->event_doublings[i] + kDoublingSkip;
+        if (!cfb_patch_add(set, "60 Hz event duration (native)", at, image + at, nop2, 2, error, error_size)) return 0;
+    }
+    const uint64_t select = (uint64_t)s->event_sway + kSwaySelect;
+    return cfb_patch_add(set, "60 Hz event sway (native)", select, image + select, setne_cl, 3, error, error_size);
+}
+
+/* At the loop the frame is 16-byte aligned (as for the step's own call), r14 is the character, and no caller-saved
+ * register is live, so the sysv call to `hold` needs no saving; r15 and ebx are set again before any later use. */
+int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *s,
+                                uint64_t hold) {
+    const uint64_t base = (uint64_t)(uintptr_t)image, loop = s->action_loop;
+    uint8_t *p = out;
+    memset(out, 0xcc, CFB_TIMING_TICK_THUNK_BYTES);
+    static const uint8_t call_hold[] = {0x4c, 0x89, 0xf7, 0xff, 0x15, 0, 0, 0, 0, 0x85, 0xc0, 0x75, 0x1d};
+    memcpy(p, call_hold, sizeof(call_hold));
+    p += sizeof(call_hold);
+    memcpy(p, image + loop + kLoopAt, 11); /* mov ebx, [r14+0x240]; test ebx, ebx; jle (retargeted below) */
+    p[10] = 0x16;                          /* over the lea and the body jump, to the exit jump */
+    p += 11;
+    memcpy(p, image + loop + kLoopAt + 11, 4); /* lea r15, [rbp-0x31] */
+    p += 4;
+    put_jump(p, base + loop + kLoopBody);
+    p += 14;
+    static const uint8_t busy[4] = {0xc6, 0x45, 0xcf, 0x01}; /* mov byte [rbp-0x31], 1 */
+    memcpy(p, busy, 4);
+    p += 4;
+    put_jump(p, base + loop + kLoopExit);
+    p += 14;
+    const int32_t slot = (int32_t)((p - out) - 9);
+    memcpy(out + 5, &slot, 4);
+    memcpy(p, &hold, 8);
+    p += 8;
+    (void)out_address;
+    /* jnz from the end of the test to the busy mark: the copied 11 bytes, the lea and the body jump */
+    return p - out <= CFB_TIMING_TICK_THUNK_BYTES && out[12] == 11 + 4 + 14;
+}
+
+int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                    CfbPatchSet *out, char *error, size_t error_size) {
+    return cfb_timing_plan_with(image, size, sites, groups, 0, out, error, error_size);
+}
+
+int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                         uint64_t tick_thunk, CfbPatchSet *out, char *error, size_t error_size) {
+    memset(out, 0, sizeof(*out));
+    if (!sites) return fail(error, error_size, "not a supported game build");
+    if (groups & ~CFB_TIMING_ALL) return fail(error, error_size, "timing: unknown correction group");
+    if ((groups & CFB_TIMING_PLAYER_TICKS) && (groups & CFB_TIMING_PLAYER_ACTIONS))
+        return fail(error, error_size, "timing: player-ticks and player-actions both time the actions");
+    if ((groups & CFB_TIMING_PLAYER_TICKS) && !tick_thunk)
+        return fail(error, error_size, "timing: player-ticks has no thunk");
+    const CfbFrameTimingSites *timing = cfb_frame_timing_sites(sites->build);
+    char why[160];
+    if (!cfb_frame_timing_check(image, size, timing, why, sizeof(why))) return fail(error, error_size, why);
+    if (timing->framework != sites->framework) return fail(error, error_size, "timing: the engine's frame state differs");
+    if (!verify(image, size, sites, error, error_size)) return 0;
+    CfbPatchSet set = {0};
+    if (((groups & CFB_TIMING_STEP) && !add_step(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_EASING) && !add_easing(&set, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_COUNTER) && !add_counter(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_SCRIPT_WAITS) && !add_script_waits(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_PLAYER_ACTIONS) && !add_player_actions(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_SCRIPT_TIMERS) && !add_script_timers(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_NATIVE_60) && !add_native_60(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_EVENT_FRAMES) && !add_event_frames(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_PLAYER_TICKS) && !add_player_ticks(&set, image, sites, tick_thunk, error, error_size)) ||
+        !cfb_patch_check(image, size, &set, error, error_size))
+        return 0;
+    *out = set;
+    return 1;
+}
+
+static const double kPeriod = 1.0 / CFB_TIMING_HZ;
+/* A tick up to 4 ms early keeps jittery 60 Hz frames on an even two-frame cadence; the phase carries the difference. */
+static const double kTolerance = 0.004;
+
+int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds) {
+    if (!isfinite(frame_seconds) || frame_seconds <= 0.0f || !clock->started || frame_seconds > CFB_TIMING_STALL_SECONDS) {
+        clock->phase = 0.0;
+        clock->started = 1;
+        return 1;
+    }
+    clock->phase += frame_seconds;
+    if (clock->phase < kPeriod - kTolerance) return 0;
+    clock->phase -= kPeriod;
+    if (clock->phase > kPeriod) clock->phase = kPeriod;
+    return 1;
+}
+
+/* ---- The 30 Hz action tick: written and read on the game thread only, counted for the reports ---- */
+
+static const uint8_t *g_tick_framework;
+static CfbTimingClock g_tick_clock;
+static uint32_t g_tick_key;
+static int g_tick_seen, g_tick_now;
+static atomic_uint_fast64_t g_loops_run, g_loops_held, g_loops_other;
+
+void cfb_timing_ticks_start(const uint8_t *framework) {
+    memset(&g_tick_clock, 0, sizeof(g_tick_clock));
+    g_tick_seen = 0;
+    g_tick_framework = framework;
+}
+
+/* The engine adds the frame time to its total before any game code runs, so the total names the engine frame. */
+static int engine_tick(void) {
+    uint32_t key;
+    float frame_seconds;
+    memcpy(&key, g_tick_framework + 4, 4);
+    if (g_tick_seen && key == g_tick_key) return g_tick_now;
+    g_tick_seen = 1;
+    g_tick_key = key;
+    memcpy(&frame_seconds, g_tick_framework + 8, 4);
+    g_tick_now = cfb_timing_clock_tick(&g_tick_clock, frame_seconds);
+    return g_tick_now;
+}
+
+CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character) {
+    int32_t steps;
+    memcpy(&steps, character + 0x240, 4);
+    if (!g_tick_framework || steps != 1) {
+        atomic_fetch_add_explicit(&g_loops_other, 1, memory_order_relaxed);
+        return 0;
+    }
+    const int hold = !engine_tick();
+    atomic_fetch_add_explicit(hold ? &g_loops_held : &g_loops_run, 1, memory_order_relaxed);
+    return hold;
+}
+
+void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_steps) {
+    *run = atomic_load_explicit(&g_loops_run, memory_order_relaxed);
+    *held = atomic_load_explicit(&g_loops_held, memory_order_relaxed);
+    *other_steps = atomic_load_explicit(&g_loops_other, memory_order_relaxed);
+}
+
+/* ---- DEBUG_SAULO telemetry ---- */
+
+static CfbTimingProbe g_probe;
+static atomic_int g_active;
+static CfbTimingSample g_last;
+static int g_has_last;
+
+void cfb_timing_start(const CfbTimingProbe *probe) {
+    atomic_store_explicit(&g_active, 0, memory_order_release);
+    g_probe = *probe;
+    g_has_last = 0;
+    atomic_store_explicit(&g_active, probe && probe->read ? 1 : 0, memory_order_release);
+}
+
+int cfb_timing_active(void) { return atomic_load_explicit(&g_active, memory_order_acquire); }
+
+static int read_at(uint64_t address, void *out, size_t size) {
+    return address && g_probe.read(address, out, size, g_probe.read_context);
+}
+
+int cfb_timing_sample(CfbTimingSample *out) {
+    if (!cfb_timing_active() || !out) return 0;
+    memset(out, 0, sizeof(*out));
+    if (!read_at(g_probe.framework + 4, &out->total_time, 4) || !read_at(g_probe.framework + 0xc, &out->frame_count, 4))
+        return 0;
+    uint64_t app = 0;
+    float fields[5]; /* +0x64 base, +0x68 step, +0x6c clock, +0x70 eased, +0x74 target */
+    if (read_at(g_probe.app_singleton, &app, 8) && read_at(app + 0x10, &out->app_flags, 4) &&
+        read_at(app + 0x64, fields, sizeof(fields)) && read_at(app + 0x7c, &out->play_counter, 4)) {
+        out->has_app = 1;
+        out->base_step = fields[0];
+        out->game_clock = fields[2];
+        out->step = (out->app_flags & 1) ? fields[3] : fields[1];
+    }
+    if (read_at(g_probe.script_context, &out->script_context, 8) &&
+        read_at(out->script_context + 0x210, &out->script_frames, 4))
+        out->has_script = 1;
+    out->fiber_switches = g_probe.fiber_switches ? g_probe.fiber_switches() : 0;
+    return 1;
+}
+
+size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *after, double seconds, unsigned groups,
+                         char *line, size_t size) {
+    if (!line || !size || seconds <= 0.0) return 0;
+    const double frames = (double)(uint32_t)(after->frame_count - before->frame_count);
+    const double engine_time = (double)after->total_time - (double)before->total_time;
+    const int app = before->has_app && after->has_app;
+    const double clock = app ? (double)after->game_clock - (double)before->game_clock : 0.0;
+    /* The clock adds one fixed step per stepped frame: compare it with the frames, not with time lost to hitches. */
+    const double stepped = frames * (double)after->base_step;
+    const double counter_expected = (groups & CFB_TIMING_COUNTER) ? 1.0 : 2.0;
+    /* Loading a save or a scene sets the play counter outright; that window has no rate. */
+    const uint32_t counter_delta = app ? after->play_counter - before->play_counter : 0;
+    const int counter_set = app && (after->play_counter < before->play_counter ||
+                                    (double)counter_delta > frames * counter_expected * 2.0 + 8.0);
+    const double counter = app && !counter_set ? (double)counter_delta : 0.0;
+    const int script = before->has_script && after->has_script && before->script_context == after->script_context;
+    const double script_frames = script ? (double)(uint32_t)(after->script_frames - before->script_frames) : 0.0;
+    const double switches = (double)(after->fiber_switches - before->fiber_switches);
+    const int slow_motion = app && ((before->app_flags | after->app_flags) & 1);
+    const char *anomaly =
+        frames == 0.0 && switches > 0.0 ? "fibers switch without engine frames (a fiber is spinning)"
+        : frames == 0.0                 ? "no engine frame"
+        : app && !slow_motion && clock > stepped * 1.05 + 0.05 ? "the game clock runs ahead of its frames"
+        : app && !counter_set && fabs(counter / frames - counter_expected) > 0.05
+            ? "the play counter steps differ from the expected"
+        : script && script_frames > frames + 1.0 ? "more script frames than engine frames"
+        : switches > frames * 6.0                ? "more than 6 fiber switches per engine frame"
+                                                 : "none";
+    char names[160], counter_text[64];
+    if (counter_set)
+        snprintf(counter_text, sizeof(counter_text), "set by the game (%u -> %u)", before->play_counter,
+                 after->play_counter);
+    else
+        snprintf(counter_text, sizeof(counter_text), "%.1f/s (%.2f a frame, %.0f expected)", counter / seconds,
+                 frames > 0.0 ? counter / frames : 0.0, counter_expected);
+    const int n = snprintf(
+        line, size,
+        "DEBUG_SAULO Timing (%.1f s): groups %s; engine %.1f frames/s; game clock %+.2f s over %.2f s of engine time "
+        "(%.2fx%s; %.2fx its %.0f stepped frames), step %.2f ms (base %.2f ms); play counter %s; script frames "
+        "%.1f/s (%.2f a frame%s); fiber switches %.1f/s (%.2f a frame); anomaly: %s",
+        seconds, cfb_timing_groups_text(groups, names, sizeof(names)), frames / seconds, clock, engine_time,
+        engine_time > 0.0 ? clock / engine_time : 0.0, slow_motion ? ", slow motion" : "",
+        stepped > 0.0 ? clock / stepped : 0.0, frames, (double)after->step * 1000.0, (double)after->base_step * 1000.0,
+        counter_text, script_frames / seconds, frames > 0.0 ? script_frames / frames : 0.0,
+        script ? "" : ", script changed or none", switches / seconds, frames > 0.0 ? switches / frames : 0.0, anomaly);
+    return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
+}
+
+int cfb_timing_report(double seconds, char *line, size_t size) {
+    CfbTimingSample now;
+    if (!cfb_timing_sample(&now)) return 0;
+    const int ready = g_has_last && line && size;
+    if (ready) cfb_timing_format(&g_last, &now, seconds, g_probe.groups, line, size);
+    g_last = now;
+    g_has_last = 1;
+    return ready;
+}

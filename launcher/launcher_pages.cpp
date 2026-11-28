@@ -2,6 +2,7 @@
 
 #include <imgui.h>
 
+#include "cfb_frame_rate.h"
 #include "game_process.h"
 #include "options.h"
 #include "render_resolution.h"
@@ -33,8 +34,10 @@ constexpr char kAntiAliasingHelp[] = "SMAA smooths jagged edges on the finished 
 constexpr char kAnisotropyHelp[] = "Sharper textures on floors and walls seen at an angle. Game keeps the game's own filtering.";
 constexpr char kFrameCounterHelp[] =
     "Shows the game's frame rate and frame time in a corner of the game: the frames the game itself finished, not "
-    "repeats of the same picture.";
-constexpr char kFpsInTitleHelp[] = "Shows the game's frame rate in the window title: Catherine: Full Body | FPS: 60.00";
+    "repeats of the same picture. When the window shows more presents a second, that rate follows: (144 presented).";
+constexpr char kFpsInTitleHelp[] =
+    "Shows the game's frame rate in the window title: Catherine: Full Body | FPS: 30.00. When the window shows a "
+    "different number of presents a second, it follows in brackets: FPS: 30.00 (presented 144.00)";
 constexpr char kResolutionInTitleHelp[] =
     "Shows the size the game draws its picture at (Graphics, Render resolution) in the window title: "
     "Catherine: Full Body | 1920x1080";
@@ -89,6 +92,11 @@ void GraphicsRows(trg::Ui& ui) {
 }
 
 void GameplayRows(trg::Ui& ui, bool separate_process_available) {
+    std::vector<trg::Option> frame_rates;
+    for (const frame_rate::Choice& choice : frame_rate::kChoices) {
+        frame_rates.push_back({choice.id, choice.label});
+    }
+    ui.Combo("Frame rate", frame_rate::kHelp, kFrameRateKey, frame_rate::kDefault.id, frame_rates);
     std::vector<trg::Option> languages;
     for (const TextLanguage& language : kTextLanguages) {
         languages.push_back({std::string(language.key), std::string(language.label)});

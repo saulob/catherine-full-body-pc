@@ -258,11 +258,13 @@ void TestSettings() {
 // core's generic presentation, post-processing and readouts are both, under the same keys.
 void TestNoUnsupportedOptions() {
     // The other ports' game-specific settings.
-    const char* unsupported[] = {"aspect_ratio", "true_ultrawide", "frame_rate", "renderer", "controller_prompts",
-                                 "menu_button_layout", "asian_menu_buttons", "voice_language", "unlock_hermes_mode",
-                                 "unlock_the_pit"};
+    // One Frame rate: the game's own rate is not a setting of its own (gameplay_frame_rate).
+    const char* unsupported[] = {"aspect_ratio", "true_ultrawide", "gameplay_frame_rate", "renderer",
+                                 "controller_prompts", "menu_button_layout", "asian_menu_buttons", "voice_language",
+                                 "unlock_hermes_mode", "unlock_the_pit"};
     const char* generic[] = {"presentation", "fsr1", "rcas", "rcas_strength", "smaa", "anisotropy", "show_fps",
-                             "show_fps_title", "show_resolution_title", "controller_rumble", "trophy_notifications"};
+                             "show_fps_title", "show_resolution_title", "controller_rumble", "trophy_notifications",
+                             "frame_rate"};
     const std::string renderer = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "gpu" / "shim" / "cfb_settings.cpp");
     for (const char* key : unsupported) {
         for (const ManagedSetting& setting : ManagedSettings()) {

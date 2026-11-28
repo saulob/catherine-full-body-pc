@@ -40,7 +40,10 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Display**: Windowed or Borderless Fullscreen (F11 while playing), window size, monitor, graphics card, VSync,
   Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
 - **Graphics**: Render resolution (see below), SMAA anti-aliasing and texture filtering (2x to 16x)
-- **Gameplay**: Text Language (English, French, Italian, German, Spanish; voices are chosen in the game's own options),
+- **Gameplay**: Frame rate (30 FPS Original, the default; 60 FPS Experimental runs the whole game 60 times a second
+  with its time step, clock, scripts and timed waits converted, not yet validated; 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
+  repeat the last game frame up to the display's refresh), Text Language (English, French, Italian, German, Spanish;
+  voices are chosen in the game's own options),
   the frame rate and render resolution in the window title, the frame counter, Skip Intro, Trophy notifications and, on
   Windows, Allow overlay programs
 - **Controls**: connected controllers, Controller Rumble, the optional `gamecontrollerdb.txt`, a binding for every PS4

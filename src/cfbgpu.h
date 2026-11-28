@@ -1,6 +1,7 @@
 /* Interface between the loader/runtime and the video core (shadPS4-derived, gpu/shim/cfbgpu.cpp). */
 #ifndef CFBGPU_H
 #define CFBGPU_H
+#include <stddef.h>
 #include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
@@ -35,6 +36,8 @@ unsigned cfbgpu_symbol_count(void);
 void *cfbgpu_native_window(void);
 /* Frames presented so far, read without locks (the hang watchdog). */
 uint64_t cfbgpu_presented_frames(void);
+/* VideoOut vblanks so far: the guest clock keeps running when the engine stops. */
+uint64_t cfbgpu_vblank_count(void);
 /* Keyboard text entry and list selection drawn by the video core; begin returns 0 without a window.
  * text poll: 0 typing, 1 confirmed, 2 cancelled. choice poll: -1 open, -2 cancelled, else the index. */
 int cfbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8);
@@ -50,6 +53,16 @@ int cfbgpu_controller_rumble(void);
 /* A trophy just earned, for the in-game notice (a TrophyNoticeSink, src/trophies/trophy_runtime.h): returns at once,
  * the icon is read on a thread of its own. Nothing is shown when Trophy notifications is off. */
 void cfbgpu_trophy_notice(int id, int grade, const char *name_utf8, const char *icon_path_utf8);
+/* The engine's own frame state (src/engine_probe.h), read without locks by the present thread every vblank and by the
+ * readouts. `sample` returns 0 when it cannot be read; it must never block or fault. */
+typedef struct {
+    uint32_t frame_count, flags, buffer;
+    int labels_valid;
+    uint32_t labels[2];
+} CfbGpuEngineSample;
+void cfbgpu_set_engine_probe(int (*sample)(CfbGpuEngineSample *out));
+/* 60 FPS (Experimental): the DEBUG_SAULO timing line the present thread logs every 10 seconds. */
+void cfbgpu_set_timing_report(int (*report)(double seconds, char *line, size_t size));
 #ifdef __cplusplus
 }
 #endif

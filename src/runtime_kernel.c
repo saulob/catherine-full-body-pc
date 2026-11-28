@@ -111,8 +111,15 @@ static int sleep_ns(uint64_t ns) {
     runtime_thread_sleep_ns(ns);
     return 0;
 }
-static ABI int32_t kernel_usleep(uint32_t usec) { sleep_ns((uint64_t)usec*1000); return 0; }
-static ABI int32_t posix_usleep(uint32_t usec) { sleep_ns((uint64_t)usec*1000); return 0; }
+/* The guest caller identifies a polling loop in the hang report. */
+static int guest_sleep_ns(uint64_t ns, const void *caller) {
+    runtime_thread_wait_note("sleep loop",caller);
+    sleep_ns(ns);
+    runtime_thread_wait_done();
+    return 0;
+}
+static ABI int32_t kernel_usleep(uint32_t usec) { guest_sleep_ns((uint64_t)usec*1000,__builtin_return_address(0)); return 0; }
+static ABI int32_t posix_usleep(uint32_t usec) { guest_sleep_ns((uint64_t)usec*1000,__builtin_return_address(0)); return 0; }
 static ABI uint32_t posix_sleep(uint32_t seconds) { sleep_ns((uint64_t)seconds*1000000000); return 0; }
 static ABI int32_t posix_nanosleep(const GuestTimespec *rq,GuestTimespec *rem) {
     if (!rq || rq->nsec<0 || rq->nsec>=1000000000 || rq->sec<0) return fail_posix(EINVAL);

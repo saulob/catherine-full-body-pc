@@ -19,6 +19,10 @@
 #include "core/libraries/kernel/time.h"
 #include "core/libraries/libs.h"
 
+// runtime_thread.c: the wait the hang report names.
+extern "C" void runtime_thread_wait_note(const char* what, const void* object);
+extern "C" void runtime_thread_wait_done(void);
+
 namespace Libraries::Kernel {
 
 extern boost::asio::io_context io_context;
@@ -231,6 +235,7 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
         return count > 0;
     };
 
+    runtime_thread_wait_note(micros == 0 ? "event queue wait" : "timed event queue wait", this);
     if (micros == 0) {
         // Wait indefinitely for events
         std::unique_lock lock{m_mutex};
@@ -244,6 +249,7 @@ int EqueueInternal::WaitForEvents(OrbisKernelEvent* ev, int num, const OrbisKern
         m_cond.wait_for(lock, std::chrono::microseconds(micros), predicate);
         --m_waiters;
     }
+    runtime_thread_wait_done();
 
     return count;
 }

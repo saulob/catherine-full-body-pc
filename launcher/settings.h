@@ -26,6 +26,8 @@ inline constexpr char kSharpenKey[] = "rcas";
 inline constexpr char kSharpenStrengthKey[] = "rcas_strength";
 inline constexpr char kAntiAliasingKey[] = "smaa";
 inline constexpr char kAnisotropyKey[] = "anisotropy";
+// A cfb::frame_rate choice (src/cfb_frame_rate.h), read when the game starts. 30 FPS (Original) by default.
+inline constexpr char kFrameRateKey[] = "frame_rate";
 inline constexpr char kFrameCounterKey[] = "show_fps";
 inline constexpr char kFpsInTitleKey[] = "show_fps_title";
 inline constexpr char kResolutionInTitleKey[] = "show_resolution_title";

@@ -119,6 +119,7 @@ static ABI int32_t ef_wait(EventFlag *ef,uint64_t pattern,uint32_t mode,uint64_t
     int thread_cancelled=0;
     const int generation=ef->cancel_generation;
     ++ef->waiters;
+    runtime_thread_wait_note(timeout_us ? "timed event flag wait" : "event flag wait",ef);
     while (!ef->deleted && ef->cancel_generation==generation && !ef_match(ef->bits,pattern,mode)) {
         if (runtime_thread_wait_enter(&ef->cond,&ef->lock)) {
             runtime_thread_wait_end();
@@ -130,6 +131,7 @@ static ABI int32_t ef_wait(EventFlag *ef,uint64_t pattern,uint32_t mode,uint64_t
         if (e==ETIMEDOUT) { r=KERR_ETIMEDOUT; break; }
     }
     --ef->waiters;
+    runtime_thread_wait_done();
     if (thread_cancelled) {
         pthread_mutex_unlock(&ef->lock);
         runtime_thread_test_cancel("event flag wait");

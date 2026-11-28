@@ -73,7 +73,8 @@ struct InitEnvLocation {
     std::string failure;
 };
 
-// One pattern a game patch feature (src/render_resolution.c, src/skip_intro.c) expects once in the executable.
+// One pattern a game patch feature (src/render_resolution.c, src/skip_intro.c), the verified original frame timing
+// (src/frame_timing.c) or the engine probe (src/engine_probe.c) expects once in the executable.
 struct PatchLocatorScan {
     std::string feature, name;
     uint32_t matches = 0; // counted up to 2

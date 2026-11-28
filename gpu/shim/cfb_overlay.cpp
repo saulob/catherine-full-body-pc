@@ -111,17 +111,23 @@ struct ToastIcon {
 ToastIcon* toast_icon = nullptr;
 u64 toast_serial = 0;
 
-// Present rate for the FPS counter.
-std::chrono::steady_clock::time_point last_game_frame{};
 std::chrono::steady_clock::time_point last_render{};
-float frame_ms_avg = 0.0f;
+std::string counter_text; // guarded by imgui_mutex; empty until measured
 
-// The frame counter's text.
-std::string OverlayText() {
-    char text[64];
-    std::snprintf(text, sizeof(text), "%.0f FPS  %.1f ms", frame_ms_avg > 0.0f ? 1000.0f / frame_ms_avg : 0.0f,
-                  frame_ms_avg);
-    return text;
+std::atomic<u64> presented_frames{0}, repeated_frames{0}, guest_flips{0};
+
+// Present thread, imgui_mutex held: the frame counter's rates over the last half second or more.
+void UpdateCounterText(std::chrono::steady_clock::time_point now) {
+    static std::chrono::steady_clock::time_point start = now;
+    static CfbFrameReport::Counters from = FrameCounters();
+    const double seconds = std::chrono::duration<double>(now - start).count();
+    if (seconds < 0.5) {
+        return;
+    }
+    const CfbFrameReport::Counters to = FrameCounters();
+    counter_text = CfbFrameReport::CounterText(CfbFrameReport::RatesBetween(from, to, seconds));
+    start = now;
+    from = to;
 }
 
 struct FpsBox {
@@ -141,10 +147,6 @@ FpsBox FpsCounterBox(const char* text) {
     const ImVec2 p0(right ? viewport->WorkPos.x + viewport->WorkSize.x - size - box.x : viewport->WorkPos.x + size,
                     bottom ? viewport->WorkPos.y + viewport->WorkSize.y - size - box.y : viewport->WorkPos.y + size);
     return {p0, ImVec2(p0.x + box.x, p0.y + box.y), pad, size};
-}
-
-bool FpsCounterShown() {
-    return CfbSettings::Get().show_fps && frame_ms_avg > 0.0f;
 }
 
 // The game's text dialog: what is typed, and how to finish (keyboard or controller).
@@ -379,10 +381,10 @@ void TrophyNotice(const CfbTrophyToast::Toast& toast, float opacity) {
 }
 
 void FpsCounter() {
-    if (frame_ms_avg <= 0.0f) {
+    if (counter_text.empty()) {
         return;
     }
-    const std::string label = OverlayText();
+    const std::string& label = counter_text;
     constexpr ImU32 panel_color = IM_COL32(7, 10, 22, 190);
     constexpr ImU32 border_color = IM_COL32(cfb::kAccentRed, cfb::kAccentGreen, cfb::kAccentBlue, 255);
     constexpr ImU32 text_color = IM_COL32(255, 255, 255, 255);
@@ -675,23 +677,24 @@ void SetTextEntry(bool active, const std::string& prompt, const std::string& tex
     text_entry_text = text;
 }
 
-std::atomic<u64> presented_frames{0};
-
-u64 PresentedFrames() {
-    return presented_frames.load(std::memory_order_relaxed);
-}
-
-void LogPresent(bool game_frame) {
-    if (!game_frame) {
-        return;
+void LogPresent(bool repeat) {
+    if (repeat) {
+        repeated_frames.fetch_add(1, std::memory_order_relaxed);
     }
     presented_frames.fetch_add(1, std::memory_order_relaxed);
-    const auto now = std::chrono::steady_clock::now();
-    const float ms = std::chrono::duration<float, std::milli>(now - last_game_frame).count();
-    last_game_frame = now;
-    if (ms > 0.0f && ms < 1000.0f) {
-        frame_ms_avg = frame_ms_avg == 0.0f ? ms : frame_ms_avg * 0.95f + ms * 0.05f;
-    }
+}
+
+void LogGuestFlip() {
+    guest_flips.fetch_add(1, std::memory_order_relaxed);
+}
+
+CfbFrameReport::Counters FrameCounters() {
+    CfbGpuEngineSample engine{};
+    const bool sampled = CfbFrameReport::Engine().Sample(engine);
+    return {.guest_flips = guest_flips.load(std::memory_order_relaxed),
+            .presents = presented_frames.load(std::memory_order_relaxed),
+            .repeats = repeated_frames.load(std::memory_order_relaxed),
+            .simulation_ticks = sampled ? engine.frame_count : 0};
 }
 
 void PostTrophy(int id, int grade, const std::string& name, const std::string& icon_path) {
@@ -726,6 +729,7 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, V
         return;
     }
     std::scoped_lock lock{imgui_mutex};
+    UpdateCounterText(now);
     ImGuiIO& io = ImGui::GetIO();
     io.DisplaySize = ImVec2(float(extent.width), float(extent.height));
     io.DeltaTime = ms > 0.0f && ms < 1000.0f ? ms / 1000.0f : 1.0f / 60.0f;

@@ -2,6 +2,7 @@
 // The game window's title: the game's title, then the render resolution and the frame rate when they are shown.
 #pragma once
 
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <string_view>
@@ -13,8 +14,10 @@ struct Content {
     bool show_resolution = false;
     int width = 0, height = 0; ///< the render resolution; 0 until a frame is presented
     bool show_fps = false;
-    double fps = -1.0; ///< negative until measured
-    std::string_view entry{}; ///< text being typed; it takes the place of the frame rate
+    double fps = -1.0;           ///< the game's own frames (flips) per second; negative until measured
+    double presented_fps = -1.0; ///< presents per second, repeats included; shown only when it differs
+    double simulation_fps = -1.0; ///< the game's logic steps per second; shown only when it differs
+    std::string_view entry{};    ///< text being typed; it takes the place of the frame rate
 };
 
 inline std::string Compose(const Content& content) {
@@ -28,6 +31,18 @@ inline std::string Compose(const Content& content) {
         char digits[32];
         std::snprintf(digits, sizeof(digits), "%.2f", content.fps);
         title += std::string(" | FPS: ") + digits;
+        std::string extra;
+        if (content.simulation_fps >= 0.0 && std::abs(content.simulation_fps - content.fps) >= 1.0) {
+            std::snprintf(digits, sizeof(digits), "%.2f", content.simulation_fps);
+            extra = std::string("simulation ") + digits;
+        }
+        if (content.presented_fps >= 0.0 && std::abs(content.presented_fps - content.fps) >= 1.0) {
+            std::snprintf(digits, sizeof(digits), "%.2f", content.presented_fps);
+            extra += (extra.empty() ? "presented " : ", presented ") + std::string(digits);
+        }
+        if (!extra.empty()) {
+            title += " (" + extra + ")";
+        }
     }
     return title;
 }
