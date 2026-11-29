@@ -963,9 +963,10 @@ void TestLoaderAndReadout() {
                           "\"Allow overlay programs\""}));
     // Frame rate is the Gameplay page's first row; the rows that were there keep their order.
     CHECK(InOrder(pages, {"void GameplayRows(", "ui.Combo(\"Frame rate\", frame_rate::kHelp, kFrameRateKey,",
-                          "ui.Combo(\"Text Language\"", "ui.Info(\"Voice Language\"", "ui.Toggle(\"Frame rate in title\"",
+                          "ui.Combo(\"Text Language\"", "ui.Toggle(\"Frame rate in title\"",
                           "ui.Toggle(\"Render resolution in title\"", "ui.Toggle(\"Frame counter\"",
                           "ui.Toggle(\"Skip Intro\"", "ui.Toggle(\"Trophy notifications\"", "\"Allow overlay programs\""}));
+    CHECK(pages.find("Voice Language") == std::string::npos);
     // The game start names the Frame rate and checks the timing after the game patches are planned; nothing is written.
     CHECK(InOrder(loader, {"static const CfbResolution *plan_game_patches(", "cfb_skip_intro_plan(",
                            "cfb_frame_rate_label(settings_file)", "cfb_frame_timing_check(image,size,"

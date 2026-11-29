@@ -49,6 +49,12 @@ std::unique_ptr<prompts::Installation> installed;
 } // namespace
 } // namespace cfb
 
+namespace {
+bool g_xbox_prompts = false;
+} // namespace
+
+extern "C" int cfb_controller_prompts_xbox(void) { return g_xbox_prompts ? 1 : 0; }
+
 extern "C" int cfb_controller_prompts_install(const char* settings_file, const char* app0, const char* build_label) {
     using namespace cfb;
     std::string value = "auto";
@@ -61,6 +67,7 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
                 requested == PromptStyle::kAutomatic ? "automatic" : std::string(PromptStyleKey(requested)).c_str());
     const PadFamily detected = requested == PromptStyle::kAutomatic ? DetectPad() : PadFamily::kNone;
     const bool xbox = UsesXboxPrompts(requested, detected);
+    g_xbox_prompts = xbox;
     std::printf("Controller prompts: effective %s%s\n", xbox ? "Xbox" : "PlayStation",
                 requested == PromptStyle::kAutomatic ? " (kept for this session; a controller change applies at the next start)" : "");
     if (!xbox) return 0;

@@ -238,8 +238,7 @@ int ReadModel(uint64_t address, void* out, size_t size, void*) {
         std::memcpy(out, g_model.framework + (address - g_model.base - sites->framework), size);
         return 1;
     }
-    std::memcpy(out, reinterpret_cast<const void*>(uintptr_t(address)), size);
-    return 1;
+    return ReadDirect(address, out, size, nullptr);
 }
 
 // One engine frame of the model: the frame count and the time, and the player's animation by its real time.
@@ -329,6 +328,13 @@ void TestReport() {
     CHECK(cfb_probe_report(1.0, out, sizeof(out)) && Has(out, "player 1 not among the stepped objects"));
     Store(g_model.block, CFB_PROBE_STEP * CFB_PROBE_THUNK_BYTES, uint64_t(2000));
     CHECK(cfb_probe_report(1.0, out, sizeof(out)) && Has(out, "player 1 idle: no action ran"));
+    // Session 029: after multiplayer the step entry still names a freed object; it is never described from stale memory.
+    CHECK(cfb_probe_report(1.0, out, sizeof(out)) && !Has(out, "last stepped"));
+    const uint64_t player_vtable = g_model.base + sites->player_vtable;
+    Store(g_model.player, 0, uint64_t(0xfffffff80000aaaaull) + g_model.base);
+    Store(g_model.block, CFB_PROBE_STEP * CFB_PROBE_THUNK_BYTES, uint64_t(2010));
+    CHECK(cfb_probe_report(1.0, out, sizeof(out)) && Has(out, " (released)") && !Has(out, "class image+0xfffffff8"));
+    Store(g_model.player, 0, player_vtable);
     // A player 2 object of the same class is not player 1; a sheep's actions never count as the player's.
     Store(g_model.player, 0xe0, int32_t(1));
     cfb_probe_action_reset(g_model.player, 0x3);

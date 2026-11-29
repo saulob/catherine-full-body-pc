@@ -23,6 +23,7 @@ typedef struct {
     uint32_t entries[CFB_PROBE_ENTRIES];   /* character update, action step, completion check, motion length */
     uint8_t prologue[CFB_PROBE_ENTRIES];   /* whole instructions moved into each thunk, without rip-relative ones */
     uint32_t puzzle_manager;               /* +0x88 player 0, +0x668 stage (+0x18 stage, +0x1c floor) */
+    uint32_t player_table;                 /* PZL_GET_WIN/PZL_PLAYER_MY_NO's player object table */
     uint32_t player_vtable;
 } CfbProbeSites;
 

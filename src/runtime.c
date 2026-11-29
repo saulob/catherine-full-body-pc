@@ -177,6 +177,7 @@ static ABI int guest_memcmp(const void *a, const void *b, size_t size) {
 static ABI size_t guest_strlen(const char *text) { return strlen(text); }
 static ABI __attribute__((noreturn)) void guest_libc_exit(int status) {
     printf("Runtime: guest requested exit(%d)\n", status);
+    runtime_online_leave();
     runtime_finalize(NULL);
     runtime_report();
     if (status == 0) runtime_log_mark_clean_exit();
@@ -233,6 +234,10 @@ static uintptr_t lookup_import(const char *name, int is_data) {
     if (memory) return memory;
     uintptr_t kernel = runtime_kernel_resolve(name);
     if (kernel) return kernel;
+    uintptr_t np = runtime_np_resolve(name);
+    if (np) return np;
+    uintptr_t online = runtime_online_resolve(name);
+    if (online) return online;
     uintptr_t services = runtime_services_resolve(name);
     if (services) return services;
     uintptr_t rtc = runtime_rtc_resolve(name);

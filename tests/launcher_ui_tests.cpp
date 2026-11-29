@@ -2641,16 +2641,48 @@ void TestPaletteContrast() {
 }
 
 void TestPageOrder() {
-    const PageId expected[] = {PageId::kPlay,     PageId::kDisplay,  PageId::kGraphics,  PageId::kGameplay,
+    const PageId expected[] = {PageId::kPlay,     PageId::kDisplay,  PageId::kGraphics,  PageId::kGameplay, PageId::kOnline,
                                PageId::kControls, PageId::kTrophies, PageId::kBugReport, PageId::kAbout};
     CHECK(std::size(kPageOrder) == std::size(expected) && std::equal(std::begin(expected), std::end(expected), kPageOrder));
     std::set<std::string> names;
     for (const PageId page : kPageOrder) names.insert(PageName(page));
-    CHECK(names == std::set<std::string>({"Play", "Display", "Graphics", "Gameplay", "Controls", "Trophies", "Bug Report", "About"}));
+    CHECK(names == std::set<std::string>({"Play", "Display", "Graphics", "Gameplay", "Online", "Controls", "Trophies",
+                                          "Bug Report", "About"}));
     CHECK(FindPageIcon(PageId::kGameplay) && std::string(FindPageIcon(PageId::kGameplay)->file) == "gameplay.svg");
     CHECK(FindPageIcon(PageId::kTrophies) && std::string(FindPageIcon(PageId::kTrophies)->file) == "trophies.svg");
+    CHECK(FindPageIcon(PageId::kOnline) && std::string(FindPageIcon(PageId::kOnline)->file) == "online.svg");
     const std::string sources = ReadSource("assets/launcher/icons/SOURCES.md");
-    CHECK(Contains(sources, "`gameplay.svg`") && Contains(sources, "`trophies.svg`"));
+    CHECK(Contains(sources, "`gameplay.svg`") && Contains(sources, "`trophies.svg`") && Contains(sources, "`online.svg`"));
+    // The Online page polls on every frame, PLAY waits for its Connection test, and nothing there starts or joins a match:
+    // the game's own Online menu does.
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    CHECK(InOrder(app, {"Outcome Frame() {", "PollInstall();", "PollOnline();", "const trg::Result result = launcher_->Frame();"}));
+    CHECK(InOrder(app, {"c.can_play = [this] {", "online_page_->PlayNeedsTest(settings_)", "kConnectionTestRequired"}));
+    CHECK(InOrder(app, {"void RequestPlay() {", "online_page_->PlayNeedsTest(settings_)", "play_.Request("}));
+    for (const char* source : {"launcher/online_page.cpp", "launcher/online_client.cpp", "launcher/online_view.cpp"}) {
+        const std::string text = ReadSource(source);
+        for (const char* gone : {"\"Join\"", "session", "online_join", "invite.", "Hardcore", "squad"}) {
+            CHECK(!Contains(text, gone));
+        }
+    }
+    // Settings, Friends and a Lobby of players: no private match, no public rooms, no variable names shown.
+    const std::string page = ReadSource("launcher/online_page.cpp") + ReadSource("launcher/online_page.h");
+    const std::string view = ReadSource("launcher/online_view.cpp") + ReadSource("launcher/online_view.h");
+    for (const std::string& text : {page, view}) {
+        for (const char* gone : {"Private match", "Public rooms", "rooms.list", "room.search",
+                                 "match code", "Match code", "match_code", "MatchCode"}) {
+            CHECK(!Contains(text, gone));
+        }
+    }
+    CHECK(!Contains(page, "CFB_ONLINE") && !Contains(page, "(CFB_"));
+    CHECK(!Contains(page, "ui.Info(\"Online play\"") && Contains(page, "ui.Toggle(\"Online play\""));
+    CHECK(Contains(page, "ui.Toggle(\"Show me in Lobby\"") && Contains(page, "\"Players in Lobby\"") &&
+          Contains(page, "\"Refresh lobby\"") && Contains(page, "LobbyUpdatedText"));
+    const std::string client = ReadSource("launcher/online_client.cpp");
+    CHECK(Contains(client, "\"lobby.publish\"") && Contains(client, "\"lobby.list\"") && Contains(client, "body.set(\"player\", player)"));
+    // A shown launcher's switch decides: CFB_ONLINE is dropped before the window opens.
+    CHECK(InOrder(app, {"if (!LauncherWanted(", "DropOnlineOverrideForLauncher()", "LauncherApp app("}));
+    CHECK(!Contains(ReadSource("launcher/online_client.cpp"), "rooms.list"));
 }
 
 void TestGameProcess() {

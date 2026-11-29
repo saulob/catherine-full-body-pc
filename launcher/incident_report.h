@@ -29,13 +29,13 @@ namespace cfb {
 inline constexpr size_t kMostReportLogs = 8;
 inline constexpr size_t kFewestDescriptionCharacters = 10;
 inline constexpr size_t kMostDescriptionCharacters = 500;
-// server/reports/src/incidents.js INCIDENT.logBytes.
+// server/online/src/reports/incidents.js INCIDENT.logBytes.
 inline constexpr size_t kMostReportLogBytes = 64 * 1024;
 // The start of a log (versions, system and game identity) kept when the rest does not fit.
 inline constexpr size_t kReportLogHeadBytes = 8 * 1024;
 inline constexpr int kDumpUploadAttempts = 3;
 inline constexpr int kReportProtocol = 1;
-inline constexpr char kReportService[] = "cfb-reports";
+inline constexpr char kReportService[] = "cfb-online";
 
 enum class LogRole { kNone, kCurrentSession, kLastGameplay, kGameplay, kLauncherOnly };
 
@@ -104,9 +104,14 @@ struct ReportPackage {
     // Hashed when the package was built and read back from the file, rechecked, when it is sent.
     std::optional<CrashAttachment> attachment;
     DumpProblem attachment_problem = DumpProblem::kNone;
+    // The game's last "Online session:" line as the service's whitelisted `online` object; empty when it played offline.
+    std::optional<Json> online;
 
     const std::string& Value(std::string_view key) const;
 };
+
+// The last "Online session:" line of a game log, reduced to the fields and values the report service accepts.
+std::optional<Json> OnlineDiagnostics(std::string_view log_text);
 
 // The whole of `scrubbed` when it fits in `budget` bytes; else its start, an unsupported-build diagnostics block whole
 // (or its beginning, summary and end when even that is too long) and its end, on whole lines, with a line saying how
@@ -132,7 +137,7 @@ TrackedReport TrackedReportOf(const ReportPackage& package, const std::string& t
 
 // "https://host[:port]" with nothing after it; plain http to 127.0.0.1 only when `allow_loopback_http` (tests).
 bool ValidReportEndpoint(std::string_view endpoint, bool allow_loopback_http = false);
-// The endpoint this build was configured with (CFB_REPORT_SERVICE_URL), or empty: then nothing is ever sent.
+// The online service this build was configured with (CFB_ONLINE_SERVICE_URL), or empty: then nothing is ever sent.
 std::string ConfiguredReportEndpoint();
 
 enum class SendOutcome {
@@ -205,7 +210,7 @@ struct ReadAnswer {
     uint64_t dump_bytes = 0;
 };
 
-// The launcher side of server/reports: every private operation proves ownership with the report's receipt only, and
+// The launcher side of server/online: every private operation proves ownership with the report's receipt only, and
 // goes only to a configured origin whose service identity was confirmed first. Copies share that confirmation. Every
 // call blocks: run it on a trg::Task, which also cancels it.
 class ReportClient {
@@ -235,11 +240,14 @@ public:
 
     // "ok" once the configured origin answered as this service and protocol; else why not.
     std::string Verify(trg::Task* task) const;
+    // The verified service accepts a report's online diagnostics (its /v1/service lists "online").
+    bool takes_online() const;
 
 private:
     struct Identity {
         std::mutex mutex;
         std::string origin;
+        bool online = false;
     };
     Reply Chunk(const std::string& ticket, const std::string& receipt, uint64_t offset, const std::string& data, trg::Task* task) const;
     void Forget() const;
@@ -252,7 +260,7 @@ private:
 SendOutcome SendOutcomeOf(const std::string& code);
 FeedbackOutcome FeedbackOutcomeOf(const std::string& code);
 std::vector<ReportStatus> ReadReportStatuses(const Json& answer);
-// The dump frame of server/reports/src/incidents.js DUMP_FRAME.
+// The dump frame of server/online/src/reports/incidents.js DUMP_FRAME.
 std::string DumpFrame(const std::string& ticket, const std::string& receipt, uint64_t offset, std::string_view data);
 
 // The attachment of a report sent earlier, found again beside its log and checked as when it was sent: the same name,

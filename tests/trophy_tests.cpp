@@ -916,7 +916,7 @@ void TestKeyManagementFlow(const fs::path& base) {
 }
 
 void TestLauncherPieces(const fs::path& base) {
-    const PageId expected[] = {PageId::kPlay,     PageId::kDisplay,  PageId::kGraphics,  PageId::kGameplay,
+    const PageId expected[] = {PageId::kPlay,     PageId::kDisplay,  PageId::kGraphics,  PageId::kGameplay, PageId::kOnline,
                                PageId::kControls, PageId::kTrophies, PageId::kBugReport, PageId::kAbout};
     CHECK(std::size(kPageOrder) == std::size(expected) && std::equal(std::begin(expected), std::end(expected), kPageOrder));
     CHECK(std::string(PageName(PageId::kTrophies)) == "Trophies");

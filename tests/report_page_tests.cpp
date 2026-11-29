@@ -291,7 +291,7 @@ private:
     };
 
     static HttpAnswer Reply(const std::string& fields) {
-        return {"", "{\"proto\":1,\"service\":\"cfb-reports\"," + fields + "}", 200, false, false, true};
+        return {"", "{\"proto\":1,\"service\":\"cfb-online\"," + fields + "}", 200, false, false, true};
     }
 
     HttpAnswer Handle(const std::string& url, const std::string& body, trg::Task* task) {
@@ -391,7 +391,7 @@ private:
     int fail_files_ = 0;
     int lose_answers_ = 0;
     int checks_ = 0;
-    std::string service_ = "cfb-reports";
+    std::string service_ = "cfb-online";
     std::map<std::string, std::string> requests_;
     std::vector<std::string> ops_;
     std::vector<std::string> bodies_;

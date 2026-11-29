@@ -655,7 +655,23 @@ static const uint8_t *g_tick_framework;
 static CfbTimingClock g_tick_clock;
 static uint32_t g_tick_key;
 static int g_tick_seen, g_tick_now;
+static uint64_t g_engine_frame;
 static atomic_uint_fast64_t g_loops_run, g_loops_held, g_loops_other;
+
+/* A phase restarts when the game starts the character's next action (its action reset writes the action at +0x178 and
+   zeroes the action's counter at +0x17c): simulation state both consoles share, unlike their clocks or which objects
+   they reuse. The step after a reset is held, so the new action's first run comes one 30 Hz tick later, as at 30 FPS. */
+#define LOCKSTEP_CHARACTERS 8
+typedef struct {
+    const uint8_t *character;
+    uint64_t steps, frame;
+    uint32_t action, counter;
+    int hold;
+} LockstepCharacter;
+static atomic_uint_fast64_t g_lockstep_realigned;
+static atomic_int g_lockstep_on, g_lockstep_generation;
+static int g_lockstep_seen_generation;
+static LockstepCharacter g_lockstep[LOCKSTEP_CHARACTERS];
 
 void cfb_timing_ticks_start(const uint8_t *framework) {
     memset(&g_tick_clock, 0, sizeof(g_tick_clock));
@@ -671,9 +687,47 @@ static int engine_tick(void) {
     if (g_tick_seen && key == g_tick_key) return g_tick_now;
     g_tick_seen = 1;
     g_tick_key = key;
+    ++g_engine_frame;
     memcpy(&frame_seconds, g_tick_framework + 8, 4);
     g_tick_now = cfb_timing_clock_tick(&g_tick_clock, frame_seconds);
     return g_tick_now;
+}
+
+void cfb_timing_set_lockstep(int on) {
+    if (atomic_exchange_explicit(&g_lockstep_on, on ? 1 : 0, memory_order_acq_rel) != (on ? 1 : 0))
+        atomic_fetch_add_explicit(&g_lockstep_generation, 1, memory_order_acq_rel);
+}
+
+uint64_t cfb_timing_lockstep_realigned(void) { return atomic_load_explicit(&g_lockstep_realigned, memory_order_relaxed); }
+
+static int lockstep_hold(const uint8_t *character) {
+    const int generation = atomic_load_explicit(&g_lockstep_generation, memory_order_acquire);
+    if (generation != g_lockstep_seen_generation) {
+        memset(g_lockstep, 0, sizeof(g_lockstep));
+        g_lockstep_seen_generation = generation;
+    }
+    LockstepCharacter *slot = NULL, *oldest = &g_lockstep[0];
+    for (int i = 0; i < LOCKSTEP_CHARACTERS && !slot; ++i) {
+        if (g_lockstep[i].character == character) slot = &g_lockstep[i];
+        else if (g_lockstep[i].frame < oldest->frame) oldest = &g_lockstep[i];
+    }
+    if (slot && slot->frame == g_engine_frame) return slot->hold;
+    uint32_t action, counter;
+    memcpy(&action, character + 0x178, 4);
+    memcpy(&counter, character + 0x17c, 4);
+    if (!slot) {
+        slot = oldest;
+        slot->character = character;
+        slot->steps = 0;
+    } else if (action != slot->action || counter < slot->counter) {
+        slot->steps = 1;
+        atomic_fetch_add_explicit(&g_lockstep_realigned, 1, memory_order_relaxed);
+    }
+    slot->action = action;
+    slot->counter = counter;
+    slot->frame = g_engine_frame;
+    slot->hold = (int)(slot->steps++ & 1);
+    return slot->hold;
 }
 
 CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character) {
@@ -683,7 +737,8 @@ CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character) {
         atomic_fetch_add_explicit(&g_loops_other, 1, memory_order_relaxed);
         return 0;
     }
-    const int hold = !engine_tick();
+    const int clock_tick = engine_tick();
+    const int hold = atomic_load_explicit(&g_lockstep_on, memory_order_acquire) ? lockstep_hold(character) : !clock_tick;
     atomic_fetch_add_explicit(hold ? &g_loops_held : &g_loops_run, 1, memory_order_relaxed);
     return hold;
 }
@@ -741,7 +796,9 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
     const double frames = (double)(uint32_t)(after->frame_count - before->frame_count);
     const double engine_time = (double)after->total_time - (double)before->total_time;
     const int app = before->has_app && after->has_app;
-    const double clock = app ? (double)after->game_clock - (double)before->game_clock : 0.0;
+    /* A scene or save load restarts the clock and the script frame count: such a window has no rate. */
+    const int clock_reset = app && after->game_clock < before->game_clock;
+    const double clock = app && !clock_reset ? (double)after->game_clock - (double)before->game_clock : 0.0;
     /* The clock adds one fixed step per stepped frame: compare it with the frames, not with time lost to hitches. */
     const double stepped = frames * (double)after->base_step;
     const double counter_expected = (groups & CFB_TIMING_COUNTER) ? 1.0 : 2.0;
@@ -751,13 +808,16 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
                                     (double)counter_delta > frames * counter_expected * 2.0 + 8.0);
     const double counter = app && !counter_set ? (double)counter_delta : 0.0;
     const int script = before->has_script && after->has_script && before->script_context == after->script_context;
-    const double script_frames = script ? (double)(uint32_t)(after->script_frames - before->script_frames) : 0.0;
+    const uint32_t script_delta = script ? after->script_frames - before->script_frames : 0;
+    const int script_reset = script && (after->script_frames < before->script_frames ||
+                                        (double)script_delta > frames * 4.0 + 8.0);
+    const double script_frames = script && !script_reset ? (double)script_delta : 0.0;
     const double switches = (double)(after->fiber_switches - before->fiber_switches);
     const int slow_motion = app && ((before->app_flags | after->app_flags) & 1);
     const char *anomaly =
         frames == 0.0 && switches > 0.0 ? "fibers switch without engine frames (a fiber is spinning)"
         : frames == 0.0                 ? "no engine frame"
-        : app && !slow_motion && clock > stepped * 1.05 + 0.05 ? "the game clock runs ahead of its frames"
+        : app && !slow_motion && !clock_reset && clock > stepped * 1.05 + 0.05 ? "the game clock runs ahead of its frames"
         : app && !counter_set && fabs(counter / frames - counter_expected) > 0.05
             ? "the play counter steps differ from the expected"
         : script && script_frames > frames + 1.0 ? "more script frames than engine frames"
@@ -773,13 +833,14 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
     const int n = snprintf(
         line, size,
         "DEBUG_SAULO Timing (%.1f s): groups %s; engine %.1f frames/s; game clock %+.2f s over %.2f s of engine time "
-        "(%.2fx%s; %.2fx its %.0f stepped frames), step %.2f ms (base %.2f ms); play counter %s; script frames "
+        "(%.2fx%s%s; %.2fx its %.0f stepped frames), step %.2f ms (base %.2f ms); play counter %s; script frames "
         "%.1f/s (%.2f a frame%s); fiber switches %.1f/s (%.2f a frame); anomaly: %s",
         seconds, cfb_timing_groups_text(groups, names, sizeof(names)), frames / seconds, clock, engine_time,
         engine_time > 0.0 ? clock / engine_time : 0.0, slow_motion ? ", slow motion" : "",
+        clock_reset ? ", reset by the game" : "",
         stepped > 0.0 ? clock / stepped : 0.0, frames, (double)after->step * 1000.0, (double)after->base_step * 1000.0,
         counter_text, script_frames / seconds, frames > 0.0 ? script_frames / frames : 0.0,
-        script ? "" : ", script changed or none", switches / seconds, frames > 0.0 ? switches / frames : 0.0, anomaly);
+        !script ? ", script changed or none" : script_reset ? ", reset by the game" : "", switches / seconds, frames > 0.0 ? switches / frames : 0.0, anomaly);
     return n < 0 ? 0 : (size_t)n < size ? (size_t)n : size - 1;
 }
 

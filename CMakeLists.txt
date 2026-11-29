@@ -45,9 +45,35 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/versus_watch.c)
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
+
+# Identity, lobby link, STUN, UPnP and peer transport for the launcher's Online page and the game's online play; nothing
+# in it runs unless Online play is on.
+add_library(cfb_net STATIC src/net/addr.cpp src/net/connection_test.cpp src/net/crypto.cpp src/net/identity.cpp
+    src/net/json.cpp src/net/lobby_link.cpp src/net/online_config.cpp src/net/online_version.cpp src/net/peer_socket.cpp
+    src/net/relay_frame.cpp src/net/stun.cpp src/net/upnp.cpp src/net/websocket.cpp src/net/websocket_win.cpp)
+target_include_directories(cfb_net PUBLIC src)
+# The one online service (server/online): an https:// origin; its lobby is the same origin over wss://. Empty builds
+# without online play and without report sending.
+set(CFB_ONLINE_SERVICE_URL "https://cfb-online.saulobenigno.workers.dev" CACHE STRING
+    "https:// origin of the Catherine online service Worker (cfb-online); empty disables online play and bug reports")
+# The separate report Worker's setting, kept in older build folders, must never send this build to the retired service.
+if (DEFINED CACHE{CFB_REPORT_SERVICE_URL})
+    message(WARNING "CFB_REPORT_SERVICE_URL is obsolete and was removed from this build folder; the launcher uses "
+        "CFB_ONLINE_SERVICE_URL (${CFB_ONLINE_SERVICE_URL}).")
+    unset(CFB_REPORT_SERVICE_URL CACHE)
+endif()
+if (CFB_ONLINE_SERVICE_URL MATCHES "^[a-z]+://cfb-(reports|lobby)\\.")
+    message(FATAL_ERROR "CFB_ONLINE_SERVICE_URL names a retired Worker (${CFB_ONLINE_SERVICE_URL}); use "
+        "https://cfb-online.saulobenigno.workers.dev or a development service.")
+endif()
+target_compile_definitions(cfb_net PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}" _WIN32_WINNT=0x0A00
+    CFB_ONLINE_SERVICE_URL="${CFB_ONLINE_SERVICE_URL}")
+set_target_properties(cfb_net PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb_net PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb_net PUBLIC winhttp ws2_32 bcrypt)
 
 add_subdirectory(gpu)
 add_subdirectory(launcher)
@@ -62,14 +88,20 @@ set(CFB_RUNTIME_SOURCES
     src/runtime_file.c
     src/runtime_font.c
     src/runtime_kernel.c
+    src/runtime_matching2.cpp
     src/runtime_memory.c
     src/runtime_mutex.c
+    src/runtime_np.c
+    src/runtime_online.cpp
+    src/runtime_online_menu.cpp
+    src/runtime_p2p.cpp
     src/runtime_pad.c
     src/runtime_platform.c
     src/runtime_redzone.c
     src/runtime_rtc.c
     src/runtime_rwlock.c
     src/runtime_savedata.c
+    src/runtime_score.cpp
     src/runtime_session_log.c
     src/runtime_sema.c
     src/runtime_services.c
@@ -88,7 +120,7 @@ enable_language(RC)
 set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
     "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
 set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
-add_executable(catherine_full_body src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c
+add_executable(catherine_full_body WIN32 src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c
     ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
 set_target_properties(catherine_full_body PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(catherine_full_body PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
@@ -137,6 +169,12 @@ target_include_directories(cfb-tests PRIVATE src launcher gpu/shim)
 target_compile_definitions(cfb-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 target_compile_options(cfb-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-tests PRIVATE cfb_launcher_core SDL3::SDL3)
+
+# GUI-subsystem processes start with closed standard streams; the log must still work (tools\test.ps1).
+add_executable(cfb-log-tests EXCLUDE_FROM_ALL tests/log_tests.c src/runtime_log.c src/runtime_session_log.c)
+target_include_directories(cfb-log-tests PRIVATE src)
+target_compile_definitions(cfb-log-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-log-tests PRIVATE -Wall -Wextra -Werror)
 
 # Focused tests of the unsupported-build diagnostics (tools\test.ps1): synthetic SELFs, CPKs and fake PKGs in a
 # temporary folder; not part of the default build.
@@ -197,7 +235,7 @@ add_executable(cfb-report-tests EXCLUDE_FROM_ALL tests/report_tests.cpp src/cras
 set_target_properties(cfb-report-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-report-tests PRIVATE src launcher)
 target_compile_definitions(cfb-report-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
-    CFB_REPORT_SERVICE_URL_FOR_TESTS="${CFB_REPORT_SERVICE_URL}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
+    CFB_ONLINE_SERVICE_URL_FOR_TESTS="${CFB_ONLINE_SERVICE_URL}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
 target_compile_options(cfb-report-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-report-tests PRIVATE cfb_launcher_core cfb_startup ws2_32)
 
@@ -434,3 +472,29 @@ add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)
 set_target_properties(cfb-window-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-window-tests PRIVATE src)
 target_compile_options(cfb-window-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the launcher's Online page model: connection status from the live link and the stored test, friends,
+# public rooms, the private match code and Online play off holding no link; no window, no network. Not part of the
+# default build.
+add_executable(cfb-online-view-tests EXCLUDE_FROM_ALL tests/online_view_tests.cpp)
+set_target_properties(cfb-online-view-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-online-view-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-online-view-tests PRIVATE cfb_launcher_core)
+# Matching2 ("A"), the DGRAM_P2P socket and the online score boards as the game calls them, against a loopback
+# development lobby (tools\test.ps1 starts one); no game, no window.
+add_executable(cfb-online-hle-tests EXCLUDE_FROM_ALL tests/online_hle_tests.cpp src/runtime_matching2.cpp src/runtime_p2p.cpp
+    src/runtime_score.cpp)
+target_include_directories(cfb-online-hle-tests PRIVATE src launcher)
+set_target_properties(cfb-online-hle-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-online-hle-tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(cfb-online-hle-tests PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(cfb-online-hle-tests PRIVATE cfb_net cfb_game_patches)
+
+# The in-game Online overlay's model: the Invite Friend shortcut, the friend picker and the invitation prompt against a
+# scripted service; no window, no network.
+add_executable(cfb-online-menu-tests EXCLUDE_FROM_ALL tests/online_menu_tests.cpp)
+target_include_directories(cfb-online-menu-tests PRIVATE src)
+set_target_properties(cfb-online-menu-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-online-menu-tests PRIVATE -Wall -Wextra -Werror)
+target_compile_definitions(cfb-online-menu-tests PRIVATE _WIN32_WINNT=0x0A00)
+target_link_libraries(cfb-online-menu-tests PRIVATE cfb_net)

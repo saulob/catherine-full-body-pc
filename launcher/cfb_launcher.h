@@ -43,9 +43,10 @@ typedef struct {
     char image_dir[4096];
     char user_dir[4096];
     char logs_dir[4096];
+    char error[512]; /* why the paths cannot be used, when it is known (CFB_GAME_BUILD) */
 } CfbPaths;
 
-/* 0 when the executable's folder is unknown or a path does not fit. */
+/* 0 when the executable's folder is unknown, a path does not fit or CFB_GAME_BUILD cannot be used. */
 int cfb_resolve_paths(const CfbPathRequest *request, CfbPaths *paths);
 
 /* 1 when the settings file keeps the logs of normal sessions (detailed_logging; 1 by default). */
@@ -74,6 +75,8 @@ int cfb_dlc_content(const char *settings_file, const char *image_dir);
  * original files are used whenever any replacement cannot be verified. `build_label` is NULL for an unsupported
  * build. 1 when Xbox prompts are installed. */
 int cfb_controller_prompts_install(const char *settings_file, const char *app0, const char *build_label);
+/* The prompt style that start chose: 1 Xbox, 0 PlayStation. */
+int cfb_controller_prompts_xbox(void);
 
 /* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
 int cfb_launcher_keep_log(void);
@@ -101,6 +104,7 @@ int cfb_build_boot_image(const char *app0, const char *out, char *error, size_t 
 typedef struct {
     const char *label;
     const char *key; /* the build's executable family, which keys its verified patch sites */
+    const char *folder; /* "CUSA14836-1.00" */
 } CfbGameBuild;
 
 /* The supported game build a boot image folder was built from (its image.json); 0 when it is not one. */

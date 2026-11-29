@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 #include "common/assert.h"
 #include "cfb_displays.h"
+#include "cfb_instance.h"
 #include "cfb_window_fit.h"
 #include "common/logging/log.h"
 #include "sdl_window.h"
@@ -79,7 +80,9 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
         window_x = window_y = SDL_WINDOWPOS_CENTERED_DISPLAY(display->id);
     }
     SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title);
+    const std::string instance = cfb_instance_label();
+    const std::string labelled = instance.empty() ? std::string(title) : std::string(title) + " [" + instance + "]";
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, labelled.c_str());
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_X_NUMBER, window_x);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_Y_NUMBER, window_y);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, window_width);
@@ -87,8 +90,8 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_VULKAN_BOOLEAN, true);
-    base_title = title;
-    title_shown = title;
+    base_title = labelled;
+    title_shown = labelled;
     window = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     if (!window) {

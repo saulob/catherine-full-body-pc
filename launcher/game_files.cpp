@@ -1,6 +1,7 @@
 #include "game_files.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -314,6 +315,40 @@ GamePaths ActiveBuildPaths(const GameRoots& roots, std::span<const GameBuild> bu
     return BuildPaths(roots, last ? *last : builds[0]);
 }
 
+std::string BuildKey(const GameBuild& build) {
+    return std::string(build.title_id) + "-" + build.version;
+}
+
+PinnedBuild PinnedBuildOf(const GameRoots& roots, std::string_view key, std::span<const GameBuild> builds) {
+    PinnedBuild pin;
+    if (key.empty()) {
+        return pin;
+    }
+    pin.set = true;
+    const auto named = std::find_if(builds.begin(), builds.end(), [&](const GameBuild& b) { return BuildKey(b) == key; });
+    if (named == builds.end()) {
+        pin.error = std::string(kPinnedBuildVariable) + " names no supported build: " + std::string(key);
+        return pin;
+    }
+    const GamePaths paths = BuildPaths(roots, *named);
+    std::string report;
+    if (PreparationScope(paths.app0) != "full" || !ReadSmallFile(paths.image_dir / "image.json", report)) {
+        pin.error = "Build " + std::string(key) + " is not prepared (" + Utf8(paths.app0) + ")";
+        return pin;
+    }
+    if (BuildOfImageReport(report, builds) != &*named) {
+        pin.error = "Build " + std::string(key) + ": the boot image was built from another eboot.bin";
+        return pin;
+    }
+    pin.build = &*named;
+    return pin;
+}
+
+PinnedBuild PinnedBuildFromEnvironment(const GameRoots& roots) {
+    const char* key = std::getenv(kPinnedBuildVariable);
+    return PinnedBuildOf(roots, key ? key : "");
+}
+
 GameRoots RootsOf(const GamePaths& paths) {
     return {paths.app0.parent_path(), paths.image_dir.parent_path()};
 }
@@ -478,6 +513,7 @@ extern "C" int cfb_game_build(const char* image_dir, CfbGameBuild* out) {
     }
     out->label = build->label;
     out->key = cfb::ExecutableFamily(*build);
+    out->folder = build->folder;
     return 1;
 }
 

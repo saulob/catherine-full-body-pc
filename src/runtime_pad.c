@@ -483,12 +483,20 @@ static void sample_player1_scripts(PadData *d) {
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
 }
 
+/* Weak: the pad is also linked into tests without the online overlay. */
+__attribute__((weak)) uint32_t runtime_online_menu_buttons(uint32_t buttons);
+__attribute__((weak)) int runtime_online_menu_captures(void);
+static int overlay_captures(void) {
+    return cfbgpu_ui_captures_input() || (runtime_online_menu_captures && runtime_online_menu_captures());
+}
+
 static void sample(int slot, PadData *d) {
     PadSlot *s=&slots[slot];
     sample_host(slot,d);
+    if (slot==0 && runtime_online_menu_buttons) d->buttons=runtime_online_menu_buttons(d->buttons);
     /* After a dialog closes, buttons still held (the Cross that accepted a name) stay hidden until
      * released: the game would take them as a new press. */
-    if (cfbgpu_ui_captures_input()) { s->hold_after_capture=1; return; }
+    if (overlay_captures()) { s->hold_after_capture=1; return; }
     if (slot==0) sample_player1_scripts(d);
     if (s->hold_after_capture) {
         if (d->buttons) d->buttons=0;

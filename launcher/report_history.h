@@ -11,7 +11,7 @@
 
 namespace cfb {
 
-// statusBatch in server/reports/src/incidents.js.
+// statusBatch in server/online/src/reports/incidents.js.
 inline constexpr size_t kMostTrackedReports = 50;
 inline constexpr char kReportHistoryFile[] = "bug_reports.json";
 

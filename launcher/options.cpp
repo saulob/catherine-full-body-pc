@@ -20,6 +20,7 @@ const char* PageName(PageId page) {
     case PageId::kDisplay: return "Display";
     case PageId::kGraphics: return "Graphics";
     case PageId::kGameplay: return "Gameplay";
+    case PageId::kOnline: return "Online";
     case PageId::kControls: return "Controls";
     case PageId::kTrophies: return "Trophies";
     case PageId::kBugReport: return "Bug Report";

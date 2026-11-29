@@ -11,6 +11,7 @@
 #include "cfb_gpu_probe.h"
 #include "cfb_boot_format.h"
 #include "cfb_launcher.h"
+#include "cfb_instance.h"
 #include "cfb_version.h"
 #include "runtime_log.h"
 #include "crash_report.h"
@@ -23,6 +24,7 @@
 #include "engine_probe.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "versus_watch.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include <stddef.h>
@@ -109,9 +111,26 @@ static void log_host(void) {
     printf("[run] Catherine: Full Body PC %s, %s\n[run] CPU %s\n", CFB_VERSION_STRING, os, cpu);
 }
 
-static void fail(const char *message) { fprintf(stderr, "ERROR: %s\n", message); exit(1); }
+static void fail(const char *message) {
+    fprintf(stderr, "ERROR: %s\n", message);
+#ifdef _WIN32
+    char line[512];
+    snprintf(line, sizeof(line), "ERROR: %s\n", message);
+    runtime_log_write_direct(line);
+#endif
+    exit(1);
+}
 /* For failures after the GPU threads started: exit() would run destructors under them. */
-static void fail_running(const char *message) { fprintf(stderr, "ERROR: %s\n", message); runtime_log_flush(); _exit(1); }
+static void fail_running(const char *message) {
+    fprintf(stderr, "ERROR: %s\n", message);
+    runtime_log_flush();
+#ifdef _WIN32
+    char line[512];
+    snprintf(line, sizeof(line), "ERROR: %s\n", message);
+    runtime_log_write_direct(line);
+#endif
+    _exit(1);
+}
 
 static void log_ui(const char *line) { puts(line); }
 
@@ -378,6 +397,20 @@ static int read_guest(uint64_t address, void *out, size_t size, void *context) {
     SIZE_T got=0;
     return ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,out,size,&got) && got==size;
 }
+/* Atomic OR into one guest word, after proving it inside the image the game mapped. */
+static int or_guest(uint64_t address, const void *data, size_t size, void *context) {
+    (void)context;
+    uint32_t bits;
+    if (!image || !data || size!=sizeof(bits) || address<(uintptr_t)image ||
+        address-(uintptr_t)image>image_bytes-sizeof(bits)) return 0;
+    SIZE_T got=0;
+    if (!ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,&bits,sizeof(bits),&got) ||
+        got!=sizeof(bits)) return 0;
+    memcpy(&bits,data,sizeof(bits));
+    __atomic_fetch_or((uint32_t *)(uintptr_t)address,bits,__ATOMIC_ACQ_REL);
+    return 1;
+}
+uint64_t cfb_guest_image_base(void) { return (uint64_t)(uintptr_t)image; }
 static int engine_progress(uint64_t *frames) {
     int ok=0;
     if (engine_sites && image) *frames=cfb_engine_frame_count((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&ok);
@@ -424,6 +457,10 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
     const CONTEXT *c=info->ContextRecord;
     char where[MAX_PATH+64];
     static char header[4096];
+    describe_address(where,sizeof(where),(uintptr_t)c->Rip);
+    char fatal[768];
+    snprintf(fatal,sizeof(fatal),"FATAL exception 0x%08lx at %p (%s) thread %lu\n",
+             record->ExceptionCode,(void *)c->Rip,where,GetCurrentThreadId());
     CrashReport crash={0};
     crash.event="Windows unhandled exception";
     crash.reason=reason;
@@ -497,6 +534,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
     }
     fputs(CRASH_REPORT_RULE,stderr);
     runtime_log_flush();
+    runtime_log_write_direct(fatal);
     cfb_crash_dump_write(info,fatal_thread);
     end_after_crash();
     return EXCEPTION_CONTINUE_SEARCH;
@@ -780,7 +818,13 @@ int main(int argc, char **argv) {
         static CfbPaths paths;
         const CfbPathRequest request={NULL,NULL,NULL,NULL};
         if (!cfb_resolve_paths(&request,&paths)) {
-            fprintf(stderr, "Install failed: cannot locate the game folders\n");
+            fprintf(stderr, "Install failed: %s\n", paths.error[0] ? paths.error : "cannot locate the game folders");
+            return 1;
+        }
+        /* Installing moves the active build, which every other test instance would then follow. */
+        const char *pinned=getenv("CFB_GAME_BUILD");
+        if (pinned && *pinned) {
+            fprintf(stderr, "Install failed: CFB_GAME_BUILD pins the game build, so installing is off\n");
             return 1;
         }
         char detail[1024] = "";
@@ -847,7 +891,7 @@ int main(int argc, char **argv) {
     }
     static CfbPaths paths;
     const CfbPathRequest request={boot,app0,user_dir,logs_dir};
-    if (!cfb_resolve_paths(&request,&paths)) fail("cannot locate the game folders");
+    if (!cfb_resolve_paths(&request,&paths)) fail(paths.error[0] ? paths.error : "cannot locate the game folders");
     boot=paths.boot; app0=paths.app0; user_dir=paths.user_dir;
     static char settings_file[4200];
     snprintf(settings_file,sizeof(settings_file),"%s/cfb.ini",user_dir);
@@ -902,7 +946,7 @@ int main(int argc, char **argv) {
         }
         cfb_startup_stage(CFB_STARTUP_PROCESSOR,NULL);
     }
-    if (!cfb_resolve_paths(&request,&paths)) fail("cannot locate the game folders");
+    if (!cfb_resolve_paths(&request,&paths)) fail(paths.error[0] ? paths.error : "cannot locate the game folders");
     boot=paths.boot; app0=paths.app0;
     CfbGameBuild game_build;
     const int known_build=cfb_game_build(paths.image_dir,&game_build);
@@ -911,6 +955,19 @@ int main(int argc, char **argv) {
         crash_game_build=game_build.label;
         cfb_startup_stage(CFB_STARTUP_GAME_BUILD,game_build.label);
     }
+    const char *pinned_build=getenv("CFB_GAME_BUILD");
+    if (pinned_build && *pinned_build) {
+        if (!known_build || strcmp(pinned_build,game_build.folder)) {
+            char message[256];
+            snprintf(message,sizeof(message),"CFB_GAME_BUILD is %s but the game image is %s",pinned_build,
+                     known_build ? game_build.folder : "not a supported build");
+            fail(message);
+        }
+        printf("CFB: game build pinned by CFB_GAME_BUILD\n");
+    }
+    if (*cfb_instance_label())
+        printf("Instance: %s, user folder %s, logs %s\n",cfb_instance_label(),user_dir ? user_dir : "user",
+               paths.logs_dir[0] ? paths.logs_dir : "default");
     runtime_pad_set_settings(settings_file);
     runtime_set_language(cfb_text_language(settings_file));
     if (app0) {
@@ -922,8 +979,13 @@ int main(int argc, char **argv) {
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))
             runtime_savedata_configure(id);
         trophy_runtime_configure(app0, user_dir ? user_dir : "user");
-        if (cfb_dlc_content(settings_file,paths.image_dir))
+        const int dlc=cfb_dlc_content(settings_file,paths.image_dir);
+        if (dlc)
             printf("DLC content: built-in content entries exposed: %zu\n",runtime_content_enable_builtin());
+        /* Before the imports are bound: Online play decides which NP, Matching2 and socket functions the game gets. */
+        if (!check_imports)
+            runtime_online_configure(settings_file,user_dir ? user_dir : "user",known_build ? game_build.folder : NULL,
+                                     cfb_frame_rate_engine_60(settings_file),dlc);
     }
     cfbgpu_register_kernel();
 #ifdef _WIN32
@@ -1136,6 +1198,19 @@ int main(int argc, char **argv) {
         runtime_log_flush();
         _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
     }
+#ifdef _WIN32
+    {
+        const CfbProbeSites *versus_sites=cfb_probe_sites(game_build.key);
+        char why[256];
+        if (versus_sites && cfb_probe_check(image,size,versus_sites,why,sizeof(why)))
+            cfb_versus_watch_start((uint64_t)(uintptr_t)image+versus_sites->puzzle_manager,
+                                   versus_sites->player_table ? (uint64_t)(uintptr_t)image+versus_sites->player_table : 0,
+                                   versus_sites->player_vtable ? (uint64_t)(uintptr_t)image+versus_sites->player_vtable : 0,
+                                   read_guest,or_guest,NULL);
+        else
+            printf("Online: versus rounds are not tracked (%s)\n",versus_sites ? why : "not a supported game build");
+    }
+#endif
     if (game_patches.count) {
         char error[256];
         if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {

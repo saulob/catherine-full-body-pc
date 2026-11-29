@@ -56,6 +56,23 @@ size_t runtime_content_enable_builtin(void);
 uintptr_t runtime_zlib_resolve(const char *name);
 void runtime_zlib_report(void);
 uintptr_t runtime_extra_resolve(const char *name);
+/* Online play for this process (runtime_online.cpp): reads the settings, the profile's online identity, the game build
+ * folder and the gameplay configuration that decides who can play together. */
+void runtime_online_configure(const char *settings_file, const char *user_dir, const char *build, int engine_60, int dlc);
+int runtime_online_active(void);
+/* The game is ending: leaves the room and closes the lobby link so the seat and the presence go at once. */
+void runtime_online_leave(void);
+/* Matching2, the P2P socket and the online score boards while Online play is on; 0 otherwise or for another import. */
+uintptr_t runtime_online_resolve(const char *name);
+void runtime_online_pump(void);
+/* The initial user signed in as `online_id` (16 characters at most), the network connected at `ip` (host byte order).
+ * Off: runtime_np_resolve answers nothing and runtime_services.c keeps the offline behaviour. */
+void runtime_np_configure(int enabled, uint64_t account, const char *online_id, uint32_t ip);
+int runtime_np_enabled(void);
+int runtime_np_signed_in(void);
+/* Called at the end of every sceNpCheckCallback while Online play is on. */
+void runtime_np_set_pump(void (*pump)(void));
+uintptr_t runtime_np_resolve(const char *name);
 void runtime_set_language(int ps4_language);
 void runtime_user_login(int player);
 int runtime_user_player(int32_t user);

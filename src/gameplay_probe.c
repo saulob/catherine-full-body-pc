@@ -11,7 +11,7 @@
 
 static const CfbProbeSites kSites[] = {
     {"CUSA14836-1.00", 0xd45740, 0x195210, 0x195230, {0x199310, 0x19e9c0, 0x234e70, 0x234f80}, {17, 20, 14, 16},
-     0xb5dcf0, 0x833490},
+     0xb5dcf0, 0xb55540, 0x833490},
 };
 enum { kUpdateCallsStep = 0x23, kStepManagerLea = 0x1b, kStepToUpdate = 0x19e7c0 };
 
@@ -86,6 +86,8 @@ int cfb_probe_check(const uint8_t *image, uint64_t size, const CfbProbeSites *s,
     if (!unique_at(image, size, step, &kLocators[2]) ||
         cfb_rel32_target(image, size, step + kStepManagerLea, 7) != s->puzzle_manager)
         return fail(error, error_size, kLocators[2].name);
+    if (s->player_table >= size || s->player_vtable >= size)
+        return fail(error, error_size, "probe: player sites outside the image");
     if (memcmp(image + s->entries[CFB_PROBE_DONE], kDonePrologue, sizeof(kDonePrologue)) ||
         memcmp(image + s->entries[CFB_PROBE_LENGTH], kLengthPrologue, sizeof(kLengthPrologue)) ||
         s->prologue[CFB_PROBE_DONE] != sizeof(kDonePrologue) || s->prologue[CFB_PROBE_LENGTH] != sizeof(kLengthPrologue) ||
@@ -304,9 +306,11 @@ static CfbProbeCharacter *note_character(uint64_t object, uint64_t vtable, int32
     return c;
 }
 
+static int in_image(uint64_t address) { return address >= g.ctx.base && address - g.ctx.base < 0x20000000u; }
+
 static void note_caller(uint64_t return_address) {
+    if (!in_image(return_address)) return;
     const uint64_t offset = return_address - g.ctx.base;
-    if (offset >= 0x20000000u) return;
     for (int i = 0; i < g.caller_count; ++i)
         if (g.callers[i] == (uint32_t)offset) return;
     if (g.caller_count < kCallers) g.callers[g.caller_count++] = (uint32_t)offset;
@@ -484,12 +488,15 @@ size_t cfb_probe_report(double seconds, char *out, size_t size) {
     if (run + held > 0.0) APPEND("; 30 Hz action loops run %.1f/s, held %.1f/s", run / seconds, held / seconds);
     APPEND("; counter ticks %.1f/s (player 1 %.1f/s), action starts %.1f/s (player 1 %u)", g.ticks / seconds,
            g.primary_ticks / seconds, g.resets / seconds, g.primary_resets);
-    if (stepped) {
+    /* The step entry keeps its last object after a stage is left and the object freed: read it only while it steps,
+     * and only through a vtable inside the game image. */
+    if (stepped && calls[CFB_PROBE_STEP] > 0.0) {
         uint64_t vtable;
         int32_t id;
-        classify(stepped, &vtable, &id);
-        APPEND("; last stepped 0x%llx class image+0x%llx id %d (%s)", (unsigned long long)stepped,
-               (unsigned long long)(vtable - g.ctx.base), id, is_primary(vtable, id) ? "player 1" : "not player 1");
+        if (classify(stepped, &vtable, &id) && in_image(vtable))
+            APPEND("; last stepped 0x%llx class image+0x%llx id %d (%s)", (unsigned long long)stepped,
+                   (unsigned long long)(vtable - g.ctx.base), id, is_primary(vtable, id) ? "player 1" : "not player 1");
+        else APPEND("; last stepped 0x%llx (released)", (unsigned long long)stepped);
     }
     if (busiest >= 0) {
         const CfbProbeCharacter *c = &g.characters[busiest];

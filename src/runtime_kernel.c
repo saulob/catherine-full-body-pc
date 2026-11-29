@@ -176,8 +176,11 @@ static ABI int64_t posix_time(int64_t *out) { int64_t t=(int64_t)time(NULL); if 
 static ABI int32_t get_pagesize(void) { return PAGE; }
 static ABI int32_t get_pid(void) { return 1000; }
 static ABI int32_t yield(void) { sched_yield(); return 0; }
+/* Weak: the kernel layer is also linked into tests without the online runtime. */
+__attribute__((weak)) void runtime_online_leave(void);
 static ABI __attribute__((noreturn)) void hard_exit(int status) {
     printf("Runtime: guest requested _exit(%d)\n",status);
+    if (runtime_online_leave) runtime_online_leave();
     runtime_report();
     fflush(stdout);
     if (status == 0) runtime_log_mark_clean_exit();

@@ -11,6 +11,7 @@
 
 #include "build_diagnostics.h"
 #include "crypto.h"
+#include "net/online_config.h"
 #include "session_diagnostics.h"
 #include "trg/download.h"
 #include "trg/platform.h"
@@ -21,10 +22,6 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
-#endif
-
-#ifndef CFB_REPORT_SERVICE_URL
-#define CFB_REPORT_SERVICE_URL ""
 #endif
 
 namespace cfb {
@@ -43,7 +40,7 @@ constexpr size_t kMostAnswerBytes = 512 * 1024;
 constexpr char kIncidentPath[] = "/v1/incident";
 constexpr char kServicePath[] = "/v1/service";
 constexpr char kDumpPath[] = "/v1/incident/dump";
-// "DI", version 2, crash dump bytes: server/reports/src/incidents.js DUMP_FRAME.
+// "DI", version 2, crash dump bytes: server/online/src/reports/incidents.js DUMP_FRAME.
 constexpr unsigned char kDumpFrameHeader[] = {0x44, 0x49, 2, 1};
 
 constexpr std::string_view kGameStartMark = "Launcher: closed, starting the game";
@@ -430,6 +427,56 @@ std::string FitReportLog(std::string_view scrubbed, size_t budget, bool& clipped
     return text;
 }
 
+std::optional<Json> OnlineDiagnostics(std::string_view log_text) {
+    constexpr std::string_view kMarker = "Online session: ";
+    const size_t at = log_text.rfind(kMarker);
+    if (at == std::string_view::npos) return std::nullopt;
+    std::string_view line = log_text.substr(at + kMarker.size());
+    line = line.substr(0, line.find('\n'));
+    struct Field {
+        std::string_view log, key;
+        std::vector<std::string_view> values; // empty: an integer
+        int64_t most = 0;
+    };
+    static const Field kFields[] = {
+        {"service", "service", {"off", "connecting", "connected", "unavailable"}},
+        {"mode", "mode", {"none", "versus_ranked", "versus_casual", "versus_private", "coop", "local"}},
+        {"lobby_state", "lobby_state", {"none", "browsing", "waiting", "ready", "in_match", "finished"}},
+        {"role", "role", {"none", "host", "client"}},
+        {"protocol", "protocol", {}, 65535},
+        {"connect_failure", "connect_failure",
+         {"none", "lobby_unreachable", "signaling_timeout", "nat", "relay_unavailable", "incompatible", "full", "other"}},
+        {"disconnect_reason", "disconnect_reason", {"none", "leave", "timeout", "peer_left", "lobby_lost", "desync", "error"}},
+        {"rtt_ms", "rtt_ms", {}, 60000},
+        {"packets_sent", "packets_sent", {}, 1000000000},
+        {"packets_received", "packets_received", {}, 1000000000},
+        {"packets_lost", "packets_lost", {}, 1000000000},
+        {"retransmits", "retransmits", {}, 1000000000},
+    };
+    Json online = Json::Object();
+    size_t from = 0;
+    while (from < line.size()) {
+        const size_t space = line.find(' ', from);
+        const std::string_view token = line.substr(from, space == std::string_view::npos ? std::string_view::npos : space - from);
+        from = space == std::string_view::npos ? line.size() : space + 1;
+        const size_t equals = token.find('=');
+        if (equals == std::string_view::npos) continue;
+        const std::string_view name = token.substr(0, equals), value = token.substr(equals + 1);
+        for (const Field& field : kFields) {
+            if (field.log != name) continue;
+            if (field.values.empty()) {
+                if (value.empty() || value.size() > 10 || value.find_first_not_of("0123456789") != std::string_view::npos) break;
+                online.set(field.key, std::min<int64_t>(std::stoll(std::string(value)), field.most));
+            } else if (std::find(field.values.begin(), field.values.end(), value) != field.values.end()) {
+                online.set(field.key, std::string(value));
+            }
+            break;
+        }
+    }
+    if (online.members().empty()) return std::nullopt;
+    return online;
+}
+
 std::optional<ReportPackage> BuildReportPackage(std::string_view description, const ReportLog& log, const ReportFacts& facts,
                                                 const PrivateFacts& private_facts, bool attach_crash_dump, std::string* failure) {
     const auto fail = [&](const char* why) {
@@ -455,6 +502,7 @@ std::optional<ReportPackage> BuildReportPackage(std::string_view description, co
     std::string values[] = {std::move(summary), facts.launcher_version, facts.game_build, facts.game_version, facts.title_id,
                             facts.operating_system, log.name(), clipped || read_shortened ? "yes" : "no", std::move(text)};
     for (size_t i = 0; i < std::size(kFieldNames); ++i) package.fields.push_back({kFieldNames[i].key, kFieldNames[i].label, std::move(values[i])});
+    package.online = OnlineDiagnostics(scrubbed);
     package.attachment_requested = attach_crash_dump;
     if (attach_crash_dump) {
         const CrashReportDraft draft = PrepareCrashReport(log.session, true);
@@ -474,6 +522,12 @@ std::string ReportPreviewText(const ReportPackage& package) {
         } else {
             out += label + ": " + (field.value.empty() ? "-" : field.value) + "\n";
         }
+    }
+    if (package.online) {
+        out += "Online:";
+        for (const auto& [key, value] : package.online->members())
+            out += " " + key + "=" + (value.is_string() ? value.as_string() : std::to_string(value.as_int()));
+        out += "\n";
     }
     out += "\nCrash report: ";
     if (package.attachment) {
@@ -507,6 +561,7 @@ Json ReportRequestBody(const ReportPackage& package) {
         body.set("dump_bytes", int64_t(package.attachment->bytes));
         body.set("dump_sha256", package.attachment->sha256);
     }
+    if (package.online) body.set("online", *package.online);
     return body;
 }
 
@@ -533,30 +588,11 @@ TrackedReport TrackedReportOf(const ReportPackage& package, const std::string& t
 }
 
 bool ValidReportEndpoint(std::string_view endpoint, bool allow_loopback_http) {
-    std::string_view rest;
-    if (endpoint.starts_with("https://")) {
-        rest = endpoint.substr(8);
-    } else if (allow_loopback_http && endpoint.starts_with("http://127.0.0.1:")) {
-        rest = endpoint.substr(7);
-    } else {
-        return false;
-    }
-    if (rest.empty() || rest.size() > 253) return false;
-    const auto allowed = [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == ':'; };
-    if (!std::all_of(rest.begin(), rest.end(), allowed) || rest.front() == '.' || rest.front() == '-' || rest.front() == ':') return false;
-    const size_t colon = rest.find(':');
-    if (colon != std::string_view::npos) {
-        const std::string_view port = rest.substr(colon + 1);
-        if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string_view::npos || std::stoi(std::string(port)) == 0 ||
-            std::stoi(std::string(port)) > 65535) {
-            return false;
-        }
-    }
-    return rest.substr(0, colon).find('.') != std::string_view::npos;
+    return net::valid_service_url(endpoint, allow_loopback_http) && !net::obsolete_service_url(endpoint);
 }
 
 std::string ConfiguredReportEndpoint() {
-    const std::string endpoint = CFB_REPORT_SERVICE_URL;
+    const std::string& endpoint = net::configured_service_url();
     return ValidReportEndpoint(endpoint) ? endpoint : std::string();
 }
 
@@ -675,9 +711,17 @@ std::string ReportClient::Verify(trg::Task* task) const {
         std::printf("Bug report: the report service was not confirmed (%s); nothing was sent\n", reply.code.c_str());
         return reply.code;
     }
+    bool online = false;
+    for (const Json& feature : reply.body["features"].items()) online = online || feature.as_string() == "online";
     std::lock_guard<std::mutex> lock(identity_->mutex);
     identity_->origin = endpoint_;
+    identity_->online = online;
     return "ok";
+}
+
+bool ReportClient::takes_online() const {
+    std::lock_guard<std::mutex> lock(identity_->mutex);
+    return identity_->online;
 }
 
 void ReportClient::Forget() const {
@@ -692,7 +736,15 @@ bool ReportClient::verified() const {
 
 ReportClient::Reply ReportClient::Call(const Json& request, int retries, trg::Task* task) const {
     if (const std::string verified = Verify(task); verified != "ok") return {verified, {}};
-    Reply reply = ReplyOf(post_(endpoint_ + kIncidentPath, request.dump(), "application/json", retries, task));
+    // A service from before the online diagnostics refuses any field it does not know.
+    std::string text = request.dump();
+    if (request.has("online") && !takes_online()) {
+        Json without = Json::Object();
+        for (const auto& [key, value] : request.members())
+            if (key != "online") without.set(key, value);
+        text = without.dump();
+    }
+    Reply reply = ReplyOf(post_(endpoint_ + kIncidentPath, text, "application/json", retries, task));
     if (ForgetsIdentity(reply.code)) Forget();
     return reply;
 }

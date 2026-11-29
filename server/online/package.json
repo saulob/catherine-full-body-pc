@@ -1,0 +1,15 @@
+{
+  "name": "cfb-online",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Catherine: Full Body PC port: online service (lobby, bug reports and one private dashboard in one Worker)",
+  "license": "GPL-2.0-only",
+  "engines": {
+    "node": ">=22.15"
+  },
+  "scripts": {
+    "local": "node local/server.js",
+    "test": "node --test \"test/**/*.test.js\""
+  }
+}

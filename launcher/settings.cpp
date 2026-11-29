@@ -15,6 +15,7 @@
 #include "cfb_keys.h"
 #include "cfb_pad_bindings.h"
 #include "cfb_launcher.h"
+#include "online_settings.h"
 #include "render_resolution.h"
 #include "utf8.h"
 
@@ -53,10 +54,17 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kLauncherHeightKey, ""},
     {kLauncherMaximizedKey, "0"},
     {kLauncherFullscreenKey, "0"},
+    {kOnlineEnabledKey, "0"},
+    {kLobbyVisibleKey, "0"},
+    {kOnlineNameKey, net::kDefaultOnlineName},
+    {kOnlineUdpPortKey, "0"},
+    {kOnlineStunKey, net::kDefaultStunServers},
+    {kConnectionTestPortKey, "0"},
+    {kConnectionTestResultKey, ""},
 };
 
 // Settings the launcher no longer has: nothing reads them, and the next save leaves them out of the file.
-constexpr std::string_view kRemovedKeys[] = {"controller_rumble"};
+constexpr std::string_view kRemovedKeys[] = {"controller_rumble", "online_match_code"};
 
 bool IsRemovedSettingLine(std::string_view line) {
     const size_t start = line.find_first_not_of(" \t");
@@ -159,6 +167,9 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     if (key == kFrameRateKey) {
         return frame_rate::Find(value) != nullptr;
     }
+    if (IsOnlineSetting(key)) {
+        return IsValidOnlineSetting(key, value);
+    }
     if (key == kSharpenStrengthKey) {
         int strength = -1;
         const auto [end, error] = std::from_chars(value.data(), value.data() + value.size(), strength);
@@ -240,7 +251,7 @@ bool LauncherSettings::SaveNow(const Values& values) {
 
 void LauncherSettings::ResetToDefaults() {
     for (const ManagedSetting& setting : ManagedSettings()) {
-        if (!IsLauncherPlacementSetting(setting.key)) {
+        if (!IsLauncherPlacementSetting(setting.key) && !IsOnlineSetting(setting.key)) {
             pending_[std::string(setting.key)] = std::string(setting.default_value);
         }
     }

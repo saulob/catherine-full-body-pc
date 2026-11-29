@@ -682,6 +682,20 @@ void TestTelemetry() {
     // A script stepped more than once per engine frame.
     Frames(600, 1, 2);
     CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "anomaly: more script frames than engine frames"));
+    // Session 029: leaving a stage restarts the script frame count and the game clock; no rate, no anomaly.
+    cfb_timing_report(1.0, line, sizeof(line));
+    Store(g_guest.script, 0x210, Load<uint32_t>(g_guest.script, 0x210) - 5000u);
+    Store(g_guest.app, 0x6c, Load<float>(g_guest.app, 0x6c) - 140.0f);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "game clock +0.00 s") &&
+          Has(line, "reset by the game; ") && Has(line, "script frames 0.0/s (0.00 a frame, reset by the game)") &&
+          !Has(line, "-1") && Has(line, "anomaly: none"));
+    Store(g_guest.script, 0x210, Load<uint32_t>(g_guest.script, 0x210) + 7146364u * 600u);
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "(0.00 a frame, reset by the game)") &&
+          Has(line, "anomaly: none"));
+    Frames(600);
+    CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "script frames 60.0/s (1.00 a frame)"));
     // A new script is not compared with the previous one; fibers yielding many times a frame are named.
     g_guest.script_pointer += 0x10;
     Frames(600, 1, 1, 9);
@@ -763,6 +777,80 @@ void TestTicks() {
     uint64_t run, held, other;
     cfb_timing_ticks_counts(&run, &held, &other);
     CHECK(run - run0 == 900 + 300 && held - held0 == 900 && other - other0 == 1);
+    std::memcpy(sheep + 0x240, &one, 4);
+
+    // Online versus: two consoles step the same simulated frames with their own frame times and stalls. In lockstep the
+    // holds follow each character's steps, so both consoles agree frame by frame; their clocks alone do not.
+    auto peer = [&](float jitter, int stall_at, bool lockstep) {
+        cfb_timing_set_lockstep(lockstep ? 1 : 0);
+        cfb_timing_ticks_start(framework);
+        std::vector<int> holds;
+        for (int frame = 0; frame < 240; ++frame) {
+            const float dt = frame == stall_at ? 0.4f : (frame % 2 ? 1.0f / 60.0f + jitter : 1.0f / 60.0f - jitter);
+            total += dt;
+            std::memcpy(framework + 4, &total, 4);
+            std::memcpy(framework + 8, &dt, 4);
+            const int v = cfb_timing_hold_action_step(vincent), s = cfb_timing_hold_action_step(sheep);
+            CHECK(v == cfb_timing_hold_action_step(vincent)); // once an engine frame
+            holds.push_back(v * 2 + s);
+        }
+        return holds;
+    };
+    const std::vector<int> host = peer(0.0f, -1, true), client = peer(0.003f, 101, true);
+    CHECK(host == client);
+    CHECK(std::count(host.begin(), host.end(), 0) == 120 && std::count(host.begin(), host.end(), 3) == 120);
+    CHECK(peer(0.0f, -1, false) != peer(0.003f, 101, false));
+    // A pause or hitch on one console alone (Retry screens, a slow shader) keeps each character's phase; a new
+    // character object starts from a run on both.
+    cfb_timing_set_lockstep(1);
+    cfb_timing_ticks_start(framework);
+    std::vector<int> steady, paused;
+    for (int pass = 0; pass < 2; ++pass) {
+        cfb_timing_set_lockstep(0);
+        cfb_timing_set_lockstep(1);
+        std::vector<int>& out = pass ? paused : steady;
+        for (int frame = 0; frame < 9; ++frame) {
+            total += pass && frame == 4 ? 2.0f : 1.0f / 60.0f;
+            std::memcpy(framework + 4, &total, 4);
+            out.push_back(cfb_timing_hold_action_step(vincent));
+        }
+    }
+    CHECK(steady == paused && steady == std::vector<int>({0, 1, 0, 1, 0, 1, 0, 1, 0}));
+    // One console stepped the character once more before play was in step (an intro, a reused object): both agree
+    // from the first action the game starts, whose step is followed by a hold as at 30 FPS.
+    auto from_action = [&](int early_steps) {
+        cfb_timing_set_lockstep(0);
+        cfb_timing_set_lockstep(1);
+        uint32_t action = 0x2001, counter = 5;
+        std::memcpy(vincent + 0x178, &action, 4);
+        std::memcpy(vincent + 0x17c, &counter, 4);
+        for (int i = 0; i < early_steps; ++i) {
+            total += 1.0f / 60.0f;
+            std::memcpy(framework + 4, &total, 4);
+            cfb_timing_hold_action_step(vincent);
+        }
+        action = 0xd;
+        counter = 0;
+        std::memcpy(vincent + 0x178, &action, 4);
+        std::memcpy(vincent + 0x17c, &counter, 4);
+        std::vector<int> after;
+        for (int frame = 0; frame < 8; ++frame) {
+            total += 1.0f / 60.0f;
+            std::memcpy(framework + 4, &total, 4);
+            after.push_back(cfb_timing_hold_action_step(vincent));
+        }
+        return after;
+    };
+    const uint64_t realigned = cfb_timing_lockstep_realigned();
+    CHECK(from_action(3) == from_action(4));
+    CHECK(from_action(3) == std::vector<int>({1, 0, 1, 0, 1, 0, 1, 0}));
+    CHECK(cfb_timing_lockstep_realigned() - realigned == 3);
+    alignas(16) uint8_t catherine[0x300] = {};
+    std::memcpy(catherine + 0x240, &one, 4);
+    total += 1.0f / 60.0f;
+    std::memcpy(framework + 4, &total, 4);
+    CHECK(cfb_timing_hold_action_step(catherine) == 0);
+    cfb_timing_set_lockstep(0);
 }
 
 void TestWiring() {

@@ -27,6 +27,8 @@
 #include "trg/platform.h"
 
 #include "cfb_accent.h"
+#include "cfb_frame_rate.h"
+#include "cfb_instance.h"
 #include "cfb_displays.h"
 #include "cfb_graphics.h"
 #include "bug_report_page.h"
@@ -42,6 +44,10 @@
 #include "launcher_pages.h"
 #include "launcher_quit.h"
 #include "launcher_theme.h"
+#include "net/online_version.h"
+#include "online_page.h"
+#include "online_settings.h"
+#include "online_view.h"
 #include "options.h"
 #include "package_browser.h"
 #include "pad_capture.h"
@@ -253,7 +259,8 @@ public:
     LauncherApp(const CfbLauncherConfig& config, LauncherSettings& settings, GamePaths paths, GameCheck check,
                 std::optional<PreviousSession> previous)
         : config_(config), settings_(settings), paths_(std::move(paths)), files_(check.state), build_(check.build),
-          previous_(std::move(previous)), bug_report_(MakeBugReportPage()) {}
+          previous_(std::move(previous)), bug_report_(MakeBugReportPage()),
+          online_page_(std::make_unique<OnlinePage>(UserDir())) {}
     // The content's unload reaches members destroyed before the host.
     ~LauncherApp() {
         controllers_.Close();
@@ -268,6 +275,7 @@ public:
     bool Run(Outcome& outcome) {
         HostOptions options;
         options.title = kGameTitle;
+        if (const std::string instance = cfb_instance_label(); !instance.empty()) options.title += " [" + instance + "]";
         options.restore = ReadPlacement(settings_);
         // CFB_LAUNCHER_SHOTS=<folder>: every page into the folder, hidden, then quit (development aid).
         const char* shots = std::getenv("CFB_LAUNCHER_SHOTS");
@@ -313,6 +321,7 @@ public:
             std::printf("%s\n", ProbeCancelledLine(cards_.generation()).c_str());
         }
         bug_report_->Shutdown();
+        online_page_.reset();
         controllers_.Close();
         SavePlacement(placement_.Flush());
         if (placement_.Current()) {
@@ -372,6 +381,7 @@ private:
         TrackPlacement();
         PollPadCapture();
         PollInstall();
+        PollOnline();
         bug_report_->Poll(ImGui::GetTime());
         PollGraphicsForPlay();
         if (play_.starting() && ImGui::GetTime() - play_started_ >= kPlayFeedbackSeconds) {
@@ -423,6 +433,12 @@ private:
         }
         Recheck();
         if (files_ == GameFileState::kValid && !GraphicsUsable()) {
+            return;
+        }
+        if (files_ == GameFileState::kValid && online_page_ && online_page_->PlayNeedsTest(settings_)) {
+            online_page_->PointToConnectionTest();
+            GoToPage(PageId::kOnline);
+            launcher_->SetStatus(kConnectionTestRequired, 6.0);
             return;
         }
         const bool busy = install_.running();
@@ -629,10 +645,15 @@ private:
             if (install_.running()) {
                 return trg::PlayCheck{false, "Wait for the installation to finish.", 0};
             }
-            if (files_ == GameFileState::kValid) {
-                return trg::PlayCheck{};
+            if (files_ != GameFileState::kValid) {
+                return trg::PlayCheck{false, "The game files are not ready: see the Play page.", 0};
             }
-            return trg::PlayCheck{false, "The game files are not ready: see the Play page.", 0};
+            if (online_page_ && online_page_->PlayNeedsTest(settings_)) {
+                if (play_attempts_.Pressed(ImGui::GetFrameCount())) online_page_->PointToConnectionTest();
+                const auto online = std::find(std::begin(kPageOrder), std::end(kPageOrder), PageId::kOnline);
+                return trg::PlayCheck{false, kConnectionTestRequired, static_cast<int>(online - std::begin(kPageOrder))};
+            }
+            return trg::PlayCheck{};
         };
         return c;
     }
@@ -652,6 +673,10 @@ private:
         case PageId::kGameplay:
             return {name, "Readouts and how the game starts.",
                     [](trg::Ui& ui) { GameplayRows(ui, kSeparateGameProcessAvailable); }, nullptr, nullptr};
+        case PageId::kOnline:
+            return {name, "Online play: connection status and friends.",
+                    [this](trg::Ui& ui) { online_page_->Draw(ui); }, nullptr,
+                    [this] { return online_page_ ? static_cast<int>(online_page_->PendingRequests()) : 0; }};
         case PageId::kControls:
             return {name, "Controller and keyboard.", [this](trg::Ui& ui) { PageControls(ui); }, nullptr, nullptr};
         case PageId::kTrophies:
@@ -751,8 +776,19 @@ private:
         StartInstall(trg::BrowseForFile("Select your Catherine: Full Body package", {{"PS4 packages (*.pkg)", "*.pkg"}}));
     }
 
+    // A test instance keeps its CFB_GAME_BUILD: installing another build would move the active build of every other
+    // instance.
+    bool BuildPinned() const {
+        const char* pinned = std::getenv(kPinnedBuildVariable);
+        if (!pinned || !*pinned) {
+            return false;
+        }
+        Log("game build pinned by %s=%s: package selection is off", kPinnedBuildVariable, pinned);
+        return true;
+    }
+
     void StartInstall(const std::string& picked) {
-        if (picked.empty()) {
+        if (picked.empty() || BuildPinned()) {
             return;
         }
         install_failure_.clear();
@@ -981,6 +1017,22 @@ private:
         return names;
     }
 
+    // Every frame, whatever page is shown: the link and a finished Connection test do not wait for the Online page.
+    void PollOnline() {
+        if (!online_page_) {
+            return;
+        }
+        OnlineClient::Game game;
+        if (build_ && files_ == GameFileState::kValid) {
+            game.build = build_->folder;
+            game.dlc = settings_.GetBool(kEnableDlcContentKey, false) && HasBuiltinAddons(*build_) ? 1 : 0;
+            // The same key the game sends: only the same build, gameplay rate and DLC setting play together.
+            const bool engine_60 = frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id)).engine_60;
+            game.compat = net::compat_key(game.build, engine_60, game.dlc == 1);
+        }
+        online_page_->Tick(settings_, game, ImGui::GetTime());
+    }
+
     void PageTrophies(trg::Ui& ui) {
         trophy_page_->SetGame(files_ == GameFileState::kValid ? paths_.app0 : std::filesystem::path());
         trophy_page_->Draw(ui);
@@ -1089,6 +1141,8 @@ private:
     bool install_failure_logged_ = false;
     std::optional<PreviousSession> previous_;
     std::unique_ptr<BugReportPage> bug_report_;
+    std::unique_ptr<OnlinePage> online_page_;
+    PlayAttemptDetector play_attempts_;
     PadCapture pad_capture_;
     ControllerReader controllers_;
     bool pad_capture_drawn_ = false;
@@ -1192,6 +1246,9 @@ extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     Log("settings file %s", Utf8(settings.file()).c_str());
     Log("opening: %s%s%s", ready ? "game ready" : "game files not ready", show_setting ? ", show_launcher on" : "",
         shift ? ", Shift held or --launcher" : "");
+    if (DropOnlineOverrideForLauncher()) {
+        Log("CFB_ONLINE ignored: the launcher's Online play setting decides for the launcher and the game");
+    }
     if (SoftwareRecovery(*config)) {
         Log("software recovery mode: --launcher-renderer software");
     }

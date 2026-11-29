@@ -26,20 +26,18 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
     crash_session.cpp crypto_win.cpp dlc_content.cpp prompt_archive.cpp prompt_texture.cpp
-    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp options.cpp pad_capture.cpp
-    page_icons.cpp paths.cpp pkg_extract.cpp report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp
-    session_diagnostics.cpp settings.cpp game_process.cpp trophy_content.cpp
+    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp online_client.cpp
+    online_settings.cpp online_view.cpp options.cpp pad_capture.cpp page_icons.cpp paths.cpp pkg_extract.cpp
+    report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp settings.cpp
+    game_process.cpp trophy_content.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_data.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_key.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_pack.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_runtime.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_service.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_store.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_view.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trp_archive.cpp)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 # Hashes and ciphers: Windows CNG. The report history's access list: advapi32. The game process's arguments: shell32.
-target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup cfb_game_patches PRIVATE ZLIB::ZLIB bcrypt advapi32 shell32)
-# The bug report service (server/reports): an https:// origin, set only once its Worker is deployed. Empty, or anything
-# that is not one, leaves online reports off: the launcher then never sends a report anywhere.
-set(CFB_REPORT_SERVICE_URL "" CACHE STRING "https:// origin of the Catherine bug report Worker; empty disables online reports")
-target_compile_definitions(cfb_launcher_core PRIVATE CFB_REPORT_SERVICE_URL="${CFB_REPORT_SERVICE_URL}")
+# The Online page's settings, model and lobby client: cfb_net.
+target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup cfb_game_patches cfb_net PRIVATE ZLIB::ZLIB bcrypt advapi32 shell32)
 
 # The sidebar's page icons (assets/launcher/icons/*.svg) as a table of byte arrays, page_icons.cpp.
 file(GLOB CFB_PAGE_ICONS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/assets/launcher/icons/*.svg)
@@ -67,7 +65,7 @@ add_custom_command(OUTPUT ${CFB_PROMPT_SOURCE}
 target_sources(cfb_launcher_core PRIVATE ${CFB_PROMPT_SOURCE})
 
 add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp gpu_probe_process.cpp host.cpp
-    launcher.cpp launcher_pages.cpp
+    launcher.cpp launcher_pages.cpp online_page.cpp
     package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)

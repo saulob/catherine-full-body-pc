@@ -1,4 +1,4 @@
-// JSON for the bug report protocol (server/reports): objects keep their insertion order, numbers are 64-bit integers or
+// JSON for the bug report protocol (server/online): objects keep their insertion order, numbers are 64-bit integers or
 // doubles, and parsing refuses deep nesting and oversized input.
 #pragma once
 

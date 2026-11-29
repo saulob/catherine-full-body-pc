@@ -94,6 +94,11 @@ int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds);
 /* The shared tick, decided once per engine frame from the frame state at `framework` (+4 total, +8 frame time). */
 void cfb_timing_ticks_start(const uint8_t *framework);
 CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character);
+/* On while in an online room: both consoles run the same versus simulation, so a hold follows each character's own
+   step count, never this console's clock. Any thread may call it. */
+void cfb_timing_set_lockstep(int on);
+/* DEBUG_SAULO: phases realigned on a new native action since the start. */
+uint64_t cfb_timing_lockstep_realigned(void);
 /* DEBUG_SAULO: action loops run and held since the start. */
 void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_steps);
 

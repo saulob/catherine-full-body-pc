@@ -12,6 +12,7 @@
 #include <unistd.h>
 #endif
 
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -62,8 +63,10 @@ bool IsBuildTreeExecutableDir(const fs::path& exe_dir) {
 
 Paths ResolvePaths(const PathRequest& request, const fs::path& exe_dir) {
     const Defaults defaults = DefaultsFor(exe_dir);
-    const GamePaths active = ActiveBuildPaths(defaults.roots);
+    const PinnedBuild pin = PinnedBuildFromEnvironment(defaults.roots);
+    const GamePaths active = pin.build ? BuildPaths(defaults.roots, *pin.build) : ActiveBuildPaths(defaults.roots);
     Paths paths;
+    paths.error = pin.error;
     if (request.boot.empty()) {
         paths.image_dir = active.image_dir;
         paths.boot = paths.image_dir / "boot.bin";
@@ -164,6 +167,10 @@ extern "C" int cfb_resolve_paths(const CfbPathRequest* request, CfbPaths* out) {
     const cfb::PathRequest asked{text(request->boot), text(request->app0), text(request->user_dir),
                                  text(request->logs_dir)};
     const cfb::Paths paths = cfb::ResolvePaths(asked, exe_dir);
+    std::snprintf(out->error, sizeof(out->error), "%s", paths.error.c_str());
+    if (!paths.error.empty()) {
+        return 0;
+    }
     return cfb::Copy(out->boot, paths.boot) && cfb::Copy(out->app0, paths.app0) &&
            cfb::Copy(out->image_dir, paths.image_dir) && cfb::Copy(out->user_dir, paths.user_dir) &&
            cfb::Copy(out->logs_dir, paths.logs_dir);

@@ -50,6 +50,8 @@ void runtime_memory_set_gpu_hooks(RuntimeGpuRange map, RuntimeGpuRange unmap, Ru
 // runtime_log.c
 void runtime_log_flush(void);
 void runtime_log_mark_clean_exit(void);
+// Weak: the video core is also linked into tests without the online runtime.
+__attribute__((weak)) void runtime_online_leave(void);
 void runtime_log_finalize(void);
 }
 
@@ -222,6 +224,7 @@ extern "C" int cfbgpu_init(const CfbGpuConfig* config) {
             CfbFrameReport::WindowCloseSummary().RequestAndWait(std::chrono::milliseconds(250));
         }
         LOG_INFO(Frontend, "Window closed by user");
+        if (runtime_online_leave) runtime_online_leave();
         runtime_log_mark_clean_exit();
         runtime_log_finalize();
         runtime_log_flush();

@@ -1,7 +1,7 @@
 // Bug Report without a window or a live service: the privacy filter, the bounded log and its diagnostics block, the logs
 // offered, the package and its preview, the crash attachment, My reports on disk, the protocol client over a scripted
 // transport, TRG's HTTPS POST on a loopback server, and the launcher against the real Worker code run by Node on
-// loopback (server/reports/local/server.js, in-memory storage). Synthetic logs and minidumps in an isolated temporary
+// loopback (server/online/local/server.js, in-memory storage). Synthetic logs and minidumps in an isolated temporary
 // folder; nothing is sent beyond 127.0.0.1.
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -37,6 +37,7 @@
 #include "crash_report.h"
 #include "crash_session.h"
 #include "incident_report.h"
+#include "net/online_config.h"
 #include "report_history.h"
 #include "report_json.h"
 #include "report_pending.h"
@@ -670,7 +671,7 @@ struct Scripted {
     std::vector<HttpAnswer> answers;
     std::function<HttpAnswer(const Call&)> handler;
     // The identity check, kept apart from the calls that carry anything private.
-    HttpAnswer identity{"", "{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-reports\"}", 200, false, false, true};
+    HttpAnswer identity{"", "{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\"}", 200, false, false, true};
     std::vector<std::string> checks;
 
     ReportPost Post() {
@@ -695,7 +696,7 @@ HttpAnswer Unreachable() { return {"Could not reach the server.", "", 0, false, 
 HttpAnswer Status(int code) { return {"The server answered.", "", code, false, false, true}; }
 
 std::string Filed(const std::string& extra = "") {
-    return "{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-reports\",\"ticket\":\"CFB-ABCDEF\",\"receipt\":\"" + std::string(64, '1') +
+    return "{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\",\"ticket\":\"CFB-ABCDEF\",\"receipt\":\"" + std::string(64, '1') +
            "\",\"submitted_at\":1700000000000" + extra + "}";
 }
 
@@ -720,7 +721,12 @@ void TestClient() {
         CHECK(!ValidReportEndpoint(bad));
     }
     CHECK(ValidReportEndpoint("http://127.0.0.1:8080", true));
-    CHECK(ConfiguredReportEndpoint().empty() == !ValidReportEndpoint(CFB_REPORT_SERVICE_URL_FOR_TESTS));
+    CHECK(ConfiguredReportEndpoint().empty() == !ValidReportEndpoint(CFB_ONLINE_SERVICE_URL_FOR_TESTS));
+    // One service for everything; the retired separate Workers are never a destination, whatever a build configured.
+    CHECK(ValidReportEndpoint("https://cfb-online.saulobenigno.workers.dev"));
+    CHECK(!ValidReportEndpoint("https://cfb-reports.saulobenigno.workers.dev"));
+    CHECK(!ValidReportEndpoint("https://cfb-lobby.saulobenigno.workers.dev"));
+    CHECK(ConfiguredReportEndpoint() == cfb::net::configured_service_url() || ConfiguredReportEndpoint().empty());
 
     const ReportPackage package = SmallPackage();
     {
@@ -753,14 +759,14 @@ void TestClient() {
     CHECK(send({Status(429)}, 1).outcome == SendOutcome::kRateLimited);
     CHECK(send({Status(413)}, 1).outcome == SendOutcome::kRefused);
     CHECK(send({Status(404)}, 1).outcome == SendOutcome::kUnsupportedProtocol);
-    CHECK(send({Ok("{\"code\":\"bad_request\",\"proto\":1,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kRefused);
-    CHECK(send({Ok("{\"code\":\"incident_hourly_limit\",\"proto\":1,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kRecentLimit);
-    CHECK(send({Ok("{\"code\":\"incident_daily_limit\",\"proto\":1,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kDailyLimit);
-    CHECK(send({Ok("{\"code\":\"limit\",\"proto\":1,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kRateLimited);
-    CHECK(send({Ok("{\"code\":\"unsupported_protocol\",\"proto\":1,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kUnsupportedProtocol);
+    CHECK(send({Ok("{\"code\":\"bad_request\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kRefused);
+    CHECK(send({Ok("{\"code\":\"incident_hourly_limit\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kRecentLimit);
+    CHECK(send({Ok("{\"code\":\"incident_daily_limit\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kDailyLimit);
+    CHECK(send({Ok("{\"code\":\"limit\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kRateLimited);
+    CHECK(send({Ok("{\"code\":\"unsupported_protocol\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kUnsupportedProtocol);
     CHECK(send({Ok("{\"code\":\"ok\",\"proto\":1,\"service\":\"dcp-lobby\",\"ticket\":\"CFB-ABCDEF\"}")}, 1).outcome == SendOutcome::kUnsupportedProtocol);
-    CHECK(send({Ok("{\"code\":\"ok\",\"proto\":2,\"service\":\"cfb-reports\"}")}, 1).outcome == SendOutcome::kUnsupportedProtocol);
-    CHECK(send({Ok("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-reports\",\"ticket\":\"DCP-ABCDEF\",\"receipt\":\"x\"}")}, 1).outcome ==
+    CHECK(send({Ok("{\"code\":\"ok\",\"proto\":2,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kUnsupportedProtocol);
+    CHECK(send({Ok("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\",\"ticket\":\"DCP-ABCDEF\",\"receipt\":\"x\"}")}, 1).outcome ==
           SendOutcome::kServiceError);
     CHECK(send({{"Cancelled.", "", 0, false, true, true}}, 1).outcome == SendOutcome::kCancelled);
     const SendResult refused_redirect = send({{"The server redirected too many times.", "", 0, false, false, false}}, 1);
@@ -812,7 +818,7 @@ void TestClient() {
               (*body)["receipt"].as_string() == report.receipt);
         return answer;
     };
-    const std::string service = ",\"proto\":1,\"service\":\"cfb-reports\"";
+    const std::string service = ",\"proto\":1,\"service\":\"cfb-online\"";
     feedback("{\"code\":\"ok\"" + service + ",\"test_feedback\":\"fixed\",\"test_feedback_at\":9}", FeedbackOutcome::kSaved);
     feedback("{\"code\":\"ok\"" + service + ",\"test_feedback\":\"not_fixed\"}", FeedbackOutcome::kFailed);
     CHECK(feedback("{\"code\":\"already_answered\"" + service + ",\"test_feedback\":\"not_fixed\"}", FeedbackOutcome::kStale).accepted ==
@@ -1000,7 +1006,7 @@ public:
         if (!CreatePipe(&out_read, &out_write, &inherit, 0) || !CreatePipe(&in_read, &stdin_write_, &inherit, 0)) return false;
         SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
         SetHandleInformation(stdin_write_, HANDLE_FLAG_INHERIT, 0);
-        const fs::path script = fs::path(CFB_SOURCE_DIR) / "server" / "reports" / "local" / "server.js";
+        const fs::path script = fs::path(CFB_SOURCE_DIR) / "server" / "online" / "local" / "server.js";
         std::wstring command = L"\"" + fs::path(node).wstring() + L"\" \"" + script.wstring() + L"\" --port 0 --unlimited";
         SetEnvironmentVariableW(L"CFB_DASHBOARD_TOKEN", L"cfb-report-tests-admin-token-0123456789");
         STARTUPINFOW startup{};
@@ -1254,8 +1260,9 @@ void TestServiceIdentity() {
         client.Feedback(tracked, kTestFixed, TestFacts(), nullptr);
         client.UploadDump("CFB-ABCDEF", receipt, dump, nullptr);
     };
-    for (const char* identity : {"{\"code\":\"ok\",\"proto\":1,\"service\":\"dcp-lobby\"}", "{\"code\":\"ok\",\"proto\":2,\"service\":\"cfb-reports\"}",
-                                 "{\"service\":\"cfb-reports\"}", "not json"}) {
+    for (const char* identity : {"{\"code\":\"ok\",\"proto\":1,\"service\":\"dcp-lobby\"}", "{\"code\":\"ok\",\"proto\":2,\"service\":\"cfb-online\"}",
+                                 "{\"service\":\"cfb-online\"}", "{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-reports\"}",
+                                 "not json"}) {
         Scripted other;
         other.identity = Ok(identity);
         const ReportClient client("http://127.0.0.1:9", other.Post(), true);
@@ -1524,6 +1531,50 @@ void TestRecovery() {
 }
 } // namespace
 
+// The game's "Online session:" line becomes the service's whitelisted `online` object; anything else in the log stays
+// out of it, and a service from before the online diagnostics never receives the field.
+void TestOnlineDiagnostics() {
+    CHECK(!OnlineDiagnostics("Online: off\nGame started\n"));
+    const std::string log =
+        "Online session: service=connecting mode=none lobby_state=none role=none protocol=1 connect_failure=none "
+        "disconnect_reason=none rtt_ms=0 packets_sent=0 packets_received=0 packets_lost=0 retransmits=0 matches=0 (x)\n"
+        "Matching2: member 0x20 connected\n"
+        "Online session: service=connected mode=versus_casual lobby_state=in_match role=host protocol=1 "
+        "connect_failure=nat disconnect_reason=peer_left rtt_ms=99999 packets_sent=12 packets_received=34 packets_lost=5 "
+        "retransmits=6 matches=2 ip=10.0.0.1 code=ABCD-2345 (exit)\n";
+    const std::optional<Json> online = OnlineDiagnostics(log);
+    CHECK(online.has_value());
+    if (!online) return;
+    CHECK((*online)["service"].as_string() == "connected" && (*online)["mode"].as_string() == "versus_casual" &&
+          (*online)["lobby_state"].as_string() == "in_match" && (*online)["role"].as_string() == "host" &&
+          (*online)["protocol"].as_int() == 1 && (*online)["connect_failure"].as_string() == "nat" &&
+          (*online)["disconnect_reason"].as_string() == "peer_left" && (*online)["rtt_ms"].as_int() == 60000 &&
+          (*online)["packets_sent"].as_int() == 12 && (*online)["packets_received"].as_int() == 34 &&
+          (*online)["packets_lost"].as_int() == 5 && (*online)["retransmits"].as_int() == 6);
+    CHECK(!online->has("ip") && !online->has("code") && !online->has("matches") && online->members().size() == 12);
+    const std::optional<Json> odd = OnlineDiagnostics("Online session: service=hacked mode=coop rtt_ms=-4 role=host\n");
+    CHECK(odd && !odd->has("service") && !odd->has("rtt_ms") && (*odd)["mode"].as_string() == "coop" && odd->members().size() == 2);
+
+    ReportPackage package = SmallPackage();
+    package.online = online;
+    CHECK(ReportPreviewText(package).find("Online: service=connected mode=versus_casual") != std::string::npos);
+    CHECK(ReportRequestBody(package).has("online"));
+    const auto sent_online = [&](const char* identity) {
+        Scripted scripted;
+        scripted.identity.body = identity;
+        scripted.answers = {Ok("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\",\"ticket\":\"CFB-AAAAAA\","
+                               "\"receipt\":\"" + std::string(64, 'a') + "\"}")};
+        const ReportClient client("http://127.0.0.1:9", scripted.Post(), true);
+        client.File(package, nullptr);
+        CHECK(scripted.calls.size() == 1);
+        const std::optional<Json> body = scripted.calls.empty() ? std::nullopt : Json::parse(scripted.calls[0].body);
+        CHECK(body && (*body)["request_id"].as_string() == package.request_id);
+        return body && body->has("online");
+    };
+    CHECK(!sent_online("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\"}"));
+    CHECK(sent_online("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\",\"features\":[\"online\"]}"));
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     WSADATA wsa;
@@ -1538,6 +1589,7 @@ int main() {
     TestDumpAssociation();
     TestHistory();
     TestClient();
+    TestOnlineDiagnostics();
     TestServiceIdentity();
     TestPending();
     TestHttpPost();

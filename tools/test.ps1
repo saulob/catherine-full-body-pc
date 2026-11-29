@@ -32,12 +32,12 @@ if (-not $node) { Stop-Tool 'Node.js 22.15 or later is needed for the report Wor
 $nodeVersion = (& $node.Source --version) -replace '^v', ''
 if ([version]$nodeVersion -lt [version]'22.15') { Stop-Tool "Node.js $nodeVersion is too old for the report Worker tests: 22.15 or later is needed." }
 $env:CFB_NODE = $node.Source
-$workerDir = Join-Path $script:RepoRoot 'server\reports'
+$workerDir = Join-Path $script:RepoRoot 'server\online'
 
-Write-Step "Running the report Worker tests (Node.js $nodeVersion, in-memory storage: reports, receipts, repeated requests and what they reveal, statuses, player feedback, crash dumps, retention, limits stored across restarts of the object, taken atomically, gone only once refilled, a full table refusing new addresses without dropping an active bucket, repeats limited, deleted and expired reports never made again by a repeat and their receipts never given back, the identity route, the dashboard, its light design and its authentication)"
+Write-Step "Running the cfb-online Worker tests (Node.js $nodeVersion, in-memory storage: routing of the lobby WebSocket, the report routes and the one dashboard with nothing shadowed; the lobby: hello and compatibility keys, two-seat rooms, private match codes stored only as hashes, member data, endpoints and relay, match lifecycle and rankings from agreeing results only, connection reports, presence, cleanup, limits; the reports: receipts, repeated requests, statuses, player feedback, crash dumps, retention, limits, online diagnostics and the first release's data read back; one token for every admin API; both storages initialized and kept across restarts)"
 Push-Location -LiteralPath $workerDir
 try {
-    & $node.Source --test (Get-ChildItem -LiteralPath (Join-Path $workerDir 'test') -Filter '*.test.js' | ForEach-Object { $_.FullName })
+    & $node.Source --test (Get-ChildItem -LiteralPath (Join-Path $workerDir 'test') -Recurse -Filter '*.test.js' | ForEach-Object { $_.FullName })
     $workerTests = $LASTEXITCODE
 } finally {
     Pop-Location
@@ -48,8 +48,12 @@ Write-Step 'Running the tools\worker.ps1 tests (configuration checks, missing np
 & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\worker_script_tests.ps1')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-Write-Step 'Running the report endpoint configuration tests (CFB_REPORT_SERVICE_URL kept by later configurations and Ninja; a throwaway CMake project in a temporary folder)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\report_endpoint_config_tests.ps1')
+Write-Step 'Running the tools\online-instance.ps1 tests (its build table against launcher\game_profile.cpp; prepared builds resolved by their eboot.bin, a core folder, another eboot, a missing report, an unknown key and a missing executable refused; invalid instance names; the two documented commands with Start-Process recorded: separate user and log folders, settings and saves seeded once and kept, no identity, trophies or reports copied, the per-process online, name, build, match code and instance variables, the service override left to the caller; the main user folder, the game folders and the environment unchanged)'
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\online_instance_tests.ps1')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Step 'Running the online service configuration tests (CFB_ONLINE_SERVICE_URL: the cfb-online default, a value kept by later configurations and Ninja, empty for none, an older folder''s CFB_REPORT_SERVICE_URL removed with a warning, retired Workers refused; a throwaway CMake project in a temporary folder)'
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\online_endpoint_config_tests.ps1')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The real dry run only with a Wrangler already installed: the tests never download one.
@@ -71,7 +75,7 @@ if ($wranglerHere) {
     & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tools\worker.ps1') -DryRun
     $dryRun = $LASTEXITCODE
     $cache = [IO.Path]::GetFullPath((Join-Path $workerDir '.wrangler'))
-    if ($cache -eq [IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'server\reports\.wrangler')) -and (Test-Path -LiteralPath $cache)) {
+    if ($cache -eq [IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'server\online\.wrangler')) -and (Test-Path -LiteralPath $cache)) {
         Remove-Item -LiteralPath $cache -Recurse -Force
     }
     if ($dryRun -ne 0) { exit $dryRun }
@@ -84,12 +88,14 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-file-overlay-tests cfb-controller-prompts-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
     'cfb-tests'                = 'game, settings and keys tests'
+    'cfb-online-view-tests'    = 'launcher Online page model tests (connection status, Settings and Friends tabs, friends and Incompatible, an old online_match_code line ignored, online settings kept by Reset, Online play off holds no link)'
+    'cfb-online-menu-tests'    = 'in-game Online overlay model tests (Invite Friend only for the host alone on the room screen, Triangle (Y) taken only there, the friend picker listing only friends and letting only available ones be invited, opening and closing it inviting nobody, the Search friend list picking a friend waiting in a room or going back, a page never taking the press that opened it, the invitation prompt only outside rooms and matches, Accept, Decline and an ended invitation, short notices)'
     'cfb-build-diagnostics-tests' = 'unsupported build diagnostics tests (the boot image builder''s SELF/ELF reader, mapper, module linking, import binding, fs:[0] and TCB scans and libc _init_env locator and the Render resolution, Skip Intro, Frame timing, Authored timing and Engine probe patterns (all found once accepted, missing or repeated ones rejected and named) run read-only on synthetic executables: valid, invalid SELF and ELF, truncated headers and segments, bad program header counts, overflowing ranges, bad file offsets, oversized images and executables, file-backed and zero-filled ranges, complete SHA-256; present, absent, invalid and misplaced modules at the production bases; unique, missing, ambiguous, partial, misplaced and broken-relationship sites with check counts and reasons, not evaluated without the module, no patch written; CPK headers and TOCs plain and obfuscated, truncated, oversized, out-of-range and without TOC, never past the TOC; Catherine identity from metadata, archive names and puzzle/keyfree content: unknown version, revision and region, unrelated, contradictory, missing, conflicting and unsafe metadata; base and update PKGs and folders read in place with equivalent reports; the installer refusing unknown builds before anything is unpacked or written, keeping the installation, settings, saves and selected sources byte for byte, cancelling, refusing a concurrent analysis of the same source and still installing the supported build; console-encrypted packages diagnosed from their metadata alone when two independent names of the game agree, unrelated and mismatched ones refused as before, every check needing the files NOT EVALUATED; imports bound, implemented, registered by the video core, not implemented and new to this build, with library, module and NID, native libc off, bounded lists; bounded, delimited log blocks without paths or dumps, the summary and end delimiter kept when detail lines are omitted by section, a terminated block after a cancelled analysis, the log kept after a normal close with Detailed logging off; synthetic files in an isolated temporary folder)'
     'cfb-import-registry-tests' = 'runtime import registry tests (the production runtime and video core linked, only their lookups run, never started: host functions and data, libScePosix as libkernel, video core symbols registered once without the kernel service, the gate the game uses unchanged, symbol names from src/import_names.inc; a synthetic game diagnosed through the registry as the loader wires it)'
     'cfb-window-tests'         = 'window fit tests'
@@ -131,4 +137,28 @@ foreach ($test in $tests.Keys) {
     & (Join-Path $buildDir "bin\$test.exe")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+
+# The GUI-subsystem executable starts with closed standard streams; its log must still be written.
+Write-Step 'Running the Windows log tests (closed standard streams, raw writes, direct log writes)'
+& (Join-Path $buildDir 'bin\cfb-log-tests.exe')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# The game's Matching2, P2P socket and score entry points against a development lobby on a free loopback port, stopped
+# whatever happens; nothing leaves 127.0.0.1.
+Write-Step 'Running the online HLE tests (Matching2 A requests and events, a casual room hosted and joined, two seats and a full room, other gameplay rates and DLC settings kept apart, signaling to per-member addresses, 1600-byte datagrams both ways with MSG_PEEK, member data updates, the runtime control stream beside the game data, result-frame encoding, RTT-aware retry, duplicates and late frames, versus rounds from player actions and the native result latches, a casual board 505 round, a match completed by the game''s result board and one abandoned by a leave, malformed calls, an unreachable lobby, shutdown)'
+$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+$probe.Start()
+$lobbyPort = $probe.LocalEndpoint.Port
+$probe.Stop()
+$lobby = Start-Process -FilePath $node.Source -ArgumentList @((Join-Path $workerDir 'local\server.js'), '--host', '127.0.0.1', '--port', "$lobbyPort", '--db', ':memory:') -PassThru -NoNewWindow
+try {
+    Start-Sleep -Milliseconds 1500
+    $env:CFB_TEST_LOBBY = "ws://127.0.0.1:$lobbyPort/"
+    & (Join-Path $buildDir 'bin\cfb-online-hle-tests.exe')
+    $hle = $LASTEXITCODE
+} finally {
+    Remove-Item Env:CFB_TEST_LOBBY -ErrorAction SilentlyContinue
+    if (-not $lobby.HasExited) { Stop-Process -Id $lobby.Id -Force }
+}
+if ($hle -ne 0) { exit $hle }
 exit 0

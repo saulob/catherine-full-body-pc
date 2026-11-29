@@ -43,8 +43,6 @@ constexpr char kResolutionInTitleHelp[] =
     "Catherine: Full Body | 1920x1080";
 constexpr char kTextLanguageHelp[] =
     "Language of the game's menus, messages and subtitles. Applies at the next game start.";
-constexpr char kVoiceLanguageHelp[] =
-    "English and Japanese voices are both installed. The game chooses between them itself: Options, Voice.";
 constexpr char kSkipIntroHelp[] =
     "Skips the ATLUS and CRI logos and the opening movie when the game starts; the title screen follows. Story "
     "movies and the title screen's demo movie play as usual. Applies at the next game start.";
@@ -108,7 +106,6 @@ void GameplayRows(trg::Ui& ui, bool separate_process_available) {
         languages.push_back({std::string(language.key), std::string(language.label)});
     }
     ui.Combo("Text Language", kTextLanguageHelp, kTextLanguageKey, kDefaultTextLanguage, languages);
-    ui.Info("Voice Language", kVoiceLanguageHelp);
     ui.Toggle("Frame rate in title", kFpsInTitleHelp, kFpsInTitleKey, false, "Off", "On");
     ui.Toggle("Render resolution in title", kResolutionInTitleHelp, kResolutionInTitleKey, false, "Off", "On");
     ui.Toggle("Frame counter", kFrameCounterHelp, kFrameCounterKey, false, "Hidden", "Shown");

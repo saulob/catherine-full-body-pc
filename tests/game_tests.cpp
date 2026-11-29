@@ -7,6 +7,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -30,6 +31,7 @@
 #include "launcher_quit.h"
 #include "options.h"
 #include "cfb_accent.h"
+#include "cfb_instance.h"
 #include "cfb_graphics.h"
 #include "cfb_launcher.h"
 #include "placement.h"
@@ -63,6 +65,15 @@ std::filesystem::path TempDir(const char* name) {
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
     return dir;
+}
+
+// nullptr removes the variable.
+void SetEnvironment(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    value ? setenv(name, value, 1) : unsetenv(name);
+#endif
 }
 
 std::string ReadFile(const std::filesystem::path& path) {
@@ -288,6 +299,56 @@ void TestBuildSelection() {
     CHECK(BuildPaths(roots, build).app0 == roots.prepared / "CUSA14836-1.00");
 }
 
+// tools\online-instance.ps1 -Build: an instance uses its own complete build, identified by its eboot.bin, never the
+// active one and never a folder that only carries the name.
+void TestPinnedBuild() {
+    const std::filesystem::path root = TempDir("pinned-build");
+    const GameRoots roots{root / "prepared", root / "image"};
+    for (const GameBuild& build : SupportedBuilds()) CHECK(BuildKey(build) == build.folder);
+    const GameBuild& usa = SupportedBuilds()[0];
+    const GameBuild& eu = SupportedBuilds()[1];
+    CHECK(!PinnedBuildOf(roots, "").set);
+    const PinnedBuild unknown = PinnedBuildOf(roots, "CUSA99999-1.00");
+    CHECK(unknown.set && !unknown.build && unknown.error.find("CFB_GAME_BUILD names no supported build") == 0);
+    CHECK(PinnedBuildOf(roots, BuildKey(usa)).error.find("is not prepared") != std::string::npos);
+    const auto prepare = [&](const GameBuild& build, const char* scope, const char* eboot) {
+        std::filesystem::create_directories(roots.prepared / build.folder);
+        std::filesystem::create_directories(roots.image / build.folder);
+        std::ofstream(roots.prepared / build.folder / kPreparedMarker) << "{\"version\": \"x\", \"scope\": \"" << scope << "\"}\n";
+        std::ofstream(roots.image / build.folder / "image.json")
+            << "{\"title_id\": \"" << build.title_id << "\", \"eboot_sha256\": \"" << eboot << "\"}\n";
+    };
+    prepare(usa, "core", usa.eboot_sha256);
+    CHECK(PinnedBuildOf(roots, BuildKey(usa)).error.find("is not prepared") != std::string::npos);
+    prepare(usa, "full", usa.eboot_sha256);
+    const PinnedBuild pinned = PinnedBuildOf(roots, BuildKey(usa));
+    CHECK(pinned.set && pinned.build == &usa && pinned.error.empty());
+    prepare(eu, "full", usa.eboot_sha256);
+    CHECK(PinnedBuildOf(roots, BuildKey(eu)).error.find("built from another eboot.bin") != std::string::npos);
+    prepare(eu, "full", eu.eboot_sha256);
+    CHECK(PinnedBuildOf(roots, BuildKey(eu)).build == &eu);
+    // The active build is the one prepared last; a pinned instance ignores it.
+    CHECK(LastPreparedBuild(roots) != nullptr);
+    SetEnvironment(kPinnedBuildVariable, BuildKey(usa).c_str());
+    CHECK(PinnedBuildFromEnvironment(roots).build == &usa);
+    SetEnvironment(kPinnedBuildVariable, nullptr);
+    CHECK(!PinnedBuildFromEnvironment(roots).set);
+}
+
+void TestInstanceLabel() {
+    SetEnvironment("CFB_INSTANCE", nullptr);
+    CHECK(std::string(cfb_instance_label()).empty());
+    SetEnvironment("CFB_INSTANCE", "a");
+    CHECK(std::string(cfb_instance_label()) == "a");
+    SetEnvironment("CFB_INSTANCE", "Player-2");
+    CHECK(std::string(cfb_instance_label()) == "Player-2");
+    for (const char* bad : {"a b", "../x", "x\\y", "12345678901234567"}) {
+        SetEnvironment("CFB_INSTANCE", bad);
+        CHECK(std::string(cfb_instance_label()).empty());
+    }
+    SetEnvironment("CFB_INSTANCE", nullptr);
+}
+
 void TestSettings() {
     const std::filesystem::path dir = TempDir("settings");
     LauncherSettings settings(dir / "cfb.ini");
@@ -416,7 +477,7 @@ void TestNoUnsupportedOptions() {
     // One Frame rate: the game's own rate is not a setting of its own (gameplay_frame_rate).
     const char* unsupported[] = {"aspect_ratio", "true_ultrawide", "gameplay_frame_rate", "renderer",
                                  "menu_button_layout", "controller_rumble", "asian_menu_buttons", "voice_language",
-                                 "unlock_hermes_mode", "unlock_the_pit"};
+                                 "unlock_hermes_mode", "unlock_the_pit", "show_ping", "online_match_code"};
     const char* generic[] = {"presentation", "fsr1", "rcas", "rcas_strength", "smaa", "anisotropy", "show_fps",
                              "show_fps_title", "show_resolution_title", "trophy_notifications",
                              "frame_rate"};
@@ -441,9 +502,14 @@ void TestNoUnsupportedOptions() {
     const std::string launcher = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "launcher.cpp");
     CHECK(launcher.find("PageTrophies") != std::string::npos);
     CHECK(launcher.find("updater") == std::string::npos);
-    // Read by the launcher and the loader only: the video core has no use for them.
+    const std::string online_page = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "online_page.cpp");
+    for (const char* gone : {"Private match", "Public rooms", "rooms.list", "match code", "match_code", "CFB_ONLINE"}) {
+        CHECK(online_page.find(gone) == std::string::npos);
+    }
+    // Read by the launcher, the loader and the game's online code only: the video core has no use for them.
     for (const char* key : {"text_language", "allow_overlay_programs", "render_resolution", "skip_intro",
-                            "enable_dlc_content"}) {
+                            "enable_dlc_content", "online_enabled", "show_in_lobby", "online_name", "online_udp_port", "online_stun",
+                            "online_connection_test_port", "online_connection_test_result"}) {
         const auto& all = ManagedSettings();
         CHECK(std::any_of(all.begin(), all.end(), [&](const ManagedSetting& setting) { return setting.key == key; }));
         CHECK(renderer.find(std::string("key == \"") + key + "\"") == std::string::npos);
@@ -457,17 +523,19 @@ void TestOptionsAndInstall() {
     }
     CHECK(kWindowSizes[2] == kGamePictureSize);
     CHECK(WindowSizeLabel(kGamePictureSize).find("the game's own size") != std::string::npos);
-    CHECK(std::size(kPageOrder) == 8);
+    CHECK(std::size(kPageOrder) == 9);
     CHECK(std::string(PageName(PageId::kPlay)) == "Play");
     CHECK(std::string(PageName(PageId::kDisplay)) == "Display");
     CHECK(std::string(PageName(PageId::kGraphics)) == "Graphics");
     CHECK(std::string(PageName(PageId::kGameplay)) == "Gameplay");
+    CHECK(std::string(PageName(PageId::kOnline)) == "Online");
     CHECK(std::string(PageName(PageId::kControls)) == "Controls");
     CHECK(std::string(PageName(PageId::kTrophies)) == "Trophies");
     CHECK(std::string(PageName(PageId::kBugReport)) == "Bug Report");
     CHECK(std::string(PageName(PageId::kAbout)) == "About");
-    CHECK(kPageOrder[2] == PageId::kGraphics && kPageOrder[3] == PageId::kGameplay && kPageOrder[4] == PageId::kControls &&
-          kPageOrder[5] == PageId::kTrophies && kPageOrder[6] == PageId::kBugReport && kPageOrder[7] == PageId::kAbout);
+    CHECK(kPageOrder[2] == PageId::kGraphics && kPageOrder[3] == PageId::kGameplay && kPageOrder[4] == PageId::kOnline &&
+          kPageOrder[5] == PageId::kControls && kPageOrder[6] == PageId::kTrophies && kPageOrder[7] == PageId::kBugReport &&
+          kPageOrder[8] == PageId::kAbout);
     CHECK(!LauncherQuitAllowed(true));
     CHECK(LauncherQuitAllowed(false));
 
@@ -1004,6 +1072,8 @@ int main() {
     TestSfoIdentity();
     TestGameTree();
     TestBuildSelection();
+    TestPinnedBuild();
+    TestInstanceLabel();
     TestSettings();
     TestDlcSetting();
     TestDlcContent();

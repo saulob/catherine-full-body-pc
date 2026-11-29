@@ -69,7 +69,7 @@ Dragon's Crown Pro PC. Trapped imports stop the game with `STOP: first unsupport
 
 | Imports | Why |
 | --- | --- |
-| Rudp (16 of 20) | Peer-to-peer transport after online matchmaking, which never succeeds offline (Matching2 reports signed out). `sceRudpInit`, `End`, `EnableInternalIOThread` and `SetEventHandler` are accepted so the library can start. |
+| Rudp (16 of 20) | Linked but unreachable: its only user, `cvPS4RUdpSocketP2p`, is never constructed; online play uses a raw DGRAM_P2P socket (docs/ONLINE.md). `sceRudpInit`, `End`, `EnableInternalIOThread` and `SetEventHandler` are accepted so the library can start. |
 | `sceVoiceQoSGetStatus` (1) | Its status semantics are not known; it is only reachable after a voice connection, which cannot exist offline. |
 
 Regenerate the names with `python scripts/gen_import_names.py <prepared game> --aerolib <shadPS4 scripts/aerolib.inl>`;

@@ -88,8 +88,13 @@ detect on their own (`user\gpu_probe.pending` records why) until a **PLAY** chec
 The **Bug Report** page sends a description and one session log, after a privacy filter, to the developer, only when
 **Send report** is pressed; the optional preview shows exactly what goes out. A crash report (minidump) of that session goes along
 unless unticked; it is not filtered. **My reports** follows each report's status and the developer's replies, and asks
-whether a fix worked. Builds without a configured report service (`CFB_REPORT_SERVICE_URL`, see `server/reports`)
+whether a fix worked. Builds without an online service (`CFB_ONLINE_SERVICE_URL` empty, see `server/online`)
 prepare and preview reports but never send them.
+
+Online play (the launcher's **Online** page and the game's own online versus menus) and Bug Report use one service, the
+`cfb-online` Worker (`https://cfb-online.saulobenigno.workers.dev`, dashboard at `/admin`); see
+[docs/ONLINE.md](docs/ONLINE.md) and [server/online/README.md](server/online/README.md). Friends are added on the
+launcher's Online page and invited inside the game: in its Online menu, Y (Triangle) opens the friend picker.
 
 ### Enable DLC Content
 

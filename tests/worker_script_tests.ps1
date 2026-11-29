@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Tests tools\worker.ps1 on copies of it in isolated folders, with a recording npx in place of the real one on a PATH
+  Tests tools\worker.ps1 (the cfb-online Worker, server\online) on copies of it in isolated folders, with a recording npx in place of the real one on a PATH
   that holds nothing else of Node.js: no Wrangler runs and nothing is deployed. Covers the configuration checks, missing
   npx, the working directory, the arguments of both modes and the exit code.
 #>
@@ -40,15 +40,15 @@ Set-Content -LiteralPath (Join-Path $fakeBin 'npx.cmd') -Encoding ASCII -Value @
     'exit /b %FAKE_NPX_EXIT%')
 $system = Join-Path $env:SystemRoot 'System32'
 
-# A repository layout of its own: tools\worker.ps1 and server\reports with the given configuration.
+# A repository layout of its own: tools\worker.ps1 and server\online with the given configuration.
 function New-Layout([string]$name, $config, [bool]$entry = $true, [bool]$folder = $true) {
     $base = Join-Path $root $name
     $null = New-Item -ItemType Directory -Path (Join-Path $base 'tools')
     Copy-Item -LiteralPath $source -Destination (Join-Path $base 'tools\worker.ps1')
     if ($folder) {
-        $null = New-Item -ItemType Directory -Path (Join-Path $base 'server\reports\src')
-        if ($null -ne $config) { Set-Content -LiteralPath (Join-Path $base 'server\reports\wrangler.toml') -Value $config -Encoding UTF8 }
-        if ($entry) { Set-Content -LiteralPath (Join-Path $base 'server\reports\src\worker.js') -Value 'export default {};' -Encoding UTF8 }
+        $null = New-Item -ItemType Directory -Path (Join-Path $base 'server\online\src')
+        if ($null -ne $config) { Set-Content -LiteralPath (Join-Path $base 'server\online\wrangler.toml') -Value $config -Encoding UTF8 }
+        if ($entry) { Set-Content -LiteralPath (Join-Path $base 'server\online\src\worker.js') -Value 'export default {};' -Encoding UTF8 }
     }
     return $base
 }
@@ -78,7 +78,7 @@ function Invoke-Layout([string]$base, [string[]]$arguments, [string]$path, [int]
     return @{ Code = $code; Output = $output; Npx = $record }
 }
 
-$valid = "name = `"cfb-reports`"`nmain = `"src/worker.js`"`ncompatibility_date = `"2025-09-01`"`n"
+$valid = "name = `"cfb-online`"`nmain = `"src/worker.js`"`ncompatibility_date = `"2025-09-01`"`n"
 $fakePath = "$fakeBin;$system"
 
 try {
@@ -90,15 +90,15 @@ try {
 
     $base = New-Layout 'valid' $valid
     $run = Invoke-Layout $base @('-DryRun') $fakePath
-    $workerDir = Join-Path $base 'server\reports'
+    $workerDir = Join-Path $base 'server\online'
     Check ($run.Code -eq 0) "a valid dry run succeeds ($($run.Code)): $($run.Output)"
-    Check ($run.Npx -match '(?m)^ARGS=wrangler deploy --dry-run\s*$') "a dry run passes exactly wrangler deploy --dry-run: $($run.Npx)"
+    Check ($run.Npx -match '(?m)^ARGS=--no-install wrangler deploy --dry-run\s*$') "a dry run passes exactly --no-install wrangler deploy --dry-run: $($run.Npx)"
     Check ($run.Npx -match "(?m)^CWD=$([regex]::Escape($workerDir))\s*$") "Wrangler runs in the Worker folder: $($run.Npx)"
     Check ($run.Output -match 'dry run, nothing uploaded') 'a dry run says nothing was uploaded'
 
     $run = Invoke-Layout $base @() $fakePath
     Check ($run.Code -eq 0) "the deploy mode succeeds with the recording npx ($($run.Code))"
-    Check ($run.Npx -match '(?m)^ARGS=wrangler deploy\s*$') "the deploy mode passes exactly wrangler deploy: $($run.Npx)"
+    Check ($run.Npx -match '(?m)^ARGS=--no-install wrangler deploy\s*$') "the deploy mode passes exactly --no-install wrangler deploy: $($run.Npx)"
 
     $run = Invoke-Layout $base @('-DryRun') $fakePath 7
     Check ($run.Code -eq 7) "Wrangler's exit code comes back ($($run.Code))"
@@ -120,9 +120,12 @@ try {
 
     foreach ($case in @(
             @{ Name = 'no-config'; Config = $null; Entry = $true; Folder = $true; Message = 'missing .*wrangler\.toml' },
-            @{ Name = 'no-main'; Config = "name = `"cfb-reports`"`n"; Entry = $true; Folder = $true; Message = 'names no main entry point' },
+            @{ Name = 'no-main'; Config = "name = `"cfb-online`"`n"; Entry = $true; Folder = $true; Message = 'names no main entry point' },
+            @{ Name = 'no-name'; Config = "main = `"src/worker.js`"`n"; Entry = $true; Folder = $true; Message = 'does not name the cfb-online Worker' },
+            @{ Name = 'old-reports'; Config = $valid.Replace('cfb-online', 'cfb-reports'); Entry = $true; Folder = $true; Message = 'does not name the cfb-online Worker' },
+            @{ Name = 'old-lobby'; Config = $valid.Replace('cfb-online', 'cfb-lobby'); Entry = $true; Folder = $true; Message = 'does not name the cfb-online Worker' },
             @{ Name = 'no-entry'; Config = $valid; Entry = $false; Folder = $true; Message = 'missing .*worker\.js, the entry point' },
-            @{ Name = 'outside'; Config = "main = `"../outside.js`"`n"; Entry = $true; Folder = $true; Message = 'is outside' },
+            @{ Name = 'outside'; Config = "name = `"cfb-online`"`nmain = `"../outside.js`"`n"; Entry = $true; Folder = $true; Message = 'is outside' },
             @{ Name = 'no-folder'; Config = $null; Entry = $false; Folder = $false; Message = 'missing folder' })) {
         $layout = New-Layout $case.Name $case.Config $case.Entry $case.Folder
         if ($case.Name -eq 'outside') { Set-Content -LiteralPath (Join-Path $layout 'server\outside.js') -Value '' }
@@ -136,9 +139,12 @@ try {
     foreach ($secret in @('CLOUDFLARE_API_TOKEN', 'account_id', 'Bearer ', 'workers.dev', 'CFB_DASHBOARD_TOKEN =')) {
         Check (-not $text.Contains($secret)) "the script holds no $secret"
     }
-    $config = Get-Content -Raw -LiteralPath (Join-Path $repo 'server\reports\wrangler.toml')
-    Check ($config -match '(?m)^name = "cfb-reports"$') "the repository's Worker is Catherine's own"
-    Check (-not ($config -match '(?i)dcp|lobby|account_id|routes?\s*=|zone')) 'the Worker configuration names no other project, account or route'
+    $config = Get-Content -Raw -LiteralPath (Join-Path $repo 'server\online\wrangler.toml')
+    Check ($config -match '(?m)^name = "cfb-online"$') "the repository's Worker is Catherine's own, cfb-online"
+    Check ($config -match '(?m)^main = "src/worker\.js"$') 'the repository Worker names its entry point'
+    Check (Test-Path -LiteralPath (Join-Path $repo 'server\online\src\worker.js') -PathType Leaf) 'the entry point exists'
+    Check (-not ($config -match '(?i)dcp|alienation|account_id|routes?\s*=|zone')) 'the Worker configuration names no other project, account or route'
+    Check (-not (Test-Path -LiteralPath (Join-Path $repo 'tools\lobby-worker.ps1'))) 'one deployment script: tools\lobby-worker.ps1 is gone'
 } finally {
     if ((Split-Path -Parent $root).TrimEnd('\') -eq $temp.TrimEnd('\') -and (Split-Path -Leaf $root) -like 'cfb-worker-script-tests-*') {
         Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

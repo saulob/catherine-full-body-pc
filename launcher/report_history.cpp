@@ -35,6 +35,7 @@ constexpr std::string_view kStatuses[][2] = {
     {"fixed", "Fixed"},
     {"cannot_reproduce", "Cannot reproduce"},
     {"duplicate", "Duplicate"},
+    {"not_a_bug", "Not a bug"},
     {"closed", "Closed"},
 };
 

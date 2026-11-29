@@ -16,6 +16,7 @@
 
 #include <SDL3/SDL.h>
 #include "cfb_accent.h"
+#include "cfb_online_view.h"
 #include "cfb_settings.h"
 #include "cfb_trophy_toast.h"
 #include "imgui.h"
@@ -52,10 +53,15 @@ asm(".section .rodata\n"
 #endif
 extern "C" const unsigned char cfb_font_ttf[];
 extern "C" const unsigned char cfb_font_ttf_end[];
+// Weak: the video core is also linked into tests without the online runtime.
+extern "C" __attribute__((weak)) int runtime_online_menu_view(CfbOnlineView* view);
 
 namespace CfbOverlay {
 
 namespace {
+
+CfbOnlineView online_view{}; // present thread
+bool online_shown = false;
 
 ImVec4 AccentColor() {
     return ImVec4(cfb::kAccentRed / 255.0f, cfb::kAccentGreen / 255.0f, cfb::kAccentBlue / 255.0f, 1.0f);
@@ -378,6 +384,107 @@ void TrophyNotice(const CfbTrophyToast::Toast& toast, float opacity) {
         draw->AddText(font, text * 0.9f, ImVec2(x, y), Faded(0xB9, 0xBE, 0xC8, opacity), grade);
     }
     draw->PopClipRect();
+}
+
+// The in-game Online overlay: the Invite Friend prompt beside the game's own Confirm and Return on its room screen,
+// the friend pickers and the invitation prompt in the middle, and a short notice. Sizes follow the game's viewport
+// height (1080 = 1), so the text keeps its proportion at any window size.
+void ControllerGlyph(ImDrawList* draw, ImVec2 center, float radius, const char* button) {
+    if (std::strcmp(button, "Y") == 0) {
+        draw->AddCircleFilled(center, radius, IM_COL32(236, 191, 37, 255));
+        const ImVec2 size = ImGui::CalcTextSize("Y");
+        draw->AddText(ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f), IM_COL32(20, 20, 20, 255), "Y");
+    } else {
+        draw->AddCircleFilled(center, radius, IM_COL32(30, 30, 30, 255));
+        const float r = radius * 0.55f;
+        draw->AddTriangle(ImVec2(center.x, center.y - r), ImVec2(center.x - r * 0.95f, center.y + r * 0.7f),
+                          ImVec2(center.x + r * 0.95f, center.y + r * 0.7f), IM_COL32(64, 226, 160, 255), radius * 0.16f);
+    }
+}
+
+void OnlinePrompt(const CfbOnlineView& view, float unit) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    ImGui::PushFont(nullptr, 24.0f * unit);
+    const ImVec2 text = ImGui::CalcTextSize(view.prompt);
+    const float glyph = view.prompt_button[0] ? ImGui::GetFontSize() * 1.15f : 0.0f;
+    // The game's own prompts end at the right of its safe area; this one ends where they begin.
+    const float right = viewport->WorkPos.x + viewport->WorkSize.x * 0.705f;
+    const float baseline = viewport->WorkPos.y + viewport->WorkSize.y * 0.935f;
+    const float x = right - text.x - (glyph ? glyph + 10.0f * unit : 0.0f);
+    if (glyph) ControllerGlyph(draw, ImVec2(x + glyph * 0.5f, baseline - text.y * 0.5f), glyph * 0.5f, view.prompt_button);
+    draw->AddText(ImVec2(right - text.x, baseline - text.y), IM_COL32(255, 255, 255, 255), view.prompt);
+    ImGui::PopFont();
+}
+
+void OnlineNote(const CfbOnlineView& view, float unit) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    ImDrawList* draw = ImGui::GetForegroundDrawList();
+    ImGui::PushFont(nullptr, 23.0f * unit);
+    const ImVec2 size = ImGui::CalcTextSize(view.note);
+    const ImVec2 pad(20.0f * unit, 12.0f * unit);
+    const ImVec2 p0(viewport->WorkPos.x + (viewport->WorkSize.x - size.x) * 0.5f - pad.x,
+                    viewport->WorkPos.y + viewport->WorkSize.y * 0.08f);
+    const ImVec2 p1(p0.x + size.x + pad.x * 2, p0.y + size.y + pad.y * 2);
+    draw->AddRectFilled(p0, p1, IM_COL32(10, 10, 16, 240), 10.0f * unit);
+    draw->AddRect(p0, p1, IM_COL32(255, 255, 255, 230), 10.0f * unit, 0, 2.0f * unit);
+    draw->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y), IM_COL32(255, 255, 255, 255), view.note);
+    ImGui::PopFont();
+}
+
+void OnlineDialog(const CfbOnlineView& view, float unit) {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float width = std::clamp(viewport->WorkSize.x * 0.45f, 560.0f * unit, viewport->WorkSize.x * 0.9f);
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0.0f), ImVec2(width, viewport->WorkSize.y * 0.8f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(12, 12, 18, 245));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 235));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f * unit);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * unit);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28.0f * unit, 24.0f * unit));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(10.0f * unit, 10.0f * unit));
+    ImGui::Begin("##online", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PushFont(nullptr, 28.0f * unit);
+    ImGui::TextColored(AccentHotColor(), "%s", view.dialog_title);
+    ImGui::PopFont();
+    ImGui::Separator();
+    ImGui::PushFont(nullptr, 23.0f * unit);
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    for (int i = 0; i < view.row_count; ++i) {
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float row = ImGui::GetFontSize() + 16.0f * unit;
+        if (view.row_selectable[i] && i == view.cursor) {
+            draw->AddRectFilled(ImVec2(at.x - 8.0f * unit, at.y), ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y + row),
+                                IM_COL32(cfb::kAccentRed, cfb::kAccentGreen, cfb::kAccentBlue, 90), 6.0f * unit);
+            ImGui::SetScrollHereY();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f * unit, at.y + 8.0f * unit));
+        if (view.row_selectable[i]) {
+            ImGui::TextUnformatted(view.rows[i]);
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(190, 190, 200, 255));
+            ImGui::TextWrapped("%s", view.rows[i]);
+            ImGui::PopStyleColor();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(at.x, std::max(at.y + row, ImGui::GetCursorScreenPos().y)));
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("%s  Select       %s  Back", view.confirm, view.back);
+    ImGui::PopFont();
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(2);
+}
+
+void OnlineOverlay(const CfbOnlineView& view) {
+    const float unit = std::max(ImGui::GetMainViewport()->WorkSize.y / 1080.0f, 0.6f);
+    if (view.prompt[0] && !view.dialog_open) OnlinePrompt(view, unit);
+    if (view.note[0]) OnlineNote(view, unit);
+    if (view.dialog_open) OnlineDialog(view, unit);
 }
 
 void FpsCounter() {
@@ -725,7 +832,8 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, V
     const float ms = std::chrono::duration<float, std::milli>(now - last_render).count();
     last_render = now;
     PollChoiceInput();
-    if (!Visible()) {
+    online_shown = runtime_online_menu_view && runtime_online_menu_view(&online_view);
+    if (!Visible() && !online_shown) {
         return;
     }
     std::scoped_lock lock{imgui_mutex};
@@ -770,6 +878,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, V
     }
     if (choice_active) {
         ChoiceBox();
+    }
+    if (online_shown) {
+        OnlineOverlay(online_view);
     }
     ImGui::Render();
 
