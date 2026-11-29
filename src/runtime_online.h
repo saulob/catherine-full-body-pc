@@ -46,7 +46,7 @@ void pump();
 void start_presence();
 // The game is ending: leaves the room and closes the lobby link, waiting at most a second.
 void leave_for_exit();
-// The game recorded an online match result (its score boards 600-610): the running match ran to its end.
+// A score board the game recorded online: 505 is one finished casual round; 600-610 is the match's final result.
 void match_result_recorded(uint32_t board);
 uintptr_t matching2_export(const std::string& symbol);
 uintptr_t p2p_export(const std::string& symbol);
@@ -63,12 +63,10 @@ UpnpView upnp_view();
 // The room members the P2P socket may reach: added when Matching2 starts linking a member, removed when it leaves.
 void p2p_set_member(uint16_t member, uint64_t account);
 void p2p_forget_member(uint16_t member);
-void p2p_forget_members();bool p2p_member_connected(uint16_t member);
+void p2p_forget_members();
+bool p2p_member_connected(uint16_t member);
 // The guest image base, for diagnostics that name a native caller by image offset.
 extern "C" uint64_t cfb_guest_image_base(void);
-// The runtime's own result frames beside the game's stream; never mixed with game datagrams.
-bool p2p_send_control(uint16_t member, const void *data, size_t size);
-bool p2p_receive_control(uint16_t member, std::vector<uint8_t> &out);
 // The member's smoothed round trip on its link, -1 while unknown.
 int p2p_rtt_ms(uint16_t member);
 struct P2pTotals {

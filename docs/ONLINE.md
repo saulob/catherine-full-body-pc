@@ -12,7 +12,7 @@ dashboard) as a separate service: its own Worker, Durable Objects, rate-limit na
 Alienation's and Dragon's Crown's services are never contacted. No PSN service, account or credential is involved.
 
 Status: implemented and tested headlessly (the lobby's protocol tests and the game's own entry points against a loopback
-lobby with modelled players). A real match between two game instances has not been played yet; see "Testing".
+lobby with modelled players), and played manually between two instances on one PC. See "Testing".
 
 ## What the game does online (CUSA14836 1.00, addresses in `cvPS4Network` / `cvPS4UdpSocket`)
 
@@ -32,10 +32,9 @@ lobby with modelled players). A real match between two game instances has not be
   position check against the remote player's records, barrier messages for the script's `PZL_*_SYNC` points, 90 s
   without traffic or 60 s at a barrier as errors. There is no version field.
 - **Results.** After an online match the game records its result on NpScore boards 600 + tier and 610; a casual round's
-  host also records board 505, which the port treats as that round's native corroboration, never as match completion.
-  The port reads the game's own win flags (PZL_GET_WIN) for round statistics. The two peers also exchange a small result
-  frame on the reliable P2P link when a round's native result latches appear, so the other side can publish the same
-  verified result at once; it carries no winner of its own and is ignored if the two games disagree.
+  host also records board 505. The port counts each board 505 as one finished round and accepts only boards 600-610 as
+  the match's completion. A leave, an owner departure or a seat lost before a final board abandons the match. The port
+  never writes the game's result state or sends a result of its own.
 
 ## How the port answers it
 
@@ -72,10 +71,11 @@ Players meet only when the lobby's compatibility key is identical: game build, g
 ## Lobby, rooms and matches
 
 `server/online/README.md` has the protocol. In short: one WebSocket per process, rooms of at most two seats, public rooms
-searchable by the game's own filters, endpoints exchanged inside a room, a relay for pairs without a direct path. The owner closing the full room for play starts a match on the lobby; the
-game's result board completes it; a member leaving or losing its seat first abandons it. Only a completed ranked match
-with agreeing win/loss reports would change a rating; the port reads the game's own win flags for round statistics but
-`match.result` carries no winner, so ratings stay at their start value.
+searchable by the game's own filters, endpoints exchanged inside a room, a relay for pairs without a direct path. The
+owner closing the full room for play starts a match on the lobby; a casual round's board 505 starts it too when the
+room-closed update was not seen. The game's result boards complete it; a member leaving or losing its seat first
+abandons it. Only a completed ranked match with agreeing win/loss reports would change a rating; `match.result` carries
+no winner, so ratings stay at their start value.
 
 ## Playing online
 
@@ -172,7 +172,7 @@ tools\test.ps1      # everything, with a loopback lobby for cfb-online-hle-tests
 players use the lobby protocol and their own peer sockets: an unreachable lobby, context start, worlds, a casual room
 hosted with the game's attributes, a 30 FPS and a DLC player kept apart, a third player refused, signaling to the
 member's own address, 1600-byte datagrams both ways with `MSG_PEEK`, member data updates, a match completed by the
-result board and one abandoned by a leave, the game joining a searched room (0xa8-byte results), a room closed for play,
+result board and one abandoned by a leave, board 505 counting one finished round and never a match, the game joining a searched room (0xa8-byte results), a room closed for play,
 malformed calls and shutdown. These tests prove the protocol and the port's answers, not a real
 match over the Internet.
 
@@ -251,9 +251,9 @@ launcher and the game refuse those addresses too.
 
 ## Known limits
 
-- No real two-PC match has been played yet.
-- The winner of a match is not sent to the lobby, so ratings do not change; the port does read the game's win flags for
-  round statistics. Ranking reads show an empty board.
+- No real two-PC match over the Internet has been played yet (the one-PC, two-instance case has).
+- The winner of a match is not sent to the lobby, so ratings do not change. The port counts the game's own result boards
+  for round and match statistics; no winner, loss or historical score is invented. Ranking reads show an empty board.
 - Friend rooms (GetUserInfoListA), the Invitation and Friend List dialogs, NpTus data and voice chat (VoiceQoS is a
   local loopback in this game) stay offline.
 - Cross-region and mixed 30/60 FPS matches are refused, not translated.

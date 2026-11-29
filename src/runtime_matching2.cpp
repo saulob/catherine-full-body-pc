@@ -20,12 +20,10 @@
 #include <utility>
 #include <vector>
 #include "game_timing.h"
-#include "versus_watch.h"
 #include "net/json.h"
 #include "net/lobby_link.h"
 #include "net/online_version.h"
 #include "net/relay_frame.h"
-#include "net/result_sync.h"
 #include "runtime_online.h"
 #define CFB_SYSV __attribute__((sysv_abi))
 namespace cfb::online {namespace {using net::Json;
@@ -146,6 +144,7 @@ struct Pending {
     uint64_t room = 0;
     bool random = false;
     uint64_t issued_ms = 0;
+    uint64_t cancel_ms = 0; // leave: the game is answered locally by then
     std::vector<uint64_t> accounts;
 // GetUserInfoListA
 };
@@ -187,44 +186,11 @@ struct State {
     std::string match;
 // the lobby's id of the running match
     bool match_wanted = false, match_finished = false;
+    uint64_t match_retry_ms = 0;
+    std::string result_after_start;
 
-    // the game's versus rounds in this room, as versus_watch reads them
-    bool round = false;        // gameplay observed and the round is running
-    bool round_done = false;   // its native result latches were published
-    bool round_played = false; // gameplay was observed in this round
-    bool round_idle_seen = true; // an idle sample since the last result, before the next round's first action
-    int rounds = 0;            // completed rounds
-    int round_winner = -1;     // 0/1 from PZL_GET_WIN's flags, -1 unknown
-    uint64_t round_started_ms = 0, round_done_ms = 0, round_first_win_ms = 0;
-    uint64_t stage = 0;
-    uint32_t stage_id = 0, floor = 0;
-    uint64_t controller = 0, versus_next_ms = 0, versus_pending_ms = 0;
-    int32_t controller_state = -1;
-    uint8_t panels = 0;
-    // result frames between the two peers: our own reliable channel, never game data
-    struct ResultPending {
-        bool active = false;
-        uint32_t seq = 0;
-        uint8_t round = 0;
-        int8_t winner = -1;
-        uint32_t bits = 0;
-        uint32_t hash = 0;
-        uint64_t sent_ms = 0;
-        int attempts = 0;
-        uint64_t next_ms = 0;
-    } result_pending;
-    struct PeerResult {
-        bool valid = false, applied = false, conflict = false;
-        uint8_t round = 0;
-        int8_t winner = -1;
-        uint32_t bits = 0;
-        uint32_t seq = 0;
-        uint32_t hash = 0;
-        uint64_t received_ms = 0;
-        net::ResultInbox inbox;
-    } peer_result;
-    uint32_t result_seq = 0;
-    int last_board = 0;
+    // Rounds the game recorded as finished in this room; board 505 is its per-round casual record.
+    int rounds = 0;
 
 
 // our endpoint as reported to the lobby; the socket belongs to the P2P layer
@@ -506,6 +472,12 @@ void ExpireRequests(uint64_t now) {
     bool expired = false;
     for (auto it = g.pending.begin(); it != g.pending.end();) {
         const Pending& p = it->second;
+        if (p.kind == Kind::kLeave && p.cancel_ms && now >= p.cancel_ms) {
+            std::printf("DEBUG_SAULO Matching2: leave request #%u answered locally; the lobby did not confirm it\n", p.request);
+            Complete(p, 0);
+            it = g.pending.erase(it);
+            continue;
+        }
         if (!p.callback || !p.issued_ms || now - p.issued_ms < kRequestTimeoutMs) {
             ++it;
             continue;
@@ -562,8 +534,8 @@ void NetReport(const char* kind, const char* reason) {
     body.set("reason", reason);
     Internal("net.report", std::move(body));
 }
-// ---- the match: the owner closing the full room for play starts it; the game recording its online result board
-// ends it; a seat lost before that abandons it ----
+// ---- the match: the owner closing the full room for play starts it; the game's result boards 600-610 end it; a
+// seat lost before that, or any leave, abandons it ----
 void SendResult(const char* outcome) {
     if (g.match.empty() || g.match_finished) return;
     g.match_finished = true;
@@ -575,42 +547,60 @@ void SendResult(const char* outcome) {
     g.diag.lobby_state = "finished";
     std::printf("Online: match %s\n", std::string(outcome) == "complete" ? "completed" : "abandoned");
 }
-// Complete once a round reached its native result and none is being played; anything else was abandoned.
-const char* Outcome() { return g.rounds > 0 && !g.round ? "complete" : "abandon"; }
 
 void ForgetMatch() {
     g.match.clear();
     g.match_wanted = g.match_finished = false;
-    g.round = g.round_done = false;
-    g.round_idle_seen = true;
+    g.match_retry_ms = 0;
+    g.result_after_start.clear();
     g.rounds = 0;
-    g.round_winner = -1;
-    g.round_started_ms = g.round_done_ms = g.round_first_win_ms = 0;
-    g.result_pending = State::ResultPending{};
-    g.peer_result = State::PeerResult{};
-    g.result_seq = 0;
-    g.last_board = 0;
 }
 
-void RequestMatch() {
-    if (g.me != g.owner || !g.room || g.match_wanted || !g.match.empty() || g.members.size() != 2) return;
+bool PeersConnected() {
+    if (g.members.size() != 2) return false;
+    for (const auto& entry : g.members) {
+        if (entry.first == g.me) continue;
+        const auto signal = g.signals.find(entry.first);
+        if (signal == g.signals.end() || !signal->second.established) return false;
+    }
+    return true;
+}
+
+void SendMatchStart() {
     const char* mode = ModeName(g.mode);
     if (!mode) return;
     g.match_wanted = true;
+    g.match_retry_ms = net::now_ms() + 1000;
     Json body = Json::Object();
     body.set("room", net::u64_text(g.room));
     body.set("mode", mode);
     Internal("match.start", std::move(body), Kind::kMatchStart);
 }
+
+void RequestMatch() {
+    if (g.me != g.owner || !g.room || g.match_wanted || !g.match.empty() || !PeersConnected()) return;
+    SendMatchStart();
+}
 void MaybeStartMatch() {
     if (g.flags & kFlagClosed) RequestMatch();
 }
+void RetryMatch(uint64_t now) {
+    if (!g.match_wanted || !g.match.empty() || !g.room || !LinkUsable() || now < g.match_retry_ms) return;
+    if (g.me != g.owner || !PeersConnected()) return;
+    SendMatchStart();
+}
 void NoteMatchStarted(const std::string& id) {
+    if (!id.empty() && id == g.match) return;
     g.match = id;
+    g.match_wanted = false;
     g.match_finished = false;
     g.diag.lobby_state = "in_match";
     ++g.diag.matches;
     std::printf("Online: match started (%s, %s)\n", g.diag.mode.c_str(), g.me == g.owner ? "host" : "client");
+    if (!g.result_after_start.empty()) {
+        const std::string outcome = std::exchange(g.result_after_start, std::string());
+        SendResult(outcome.c_str());
+    }
 }
 void ClearRoom() {
     if (const std::shared_ptr<net::PeerSocket> socket = g.socket.lock()) {
@@ -623,12 +613,6 @@ void ClearRoom() {
     cfb_timing_set_lockstep(0);
     g.room = 0;
     g.me = g.owner = g.slots = g.owner_leaving = 0;
-    g.controller = 0;
-    g.controller_state = -1;
-    g.panels = 0;
-    g.stage = 0;
-    g.stage_id = g.floor = 0;
-    g.versus_pending_ms = 0;
     g.flags = 0;
     g.mode = -1;
     g.bin_int = Json::Array();
@@ -772,7 +756,7 @@ uint8_t* WorldsResponse(Block& b, const Json& body) {
 // Kicked or destroyed: {cause u8 @0, error @4}.
 void RoomGone(uint16_t event, uint8_t cause, int32_t error = 0) {
     if (!g.room) return;
-    if (!g.match.empty()) SendResult(Outcome());
+    if (!g.match.empty()) SendResult("abandon");
     auto block = std::make_shared<Block>();
     uint8_t* data = block->alloc(0x10);
     data[0] = cause;
@@ -800,7 +784,7 @@ void OwnerLeft(uint16_t id, const std::string& why) {
     g.diag.disconnect_reason = vanished ? "timeout" : "peer_left";
     if (!g.match.empty() && !g.match_finished) {
         NetReport("disconnect", vanished ? "timeout" : "peer_left");
-        SendResult(Outcome());
+        SendResult("abandon");
     }
     Json body = Json::Object();
     body.set("room", net::u64_text(g.room));
@@ -938,8 +922,14 @@ void OnResponse(const net::LobbyMessage& m) {
     switch (p.kind) {
     case Kind::kInternal: return;
     case Kind::kMatchStart:
-        if (!error) NoteMatchStarted(m.body["match"].as_string());
-        else std::printf("Online: the lobby did not start a match (%s)\n", m.code.c_str());
+        if (!error) {
+            NoteMatchStarted(m.body["match"].as_string());
+        } else {
+            const bool pending = !g.result_after_start.empty();
+            g.match_wanted = pending;
+            std::printf("Online: the lobby did not start a match (%s)%s\n", m.code.c_str(),
+                        pending ? "; retrying for the recorded result" : "");
+        }
         return;
     case Kind::kFriends:
         g.inv.friends_inflight = false;
@@ -1047,7 +1037,14 @@ void OnResponse(const net::LobbyMessage& m) {
                         m.body["build"].as_string().c_str(), (long long)m.body["online_protocol"].as_int(),
                         settings().build.c_str(), net::kOnlineProtocolVersion);
     }
-    Complete(p, error, block, data);
+    if (p.kind == Kind::kLeave && !data) {
+        uint8_t* left = block->alloc(0x18);
+        Wr<uint64_t>(left, 0, p.room);
+        data = left;
+    }
+    // Leaving is already cancelled locally (ClearRoom ran in the call); the game hears a successful leave even if
+    // the lobby could no longer answer for the seat.
+    Complete(p, p.kind == Kind::kLeave ? 0 : error, block, data);
 }
 void OnPeer(const Json& b) {
     const uint16_t member = uint16_t(b["member"].as_int());
@@ -1177,7 +1174,7 @@ void OnEvent(const net::LobbyMessage& m) {
         g.diag.disconnect_reason = why == "disconnect" ? "timeout" : "peer_left";
         if (!g.match.empty() && !g.match_finished) {
             NetReport("disconnect", why == "disconnect" ? "timeout" : why == "kicked" ? "kicked" : "peer_left");
-            SendResult(Outcome());
+            SendResult("abandon");
         }
         uint8_t* data = block->alloc(0x10);
         Wr<uint8_t*>(data, 0, MemberStruct(*block, left));
@@ -1280,7 +1277,7 @@ void OnLink(const net::LobbyMessage& m) {
                     m.code == "wrong_game" || m.code == "proto" ? ": this lobby does not serve this version of the game" : "");
         if (g.room) g.diag.disconnect_reason = "lobby_lost";
         else g.diag.connect_failure = "lobby_unreachable";
-        for (auto& [seq, p] : g.pending) Complete(p, kErrServiceDown);
+        for (auto& [seq, p] : g.pending) Complete(p, p.kind == Kind::kLeave ? 0 : kErrServiceDown);
         g.pending.clear();
         g.retry_ms = net::now_ms() + 30000;
         RoomGone(kRoomDestroyed, kCauseConnection, kErrServiceDown);
@@ -1362,6 +1359,7 @@ void LinkMembers(uint64_t now) {
             s.established = true;
             std::printf("Matching2: member 0x%x connected\n", member);
             SessionSummary("connected");
+            MaybeStartMatch();
         }
         if (s.linked && !s.established && !s.failure_reported && now - s.linked_ms > kSignalingTimeoutMs) {
             s.failure_reported = true;
@@ -1454,7 +1452,7 @@ CFB_SYSV int32_t m2_context_start(uint16_t context, uint64_t timeout) {
 }
 void Stop() {
     if (g.room && LinkUsable()) {
-        if (!g.match.empty()) SendResult(Outcome());
+        if (!g.match.empty()) SendResult("abandon");
         Json body = Json::Object();
         body.set("room", net::u64_text(g.room));
         Internal("room.leave", std::move(body));
@@ -1551,13 +1549,19 @@ CFB_SYSV int32_t m2_leave_room(uint16_t context, const uint8_t* request, const v
     if (!request) return kErrInvalid;
     std::lock_guard<std::mutex> lock(g_mutex);
     const uint64_t room = Rd<uint64_t>(request, 0);
-    if (room == g.room && !g.match.empty()) SendResult(Outcome());
-    Json body = Json::Object();
-    body.set("room", net::u64_text(room));
+    if (room == g.room && !g.match.empty()) SendResult("abandon");
     std::printf("Matching2: leave room %llu\n", (unsigned long long)room);
     Pending p = GamePending(Kind::kLeave, opt, kEvLeave);
     p.room = room;
-    const uint32_t r = Issue(p, "room.leave", std::move(body));
+    p.cancel_ms = net::now_ms() + 2000;
+    uint32_t r = p.request;
+    if (LinkUsable()) {
+        Json body = Json::Object();
+        body.set("room", net::u64_text(room));
+        r = Issue(p, "room.leave", std::move(body));
+    } else {
+        Complete(p, 0);
+    }
     if (id) *id = r;
     if (room == g.room) ClearRoom();
     return 0;
@@ -1612,7 +1616,7 @@ CFB_SYSV int32_t m2_set_room_internal(uint16_t context, const uint8_t* request, 
         g.flags = (g.flags & ~mask) | (value & mask);
         MergeAttrs(g.bin_int, attrs);
         if (!(g.flags & kFlagClosed) && !g.match.empty()) {
-            SendResult(Outcome());
+            SendResult("abandon");
             ForgetMatch();
             g.diag.lobby_state = "waiting";
         }
@@ -1888,7 +1892,7 @@ void leave_for_exit() {
     std::unique_lock<std::mutex> lock(g_mutex, std::try_to_lock);
     if (!lock.owns_lock() || !g.link) return;
     if (g.room && LinkUsable()) {
-        if (!g.match.empty()) SendResult(Outcome());
+        if (!g.match.empty()) SendResult("abandon");
         Json body = Json::Object();
         body.set("room", net::u64_text(g.room));
         g.link->request("room.leave", std::move(body), true);
@@ -1897,260 +1901,24 @@ void leave_for_exit() {
     if (g.link->drain(1000)) g.link->stop();
     std::printf("Matching2: left the lobby for exit\n");
 }
-int SampleWinner(const CfbVersusSample &v);
-void CompleteRound(uint64_t now, const CfbVersusSample &v, const char *why);
-
 void match_result_recorded(uint32_t board) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g.match.empty() || g.match_finished) return;
+    if (g.match_finished) return;
     if (board == 505) {
-        g.last_board = 505;
-        if (!g.round || g.round_done) {
-            DebugLog("score board 505 outside a running round; ignored");
-            return;
-        }
-        CfbVersusSample v;
-        if (!cfb_versus_sample(&v)) return;
-        if (SampleWinner(v) < 0) {
-            DebugLog("score board 505 before both win flags; waiting for the result latches");
-            return;
-        }
-        CompleteRound(net::now_ms(), v, "score board 505");
+        if (g.rounds >= 99) return;
+        ++g.rounds;
+        DebugLog("round %d recorded (board 505)", g.rounds);
+        if (g.match.empty()) RequestMatch();
         return;
     }
     if (board < 600 || board > 610) return;
     std::printf("Online: the game recorded its online result (board %u)\n", board);
-    SendResult("complete");
-}
-
-constexpr uint32_t kResultLatches = 0x300;
-
-int SampleWinner(const CfbVersusSample &v) {
-    if (v.players < 2) return -1;
-    const bool first = v.win[0] != 0, second = v.win[1] != 0;
-    return first != second ? (first ? 0 : 1) : -1;
-}
-
-uint32_t MatchHash() {
-    uint32_t hash = 2166136261u;
-    for (unsigned char c : g.match) hash = (hash ^ c) * 16777619u;
-    return hash;
-}
-
-uint64_t RetryDelay() {
-    int rtt = -1;
-    for (const auto &[id, m] : g.members)
-        if (id != g.me) rtt = std::max(rtt, p2p_rtt_ms(id));
-    return std::max<uint64_t>(2000, rtt > 0 ? uint64_t(rtt) * 6 : 0);
-}
-
-bool SendResultFrame(uint8_t kind, uint8_t round, int winner, uint32_t bits, uint32_t seq, uint32_t echo) {
-    net::ResultFrame frame;
-    frame.kind = kind;
-    frame.round = round;
-    frame.winner = int8_t(winner);
-    frame.bits = bits;
-    frame.hash = MatchHash();
-    frame.seq = seq;
-    frame.echo = echo;
-    uint8_t bytes[net::kResultFrameSize];
-    net::EncodeResultFrame(frame, bytes);
-    bool sent = false;
-    for (const auto &[id, m] : g.members)
-        if (id != g.me && p2p_send_control(id, bytes, sizeof(bytes))) sent = true;
-    return sent;
-}
-
-void SendPendingResult(const char *why) {
-    if (!g.result_pending.active) return;
-    const uint64_t now = net::now_ms();
-    const bool sent = SendResultFrame(1, g.result_pending.round, g.result_pending.winner, g.result_pending.bits,
-                                      g.result_pending.seq, 0);
-    g.result_pending.sent_ms = now;
-    ++g.result_pending.attempts;
-    g.result_pending.next_ms = now + RetryDelay();
-    DebugLog("result frame round %u seq %u (%s) %s", g.result_pending.round, g.result_pending.seq, why,
-             sent ? "sent" : "not sent: no link");
-}
-
-void BeginResultPublication(const CfbVersusSample &v, const char *why) {
-    const uint8_t round = uint8_t(g.rounds);
-    const int winner = SampleWinner(v);
-    const uint32_t bits = v.result_bits & kResultLatches;
-    if (g.result_pending.active && g.result_pending.round == round && g.result_pending.winner == winner &&
-        g.result_pending.bits == bits)
-        return;
-    g.result_pending = State::ResultPending{};
-    g.result_pending.active = true;
-    g.result_pending.seq = ++g.result_seq;
-    g.result_pending.round = round;
-    g.result_pending.winner = int8_t(winner);
-    g.result_pending.bits = bits;
-    g.result_pending.attempts = 0;
-    DebugLog("round %u result published: winner %d, bits 0x%x, gameover sync %d done %d, players %u (%s)", round,
-             winner, bits, v.gameover_sync, v.gameover_done, v.players, why);
-    SendPendingResult("immediate");
-}
-
-void CompleteRound(uint64_t now, const CfbVersusSample &v, const char *why) {
-    if (!g.round || g.round_done) return;
-    g.round = false;
-    g.round_done = true;
-    g.round_played = true;
-    ++g.rounds;
-    g.round_done_ms = now;
-    g.round_winner = SampleWinner(v);
-    DebugLog("round %d complete (%s): winner %d, win %d/%d, gameover sync %d done %d, %.0f ms after gameplay",
-             g.rounds, why, g.round_winner, v.win[0], v.win[1], v.gameover_sync, v.gameover_done,
-             double(now - g.round_started_ms));
-    BeginResultPublication(v, why);
-}
-
-void ApplyPeerResult(const CfbVersusSample &v) {
-    State::PeerResult &p = g.peer_result;
-    if (!p.valid || p.applied || p.conflict) return;
-    if (!g.round || g.round_done || p.round != uint8_t(g.rounds + 1)) return;
-    const int local_winner = SampleWinner(v);
-    if (local_winner < 0) {
-        DebugLog("peer result round %u received; waiting for this game's win flags", p.round);
+    if (!g.match.empty()) {
+        SendResult("complete");
         return;
     }
-    if (p.winner >= 0 && p.winner != local_winner) {
-        p.conflict = true;
-        DebugLog("peer result round %u disagrees (peer winner %d, local %d); keeping both results", p.round, p.winner,
-                 local_winner);
-        return;
-    }
-    if (!v.gameover_sync && !v.gameover_done && local_winner != v.my_player) {
-        DebugLog("peer result round %u received; waiting for the local gameover animation", p.round);
-        return;
-    }
-    if ((v.result_bits & kResultLatches) == kResultLatches) {
-        p.applied = true;
-        return;
-    }
-    if (cfb_versus_publish_result(kResultLatches)) {
-        p.applied = true;
-        DebugLog("round %u result latches published from the peer's verified result (winner %d)", p.round, local_winner);
-    } else {
-        DebugLog("round %u result arrived; the result latches could not be published here", p.round);
-    }
-}
-
-void ReadResultFrames(const CfbVersusSample &v) {
-    const uint64_t now = net::now_ms();
-    for (const auto &[id, m] : g.members) {
-        if (id == g.me) continue;
-        std::vector<uint8_t> bytes;
-        while (p2p_receive_control(id, bytes)) {
-            net::ResultFrame frame;
-            if (!net::DecodeResultFrame(bytes.data(), bytes.size(), &frame)) continue;
-            if (frame.hash != MatchHash()) {
-                DebugLog("result frame for another match ignored");
-                continue;
-            }
-            if (frame.kind == net::kResultKindAck) {
-                if (!g.result_pending.active || frame.echo != g.result_pending.seq) continue;
-                DebugLog("round %u result acknowledged in %llu ms", frame.round,
-                         (unsigned long long)(now - g.result_pending.sent_ms));
-                g.result_pending.active = false;
-                continue;
-            }
-            SendResultFrame(net::kResultKindAck, frame.round, frame.winner, frame.bits, 0, frame.seq);
-            const net::ResultAccept accept = g.peer_result.inbox.Accept(frame, MatchHash(), g.rounds);
-            if (accept == net::ResultAccept::kLate) {
-                DebugLog("result frame round %u ignored (this match is at round %d)", frame.round, g.rounds);
-                continue;
-            }
-            if (accept == net::ResultAccept::kDuplicate) continue;
-            g.peer_result = State::PeerResult{};
-            g.peer_result.valid = true;
-            g.peer_result.round = frame.round;
-            g.peer_result.winner = frame.winner;
-            g.peer_result.bits = frame.bits;
-            g.peer_result.seq = frame.seq;
-            g.peer_result.hash = frame.hash;
-            g.peer_result.received_ms = now;
-            g.peer_result.inbox = net::ResultInbox{};
-            g.peer_result.inbox.Accept(frame, MatchHash(), g.rounds);
-            DebugLog("round %u result received: winner %d, bits 0x%x; this game's round %d", frame.round, frame.winner,
-                     frame.bits, g.rounds + (g.round ? 1 : 0));
-            ApplyPeerResult(v);
-        }
-    }
-}
-
-void VersusPump(uint64_t now) {
-    if (!g.room || now < g.versus_next_ms) return;
-    g.versus_next_ms = now + (g.match.empty() ? 50 : 16);
-    CfbVersusSample v;
-    if (!cfb_versus_sample(&v)) return;
-    ReadResultFrames(v);
-    if (v.stage_address != g.stage || v.stage_id != g.stage_id || v.floor != g.floor) {
-        if (g.stage && g.round) DebugLog("round context changed while playing (stage %u floor %u -> %u/%u)",
-                                         g.stage_id, g.floor, v.stage_id, v.floor);
-        g.stage = v.stage_address;
-        g.stage_id = v.stage_id;
-        g.floor = v.floor;
-        g.round = g.round_done = g.round_played = false;
-        g.round_winner = -1;
-    }
-    const uint32_t latches = v.result_bits & kResultLatches;
-    if (!v.playing && !g.round) g.round_idle_seen = true;
-    if (v.playing && !g.round && !g.round_done && g.round_idle_seen && g.members.size() == 2) {
-        g.round = true;
-        g.round_played = true;
-        g.round_idle_seen = false;
-        g.round_started_ms = now;
-        g.round_winner = -1;
-        g.round_first_win_ms = 0;
-        g.peer_result = State::PeerResult{};
-        g.result_pending = State::ResultPending{};
-        DebugLog("round %d started (stage %u floor %u, player %u)", g.rounds + 1, v.stage_id, v.floor, v.my_player);
-        RequestMatch();
-    }
-    if (g.round && !g.round_done && latches == kResultLatches) CompleteRound(now, v, "native result latches");
-    if (g.round_done && g.result_pending.active && g.result_pending.bits != latches) {
-        g.result_pending.bits = latches;
-        SendPendingResult("latches changed");
-    }
-    if (g.round_done && latches != kResultLatches) {
-        g.round_done = false;
-        g.round = false;
-        g.round_played = false;
-        g.round_winner = -1;
-        g.round_idle_seen = !v.playing;
-        DebugLog("round %d result cleared; Retry or the next round", g.rounds);
-    }
-    if (g.round && !g.round_done && !g.round_first_win_ms && SampleWinner(v) >= 0) {
-        g.round_first_win_ms = now;
-        DebugLog("round %d: native win flags set (winner %d), %.0f ms after gameplay", g.rounds + 1, SampleWinner(v),
-                 double(now - g.round_started_ms));
-    }
-    if (g.peer_result.valid && !g.peer_result.applied && !g.peer_result.conflict) ApplyPeerResult(v);
-    if (g.result_pending.active && now >= g.result_pending.next_ms) {
-        if (g.result_pending.attempts >= 4) {
-            DebugLog("round %u result not acknowledged after %d attempts; the game's own path decides", g.result_pending.round,
-                     g.result_pending.attempts);
-            g.result_pending.active = false;
-        } else {
-            SendPendingResult("retry");
-        }
-    }
-    if (v.controller != g.controller || v.state != g.controller_state || v.panels != g.panels) {
-        DebugLog("result controller %s, state %d -> %d, panels 0x%x (diagnostic only)",
-                 v.controller ? (v.controller == g.controller ? "same" : "new") : "none", g.controller_state, v.state,
-                 v.panels);
-        g.controller = v.controller;
-        g.controller_state = v.state;
-        g.panels = v.panels;
-    }
-    if (g.round && !g.round_done && now >= g.versus_pending_ms) {
-        g.versus_pending_ms = now + 5000;
-        DebugLog("round %d waiting: latches 0x%x, win %d/%d, gameover sync %d done %d, peer result %s", g.rounds + 1,
-                 latches, v.win[0], v.win[1], v.gameover_sync, v.gameover_done,
-                 g.peer_result.valid ? (g.peer_result.applied ? "applied" : "received") : "none");
-    }
+    g.result_after_start = "complete";
+    RequestMatch();
 }
 
 void pump() {
@@ -2167,7 +1935,7 @@ void pump() {
         }
         ReportEndpoint(now);
         LinkMembers(now);
-        VersusPump(now);
+        RetryMatch(now);
         ExpireRequests(now);
         if (g.start_wanted && g.up && (!g.inv.friends_known || now - g.inv.friends_at > 30000)) RequestFriends(now);
         if (g.inv.joining && now > g.inv.joining->until_ms) {
@@ -2190,7 +1958,7 @@ MenuSnapshot menu_snapshot() {
                                    : MenuService::kConnecting;
     s.in_room = g.room != 0;
     s.owner = s.in_room && g.me == g.owner;
-    s.in_match = s.in_room && ((g.flags & kFlagClosed) || !g.match.empty() || g.round);
+    s.in_match = s.in_room && ((g.flags & kFlagClosed) || !g.match.empty());
     s.online_menu = g.start_wanted && !s.in_match;
     s.members = int(g.members.size());
     s.invite_room = g.inv.invite_room;

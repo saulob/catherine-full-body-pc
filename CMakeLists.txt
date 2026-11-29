@@ -45,7 +45,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/versus_watch.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
 

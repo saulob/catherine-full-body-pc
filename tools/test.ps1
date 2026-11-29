@@ -145,7 +145,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 # The game's Matching2, P2P socket and score entry points against a development lobby on a free loopback port, stopped
 # whatever happens; nothing leaves 127.0.0.1.
-Write-Step 'Running the online HLE tests (Matching2 A requests and events, a casual room hosted and joined, two seats and a full room, other gameplay rates and DLC settings kept apart, signaling to per-member addresses, 1600-byte datagrams both ways with MSG_PEEK, member data updates, the runtime control stream beside the game data, result-frame encoding, RTT-aware retry, duplicates and late frames, versus rounds from player actions and the native result latches, a casual board 505 round, a match completed by the game''s result board and one abandoned by a leave, malformed calls, an unreachable lobby, shutdown)'
+Write-Step 'Running the online HLE tests (Matching2 A requests and events, a casual room hosted and joined, two seats and a full room, other gameplay rates and DLC settings kept apart, signaling to per-member addresses, 1600-byte datagrams both ways with MSG_PEEK, member data updates, match statistics from the game''s own result boards: no match from preparation, board 505 as one finished round, boards 600-610 completing it and a leave abandoning it, Leave Room answered without a peer result, malformed calls, an unreachable lobby, shutdown)'
 $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
 $probe.Start()
 $lobbyPort = $probe.LocalEndpoint.Port

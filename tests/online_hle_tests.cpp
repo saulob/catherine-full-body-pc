@@ -21,10 +21,8 @@
 #include "net/identity.h"
 #include "net/lobby_link.h"
 #include "net/online_version.h"
-#include "net/result_sync.h"
 #include "net/peer_socket.h"
 #include "runtime_online.h"
-#include "versus_watch.h"
 
 #define SYSV __attribute__((sysv_abi))
 
@@ -96,20 +94,6 @@ struct Seen {
 } g_seen;
 
 std::string IdAt(const uint8_t* p) { return std::string(reinterpret_cast<const char*>(p), strnlen(reinterpret_cast<const char*>(p), 16)); }
-
-int ReadDirect(uint64_t address, void* out, size_t size, void*) {
-    SIZE_T got = 0;
-    return address && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(address)), out,
-                                        size, &got) && got == size;
-}
-
-int OrDirect(uint64_t address, const void* data, size_t size, void*) {
-    if (!address || !data || size != 4) return 0;
-    uint32_t bits;
-    std::memcpy(&bits, data, sizeof(bits));
-    *reinterpret_cast<uint32_t*>(uintptr_t(address)) |= bits;
-    return 1;
-}
 
 std::vector<uint8_t> MemberAttr(const uint8_t* member) {
     const uint8_t* attrs = Rd<const uint8_t*>(member, 0x48);
@@ -622,52 +606,6 @@ int main() {
     CHECK(net::compat_key("CUSA15036-1.01", true, false) == "cusa15036-1-01-60-base");
     CHECK(net::compat_key("CUSA15036-1.01", true, true).size() <= 32);
 
-    // Result frames beside the game's stream: encode/decode, the RTT-aware retry, and the duplicate/late rules.
-    {
-        net::ResultFrame frame;
-        frame.kind = net::kResultKindResult;
-        frame.round = 3;
-        frame.winner = 1;
-        frame.bits = 0x300;
-        frame.hash = 0xdeadbeef;
-        frame.seq = 7;
-        uint8_t bytes[net::kResultFrameSize];
-        CHECK(net::EncodeResultFrame(frame, bytes));
-        net::ResultFrame decoded;
-        CHECK(net::DecodeResultFrame(bytes, sizeof(bytes), &decoded) && decoded.kind == frame.kind &&
-              decoded.round == 3 && decoded.winner == 1 && decoded.bits == 0x300 && decoded.hash == 0xdeadbeef &&
-              decoded.seq == 7 && decoded.echo == 0);
-        uint8_t bad[net::kResultFrameSize] = {};
-        std::memcpy(bad, bytes, sizeof(bad));
-        bad[0] = 'X';
-        CHECK(!net::DecodeResultFrame(bad, sizeof(bad), &decoded));
-        CHECK(!net::DecodeResultFrame(bytes, sizeof(bytes) - 1, &decoded));
-        CHECK(net::ResultRetryDelayMs(-1) == 2000 && net::ResultRetryDelayMs(0) == 2000 &&
-              net::ResultRetryDelayMs(50) == 2300);
-        CHECK(net::ResultRoundInRange(3, 3) && net::ResultRoundInRange(2, 3) &&
-              !net::ResultRoundInRange(1, 3) && !net::ResultRoundInRange(5, 3));
-        net::ResultInbox inbox;
-        CHECK(inbox.Accept(frame, frame.hash, 2) == net::ResultAccept::kNew);
-        CHECK(inbox.Accept(frame, frame.hash, 2) == net::ResultAccept::kDuplicate);
-        net::ResultFrame older = frame;
-        older.seq = 6;
-        CHECK(inbox.Accept(older, frame.hash, 2) == net::ResultAccept::kDuplicate);
-        net::ResultFrame newer = frame;
-        newer.round = 4;
-        newer.seq = 8;
-        CHECK(inbox.Accept(newer, frame.hash, 3) == net::ResultAccept::kNew);
-        net::ResultFrame late = frame;
-        late.round = 2;
-        late.seq = 9;
-        CHECK(inbox.Accept(late, frame.hash, 3) == net::ResultAccept::kLate);
-        net::ResultFrame foreign = frame;
-        foreign.hash = 1;
-        CHECK(inbox.Accept(foreign, frame.hash, 3) == net::ResultAccept::kForeign);
-        net::ResultFrame too_far = frame;
-        too_far.round = 6;
-        CHECK(inbox.Accept(too_far, frame.hash, 3) == net::ResultAccept::kLate);
-    }
-
     g_settings.enabled = true;
     g_settings.game = net::kOnlineGame;
     g_settings.build = kUsa;
@@ -748,7 +686,7 @@ int main() {
         const std::shared_ptr<net::PeerSocket> second = net::PeerSocket::open(second_options, &error);
         CHECK(second && second->port() != first->port() && online::peer_socket()->port() == first->port());
     }
-    // The runtime's result frames travel beside the game's messages on the same reliable link.
+    // The transport's control channel stays separate from game messages on the same reliable link.
     {
         net::PeerSocket::Options first_options, second_options;
         first_options.bind_ip = kLoopback;
@@ -924,7 +862,7 @@ int main() {
     CHECK(RequestById(external) && RequestById(external)->event == 0x7005 && RequestById(external)->count == 1);
     const Seen::Request* joined_room = RequestById(JoinAsGame(ctx, opt, delta_room, host_member));
     CHECK(joined_room && joined_room->error == 0 && joined_room->event == 0x7102 && joined_room->me == 0x20 &&
-          joined_room->names == std::vector<std::string>({"Delta", "Alpha"}));
+          joined_room->names == std::vector<std::string>({"Delta", "Alpha"}) && !online::menu_snapshot().owner);
     CHECK(delta.Dial(g_settings.identity.account));
     CHECK(WaitActive(ctx, delta_room, 0x10, &peer_ip, &peer_port));
     CHECK(__builtin_bswap32(peer_ip) == (online::kPeerNet | 0x10));
@@ -954,7 +892,7 @@ int main() {
     CHECK(online::menu_snapshot().in_room == false);
     {
         const Seen::Request* after = RequestById(CreateRoomAsGame(ctx, opt, 2, 3, host_member));
-        CHECK(after && after->error == 0 && after->room != delta_room);
+        CHECK(after && after->error == 0 && after->room != delta_room && online::menu_snapshot().owner);
         if (after) LeaveAsGame(ctx, opt, after->room);
     }
 
@@ -1237,154 +1175,83 @@ int main() {
         CHECK(Fn<Close>("sceNetSocketClose")(second) == 0);
         CHECK(g_native_faults == 0);
     }
-    // ---- Versus rounds as the game holds them: gameplay is a stepped player action, a result is
-    // PZL_COMPE_RESULT_END_SYNC's stage +0x48 latches, and a Retry clears them. The result controller allocated during
-    // preparation must never count as a round or a result. Two rounds (a Retry) complete one match; a guest leaving
-    // mid-round abandons the next.
+    // ---- Match statistics from the game's own result boards: a preparation frame cannot count, board 505 is one
+    // finished casual round, and only boards 600-610 complete the match. A leave always abandons it.
     {
-        std::vector<uint8_t> manager(0x700), stage(0x600), handle(0x20), owner(0x3000), controller(0x6000);
-        std::vector<uint8_t> player[2] = {std::vector<uint8_t>(0x800), std::vector<uint8_t>(0x800)};
-        uint64_t manager_at = 0;
-        const auto at = [](std::vector<uint8_t>& v) { return uint64_t(uintptr_t(v.data())); };
-        const uint64_t player_vtable = 0x833490;
-        Wr<uint64_t>(manager.data(), 0x668, at(stage));
-        Wr<uint64_t>(stage.data(), 0xf8, at(handle));
-        Wr<uint64_t>(handle.data(), 0x10, at(owner));
-        Wr<uint32_t>(stage.data(), 0x18, 301);
-        Wr<uint32_t>(stage.data(), 0x1c, 1);
-        Wr<uint32_t>(stage.data(), 0x514, 0);
-        Wr<uint64_t>(manager.data(), 0x88, at(player[0]));
-        Wr<uint64_t>(manager.data(), 0x90, at(player[1]));
-        for (auto& p : player) Wr<uint64_t>(p.data(), 0, player_vtable);
-        uint64_t player_table[2] = {at(player[0]), at(player[1])};
-        cfb_versus_watch_start(uint64_t(uintptr_t(&manager_at)), uint64_t(uintptr_t(player_table)), player_vtable,
-                               ReadDirect, OrDirect, nullptr);
-        const auto state = [&](uint32_t bits, uint32_t action0, uint32_t action1, int32_t win0, int32_t win1,
-                               uint8_t gameover, bool controller_shown) {
-            Wr<uint32_t>(stage.data(), 0x48, bits);
-            Wr<uint32_t>(player[0].data(), 0x178, action0);
-            Wr<uint32_t>(player[1].data(), 0x178, action1);
-            Wr<uint32_t>(player[0].data(), 0x5f0, uint32_t(win0));
-            Wr<uint32_t>(player[1].data(), 0x5f0, uint32_t(win1));
-            Wr<uint32_t>(owner.data(), 0x2df0, gameover);
-            owner[0x118] = 0x04; // timer started and finished, as PZL_GAMEOVER reads it
-            Wr<uint64_t>(owner.data(), 0x6a28, controller_shown ? at(controller) : 0);
-            Wr<int32_t>(controller.data(), 0x1c, 7);
-            controller[0x94] = 2;
-            controller[0x3b58] = 0;
-            controller[0x5918] = 0;
-            for (int i = 0; i < 12; ++i) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(6));
-                online::pump();
-            }
-        };
-        const auto report = [&](Player& p, const std::string& match, const char* outcome) {
-            net::Json body = net::Json::Object();
-            body.set("match", match);
-            body.set("outcome", outcome);
-            std::string code;
-            const net::Json reply = p.Call("match.result", body, &code);
-            return reply["state"].as_string();
-        };
         const int32_t vs_sock = Fn<Socket>("sceNetSocket")("cvPS4UdpSocket", 2, 6, 0);
         uint8_t vs_address[16];
         Address(vs_address, 0, uint16_t(3658 >> 8 | (3658 & 0xff) << 8), kVport);
         CHECK(Fn<Bind>("sceNetBind")(vs_sock, vs_address, 16) == 0);
-        for (int pass = 0; pass < 2; ++pass) {
+        for (int pass = 0; pass < 3; ++pass) {
             const Seen::Request* made = RequestById(CreateRoomAsGame(ctx, opt, 2, 3, host_member));
             CHECK(made && made->error == 0);
             const uint64_t room = made ? made->room : 0;
-            Player rival(url, base / (pass ? "versus-abandon" : "versus-complete"), pass ? "Quitter" : "Rival");
+            Player rival(url, base / ("versus-" + std::to_string(pass)), "Rival");
             size_t before = g_seen.rooms.size();
             CHECK(rival.Join(room, std::vector<uint8_t>(16, 1)) == "ok");
             CHECK(PumpUntil([&] { return SawRoomEvent(before, 0x8101, 0x20); }));
-            for (int i = 0; i < 30; ++i) {
+            CHECK(rival.Dial(g_settings.identity.account));
+            for (int i = 0; i < 20; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 online::pump();
             }
-            CHECK(rival.Dial(g_settings.identity.account));
-            // A stage and its result controller during preparation are not a round: no player action is running.
-            manager_at = at(manager);
-            for (int i = 0; i < 5; ++i) state(0, 0, 0, 0, 0, 0, true);
-            CHECK(!rival.Event("match.started", 1).has_value());
-            // Player 0 starts an action: gameplay, and the owner names the match.
-            state(0, 0x2001, 0, 0, 0, 0, true);
-            const auto started = rival.Event("match.started");
-            CHECK(started.has_value() && online::menu_snapshot().in_match);
-            const std::string match = started ? started->body["match"].as_string() : "";
             if (pass == 0) {
-                // Native result latches, with the winner in PZL_GET_WIN's field.
-                state(0x300, 0, 0, 1, 0, 0x10, true);
-                // Retry clears the latches; the result screen is idle, then player 1 begins the second round.
-                state(0, 0, 0, 0, 0, 0, true);
-                state(0, 0, 0x2001, 0, 1, 0x10, true);
-                CHECK((Rd<uint32_t>(stage.data(), 0x48) & 0x300) == 0);
-                // Player 2's verified result arrives on the runtime control stream: this game's win flags already
-                // agree, so it publishes the same latches at once and acknowledges the frame.
-                uint32_t match_hash = 2166136261u;
-                for (unsigned char c : match) match_hash = (match_hash ^ c) * 16777619u;
-                net::ResultFrame peer;
-                peer.kind = net::kResultKindResult;
-                peer.round = 2;
-                peer.winner = 1;
-                peer.hash = match_hash;
-                peer.seq = 42;
-                uint8_t peer_bytes[net::kResultFrameSize];
-                CHECK(net::EncodeResultFrame(peer, peer_bytes));
-                for (int i = 0; i < 1000 && rival.socket &&
-                                    rival.socket->state(rival.peer_link) != net::LinkState::kConnected;
-                     ++i)
-                    std::this_thread::sleep_for(std::chrono::milliseconds(5));
-                const bool peer_link_up = rival.socket && rival.peer_link >= 0 &&
-                                          rival.socket->state(rival.peer_link) == net::LinkState::kConnected;
-                CHECK(peer_link_up);
-                CHECK(peer_link_up && rival.socket->send_control(rival.peer_link, peer_bytes, sizeof(peer_bytes)));
-                for (int i = 0; i < 40; ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(6));
-                    online::pump();
-                }
-                CHECK((Rd<uint32_t>(stage.data(), 0x48) & 0x300) == 0x300);
-                std::vector<uint8_t> ack;
-                bool acknowledged = false;
-                for (int i = 0; i < 100 && !acknowledged && peer_link_up; ++i) {
-                    if (rival.socket->receive_control(rival.peer_link, ack)) acknowledged = ack.size() == sizeof(peer_bytes);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
-                }
-                CHECK(acknowledged);
-                // Retry again; a conflicting peer result is never forced, then the host's board 505 completes round 3.
-                state(0, 0, 0, 0, 0, 0, true);
-                state(0, 0x2001, 0x2001, 1, 0, 0, true);
-                net::ResultFrame conflicting = peer;
-                conflicting.round = 3;
-                conflicting.seq = 43;
-                conflicting.winner = 1; // this game says player 0 won
-                CHECK(net::EncodeResultFrame(conflicting, peer_bytes));
-                CHECK(rival.socket->send_control(rival.peer_link, peer_bytes, sizeof(peer_bytes)));
-                for (int i = 0; i < 20; ++i) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(6));
-                    online::pump();
-                }
-                CHECK((Rd<uint32_t>(stage.data(), 0x48) & 0x300) == 0);
-                ack.clear();
-                while (rival.socket->receive_control(rival.peer_link, ack)) ack.clear();
+                // A room in preparation is not a match: no board was recorded and the owner has not closed it.
+                CHECK(!rival.Event("match.started", 1).has_value());
+                // The host's first casual round record is native evidence of a finished round; the lobby match may
+                // start from it when the game did not send its room-closed update.
                 online::match_result_recorded(505);
-                CHECK(!rival.Event("match.started", 1).has_value()); // one match for three rounds
-                state(0x300, 0, 0, 1, 0, 0x10, true); // the result screen: no new round yet
-                LeaveAsGame(ctx, opt, room);
-                CHECK(report(rival, match, "complete") == "completed");
-            } else {
+                const auto started = rival.Event("match.started");
+                CHECK(started.has_value());
+                for (int i = 0; i < 20; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    online::pump();
+                }
+                const std::string match = started ? started->body["match"].as_string() : "";
+                online::match_result_recorded(505);
+                // The final result board completes the match; a round alone never does.
+                online::match_result_recorded(603);
+                net::Json report = net::Json::Object();
+                report.set("match", match);
+                report.set("outcome", "complete");
+                std::string code;
+                net::Json state;
+                for (int i = 0; i < 100; ++i) {
+                    state = rival.Call("match.result", report, &code);
+                    if (code == "closed" && state["state"].as_string() == "completed") break;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    online::pump();
+                }
+                CHECK(state["state"].as_string() == "completed");
+                CHECK(!match.empty());
+                (void)match;
+            } else if (pass == 1) {
+                // The game closes the room for play: the match starts from that native update, then the guest leaves
+                // before any final board, which abandons it even after a finished round.
+                SetClosed(ctx, opt, room, true);
+                const auto started = rival.Event("match.started");
+                CHECK(started.has_value());
+                online::match_result_recorded(505);
                 before = g_seen.rooms.size();
-                rival.Leave(); // mid-round
+                rival.Leave();
                 CHECK(PumpUntil([&] { return SawRoomEvent(before, 0x8102, 0x20); }));
-                CHECK(report(rival, match, "complete") == "abandoned");
+                const auto ended = rival.Event("match.ended");
+                CHECK(ended && ended->body["state"].as_string() == "abandoned");
+            } else {
+                // Leave Room during unresolved results: the game is answered without waiting for the lobby.
+                SetClosed(ctx, opt, room, true);
+                CHECK(rival.Event("match.started").has_value());
                 LeaveAsGame(ctx, opt, room);
+                for (int i = 0; i < 20; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                    online::pump();
+                }
+                CHECK(!online::menu_snapshot().in_room);
             }
-            manager_at = 0;
-            Wr<uint64_t>(owner.data(), 0x6a28, 0);
+            if (pass != 2) LeaveAsGame(ctx, opt, room);
             online::pump();
         }
         CHECK(Fn<Close>("sceNetSocketClose")(vs_sock) == 0);
-        cfb_versus_watch_stop();
     }
 
     const size_t contexts = g_seen.context.size();

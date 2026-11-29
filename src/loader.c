@@ -24,7 +24,6 @@
 #include "engine_probe.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
-#include "versus_watch.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include <stddef.h>
@@ -397,19 +396,7 @@ static int read_guest(uint64_t address, void *out, size_t size, void *context) {
     SIZE_T got=0;
     return ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,out,size,&got) && got==size;
 }
-/* Atomic OR into one guest word, after proving it inside the image the game mapped. */
-static int or_guest(uint64_t address, const void *data, size_t size, void *context) {
-    (void)context;
-    uint32_t bits;
-    if (!image || !data || size!=sizeof(bits) || address<(uintptr_t)image ||
-        address-(uintptr_t)image>image_bytes-sizeof(bits)) return 0;
-    SIZE_T got=0;
-    if (!ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,&bits,sizeof(bits),&got) ||
-        got!=sizeof(bits)) return 0;
-    memcpy(&bits,data,sizeof(bits));
-    __atomic_fetch_or((uint32_t *)(uintptr_t)address,bits,__ATOMIC_ACQ_REL);
-    return 1;
-}
+
 uint64_t cfb_guest_image_base(void) { return (uint64_t)(uintptr_t)image; }
 static int engine_progress(uint64_t *frames) {
     int ok=0;
@@ -1198,19 +1185,6 @@ int main(int argc, char **argv) {
         runtime_log_flush();
         _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
     }
-#ifdef _WIN32
-    {
-        const CfbProbeSites *versus_sites=cfb_probe_sites(game_build.key);
-        char why[256];
-        if (versus_sites && cfb_probe_check(image,size,versus_sites,why,sizeof(why)))
-            cfb_versus_watch_start((uint64_t)(uintptr_t)image+versus_sites->puzzle_manager,
-                                   versus_sites->player_table ? (uint64_t)(uintptr_t)image+versus_sites->player_table : 0,
-                                   versus_sites->player_vtable ? (uint64_t)(uintptr_t)image+versus_sites->player_vtable : 0,
-                                   read_guest,or_guest,NULL);
-        else
-            printf("Online: versus rounds are not tracked (%s)\n",versus_sites ? why : "not a supported game build");
-    }
-#endif
     if (game_patches.count) {
         char error[256];
         if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {

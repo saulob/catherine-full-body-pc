@@ -328,8 +328,10 @@ CFB_SYSV int32_t net_socket_close(int32_t s) {
         if (!g_sockets.erase(s)) return kEBadF;
         if (s != g_bound) return 0;
         for (auto& [id, m] : g_members) ReleaseMember(id, m, "closed with the socket");
+        g_members.clear();
         g_peer.reset();
         g_peeked = Peeked{};
+        g_next_reader = 0;
         g_bound = 0;
         upnp = std::move(g_upnp);
         std::printf("Net: P2P socket %d closed (%llu datagrams sent, %llu received)\n", s,
@@ -487,22 +489,6 @@ bool p2p_member_connected(uint16_t member) {
     if (it == g_members.end() || !g_peer) return false;
     const int link = Link(member, it->second);
     return link >= 0 && g_peer->state(link) == net::LinkState::kConnected;
-}
-
-bool p2p_send_control(uint16_t member, const void *data, size_t size) {
-    if (!data || !size) return false;
-    std::lock_guard<std::mutex> lock(g_mutex);
-    auto it = g_members.find(member);
-    if (it == g_members.end() || it->second.ended || !g_peer) return false;
-    const int link = Link(member, it->second);
-    return link >= 0 && g_peer->state(link) == net::LinkState::kConnected && g_peer->send_control(link, data, size);
-}
-
-bool p2p_receive_control(uint16_t member, std::vector<uint8_t> &out) {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    auto it = g_members.find(member);
-    if (it == g_members.end() || it->second.link < 0 || !g_peer) return false;
-    return g_peer->receive_control(it->second.link, out);
 }
 
 int p2p_rtt_ms(uint16_t member) {
