@@ -200,12 +200,15 @@ static void test_first_run_probe_then_create(void) {
     CHECK(is_dir(save) && is_dir(meta) && is_file(param));
     for (size_t i = 0; i < sizeof(created.reserved); ++i) CHECK(created.reserved[i] == 0);
     CHECK(created.unused == 0 && created.pad == 0);
+    CHECK(runtime_savedata_active_mounts() == 1);
 
     char file[1300];
     snprintf(file, sizeof(file), "%s/SAVE.DAT", save);
     write_text(file, "data");
     CHECK(unmount_save(&created) == 0 && unmount_calls == 1);
+    CHECK(runtime_savedata_active_mounts() == 0);
     CHECK(unmount_save(&created) == ERR_NOT_FOUND);
+    CHECK(runtime_savedata_active_mounts() == 0);
 
     MountResult existing;
     CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &existing) == 0);

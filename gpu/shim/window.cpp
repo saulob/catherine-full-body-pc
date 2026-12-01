@@ -19,6 +19,8 @@
 #include "cfb_title.h"
 
 extern "C" void runtime_log_flush(void);
+// Weak: the video core is also linked into tests without the runtime.
+extern "C" __attribute__((weak)) int runtime_savedata_active_mounts(void);
 
 namespace Frontend {
 namespace {
@@ -306,7 +308,27 @@ bool WindowSDL::TrackControllerEvent(const SDL_Event& event) {
     }
 }
 
+void WindowSDL::PollExitRequest() {
+    if (!exit_request.Requested()) {
+        return;
+    }
+    const uint64_t now_ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch())
+                                         .count());
+    const int mounts = runtime_savedata_active_mounts ? runtime_savedata_active_mounts() : 0;
+    const CfbExitRequest::Step step = exit_request.Poll(now_ms, mounts);
+    if (step == CfbExitRequest::Step::kWaitingForSave && !exit_waiting_logged) {
+        exit_waiting_logged = true;
+        std::printf("Exit Game: waiting for the save data being written\n");
+    } else if ((step == CfbExitRequest::Step::kClose || step == CfbExitRequest::Step::kCloseSaveStillMounted) &&
+               is_open.exchange(false)) {
+        std::printf("Exit Game: closing the window%s\n",
+                    step == CfbExitRequest::Step::kCloseSaveStillMounted ? " (save data still mounted after the wait)" : "");
+    }
+}
+
 bool WindowSDL::PollEvents() {
+    PollExitRequest();
     {
         std::scoped_lock lock{text_mutex};
         if (text_requested) { // SDL text input must be toggled from the window thread

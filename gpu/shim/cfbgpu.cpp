@@ -285,6 +285,12 @@ extern "C" void* cfbgpu_native_window(void) {
     return g_window ? g_window->GetWindowInfo().render_surface : nullptr;
 }
 
+// Exit Game: the window thread closes the window as the player's own close does, the one path that ends the game.
+extern "C" int cfbgpu_request_close(void) {
+    std::scoped_lock lock{g_window_mutex};
+    return g_window && g_window->RequestClose() ? 1 : 0;
+}
+
 // Kernel service thread: runs boost::asio timers for equeue timer events.
 namespace Libraries::Kernel {
 boost::asio::io_context io_context;

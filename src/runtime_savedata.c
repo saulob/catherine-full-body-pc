@@ -136,6 +136,14 @@ int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size)
     snprintf(out,size,"%s/%s.sce_sys/icon0.png",base,dir);
     return 0;
 }
+/* Save data directories the game has mounted and not unmounted yet: its writes are still going. */
+int runtime_savedata_active_mounts(void) {
+    int active=0;
+    pthread_mutex_lock(&lock);
+    for (int i=0;i<SLOTS;++i) active+=slots[i].used!=0;
+    pthread_mutex_unlock(&lock);
+    return active;
+}
 static ABI int32_t save_initialize(const void *param) { (void)param; initialized=1; return 0; }
 static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;

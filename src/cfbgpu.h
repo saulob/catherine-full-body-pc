@@ -34,6 +34,10 @@ void cfbgpu_note_fatal_fault(void);
 unsigned cfbgpu_symbol_count(void);
 /* The game window's HWND on Windows; NULL before cfbgpu_init. */
 void *cfbgpu_native_window(void);
+/* Exit Game: asks the window thread to close the window the way the player's own close does (the log, the online
+ * session and the process end are the same), once no save data is mounted. 1 for the first request, 0 for later ones or
+ * without a window. */
+int cfbgpu_request_close(void);
 /* Frames presented so far, read without locks (the hang watchdog). */
 uint64_t cfbgpu_presented_frames(void);
 /* VideoOut vblanks so far: the guest clock keeps running when the engine stops. */

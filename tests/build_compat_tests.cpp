@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "engine_probe.h"
+#include "exit_game.h"
 #include "frame_timing.h"
 #include "game_files.h"
 #include "game_patch.h"
@@ -209,14 +210,26 @@ Plan PlanAll(const BootImage& boot, const char* family) {
     if (!cfb_engine_check(image, size, cfb_engine_sites(family), error, sizeof(error))) {
         fail("engine probe");
     }
+    CfbExitGamePlan exit_game{};
+    if (cfb_exit_game_plan(image, size, cfb_exit_game_sites(family), &exit_game, error, sizeof(error))) {
+        Add(plan, "exit game", exit_game.patches, boot);
+        plan.spans.emplace_back(exit_game.table, exit_game.table + exit_game.table_bytes);
+        if (!cfb_exit_game_check_relocations(&exit_game, boot.reloc_targets.data(), boot.reloc_targets.size(), error,
+                                             sizeof(error))) {
+            fail("exit game table");
+        }
+    } else {
+        fail("exit game");
+    }
 
-    // The largest set the loader writes at once: 4K, Skip Intro and 60 FPS with the probe, without overlaps.
+    // The largest set the loader writes at once: 4K, Skip Intro, 60 FPS with the probe and Exit Game, without overlaps.
     CfbPatchSet all{}, four_k{};
     if (cfb_resolution_plan(image, size, cfb_resolution_sites(family), &cfb_resolutions[CFB_RESOLUTION_COUNT - 1],
                             kScreenSetter, &four_k, error, sizeof(error))) {
         if (!cfb_patch_merge(&all, &four_k, error, sizeof(error)) || !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &vblank, error, sizeof(error)) || !cfb_patch_merge(&all, &timing, error, sizeof(error)) ||
-            !cfb_patch_merge(&all, &probe, error, sizeof(error))) {
+            !cfb_patch_merge(&all, &probe, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &exit_game.patches, error, sizeof(error))) {
             fail("all features together");
         } else {
             std::vector<uint8_t> patched = boot.image;
@@ -251,6 +264,8 @@ std::vector<std::pair<std::string, uint64_t>> Locate(const BootImage& boot) {
     locators = cfb_probe_locators(&count);
     scan(locators, count);
     locators = cfb_engine_locators(&count);
+    scan(locators, count);
+    locators = cfb_exit_game_locators(&count);
     scan(locators, count);
     return found;
 }

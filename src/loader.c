@@ -26,6 +26,7 @@
 #include "gameplay_probe.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
+#include "exit_game.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -299,6 +300,51 @@ static const CfbResolution *plan_game_patches(const unsigned char *image, uint64
     }
     free(targets);
     return render;
+}
+
+/* Exit Game, the main menu's sixth row (src/exit_game.h): all of it or none. The menu must verify, no change may
+ * overlap another feature's or a relocation, and the label must be made from the player's own files. */
+static CfbExitGamePlan exit_plan;
+static const CfbExitGameSites *exit_sites;
+static size_t exit_overlay_mark;
+static int plan_exit_game(const unsigned char *image, uint64_t size, const char *build, const char *settings_file,
+                          const char *app0, const Reloc *relocs, uint64_t nr, const CfbPatchSet *others) {
+    char error[256]="";
+    exit_sites=cfb_exit_game_sites(build);
+    uint64_t *targets=calloc(nr ? nr : 1,sizeof(*targets));
+    if (!targets) fail("allocation failed");
+    for (uint64_t i=0;i<nr;++i) targets[i]=relocs[i].target;
+    CfbPatchSet scratch=*others;
+    const int verified=app0 && cfb_exit_game_plan(image,size,exit_sites,&exit_plan,error,sizeof(error)) &&
+                       cfb_exit_game_check_relocations(&exit_plan,targets,(size_t)nr,error,sizeof(error)) &&
+                       cfb_patch_merge(&scratch,&exit_plan.patches,error,sizeof(error));
+    free(targets);
+    if (!verified) {
+        printf("Exit Game: unavailable (%s); the main menu keeps its five rows\n",app0 ? error : "no game folder");
+        return 0;
+    }
+    exit_overlay_mark=runtime_file_overlay_count();
+    if (!cfb_exit_game_art_install(settings_file,app0)) {
+        puts("Exit Game: the main menu keeps its five rows");
+        return 0;
+    }
+    printf("Exit Game: main menu verified, %zu changes planned\n",exit_plan.patches.count);
+    return 1;
+}
+
+/* After the relocations: the six-row table, then the code and message changes. */
+static void apply_exit_game(unsigned char *image, uint64_t size) {
+    char error[256]="";
+    if (cfb_exit_game_write_table(image,size,exit_sites,(uint64_t)(uintptr_t)cfb_exit_game_title_entry) &&
+        cfb_patch_apply(image,size,&exit_plan.patches,error,sizeof(error))) {
+        cfb_exit_game_set_host(cfbgpu_request_close);
+        cfb_exit_game_set_active(1);
+        printf("Exit Game: %zu changes applied; the main menu has a sixth row\n",exit_plan.patches.count);
+        return;
+    }
+    runtime_file_overlay_truncate(exit_overlay_mark);
+    printf("Exit Game: not applied (%s); the main menu keeps its five rows\n",
+           error[0] ? error : "the relocated menu table differs");
 }
 static uint64_t read64(FILE *f) {
     unsigned char b[8];
@@ -1107,6 +1153,8 @@ int main(int argc, char **argv) {
     int engine_60=0;
     const CfbResolution *render=plan_game_patches(image,size,known_build ? game_build.key : NULL,settings_file,relocs,nr,
                                                   &game_patches,&engine_60);
+    const int exit_planned=!cpu_only && !check_imports && known_build &&
+                           plan_exit_game(image,size,game_build.key,settings_file,app0,relocs,nr,&game_patches);
     if (runtime_memory_prepare()) {
 #ifdef _WIN32
         MessageBoxW(NULL,L"Catherine: Full Body could not reserve or commit guest memory. Freeing virtual memory or disk space for the page file may help. Your saved data has not been opened.",
@@ -1224,6 +1272,7 @@ int main(int argc, char **argv) {
             runtime_memory_hide_direct_extra();
         }
     }
+    if (exit_planned) apply_exit_game(image,size);
     if (runtime_online_active()) {
         void (*online_menu)(void) = runtime_online_native_menu_init;
         if (online_menu) online_menu();

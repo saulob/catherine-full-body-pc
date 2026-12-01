@@ -122,6 +122,16 @@ skips the ATLUS and CRI logos and the opening movie at start; story movies and t
 play. Both change the supported game in memory only, after checking every instruction they touch; on any other build,
 or if a check fails, the game runs as made and the log says why. `docs/GAME_PATCHES.md` describes both.
 
+## Exit Game
+
+The main menu has a sixth entry, **Exit Game**, on the empty piano key below Config, with the game's own cursor,
+sounds and description. The label is in the game's text language (Exit Game, Quitter le jeu, Esci dal gioco, Spiel
+beenden, Salir del juego; the voice language does not matter). Confirming it closes the game the way closing the window
+does: the game waits at most 5 seconds for save data being written, leaves the online room and ends its log normally.
+The label is cut from letters of your own menu art when the game starts and the file is only read, so nothing of the game's art is stored in this program. It is added only to a verified game
+build: on any other build, or if a check fails, the menu keeps its five entries and the log says why
+(`docs/GAME_PATCHES.md`).
+
 ## Trophies
 
 Trophies the game unlocks are kept in `user\trophies\<NP Communication ID>\`, apart from the saves, and survive a

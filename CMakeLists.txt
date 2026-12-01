@@ -45,7 +45,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
 
@@ -437,6 +437,17 @@ target_include_directories(cfb-game-patch-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-game-patch-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-game-patch-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-game-patch-tests PRIVATE cfb_launcher_core cfb_game_patches)
+
+# Exit Game: the main menu's sixth row on a synthetic image and, when present, the real boot image, the label made from
+# a synthetic menu atlas, the close request and the sixth row's handler with the production runtime and overlay code, in
+# a temporary folder (tools\test.ps1); not part of the default build.
+add_executable(cfb-exit-game-tests EXCLUDE_FROM_ALL tests/exit_game_tests.cpp launcher/exit_game_install.cpp
+    src/runtime_file.c src/compat_win.c)
+set_target_properties(cfb-exit-game-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-exit-game-tests PRIVATE src launcher gpu/shim)
+target_compile_definitions(cfb-exit-game-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}" _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-exit-game-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-exit-game-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
 
 # The builds of one executable family on their real boot images, when present (tools\test.ps1); not part of the
 # default build.

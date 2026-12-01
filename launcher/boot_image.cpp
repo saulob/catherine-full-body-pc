@@ -20,6 +20,7 @@
 #include "render_resolution.h"
 #include "frame_timing.h"
 #include "engine_probe.h"
+#include "exit_game.h"
 #include "game_timing.h"
 #include "skip_intro.h"
 #include "utf8.h"
@@ -1161,6 +1162,8 @@ BootImageInspection InspectBootImage(const std::vector<uint8_t>& eboot,
     scan_locators("Engine probe", locators, locator_count);
     locators = cfb_timing_locators(&locator_count);
     scan_locators("Authored timing", locators, locator_count);
+    locators = cfb_exit_game_locators(&locator_count);
+    scan_locators("Exit Game", locators, locator_count);
 
     out.tcb_evaluated = true;
     for (const auto& [address, size, flags] : builder.segments) {

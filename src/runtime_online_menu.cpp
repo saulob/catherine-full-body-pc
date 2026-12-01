@@ -9,6 +9,7 @@ extern "C" {
 #include "runtime.h"
 }
 #include "cfb_online_view.h"
+#include "exit_game.h"
 #include "game_patch.h"
 #include "native_selection_state.h"
 #include "online_menu.h"
@@ -175,7 +176,7 @@ int StartInvitedMatch(Activity activity, int16_t* cursor, int can_cancel) {
 CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* table, int count, int can_cancel) {
     const auto rva = reinterpret_cast<uintptr_t>(table) - g_image_base;
     Activity activity = Activity::Unknown;
-    if (rva == 0x83b4d0 && count == 5) activity = Activity::MainMenu;
+    if (cfb_exit_game_main_menu(cfb_exit_game_sites("CUSA14836-1.00"), rva, count)) activity = Activity::MainMenu;
     if (rva == 0x83b5a0 || rva == 0x83b5f0 || rva == 0x83b760) activity = Activity::ModeSelect;
     if (rva == 0x83b690 && count == 5) activity = Activity::OnlineMenu;
     if (activity == Activity::Unknown) {

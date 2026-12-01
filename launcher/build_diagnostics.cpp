@@ -814,7 +814,7 @@ void DescribeFeatures(Report& out, const Classification& cls, const BootImageIns
                       std::span<const GameBuild> builds, Outcome& outcome) {
     const std::string scope = "works today in: " + SupportedLabels(builds);
     out.Section("FEATURE SCANS");
-    out.Line("  Build-specific support is the fingerprint table and, for Render resolution, Skip Intro, the original "
+    out.Line("  Build-specific support is the fingerprint table and, for Render resolution, Skip Intro, Exit Game, the original "
              "Frame timing, the 60 FPS (Experimental) Authored timing and the Engine probe the hang reports read, verified image "
              "offsets per build (PRODUCTION LOCATORS); the work below is what the boot image builder, the loader and the "
              "runtime do to any executable.");
@@ -990,7 +990,7 @@ void DescribeLocators(Report& out, const Classification& cls, const BootImageIns
                                       : !env.found                        ? FeatureState::kMissing
                                                                           : FeatureState::kPartial);
     }
-    for (const char* feature : {"Render resolution", "Skip Intro", "Frame timing", "Authored timing", "Engine probe"}) {
+    for (const char* feature : {"Render resolution", "Skip Intro", "Frame timing", "Authored timing", "Engine probe", "Exit Game"}) {
         const std::string_view name = feature;
         size_t total = 0, unique = 0, missing = 0;
         for (const PatchLocatorScan& scan : image.patch_locators) {
@@ -1007,6 +1007,7 @@ void DescribeLocators(Report& out, const Classification& cls, const BootImageIns
                 : name == "Frame timing"    ? "frame_timing.c"
                 : name == "Engine probe"    ? "engine_probe.c"
                 : name == "Authored timing" ? "game_timing.c"
+                : name == "Exit Game"       ? "exit_game.c"
                                             : "render_resolution.c",
                 scope.c_str(), VerdictName(verdict), unique, total);
         for (const PatchLocatorScan& scan : image.patch_locators) {
@@ -1025,6 +1026,7 @@ void DescribeLocators(Report& out, const Classification& cls, const BootImageIns
                                                "presentation still follows its own flip rate; "
                       : name == "Engine probe" ? "hang reports show thread stacks only, without the engine's state; "
                       : name == "Authored timing" ? "60 FPS (Experimental) stays off and the game runs at 30 FPS; "
+                      : name == "Exit Game" ? "the main menu keeps its five rows; "
                                              : "the feature stays off for a build whose verified offsets are not in "
                                                "the table; ") +
                      std::to_string(missing) + " missing, " + std::to_string(total - unique - missing) + " ambiguous");
@@ -1589,11 +1591,12 @@ void DescribeUnreadable(Report& out, Context& c) {
     out.Section("PRODUCTION LOCATORS");
     for (const char* feature : {kFeatureImports, "fs:[0] TLS load rewrite", "Guest TCB load redirect", "Red-zone stub rewriter",
                                 "libc _init_env contract", "Render resolution", "Skip Intro", "Frame timing",
-                                "Authored timing", "Engine probe", "Boot image mapping"}) {
+                                "Authored timing", "Engine probe", "Exit Game", "Boot image mapping"}) {
         c.outcome.features.emplace_back(feature, FeatureState::kNotEvaluated);
     }
     for (const char* locator : {"Boot image mapping", "libc _init_env contract", "Render resolution patterns",
-                                "Skip Intro patterns", "Frame timing patterns", "Authored timing patterns", "Engine probe patterns"}) {
+                                "Skip Intro patterns", "Frame timing patterns", "Authored timing patterns", "Engine probe patterns",
+                                "Exit Game patterns"}) {
         c.outcome.locators.emplace_back(locator, Verdict::kNotEvaluated);
         out.Line(std::string("  ") + locator + ": NOT EVALUATED, 0 checks: needs eboot.bin and the bundled modules");
     }

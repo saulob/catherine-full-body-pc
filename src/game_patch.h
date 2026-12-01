@@ -18,7 +18,7 @@ extern "C" {
 #endif
 
 #define CFB_PATCH_MAX_BYTES 16
-#define CFB_PATCH_SET_MAX 96
+#define CFB_PATCH_SET_MAX 160
 #define CFB_ANY (-1) /* a wildcard in a byte pattern */
 
 typedef struct {

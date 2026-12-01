@@ -34,6 +34,7 @@
 #include "game_profile.h"
 #include "frame_timing.h"
 #include "engine_probe.h"
+#include "exit_game.h"
 #include "game_timing.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
@@ -1165,6 +1166,11 @@ void TestPatchLocators() {
     for (size_t i = 0; i < count; ++i) {
         patterns.push_back(PatternBytes(locators[i]));
     }
+    const size_t exit_first = patterns.size();
+    locators = cfb_exit_game_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
     const auto eboot = [&](size_t missing, size_t twice) {
         ModuleSpec spec = EbootSpec();
         spec.code = Bytes(0x3000, 0xcc);
@@ -1230,6 +1236,18 @@ void TestPatchLocators() {
           Has(report.lines, "    reason: hang reports show thread stacks only, without the engine's state; 1 missing, 0 "
                             "ambiguous") &&
           Has(report.lines, "    Engine probe: partially mapped"));
+
+    // Exit Game, the main menu's sixth row: three patterns; one missing leaves the menu with its five rows.
+    CHECK(Has(lines_found, "  Exit Game patterns (src/exit_game.c; works today in: ") &&
+          Has(lines_found, "): ACCEPTED, 3 of 3 found once") &&
+          Has(lines_found, "    [pass] menu row handler call: once, at 0x") &&
+          Has(lines_found, "    [pass] menu table, row count and cursor: once, at 0x") && Has(lines_found, "    Exit Game: fully mapped"));
+    WriteTree(root / "exit", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(exit_first + 1, none)));
+    report = DiagnoseFolder(root / "exit");
+    CHECK(Has(report.lines, "): REJECTED, 2 of 3 found once") &&
+          Has(report.lines, "    [FAIL] menu table, row count and label colours: not found") &&
+          Has(report.lines, "    reason: the main menu keeps its five rows; 1 missing, 0 ambiguous") &&
+          Has(report.lines, "    Exit Game: partially mapped"));
 
     WriteTree(root / "damaged", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(4, skip_first)));
     report = DiagnoseFolder(root / "damaged");
@@ -1694,9 +1712,9 @@ void TestLimitsAndOutput() {
     for (const std::string& line : report.lines) {
         accepted += line.find("): ACCEPTED,") != std::string::npos ? 1 : 0;
     }
-    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 5 rejected, 0 not evaluated");
+    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 6 rejected, 0 not evaluated");
     CHECK(accepted == 2);
-    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 5 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
+    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 6 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
     CHECK(Has(report.lines, "registry: NOT AVAILABLE in this process"));
     CHECK(Has(report.lines, "Runtime import coverage: not evaluated"));
     CHECK(Has(report.lines, "analysis limits reached: none"));
@@ -1921,10 +1939,11 @@ void TestEncryptedPackages() {
     CHECK(Has(lines, "package: base, PKG, file system NOT READABLE"));
     CHECK(Has(lines, "executable mapping: not evaluated") && Has(lines, "modules: not evaluated"));
     CHECK(Has(lines, "runtime imports: not evaluated: the package's files cannot be read"));
-    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 11 not evaluated"));
-    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 7 not evaluated"));
+    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 12 not evaluated"));
+    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 8 not evaluated"));
     CHECK(Has(lines, "  Render resolution patterns: NOT EVALUATED, 0 checks") && Has(lines, "  Skip Intro patterns: NOT EVALUATED") &&
           Has(lines, "  Frame timing patterns: NOT EVALUATED") && Has(lines, "  Engine probe patterns: NOT EVALUATED") &&
+          Has(lines, "  Exit Game patterns: NOT EVALUATED") &&
           Has(lines, "  Authored timing patterns: NOT EVALUATED"));
     CHECK(Has(lines, "  missing information: eboot.bin and its SHA-256"));
     CHECK(Has(lines, "a fake (decrypted) PKG or the extracted folder"));

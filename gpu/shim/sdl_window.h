@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include "common/types.h"
 #include "cfb_cursor.h"
+#include "cfb_exit_request.h"
 #include "cfb_frame_report.h"
 #include "cfb_present.h"
 
@@ -37,6 +38,9 @@ public:
     SDL_Window* GetSDLWindow() const { return window; }
     WindowSystemInfo GetWindowInfo() const { return window_info; }
     bool IsOpen() const { return is_open.load(std::memory_order_relaxed); }
+    /// Exit Game: closes the window as the player's own close does, once no save data is mounted; any thread. True
+    /// for the first request.
+    bool RequestClose() { return exit_request.Request(); }
     /// Processes pending window events. Returns false once the user closed the window.
     bool PollEvents();
     /// Keyboard text entry for the system IME dialog; typed text shows in the title bar.
@@ -48,6 +52,8 @@ private:
     std::atomic<s32> width, height;
     std::atomic<u8> visibility{0};
     std::atomic<bool> is_open{true};
+    CfbExitRequest::State exit_request;
+    bool exit_waiting_logged{}; ///< window thread
     std::mutex text_mutex;
     bool text_requested{}, text_active{};
     int display_mode = -1; ///< applied CfbSettings display mode (window thread)
@@ -56,6 +62,7 @@ private:
         CfbCursor::ControllerActivityFilter filter;
     };
     void ApplyDisplayMode(int mode);
+    void PollExitRequest();
     void ToggleBorderless();
     void UpdateFpsTitle();
     void UpdateDisplayRefresh();

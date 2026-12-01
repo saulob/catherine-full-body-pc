@@ -25,7 +25,7 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
-    crash_session.cpp crypto_win.cpp dlc_content.cpp prompt_archive.cpp prompt_texture.cpp
+    crash_session.cpp crypto_win.cpp dlc_content.cpp exit_game_art.cpp prompt_archive.cpp prompt_texture.cpp
     file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp online_client.cpp
     online_settings.cpp online_view.cpp options.cpp pad_capture.cpp page_icons.cpp paths.cpp pkg_extract.cpp
     report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp settings.cpp
@@ -64,7 +64,7 @@ add_custom_command(OUTPUT ${CFB_PROMPT_SOURCE}
     COMMENT "Embedding the controller prompt set")
 target_sources(cfb_launcher_core PRIVATE ${CFB_PROMPT_SOURCE})
 
-add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp gpu_probe_process.cpp host.cpp
+add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
     launcher.cpp launcher_pages.cpp online_page.cpp
     package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")

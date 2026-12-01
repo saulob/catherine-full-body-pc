@@ -8,7 +8,7 @@ them on the boot image as read and writes them after relocations, before guest c
 image. A feature whose check fails, or whose bytes a relocation would rewrite, is left off and the log says why. Changes
 are written as one set or not at all (`src/game_patch.c`). If that write fails, the game also sees the retail direct
 memory size again. Offsets below are image offsets, equal to the executable's virtual addresses. `tools\test.ps1`
-(`cfb-game-patch-tests`) runs every check on a synthetic image. The unsupported-build diagnostics count every pattern in
+(`cfb-game-patch-tests`, `cfb-exit-game-tests`) runs every check on a synthetic image. The unsupported-build diagnostics count every pattern in
 any executable they inspect (`launcher/build_diagnostics.cpp`, PRODUCTION LOCATORS).
 
 ## Render resolution (`src/render_resolution.c`)
@@ -121,6 +121,85 @@ With Skip Intro on:
 The logo textures still load and are released as before. The other call of the movie player is left alone: the attract
 movie mov023 at `0x387cfd`, verified unchanged. Story and ending movies are played elsewhere and are not touched. Off is
 the default: the sequence is then unchanged.
+
+## Exit Game (`src/exit_game.c`, `launcher/exit_game_art.cpp`)
+
+The main menu (Golden Playhouse, Babel, Colosseum, Online Arena, Config) gets a sixth row, **Exit Game**, on the sixth
+piano key. The game already has that key: the title scene model (`field/bg/f091_001.GMD`) holds keys `k00` to `k16`,
+and `k00` carries the label plane `6`, the key animations 1 and 31, and the description message `MSG_06_00` of a cut
+Upload / Download save data row. Nothing is added to the model; the plane's slot in the label atlas and the message are
+filled.
+
+**The menu.** The title task (`0x389220`) runs its menu with three routines, each given a table and a row count:
+`0x38c9f0` (cursor, wrap-around, Confirm sound, description; returns the confirmed row), `0x38bf70` (colours each row's
+label node black or pink by the table's name) and the dispatch at `0x38a1d0` (`call [table + row * 40 + 8]` with the
+title object plus the row's offset; 0 keeps the menu). The table (`0x83b4d0`, 5 rows of 40 bytes, relative relocations on
+the name and handler cells) holds per row: label node name (`"1"` to `"5"`), handler, offset (0), description message,
+voice state, key animation and two key sounds.
+
+| Row | Message | Voice state | Animation (+30 when selected) | Sounds |
+| --- | --- | --- | --- | --- |
+| 1 to 5 | 0, 13, 18, 19, 25 | 101, 102, 103, 26100, 104 | 6, 5, 4, 3, 2 | 3107 to 3111, 3333 to 3337 |
+| 6 (Exit Game) | 26 | 104 (Config's, so moving between the two starts no other voice) | 1 | 3112, 3338 |
+
+The animation of a row is its key's index plus one, so the sixth key (`k00`) is animation 1; the sounds count on from
+the fifth key's. Nothing else indexes by the main menu's row: its other readers are the five handlers, which run only for
+their own rows.
+
+| Change | Offset | Original | New |
+| --- | --- | --- | --- |
+| table loads `lea r13, [rip + table]` | `0x389245`, `0x389fe1`, `0x38a0f9` (disp32 at +3) | `0x83b4d0` | `0xd49800` |
+| row counts `mov ecx, 5` (`0x38bf70` at `0x389730`, `0x389cf5`, `0x389d1c`, `0x389edf`, `0x389fe8`; `0x38c9f0` at `0x38a117`; imm8 at +1) | | 5 | 6 |
+| the Exit Game description (message 26) in the five message resources | `0x98e220` English, `0x98ff10` French, `0x991e10` Italian, `0x993bf0` German, `0x9959d0` Spanish | the Upload / Download text | the Exit Game text, its end mark, zeros to the old length |
+| the six-row table (built after the relocations, from the relocated first five rows) | `0xd49800` (256 bytes) | zeros | rows 1 to 5, row 6 and `"6"` |
+
+The `0xd49800` page tail lies past the executable's own memory (the data segment ends at `0xd497f0`); the loader maps
+the segment to its page end (`0xd4a000`) and the boot image holds zeros there. Every site is checked against the bytes
+it replaces (the three loads and six counts against their whole instruction sequence and call target; the table row by
+row, each handler by its prologue; each message by its header, name, control words and the CRC32 of its text and end
+mark), the three locators must occur once, the changes may not overlap each other or a relocation, and the table's tail
+must be zero; otherwise the menu keeps its five rows (the log says why). The online hook accepts the table of either
+size as the main menu (`cfb_exit_game_main_menu`).
+
+**Description.** Each message resource (BMD, `0x12345678`, 39 messages) starts a message block at its offset table entry
+plus `0x18`: name, control words `0xd841 0xd901 0x0001`, the UTF-16 text, `0x0000 0xd821`. The descriptions are one line;
+the new text is shorter in every language: English "Exit the game and return to the desktop.", French "Quitter le jeu
+et retourner au bureau.", Italian "Esci dal gioco e torna al desktop.", German "Spiel beenden und zum Desktop
+zurückkehren.", Spanish "Salir del juego y volver al escritorio.". The French, Italian, German and Spanish wording is
+the port's own and has not been reviewed by a native speaker.
+
+**Label.** The lettering of all menus is one 1024 x 4096 DXT5 atlas (`titlemenu.dds`, the model's first texture, identical
+layout in the English, French, German, Italian and Spanish models). The planes `1` to `6` map 764 x 153 pixel slots
+(`v` 0, 152, 304, 450, 600 and 751 to 904); the sixth is empty in every language. At start
+(`cfb_exit_game_art_install`, before the guest runs) the label is cut from the player's own menu atlases and set in
+rows 752 to 895, columns 0 to 767 (whole 4x4 blocks, free in every language), then the model of the text language is
+served through a file overlay of `data/Model.cpk` (changed entry appended past the archive's end, its table of contents
+row pointed at it). The letters are connected pixels of alpha above 8 around a seed in the game's own words: E of "Easy",
+x and i (with its dot) of "Remix", t of "Safety" (cut from the y it touches), G and "ame" of "New Game". They are set on
+the baseline of the other labels, each placed against the ink before it. The label is in the text language the game uses
+(not the voice language): Exit Game, Quitter le jeu, Esci dal gioco, Spiel beenden, Salir del juego. Those four are cut from the letters of
+that language's own atlas by recipes of stretches of its menu words (`Piece` in `launcher/exit_game_art.cpp`): the pixels of rows
+y0 to y1 whose column, `x` less 0.6 of the pixel's height above the word's baseline (the lettering's slant), lies in [from, to),
+so a cut follows the strokes and keeps a word's own joins; fragments of neighbouring letters of 60 pixels or fewer are dropped.
+The stretches are laid side by side in that sheared column, and the label keeps the baseline of the other labels unless a
+descender or the text's width would leave the slot (rows 2 to 141, columns 12 to 751): it then moves up and, if that is not
+enough, is scaled down in proportion. Letters the language's own atlas lacks come from another atlas of the same lettering: the
+Italian E from the English `Easy` and the French j from the Spanish `Ajustes`; there is no capital Q in any atlas, so the
+French Q is the lowercase q of `Classique`. `CFB_EXIT_GAME_PREVIEWS` names a folder where `cfb-exit-game-tests` writes
+`label_E/F/I/G/S.bmp`.
+Each entry is checked against its size and CRC32 first, the slot must be empty, nothing else of the atlas changes, and
+nothing of the game's art is stored in this program. Any failure registers no overlay and keeps the five rows.
+
+**Exit.** Confirm on the sixth row calls the row's handler on the guest's thread: it asks the video core for the window's
+own close once (`cfbgpu_request_close`) and returns 0. The window thread then waits at most 5 s for save data to be
+unmounted (`runtime_savedata_active_mounts`) and closes the window the way the player's own close does: the frame
+summary, `Window closed by user`, leaving the online room and lobby, the clean-exit mark, the log, `_Exit(0)`. Nothing
+else ends the process.
+
+**Needs testing in the running game:** the key, label colours and animation of the sixth row (black and pink), the
+character and camera on it, the description at the bottom right in every language, wrap-around from Golden Playhouse and
+Exit Game, the Confirm sound, keyboard, Xbox and PlayStation controllers, Exit Game with and without Online play and
+right after Config, and the log's end. Headless tests do not run the guest's menu code.
 
 ## Frame rate (`src/frame_timing.c`, `src/cfb_frame_rate.h`)
 
