@@ -16,10 +16,12 @@ lobby with modelled players), and played manually between two instances on one P
 
 ## What the game does online (CUSA14836 1.00, addresses in `cvPS4Network` / `cvPS4UdpSocket`)
 
-- **Modes.** Online versus rooms of two players. The room's searchable int attribute 0x4d is the mode: 0 ranked (the
-  search widens rank tier 0x4c by 1, 2, 3, then 9), 1 casual, 2 friend/invite rooms (through the Invitation and Friend
-  List dialogs), 3 a mode that skips the online checks. Whether Babel co-op is ever played online is not proven; the
-  port does not add any mode.
+- **Modes.** Online versus rooms of two players. The room's searchable int attribute 0x4d is the mode: 0 Ranked Match
+  (searchable attribute 0x4c carries the rank tier), 1 Casual Match, 2 Friend Match (Make/Search through the friend
+  list). Mode 3 exists in the executable but its menu entry is not identified; the port adds no mode. Ranked and Casual
+  matchmaking both create a short-lived public room, leave it and search, widening Ranked's tier range by 1, 2, 3, then 9
+  (operators 6 ">=" and 4 "<=" on 0x4c, 1 "==" on 0x4d). A friend invitation is a logical matchmaking intent that follows
+  those temporary rooms; in Friend Match the host's room is the destination and the invitee joins it directly.
 - **Rooms.** CreateJoinRoomA (2 seats, attributes 0x4c, 0x4d, external 0x55 and internal 0x57 with the 0x38-byte room
   description, member 0x59 of 16 bytes), SearchRoom (random order, 20 at most, open and not full), JoinRoomA,
   SetRoomDataInternal (the owner closes the room for play), SetRoomMemberDataInternal, LeaveRoom, KickoutRoomMember.
@@ -31,10 +33,14 @@ lobby with modelled players), and played manually between two instances on one P
   input delay of one record per 33.3 ms of round trip (from SignalingGetConnectionInfoA), a fatal error at 300 ms, a
   position check against the remote player's records, barrier messages for the script's `PZL_*_SYNC` points, 90 s
   without traffic or 60 s at a barrier as errors. There is no version field.
-- **Results.** After an online match the game records its result on NpScore boards 600 + tier and 610; a casual round's
-  host also records board 505. The port counts each board 505 as one finished round and accepts only boards 600-610 as
-  the match's completion. A leave, an owner departure or a seat lost before a final board abandons the match. The port
-  never writes the game's result state or sends a result of its own.
+- **Results.** A casual or friend round's host records board 505; Ranked records its final points on board 600 + tier and
+  board 610 (overall). The port starts a lobby match at the native battle start, counts each 505 as a completed round,
+  and keeps the finished match for a bounded time because Ranked's 600/610 boards can arrive seconds after the room has
+  closed. The native result call site is hooked (only after byte verification) so the winner and the point total are
+  correlated with that retained match. Casual and Friend matches complete from their completed rounds when the players
+  return to the room or leave normally; Ranked completes from its final board. The game keeps asking for the match's state
+  until the lobby reports a terminal one. A disconnect abandons the match, and completed rounds stay recorded. No result
+  state is written and no result is invented.
 
 ## How the port answers it
 
@@ -72,10 +78,13 @@ Players meet only when the lobby's compatibility key is identical: game build, g
 
 `server/online/README.md` has the protocol. In short: one WebSocket per process, rooms of at most two seats, public rooms
 searchable by the game's own filters, endpoints exchanged inside a room, a relay for pairs without a direct path. The
-owner closing the full room for play starts a match on the lobby; a casual round's board 505 starts it too when the
-room-closed update was not seen. The game's result boards complete it; a member leaving or losing its seat first
-abandons it. Only a completed ranked match with agreeing win/loss reports would change a rating; `match.result` carries
-no winner, so ratings stay at their start value.
+lobby match starts at the native battle start; rounds come from board 505, and a Ranked result comes from boards 600/610
+plus the native result hook. A casual or friend session completes from its rounds when the players return to the room or
+leave normally, and a disconnect or a room lost during play abandons it. A completed Ranked match with agreeing win/loss
+reports changes the rating. Ranked scores are stored per board and account (the newest verified submission for that
+board) and read back by the game's own ranking calls, including global, friends and account views; an empty board is a
+valid empty result, not a signed-out error. Invited Ranked matches count as completed gameplay, are rated when both
+reports agree, and publish the score the game itself recorded.
 
 ## Playing online
 
@@ -119,21 +128,51 @@ pick. The port answers that native flow with your launcher friends (`sceNpFriend
 2. The other player chooses **Search**: a **Join a Friend's Room** list shows your friends; those waiting in a room you
    can join are selectable. A joins, B goes back (nothing is requested). The game then joins that room itself.
 
-Inviting from the room screen: while you host it alone, **Y Invite Friend** (Triangle with PlayStation prompts, or the
-keyboard key bound to Triangle) shows at the bottom right, left of the game's own Confirm and Return. Triangle is taken
-only there, and only while you can offer the seat.
+Inviting a friend: **Y Invite Friend** (Triangle with PlayStation prompts, or the keyboard key bound to Triangle) shows at
+the bottom right, left of the game's own Confirm and Return. It is offered while Ranked Match or Casual Match is
+highlighted in the Online menu, throughout that mode's **Waiting for opponent** screen, including the switches between
+its temporary host and search rooms, and while the host is alone on the native Friend Match room screen (Puzzle /
+Character / Stage Select, OK). It is not shown during gameplay, during results, for a guest, or when the room is full.
+The native Online-menu screen and its highlighted entry are read through a verified hook; without that hook the shortcut
+appears once matchmaking has started.
 
-1. Press Y and choose a friend who is in the game, free and on a compatible game (same build, Frame rate, Enable DLC
-   Content and online version). Your existing room is used: no other room is made, and the free seat is held for that
-   friend. The prompt then shows `SauloB invited`, then `SauloB is joining`.
-2. Your friend's game shows **Multiplayer Invitation: SauloA invited you to a match** with **A Accept** and
-   **B Decline**, only in the Online menu (never over a match); the game's input is held until the buttons are released.
-3. After Accept, your friend chooses **Search**: the friend list answers at once with your room, and the game joins it.
+1. In the Online menu, while waiting or alone in your Friend Match room, press Y and choose a friend who is in the game,
+   free and on a compatible game (same build, Frame rate, Enable DLC Content and online version). The picker lists every
+   accepted friend with its current status; unavailable friends stay visible but cannot be selected. Before the mode has
+   started the choice is held until you start the highlighted Ranked/Casual mode; the invitation then uses that mode's
+   first temporary room. A Friend Match invitation uses the room already on screen. The friend's free seat is reserved,
+   and a Ranked/Casual invitation follows each temporary room the matchmaking cycle creates.
+2. Your friend's game shows **Multiplayer Invitation** with **A Accept** and **B Decline** in any safe menu (main menu,
+   mode selection, Online menu, Ranked and Casual menus, Options, Ranking and an unused waiting room), not only in the
+   Online menu. The popup never appears over gameplay, results, loading, saving or another unsafe transition, and its
+   Accept/Decline presses do not reach the menu underneath.
+3. After Accept, the port leaves the current safe menu and enters the invited mode. For Ranked or Casual the game's room
+   search joins the reserved room. For Friend Match the game enters Friend Match and its native room choice is already
+   resolved to the inviter: Make and Search both join the inviter's room, and Search's friend list is preselected. No
+   manual friend search is needed. The invitation destination is updated automatically if the host's temporary room was
+   replaced. While the host waits, the prompt reads **Waiting for <name> to finish setup**; once the guest is in the
+   room it reads **<name> is joining**, and **Preparing...** while the native room setup completes.
 
-An invitation lasts 60 seconds, and an accepted one must be joined within 60 seconds. Declined, expired and refused
-invitations show a short notice. Any request of the game the service does not answer within 60 seconds ends with
-Matching2's timeout, so the game leaves its Connecting screen and shows **Connection timed out**; a room waiting for
-player 2 never times out. Nothing shows a room, an address or a code.
+An invitation lasts 60 seconds, and an accepted one must be joined within 60 seconds. Declined, expired and cancelled
+invitations clear the prompt and any destination. Any request of the game the service does not answer within 60 seconds
+ends with Matching2's timeout, so the game leaves its Connecting screen and shows **Connection timed out**; a room waiting
+for player 2 never times out. Nothing shows a room, an address or a code.
+
+The game's own room screen can lead to another matchmaking mode without its LeaveRoom call. The port releases that
+previous seat first (the lobby keeps one room per player), then sends the game's create or join on the same ordered
+link, so the next mode never fails with `in_room` and a late answer for the old room is ignored.
+
+Each room session owns the shared UDP transport in turn. The game may keep the previous P2P socket open after a session
+and then create and bind a new one; the new socket takes the transport over, the old descriptor stops receiving, links
+and link counters start fresh, and the next session sends and receives normally. A successful invited join is consumed by
+the two intended accounts, so it cannot later expire or report that the friend did not answer.
+
+Friend status is published by the game itself and expires if it stops updating: **Available** in the main menu, mode
+selection, Online menu, Options, Ranking, while waiting for an opponent and while a Friend Match host is alone in its room;
+**Busy** for loading, preparation, saving and results; **Playing** for Story, Babel, Colosseum and online
+Ranked/Casual/Friend gameplay (a pause menu does not make a match interruptible); **Offline** when no game session is
+present. The lobby re-checks availability when an invitation is sent and accepted, so a friend who starts playing first
+is refused rather than interrupted.
 
 ## Settings (`cfb.ini`)
 
@@ -171,10 +210,15 @@ tools\test.ps1      # everything, with a loopback lobby for cfb-online-hle-tests
 `cfb-online-hle-tests` drives the game's entry points as `cvPS4Network` does against a real loopback lobby while other
 players use the lobby protocol and their own peer sockets: an unreachable lobby, context start, worlds, a casual room
 hosted with the game's attributes, a 30 FPS and a DLC player kept apart, a third player refused, signaling to the
-member's own address, 1600-byte datagrams both ways with `MSG_PEEK`, member data updates, a match completed by the
-result board and one abandoned by a leave, board 505 counting one finished round and never a match, the game joining a searched room (0xa8-byte results), a room closed for play,
-malformed calls and shutdown. These tests prove the protocol and the port's answers, not a real
-match over the Internet.
+member's own address, 1600-byte datagrams both ways with `MSG_PEEK`, member data updates, Ranked and Casual invitations
+before matchmaking and while waiting, an invitation following a replaced temporary room, a Friend Match host inviting
+from its room and the guest joining it, an invited guest's native Make joining the intended room directly with no
+temporary room or public search, a match completed by verified rounds and one abandoned by a disconnect, five and two
+completed rounds keeping their counts, board 505 starting a match and never counting a room in preparation, the game
+joining a searched room (0xa8-byte results), a room closed for play, Ranked Match's tier and mode attributes with the
+filters of its latest logs (operators 6, 4 and 1), a higher tier left out until the bound widens, repeated Ranked
+create/leave/search cycles, a room held from another mode released before the next create, malformed calls and shutdown.
+These tests prove the protocol and the port's answers, not a real match over the Internet.
 
 ### Two instances on one PC
 
@@ -252,9 +296,22 @@ launcher and the game refuse those addresses too.
 ## Known limits
 
 - No real two-PC match over the Internet has been played yet (the one-PC, two-instance case has).
-- The winner of a match is not sent to the lobby, so ratings do not change. The port counts the game's own result boards
-  for round and match statistics; no winner, loss or historical score is invented. Ranking reads show an empty board.
-- Friend rooms (GetUserInfoListA), the Invitation and Friend List dialogs, NpTus data and voice chat (VoiceQoS is a
-  local loopback in this game) stay offline.
+- Ranked results are inferred from the game's native result hook and boards 600/610. The score is the game's own point
+  total, not a win count; a board is stored as the newest verified submission for that account and board. Invited Ranked
+  matches are rated and published like public ones. A result whose native context cannot be correlated is refused, never
+  attached to a later match.
+- The native hooks (Online menu, matching, title/mode selection, scene transition, puzzle, battle, options, ranking and
+  the Ranked result site) are installed only after their exact bytes match CUSA14836 1.00. Other builds get the
+  compatibility fallbacks described above; no USA offset is used unverified.
+- Automatic joining from Options and Ranking uses the game's own save/exit and ranking branches; if a future build
+  changes those objects, acceptance falls back to the previous manual flow instead of forcing a scene change.
+- Offline gameplay is advertised as a generic busy state unless the native mode is verified; it is never advertised as
+  available. Friend rooms (GetUserInfoListA), the Invitation and Friend List dialogs, NpTus data and voice chat (VoiceQoS
+  is a local loopback in this game) stay offline.
 - Cross-region and mixed 30/60 FPS matches are refused, not translated.
+- The native Online-menu highlight used by Invite Friend before matchmaking is hooked only in CUSA14836 1.00; on the EU
+  builds the shortcut appears once Ranked/Casual matchmaking has started. A Ranked invitation still follows the game's
+  tier window: friends whose tiers do not overlap meet only if the native search widens enough.
+- A lobby match starts at verified native gameplay, not at a connected room or a room closed for preparation. A
+  disconnect before gameplay therefore records no match.
 - Peer datagrams travel on a reliable, ordered link: a lost packet delays the ones behind it by about one round trip.

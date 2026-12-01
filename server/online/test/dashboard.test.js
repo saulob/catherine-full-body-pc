@@ -48,6 +48,8 @@ function busy() {
   a.call('match.result', { match, outcome: 'win' });
   b.call('match.result', { match, outcome: 'loss' });
   assert.equal(c.call('room.create', { world: 1, slots: 2, private: true, code: PRIVATE_CODE }).code, 'ok');
+  assert.equal(b.call('room.leave', { room }).code, 'ok');
+  assert.equal(b.call('room.join', { room }).code, 'ok');
   assert.equal(a.call('match.start', { room, mode: 'coop' }).code, 'ok');
   a.call('net.report', { kind: 'connect_failed', reason: 'nat' });
   b.call('net.report', { kind: 'desync', reason: 'input_mismatch' });
@@ -120,10 +122,11 @@ test('the lobby tabs show the real numbers: players, lobbies, matches, statistic
   assert.deepEqual(cardsIn(page, 'lobby-live-cards'), { 'Active lobbies': '2', 'Public lobbies': '1', 'Private lobbies': '1' });
   assert.deepEqual(cardsIn(page, 'active-match-cards'), { 'Active matches': '1', 'Players in matches': '2' });
   const recent = page.get('recent').textContent;
-  assert.ok(recent.includes('Versus, ranked') && recent.includes('Completed') && recent.includes('Co-op') && recent.includes('Active'));
+  assert.ok(recent.includes('Ranked Match') && recent.includes('Completed') && recent.includes('Co-op') && recent.includes('Active'));
   assert.equal(cardsIn(page, 'players-cards')['Registered identities'], '4');
   const matches = cardsIn(page, 'matches-cards');
-  assert.deepEqual([matches['Matches started'], matches.Completed, matches.Competitive, matches.Cooperative], ['2', '1 · 50%', '1', '1']);
+  assert.deepEqual([matches['Matches started'], matches.Completed, matches['Public matches'], matches['Invited matches'],
+    matches['Verified wins'], matches['Verified losses']], ['2', '1 · 50%', '2', '0', '1', '1']);
   assert.equal(cardsIn(page, 'lobby-cards')['Backend version'], '1.0.0');
   assert.deepEqual(rowsIn(page, 'd-protocol'), [['Protocol 1', '4 · 100%']]);
   assert.deepEqual(rowsIn(page, 'd-build').slice(0, 1), [['CUSA15036-1.01', '4 · 100%']]);

@@ -5,13 +5,14 @@
 
 #include <stdint.h>
 
-#define CFB_ONLINE_VIEW_ROWS 12
+#define CFB_ONLINE_VIEW_ROWS 202
 #define CFB_ONLINE_VIEW_TEXT 128
 
 typedef struct {
     char prompt[CFB_ONLINE_VIEW_TEXT]; /* beside the game's own Confirm and Return: "Invite Friend", "SauloB invited" */
     char prompt_button[16];            /* "Y"/"Triangle" when the prompt is the shortcut, else empty */
     int dialog_open;
+    int invitation;
     char dialog_title[CFB_ONLINE_VIEW_TEXT];
     int row_count;
     char rows[CFB_ONLINE_VIEW_ROWS][CFB_ONLINE_VIEW_TEXT];

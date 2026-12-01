@@ -109,6 +109,25 @@ test('without a key the build is the key: two builds never meet, and a different
   assert.deepEqual(rejects.map((r) => r.value), ['compat', 'online_protocol']);
 });
 
+// Catherine's Ranked search: attr 0x4c (tier) with operator 6 (>=) and 4 (<=), attr 0x4d (mode) with 1 (==).
+test('ranked search: tier bounds 0x4c with operators 6 and 4, mode 0x4d with 1, zero values included', () => {
+  const env = env0();
+  const ranked = host(env, { name: 'Ranked', ...WESTERN }, { ints: [[0x4c, 0], [0x4d, 0]] });
+  const casual = host(env, { name: 'Casual', ...WESTERN }, { ints: [[0x4c, 0xf0a00100], [0x4d, 1]] });
+  const higher = host(env, { name: 'Higher', ...WESTERN }, { ints: [[0x4c, 2], [0x4d, 0]] });
+  const seeker = greeted(env, WESTERN);
+  const tier0 = [[0x4c, 6, 0], [0x4c, 4, 1], [0x4d, 1, 0]];
+  const narrow = seeker.call('room.search', { world: 1, filters: tier0 });
+  assert.deepEqual([narrow.total, narrow.rooms.map((r) => r.id)], [1, [ranked.room.id]]);
+  const widened = seeker.call('room.search', { world: 1, filters: [[0x4c, 6, 0], [0x4c, 4, 2], [0x4d, 1, 0]] });
+  assert.deepEqual([widened.total, widened.rooms.map((r) => r.id)], [2, [ranked.room.id, higher.room.id]]);
+  assert.equal(seeker.call('room.join', { room: ranked.room.id }).code, 'ok');
+  const other = greeted(env, WESTERN);
+  const none = other.call('room.search', { world: 1, filters: tier0 });
+  assert.deepEqual([none.total, none.filtered, none.full], [0, 2, 1]);
+  assert.ok(casual && higher);
+});
+
 test('the relay never joins two compatibility keys, even inside one room', () => {
   const env = env0();
   const { a, b } = pair(env, WESTERN);
@@ -291,18 +310,18 @@ function started(env, mode = 'versus_ranked', fields = {}) {
   return { a, b, room, match: reply.match };
 }
 
-test('match.start: the owner of a full room, with a known mode, one match at a time', () => {
+test('either participant can signal gameplay start, and the same paired room counts once', () => {
   const env = env0();
   const lone = host(env);
   assert.equal(lone.call('match.start', { room: lone.room.id, mode: 'coop' }).code, 'not_ready');
   const { a, b, room } = pair(env);
-  assert.equal(b.call('match.start', { room, mode: 'coop' }).code, 'not_owner');
   for (const mode of [undefined, 'versus', 'COOP', 7]) assert.equal(a.call('match.start', { room, mode }).code, 'bad_request');
   assert.equal(greeted(env).call('match.start', { room, mode: 'coop' }).code, 'not_found');
-  const reply = a.call('match.start', { room, mode: 'coop' });
+  const reply = b.call('match.start', { room, mode: 'coop' });
   assert.equal(reply.code, 'ok');
-  assert.deepEqual(b.events('match.started').map((e) => [e.match, e.mode, e.room]), [[reply.match, 'coop', room]]);
-  assert.equal(a.call('match.start', { room, mode: 'coop' }).code, 'busy');
+  assert.deepEqual(a.events('match.started').map((e) => [e.match, e.mode, e.room]), [[reply.match, 'coop', room]]);
+  assert.equal(a.call('match.start', { room, mode: 'coop' }).match, reply.match);
+  assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM matches').n, 1);
   const secret = host(env, {}, { private: true, code: CODE });
   const guest = greeted(env);
   guest.call('room.join', { code: CODE });
@@ -369,12 +388,14 @@ test('only completed ranked matches move the ranking; casual and co-op ones do n
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM ratings').n, 2);
 });
 
-test('leaving before reporting abandons the match; leaving after reporting does not', () => {
+test('leaving holds completion briefly, then abandons if a match stays unfinished', () => {
   const env = env0();
   const { a, b, room, match } = started(env);
   assert.equal(b.call('room.leave', { room }).code, 'ok');
+  assert.equal(a.call('match.result', { match, outcome: 'win' }).state, 'active');
+  assert.equal(env.lobby.metricsSummary().recent_matches[0].state, 'awaiting_result');
+  env.advance(LIMITS.resultMs);
   assert.deepEqual(a.events('match.ended').map((e) => e.state), ['abandoned']);
-  assert.equal(a.call('match.result', { match, outcome: 'win' }).code, 'closed');
   const kept = started(env);
   assert.equal(kept.b.call('match.result', { match: kept.match, outcome: 'loss' }).state, 'active');
   kept.b.call('room.leave', { room: kept.room });
@@ -397,6 +418,8 @@ test('a disconnect abandons the match only past the seat grace, and a resume kee
   assert.equal(env.host.sql.get('SELECT state FROM matches WHERE id = ?', match).state, 'active');
   back.drop();
   env.advance(LIMITS.graceMs + 1);
+  assert.equal(env.lobby.metricsSummary().live.active_matches, 0);
+  env.advance(LIMITS.resultMs);
   assert.equal(env.host.sql.get('SELECT state FROM matches WHERE id = ?', match).state, 'abandoned');
   assert.deepEqual(a.events('match.ended').map((e) => e.state), ['abandoned']);
 });
@@ -505,7 +528,8 @@ test('the dashboard summary counts players, lobbies and matches from the real st
   const t = summary.today;
   assert.deepEqual([t.matches_started, t.matches_completed, t.matches_disputed, t.matches_abandoned, t.matches_coop, t.matches_versus,
     t.private_rooms_created], [3, 1, 1, 0, 1, 2, 1]);
-  assert.deepEqual(summary.recent_matches.map((m) => Object.keys(m).sort().join()), Array(3).fill('ended,mode,started,state'));
+  assert.deepEqual(summary.recent_matches.map((m) => Object.keys(m).sort().join()),
+    Array(3).fill('decided,ended,invited,mode,rounds,started,state'));
   assert.deepEqual(summary.builds, ['CUSA14836-1.00', 'CUSA15036-1.00', 'CUSA15036-1.01']);
   const text = JSON.stringify(summary);
   for (const secret of [waiting.a.account, waiting.a.ip, playing.match, waiting.a.room.key, CODE.replace('-', '')]) {
@@ -590,6 +614,24 @@ test('room.set_member: each member changes its own data only, and the other memb
 
 // ---- results without a winner ----
 
+test('a casual session completes from its verified rounds and keeps their count', () => {
+  const env = env0();
+  const { a, b, match } = started(env, 'versus_casual');
+  assert.equal(a.call('match.result', { match, outcome: 'complete', rounds: 5 }).state, 'completed');
+  assert.equal(b.call('match.result', { match, outcome: 'complete', rounds: 5 }).code, 'closed');
+  const row = env.host.sql.get('SELECT state, rounds, invited FROM matches WHERE id = ?', match);
+  assert.deepEqual([row.state, row.rounds, row.invited], ['completed', 5, 0]);
+  const t = env.lobby.metricsSummary().today;
+  assert.deepEqual([t.matches_started, t.matches_completed, t.rounds_completed], [1, 1, 5]);
+  // A duplicate report does not add the rounds again.
+  assert.equal(a.call('match.result', { match, outcome: 'complete', rounds: 5 }).state, 'completed');
+  assert.equal(env.lobby.metricsSummary().today.rounds_completed, 5);
+  const other = started(env, 'versus_casual');
+  assert.equal(other.a.call('match.result', { match: other.match, outcome: 'complete', rounds: 2 }).state, 'completed');
+  assert.deepEqual([env.lobby.metricsSummary().today.matches_completed,
+    env.lobby.metricsSummary().today.rounds_completed], [2, 7]);
+});
+
 test('complete means the match ran to its end: it completes the match and rates nobody', () => {
   const env = env0();
   const both = started(env, 'versus_ranked');
@@ -601,10 +643,92 @@ test('complete means the match ran to its end: it completes the match and rates 
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM ratings').n, 0);
   const t = env.lobby.metricsSummary().today;
   assert.deepEqual([t.matches_completed, t.matches_disputed, t.matches_versus, t.matches_coop], [3, 0, 2, 1]);
-  const abandoned = started(env, 'versus_casual');
-  assert.equal(results(abandoned.a, abandoned.b, abandoned.match, ['complete', 'abandon'])[0].state, 'active');
-  assert.equal(env.host.sql.get('SELECT state FROM matches WHERE id = ?', abandoned.match).state, 'abandoned');
+  const completed = started(env, 'versus_casual');
+  assert.equal(results(completed.a, completed.b, completed.match, ['complete', 'abandon'])[0].state, 'completed');
+  assert.equal(env.host.sql.get('SELECT state FROM matches WHERE id = ?', completed.match).state, 'completed');
   const ranked = started(env, 'versus_ranked');
   results(ranked.a, ranked.b, ranked.match, ['win', 'loss']);
   assert.equal(env.host.sql.get('SELECT COUNT(*) AS n FROM ratings').n, 2);
+});
+
+test('the two clients share a match and completed rounds survive abandonment', () => {
+  const env = env0();
+  const { a, b, match, room } = started(env, 'versus_casual');
+  assert.equal(a.call('match.round', { match, rounds: 1 }).rounds, 1);
+  assert.equal(b.call('match.round', { match, rounds: 1 }).rounds, 1);
+  assert.equal(b.call('match.round', { match, rounds: 2 }).rounds, 2);
+  assert.equal(a.call('match.round', { match, rounds: 1 }).rounds, 2);
+  assert.equal(greeted(env).call('match.round', { match, rounds: 3 }).code, 'not_found');
+  assert.equal(b.call('room.leave', { room }).code, 'ok');
+  env.advance(LIMITS.resultMs);
+  const summary = env.lobby.metricsSummary();
+  assert.deepEqual([summary.today.matches_started, summary.today.matches_abandoned, summary.today.rounds_completed], [1, 1, 2]);
+  assert.deepEqual([summary.recent_matches[0].state, summary.recent_matches[0].rounds], ['abandoned', 2]);
+});
+
+test('Ranked result from only the client survives room closure and a newer session', () => {
+  const env = env0();
+  const { a, b, match, room } = started(env, 'versus_ranked', { client: 'game' });
+  assert.equal(b.call('match.round', { match, rounds: 2 }).rounds, 2);
+  env.advance(50_000);
+  for (const player of [b, a]) assert.equal(player.call('room.leave', { room }).code, 'ok');
+  env.advance(3000);
+  const { room: next } = b.call('room.create', { ...ROOM, mode: 'versus_casual' });
+  assert.equal(a.call('room.join', { room: next.id }).code, 'ok');
+  const other = a.call('match.start', { room: next.id, mode: 'versus_casual' });
+  assert.notEqual(other.match, match);
+  assert.equal(b.call('score.record', { board: 600, score: '4', match: other.match }).code, 'bad_request');
+  const points = (board) => ({ board, score: '4', match });
+  const outsider = greeted(env, { client: 'game' });
+  assert.equal(outsider.call('score.record', points(600)).code, 'not_found');
+  assert.equal(b.call('score.record', points(600)).state, 'completed');
+  assert.equal(b.call('score.record', points(610)).state, 'completed');
+  assert.equal(b.call('score.record', points(600)).state, 'completed');
+  assert.equal(b.call('score.record', { ...points(610), score: '3' }).code, 'already_reported');
+  assert.deepEqual(b.events('match.ended').map((e) => [e.match, e.state]), [[match, 'completed']]);
+  assert.equal(b.call('ranking.me').wins, 0);
+  assert.equal(b.call('match.result', { match, outcome: 'win' }).state, 'completed');
+  assert.equal(a.call('match.result', { match, outcome: 'loss' }).state, 'completed');
+  assert.equal(b.call('match.result', { match, outcome: 'win' }).state, 'completed');
+  assert.equal(b.call('ranking.me').wins, 1);
+  const summary = env.lobby.metricsSummary();
+  assert.deepEqual([summary.today.matches_started, summary.today.matches_completed, summary.today.rounds_completed], [2, 1, 2]);
+  const completed = summary.recent_matches.find((entry) => entry.state === 'completed');
+  assert.equal(completed.ended - completed.started, 50_000);
+  assert.deepEqual(env.lobby.metricsHistory(1).dimensions.match_verdict, [{ value: 'decisive', count: 1 }]);
+});
+
+test('native scores use the latest matching board total, with stable ranking, pagination, friends and account reads', () => {
+  const env = env0();
+  const { a, b, match, room } = started(env, 'versus_ranked', { client: 'game' });
+  befriend(a, b);
+  const latest = b.call('score.record', { board: 602, score: '900', match });
+  assert.deepEqual([latest.code, latest.rank, latest.published], ['ok', 1, true]);
+  assert.equal(a.call('score.record', { board: 610, score: '800', match }).rank, 1);
+  for (const player of [b, a]) assert.equal(player.call('room.leave', { room }).code, 'ok');
+  env.advance(4000);
+  const { room: rematch } = b.call('room.create', { ...ROOM, mode: 'versus_ranked' });
+  assert.equal(a.call('room.join', { room: rematch.id }).code, 'ok');
+  const second = a.call('match.start', { room: rematch.id, mode: 'versus_ranked' }).match;
+  assert.equal(b.call('score.record', { board: 602, score: '700', match: second }).published, true);
+  assert.equal(b.call('score.record', { board: 610, score: '700', match: second }).published, true);
+  assert.equal(b.call('score.record', { board: 610, score: '900', match }).published, false);
+  const stranger = started(env, 'versus_ranked', { client: 'game' });
+  assert.equal(stranger.b.call('score.record', { board: 610, score: '800', match: stranger.match }).rank, 1);
+  assert.equal(stranger.a.call('score.record', { board: 610, score: '-9', match: stranger.match }).rank, 4);
+  const read = (fields) => a.call('score.read', { board: 610, ...fields });
+  const global = read({ from: 2, count: 2 });
+  assert.equal(global.total, 4);
+  assert.ok(global.last >= global.rows[0].recorded);
+  assert.deepEqual(global.rows.map((r) => [r.score, r.rank, r.serial]), [['800', 1, 2], ['700', 3, 3]]);
+  assert.deepEqual(read({ scope: 'friends', include_self: false }).rows.map((r) => r.account), [b.account]);
+  assert.deepEqual(read({ scope: 'friends', include_self: true }).rows.map((r) => r.account), [a.account, b.account]);
+  const personal = read({ scope: 'accounts', accounts: [a.account, '9999999999'] });
+  assert.deepEqual([personal.total, personal.rows[0].account, personal.rows[0].name, personal.rows[0].rank],
+    [4, a.account, a.conn.attachment().name, 1]);
+  assert.deepEqual(read({ board: 602 }).rows.map((r) => r.score), ['700']);
+  for (const board of [609, 300, 1000, 5000]) {
+    const empty = read({ board });
+    assert.deepEqual([empty.code, empty.total, empty.last, empty.rows], ['ok', 0, 0, []]);
+  }
 });

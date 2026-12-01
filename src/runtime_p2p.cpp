@@ -30,7 +30,7 @@ constexpr int32_t kENetUnreach = int32_t(0x80410133);
 constexpr int32_t kENoBufs = int32_t(0x80410137);
 constexpr int32_t kSockDgramP2P = 6;
 constexpr int32_t kAfInet = 2;
-constexpr int32_t kSolSocket = 0xffff, kSoNbio = 0x1200;
+constexpr int32_t kSolSocket = 0xffff, kSoReusePort = 0x0200, kSoNbio = 0x1200;
 constexpr int32_t kMsgPeek = 0x2, kMsgDontWait = 0x80;
 constexpr uint32_t kEpollIn = 0x1, kEpollOut = 0x2, kEpollErr = 0x8, kEpollHup = 0x10;
 constexpr int32_t kEpollAdd = 1, kEpollMod = 2, kEpollDel = 3;
@@ -38,8 +38,9 @@ constexpr size_t kMaxDatagram = 0x10000;
 constexpr uint64_t kRelinkMs = 2000;
 
 struct Socket {
-    bool bound = false, nonblocking = false, shut = false, aborted = false;
+    bool bound = false, reuse_port = false, nonblocking = false, shut = false, aborted = false;
     uint16_t port = 0, vport = 0; // as the game asked, host order
+    uint64_t generation = 0;
 };
 
 struct Member {
@@ -76,6 +77,15 @@ std::map<uint16_t, Member> g_members;
 uint16_t g_next_reader = 0;
 Peeked g_peeked;
 P2pTotals g_totals;
+uint64_t g_generation = 1;
+uint32_t g_socket_diagnostics = 0;
+
+void LogSocketOnce(uint32_t bit, const char* operation, int32_t socket, const char* detail) {
+    if (g_socket_diagnostics & bit) return;
+    g_socket_diagnostics |= bit;
+    std::printf("DEBUG_SAULO Net: %s fd=%d active=%d generation=%llu: %s\n", operation, socket, g_bound,
+                (unsigned long long)g_generation, detail);
+}
 
 uint16_t Swap16(uint16_t v) { return uint16_t(v >> 8 | v << 8); }
 
@@ -148,7 +158,7 @@ uint32_t Ready(int32_t fd) {
     auto it = g_sockets.find(fd);
     if (it == g_sockets.end()) return kEpollHup | kEpollErr;
     const Socket& s = it->second;
-    if (s.aborted) return kEpollHup;
+    if (s.aborted || (s.bound && fd != g_bound)) return kEpollHup;
     uint32_t ev = 0;
     if (s.bound && fd == g_bound && AnyReadable()) ev |= kEpollIn;
     if (s.bound && !s.shut) ev |= kEpollOut;
@@ -192,10 +202,11 @@ CFB_SYSV int32_t net_setsockopt(int32_t s, int32_t level, int32_t option, const 
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_sockets.find(s);
     if (it == g_sockets.end()) return kEBadF;
-    if (level == kSolSocket && option == kSoNbio && value && size >= 4) {
+    if (level == kSolSocket && (option == kSoNbio || option == kSoReusePort) && value && size >= 4) {
         int32_t on;
         std::memcpy(&on, value, 4);
-        it->second.nonblocking = on != 0;
+        if (option == kSoReusePort) it->second.reuse_port = on != 0;
+        else it->second.nonblocking = on != 0;
     }
     return 0;
 }
@@ -217,28 +228,44 @@ CFB_SYSV int32_t net_bind(int32_t s, const uint8_t* address, uint32_t size) {
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_sockets.find(s);
     if (it == g_sockets.end()) return kEBadF;
-    if (g_peer) return kEAddrInUse;
+    const int32_t previous = g_bound;
+    if (g_peer) {
+        const Socket& old = g_sockets.at(previous);
+        // The guest may replace its socket after a room ends without closing the old descriptor; each room generation
+        // owns the transport in turn, so only one socket sends or receives.
+        if (it->second.bound || port != old.port || vport != old.vport || old.generation == g_generation) {
+            std::printf("DEBUG_SAULO Net: bind rejected fd=%d active=%d generation=%llu port=%u vport=%u\n",
+                        s, previous, (unsigned long long)g_generation, port, vport);
+            return kEAddrInUse;
+        }
+    }
     const Settings& cfg = settings();
-    net::PeerSocket::Options options;
-    options.port = cfg.config.udp_port ? cfg.config.udp_port : port;
-    options.stun_servers = net::stun_servers(cfg.config.stun);
-    options.bind_ip = cfg.config.bind_ip;
-    std::string error;
-    g_peer = net::PeerSocket::open(options, &error);
     if (!g_peer) {
-        std::printf("Net: P2P socket %d cannot bind: %s\n", s, error.c_str());
-        return kEAddrInUse;
+        net::PeerSocket::Options options;
+        options.port = cfg.config.udp_port ? cfg.config.udp_port : port;
+        options.stun_servers = net::stun_servers(cfg.config.stun);
+        options.bind_ip = cfg.config.bind_ip;
+        std::string error;
+        g_peer = net::PeerSocket::open(options, &error);
+        if (!g_peer) {
+            std::printf("Net: P2P socket %d cannot bind: %s\n", s, error.c_str());
+            return kEAddrInUse;
+        }
+        if (cfg.config.upnp) {
+            g_upnp = std::make_unique<net::upnp::PortMapping>();
+            g_upnp->start(g_peer->port());
+        }
     }
     it->second.bound = true;
     it->second.port = port;
     it->second.vport = vport;
+    it->second.generation = g_generation;
     g_bound = s;
-    g_totals = P2pTotals{};
+    g_socket_diagnostics = 0;
     std::printf("Net: P2P socket %d bound (game port %u, vport %u) to UDP %u\n", s, port, vport, g_peer->port());
-    if (cfg.config.upnp) {
-        g_upnp = std::make_unique<net::upnp::PortMapping>();
-        g_upnp->start(g_peer->port());
-    }
+    if (previous)
+        std::printf("DEBUG_SAULO Net: socket ownership %d -> %d generation=%llu\n", previous, s,
+                    (unsigned long long)g_generation);
     for (auto& [id, m] : g_members) Link(id, m);
     return 0;
 }
@@ -257,9 +284,18 @@ CFB_SYSV int64_t net_sendto(int32_t s, const void* data, uint64_t size, int32_t 
     (void)flags;
     std::lock_guard<std::mutex> lock(g_mutex);
     auto it = g_sockets.find(s);
-    if (it == g_sockets.end()) return kEBadF;
-    if (it->second.aborted) return kEIntr;
-    if (!it->second.bound || s != g_bound || !to || to_size < 16 || (!data && size)) return kEInval;
+    if (it == g_sockets.end()) {
+        LogSocketOnce(1u << 0, "send rejected", s, "unknown handle");
+        return kEBadF;
+    }
+    if (it->second.aborted) {
+        LogSocketOnce(1u << 1, "send rejected", s, "aborted handle");
+        return kEIntr;
+    }
+    if (!it->second.bound || s != g_bound || it->second.shut || !to || to_size < 16 || (!data && size)) {
+        LogSocketOnce(1u << 2, "send rejected", s, "inactive socket or invalid arguments");
+        return kEInval;
+    }
     if (size > kMaxDatagram) return kEMsgSize;
     // A datagram nobody can carry yet is lost, as UDP loses it (the game's own address for itself among them); the
     // game resends its last messages in every datagram.
@@ -267,7 +303,11 @@ CFB_SYSV int64_t net_sendto(int32_t s, const void* data, uint64_t size, int32_t 
     auto m = id ? g_members.find(id) : g_members.end();
     const int link = m == g_members.end() ? -1 : Link(id, m->second);
     if (link >= 0 && g_peer->state(link) == net::LinkState::kConnected) {
-        if (!g_peer->send(link, data, size_t(size))) return kENoBufs;
+        if (!g_peer->send(link, data, size_t(size))) {
+            LogSocketOnce(1u << 3, "send rejected", s, "peer queue full");
+            return kENoBufs;
+        }
+        LogSocketOnce(1u << 4, "send", s, "first datagram queued for the peer");
         ++g_totals.sent;
     } else if (m != g_members.end() && !m->second.ended && g_totals.dropped++ % 1000 == 0) {
         std::printf("P2P: datagram to member 0x%x dropped: not connected (%llu so far)\n", id,
@@ -284,10 +324,14 @@ CFB_SYSV int64_t net_recvfrom(int32_t s, void* buffer, uint64_t size, int32_t fl
             auto it = g_sockets.find(s);
             if (it == g_sockets.end()) return kEBadF;
             if (it->second.aborted) return kEIntr;
-            if (!it->second.bound || s != g_bound) return kEInval;
+            if (!it->second.bound || s != g_bound || it->second.shut) {
+                LogSocketOnce(1u << 5, "receive rejected", s, "inactive socket");
+                return kEInval;
+            }
             std::vector<uint8_t> data;
             uint16_t member = 0;
             if (TakeDatagram(data, member)) {
+                LogSocketOnce(1u << 6, "receive", s, "first peer datagram available to the game");
                 const size_t n = std::min<size_t>(data.size(), size_t(size));
                 if (n && buffer) std::memcpy(buffer, data.data(), n);
                 if (from && from_size && *from_size >= 16) {
@@ -326,7 +370,10 @@ CFB_SYSV int32_t net_socket_close(int32_t s) {
     {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (!g_sockets.erase(s)) return kEBadF;
-        if (s != g_bound) return 0;
+        if (s != g_bound) {
+            std::printf("DEBUG_SAULO Net: closed inactive socket %d (active %d)\n", s, g_bound);
+            return 0;
+        }
         for (auto& [id, m] : g_members) ReleaseMember(id, m, "closed with the socket");
         g_members.clear();
         g_peer.reset();
@@ -477,10 +524,22 @@ void p2p_forget_member(uint16_t member) {
     g_members.erase(it);
 }
 
-void p2p_forget_members() {
+void p2p_begin_room(uint64_t room) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_totals = P2pTotals{};
+    g_socket_diagnostics = 0;
+    std::printf("DEBUG_SAULO Net: room=%llu generation=%llu active=%d\n", (unsigned long long)room,
+                (unsigned long long)g_generation, g_bound);
+}
+
+void p2p_end_room() {
     std::lock_guard<std::mutex> lock(g_mutex);
     for (auto& [id, m] : g_members) ReleaseMember(id, m, "left the room");
     g_members.clear();
+    g_peeked = Peeked{};
+    g_next_reader = 0;
+    if (g_peer) g_peer->clear_room();
+    ++g_generation;
 }
 
 bool p2p_member_connected(uint16_t member) {

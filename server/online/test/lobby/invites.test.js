@@ -14,8 +14,13 @@ function player(env, fields = {}, ip = null) {
   const client = env.connect(ip ?? `198.51.${100 + (nextIp >> 8)}.${nextIp++ & 0xff}`);
   const reply = client.hello({ relay: true, online_protocol: 1, client: 'game', ...fields });
   assert.equal(reply.code, 'ok');
+  if (!Object.hasOwn(fields, 'client') || fields.client === 'game') activity(client, 'main_menu');
   client.friendCode = reply.friend_code;
   return client;
+}
+
+function activity(client, state) {
+  assert.equal(client.call('presence.game', { state }).code, 'ok');
 }
 
 function befriend(a, b) {
@@ -31,6 +36,7 @@ function session(client) {
   assert.equal(created.code, 'ok');
   assert.equal(created.private_code, undefined);
   client.session = created.room.id;
+  activity(client, 'waiting');
   return client.session;
 }
 
@@ -207,6 +213,133 @@ test('decline tells the sender and frees the seat; the decliner hears nothing ba
   assert.equal(invite(host, b).code, 'ok');
 });
 
+test('a matchmaking intent follows the sender\'s temporary room and survives a normal leave', () => {
+  const env = makeLobby({ log: () => {} });
+  const host = player(env, { name: 'Host' });
+  const f = player(env, { name: 'Friend' });
+  befriend(host, f);
+  const { room: { id: first } } = host.call('room.create', { ...ROOM, mode: 'versus_casual' });
+  assert.equal(host.call('invite.send', { room: first, to: [f.account], intent: true, mode: 'versus_ranked' }).code, 'bad_request');
+  const sent = host.call('invite.send', { room: first, to: [f.account], intent: true, mode: 'versus_casual' });
+  assert.equal(sent.code, 'ok');
+  assert.equal(received(f).mode, 'versus_casual');
+  assert.equal(host.call('room.leave', { room: first }).code, 'ok');
+  assert.equal(count(env), 1); // the temporary room went, the intent stayed
+  const next = host.call('room.create', { ...ROOM, mode: 'versus_casual', ints: [[0x4c, 0], [0x4d, 1]] });
+  assert.equal(next.code, 'ok');
+  const target = next.room.id;
+  assert.equal(host.call('invite.retarget', { invitation: sent.invitation, room: target }).code, 'ok');
+  const dest = f.events('invite.destination').at(-1);
+  assert.deepEqual([dest.room, dest.mode], [String(target), 'versus_casual']);
+  const answer = f.call('invite.answer', { invitation: sent.invitation, accept: true });
+  assert.deepEqual([answer.code, answer.room], ['ok', String(target)]);
+  host.drop();
+  env.advance(LIMITS.graceMs + 1);
+  assert.equal(count(env), 0); // a disconnect ends it
+});
+
+test('a room-less pre-match intent is delivered at once and joins once the sender creates its room', () => {
+  const env = makeLobby({ log: () => {} });
+  const host = player(env, { name: 'Host' });
+  const f = player(env, { name: 'Friend' });
+  befriend(host, f);
+  // No room yet (pre-match Character/Stage Select): the invitation is delivered immediately with room 0.
+  const sent = host.call('invite.send', { to: [f.account], intent: true, mode: 'versus_ranked' });
+  assert.equal(sent.code, 'ok');
+  assert.equal(count(env), 1);
+  const recv = received(f);
+  assert.deepEqual([recv.mode, recv.room], ['versus_ranked', '0']);
+  // Accepting before a room exists parks the invitee until the destination arrives.
+  const parked = f.call('invite.answer', { invitation: sent.invitation, accept: true });
+  assert.deepEqual([parked.code, parked.waiting], ['ok', true]);
+  // The sender creates its Ranked room and attaches it to the pending intent.
+  const next = host.call('room.create', { ...ROOM, mode: 'versus_ranked', ints: [[0x4c, 0], [0x4d, 0]] });
+  assert.equal(next.code, 'ok');
+  const target = next.room.id;
+  assert.equal(host.call('invite.retarget', { invitation: sent.invitation, room: target }).code, 'ok');
+  const dest = f.events('invite.destination').at(-1);
+  assert.deepEqual([dest.room, dest.mode], [String(target), 'versus_ranked']);
+  const answer = f.call('invite.answer', { invitation: sent.invitation, accept: true });
+  assert.deepEqual([answer.code, answer.room], ['ok', String(target)]);
+});
+
+test('a Friend Match intent reserves the inviter\'s mode 2 room and is consumed by the join', () => {
+  const env = makeLobby({ log: () => {} });
+  const host = player(env, { name: 'Host' });
+  const f = player(env, { name: 'Friend' });
+  befriend(host, f);
+  const { room: { id } } = host.call('room.create', { ...ROOM, mode: 'versus_private' });
+  activity(host, 'waiting');
+  const sent = host.call('invite.send', { room: id, to: [f.account], intent: true, mode: 'versus_private' });
+  assert.equal(sent.code, 'ok');
+  const recv = received(f);
+  assert.deepEqual([recv.mode, recv.room], ['versus_private', String(id)]);
+  const answer = f.call('invite.answer', { invitation: sent.invitation, accept: true });
+  assert.deepEqual([answer.code, answer.room], ['ok', String(id)]);
+  const joined = f.call('room.join', { room: id, invitation: sent.invitation });
+  assert.equal(joined.code, 'ok');
+  assert.equal(count(env), 0);
+  assert.equal(host.events('room.member_joined').at(-1).member.name, 'Friend');
+});
+
+test('presence expires and invitations require both safe game states at send and acceptance', () => {
+  const { env, host, friends: [f] } = setup();
+  for (const state of ['story', 'babel', 'colosseum', 'versus_ranked', 'versus_casual', 'versus_private', 'loading',
+    'preparing', 'saving', 'results', 'unknown']) {
+    activity(f, state);
+    const [row] = host.call('friends.list').friends;
+    assert.deepEqual([row.activity, row.available], [state, false]);
+    assert.equal(invite(host, f).code, 'busy');
+  }
+  assert.deepEqual(f.events('invite.received'), []);
+  for (const state of ['main_menu', 'mode_select', 'online_menu', 'options', 'ranking', 'safe_menu', 'waiting']) {
+    activity(f, state);
+    assert.equal(host.call('friends.list').friends[0].available, true);
+  }
+  const { invitation } = invite(host, f);
+  activity(f, 'story');
+  assert.deepEqual(f.call('invite.list').invitations, []);
+  assert.equal(f.call('invite.answer', { invitation, accept: true }).code, 'busy');
+  activity(f, 'options');
+  activity(host, 'loading');
+  assert.equal(f.call('invite.answer', { invitation, accept: true }).code, 'busy');
+  activity(host, 'waiting');
+  assert.equal(f.call('invite.answer', { invitation, accept: false }).code, 'ok');
+  assert.equal(host.call('friends.list').friends[0].activity, 'options');
+  env.advance(LIMITS.gamePresenceMs);
+  const [stale] = host.call('friends.list').friends;
+  assert.deepEqual([stale.activity, stale.available, stale.availability_reason], ['unknown', false, 'stale']);
+});
+
+test('reversed matchmaking consumes the original invitation and reserves the exact participants', () => {
+  const { env, host, friends: [f] } = setup();
+  assert.equal(host.call('room.leave', { room: host.session }).code, 'ok');
+  const mode = 'versus_ranked';
+  const { room: first } = host.call('room.create', { ...ROOM, mode });
+  const { invitation, gen } = host.call('invite.send', { room: first.id, to: [f.account], intent: true, mode });
+  assert.equal(host.call('room.leave', { room: first.id }).code, 'ok');
+  assert.deepEqual(f.call('invite.list').invitations.map((v) => [v.invitation, v.joinable]), [[invitation, false]]);
+  assert.equal(f.call('invite.answer', { invitation, accept: true }).waiting, true);
+  const { room: replacement } = f.call('room.create', { ...ROOM, mode, invitation });
+  const stranger = player(env, { name: 'Stranger' });
+  const { room: other } = stranger.call('room.create', { ...ROOM, mode });
+  assert.equal(host.call('room.join', { room: other.id, invitation }).code, 'not_found');
+  assert.deepEqual(host.call('room.search', { world: 1, invitation }).rooms.map((r) => r.id), [replacement.id]);
+  const outside = player(env);
+  assert.equal(outside.call('room.join', { room: replacement.id }).code, 'full');
+  assert.deepEqual(outside.call('room.search', { world: 1 }).rooms.map((r) => r.id), [other.id]);
+  const joined = host.call('room.join', { room: replacement.id, invitation });
+  assert.deepEqual([joined.code, joined.invitation, joined.gen], ['ok', invitation, gen]);
+  assert.deepEqual(host.events('invite.used').map((e) => [e.invitation, e.account]), [[invitation, f.account]]);
+  assert.deepEqual(f.events('invite.used').map((e) => [e.invitation, e.account]), [[invitation, host.account]]);
+  assert.equal(count(env), 0);
+  const { match } = host.call('match.start', { room: replacement.id, mode });
+  assert.equal(env.host.sql.get('SELECT invited FROM matches WHERE id = ?', match).invited, 1);
+  env.advance(LIMITS.inviteMs + 1);
+  assert.deepEqual(host.events('invite.expired'), []);
+  assert.deepEqual(f.events('invite.expired'), []);
+});
+
 test('the sender cancels: the recipient is told and can no longer accept or join', () => {
   const { env, host, friends: [a] } = setup();
   const sent = invite(host, a);
@@ -234,8 +367,12 @@ test(`invitations expire after ${LIMITS.inviteMs / 1000} s on the alarm, for bot
   assert.deepEqual(host.events('invite.expired').map((e) => [e.invitation, e.room, e.account]),
     [[sent.invitation, host.session, a.account]]);
   assert.equal(a.call('invite.answer', { invitation: sent.invitation, accept: true }).code, 'not_found');
+  activity(host, 'waiting');
+  activity(b, 'main_menu');
   const late = invite(host, b);
   env.advance(LIMITS.inviteMs - 1000);
+  activity(host, 'waiting');
+  activity(b, 'main_menu');
   assert.equal(b.call('invite.answer', { invitation: late.invitation, accept: true }).code, 'ok');
   env.advance(LIMITS.inviteMs - 1);
   assert.equal(b.call('room.join', { room: host.session }).code, 'ok');
@@ -308,7 +445,7 @@ test('storage from before invitation generations opens unchanged: one additive c
   const host = new LocalHost(store, { now: () => clock.now, log: (text) => { throw new Error(text); } });
   const lobby = new Lobby(host);
   const columns = host.sql.all('PRAGMA table_info(invitations)').map((c) => c.name);
-  assert.deepEqual(columns, ['id', 'room', 'sender', 'target', 'ms', 'state', 'gen']);
+  assert.deepEqual(columns, ['id', 'room', 'sender', 'target', 'ms', 'state', 'gen', 'intent', 'mode']);
   assert.equal(host.sql.get('SELECT gen FROM invitations').gen, 0);
   assert.equal(lobby.meta('salt'), 'aa');
   assert.equal(host.sql.get('SELECT COUNT(*) AS n FROM friends').n, 2);
@@ -320,5 +457,5 @@ test('storage from before invitation generations opens unchanged: one additive c
   assert.equal(host.sql.get('SELECT COUNT(*) AS n FROM invitations').n, 0);
   assert.equal(old.events('invite.expired').length, 0);
   new Lobby(host);
-  assert.equal(lobby.meta('schema'), '1');
+  assert.equal(lobby.meta('schema'), '15');
 });

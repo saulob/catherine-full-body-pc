@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -8,6 +7,7 @@ import { LIMITS, Lobby } from '../../src/lobby/lobby.js';
 import { LocalHost, sqliteStore } from '../../local/host.js';
 import { readIdentity, startOnlineServer } from '../../local/server.js';
 import { Client, ROOM } from './harness.js';
+import { testStorage } from '../support/test_storage.js';
 
 // One lobby process on a database file; `restart` drops it the way a stopped server does and opens the file again.
 class Run {
@@ -41,12 +41,14 @@ class Run {
 const identityOf = (client) => ({ account: client.account, secret: client.secret });
 
 function tempDb() {
-  const dir = mkdtempSync(join(tmpdir(), 'cfb-lobby-'));
-  return { dir, file: join(dir, 'lobby.sqlite') };
+  const storage = testStorage('cfb-lobby-');
+  const files = ['lobby.sqlite', 'lobby.sqlite-wal', 'lobby.sqlite-shm'];
+  return { dir: storage.dir, file: join(storage.dir, files[0]), clear: () => storage.remove(files),
+    cleanup: (...extra) => storage.cleanup([...files, ...extra]) };
 }
 
 test('accounts, friend codes and friendships survive a lobby restart; rooms and presence do not', () => {
-  const { dir, file } = tempDb();
+  const { file, clear, cleanup } = tempDb();
   const first = new Run(file);
   const a = first.connect();
   const codeA = a.hello({ name: 'ClientA' }).friend_code;
@@ -86,17 +88,17 @@ test('accounts, friend codes and friendships survive a lobby restart; rooms and 
   assert.equal(forged.hello().code, 'unauthorized');
   third.stop();
 
-  for (const suffix of ['', '-wal', '-shm']) rmSync(file + suffix, { force: true });
+  clear();
   const fresh = new Run(file);
   assert.deepEqual(fresh.lobby.stats(), { accounts: 0, friendships: 0, requests: 0 });
   const a4 = fresh.connect(idA);
   assert.notEqual(a4.hello().friend_code, codeA);
   fresh.stop();
-  rmSync(dir, { recursive: true, force: true });
+  cleanup();
 });
 
 test('pending friend requests survive a restart', () => {
-  const { dir, file } = tempDb();
+  const { file, cleanup } = tempDb();
   const first = new Run(file);
   const a = first.connect();
   a.hello();
@@ -110,11 +112,11 @@ test('pending friend requests survive a restart', () => {
   b2.hello();
   assert.deepEqual(b2.call('friends.requests').incoming.map((r) => r.account), [idA.account]);
   second.stop();
-  rmSync(dir, { recursive: true, force: true });
+  cleanup();
 });
 
 test('after a Durable Object restart, seats without a socket get the grace period, then go', () => {
-  const { dir, file } = tempDb();
+  const { file, cleanup } = tempDb();
   const clock = { now: 1_700_000_000_000 };
   const first = new Run(file, { clock });
   const host = first.connect();
@@ -140,11 +142,11 @@ test('after a Durable Object restart, seats without a socket get the grace perio
   late.hello();
   assert.equal(late.call('room.resume', { room: room.id, member: 0x10 }).code, 'not_found');
   second.stop();
-  rmSync(dir, { recursive: true, force: true });
+  cleanup();
 });
 
 test('the development server keeps its state file, seeds test friends on request and logs no secrets', async () => {
-  const { dir, file } = tempDb();
+  const { dir, file, cleanup } = tempDb();
   const secretA = '1a'.repeat(32), secretB = '2b'.repeat(32);
   writeFileSync(join(dir, 'a.ini'), `; identity\r\naccount=1111\r\nsecret=${secretA}\r\n`);
   writeFileSync(join(dir, 'b.ini'), `account=2222\nsecret=${secretB}\n`);
@@ -169,5 +171,32 @@ test('the development server keeps its state file, seeds test friends on request
     /another secret/);
   await server.close();
   assert.ok(existsSync(file));
-  rmSync(dir, { recursive: true, force: true });
+  cleanup('a.ini', 'b.ini', 'bad.ini');
+});
+
+test('native score records, verified completion and the authenticated ranking survive a process restart', () => {
+  const { file, cleanup } = tempDb();
+  const first = new Run(file);
+  const host = first.connect();
+  const client = first.connect();
+  const hello = { client: 'game', online_protocol: 1 };
+  assert.equal(host.hello({ ...hello, name: 'Host' }).code, 'ok');
+  assert.equal(client.hello({ ...hello, name: 'Player' }).code, 'ok');
+  const { room } = host.call('room.create', { ...ROOM, mode: 'versus_ranked' });
+  assert.equal(client.call('room.join', { room: room.id }).code, 'ok');
+  const { match } = client.call('match.start', { room: room.id, mode: 'versus_ranked' });
+  const total = { match, board: 610, score: '4' };
+  assert.equal(client.call('score.record', total).state, 'completed');
+  first.stop();
+
+  const second = new Run(file);
+  const restored = second.connect(identityOf(client));
+  assert.equal(restored.call('score.read', { board: 610 }).code, 'no_session');
+  assert.equal(restored.hello({ ...hello, name: 'Player' }).code, 'ok');
+  assert.deepEqual(restored.call('score.read', { board: 610 }).rows.map(({ account, name, score, rank }) =>
+    [account, name, score, rank]), [[client.account, 'Player', '4', 1]]);
+  assert.equal(restored.call('score.record', total).state, 'completed');
+  assert.equal(second.lobby.metricsSummary().today.matches_completed, 1);
+  second.stop();
+  cleanup();
 });

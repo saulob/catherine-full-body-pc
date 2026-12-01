@@ -267,6 +267,8 @@ test('guessing at an account cannot lock its owner out', () => {
 test('the development server is not limited on loopback', () => {
   const env = makeLobby({ local: true });
   const first = signedIn(env, CLIENT, '127.0.0.1');
+  // The game's headless suite sends its room requests in one burst: the per-socket frame budgets are exempt too.
+  for (let i = 0; i < 40; i++) assert.equal(first.call('room.search', { world: 1 }).code, 'ok');
   first.drop();
   for (let i = 0; i < 30; i++) {
     const next = reconnect(env, first, CLIENT, '127.0.0.1');

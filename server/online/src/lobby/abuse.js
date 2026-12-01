@@ -19,6 +19,7 @@ export const PROTECTION = {
   roomCodeAddress: { burst: 30, perSecond: 1 / 5 },
   matchStartAccount: { burst: 6, perSecond: 1 / 30 },
   matchResultAccount: { burst: 12, perSecond: 1 / 10 },
+  matchRoundAccount: { burst: 18, perSecond: 1 },
   rankingAccount: { burst: 10, perSecond: 1 / 3 },
   netReportAccount: { burst: 10, perSecond: 1 / 30 },
   lobbyPublishAccount: { burst: 6, perSecond: 1 / 10 },

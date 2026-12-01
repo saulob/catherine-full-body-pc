@@ -118,6 +118,7 @@ public:
 
     // The room's secret from the lobby and this player's account: handshakes prove both.
     void set_room(const RoomKey& key, uint64_t self_account);
+    void clear_room();
     // A peer the lobby introduced, with its endpoints in the order to try; again with new endpoints when it moves.
     // `relay_member` is its room member, which the relay needs to reach it (0: not relayable).
     void set_peer(uint64_t account, std::vector<Endpoint> candidates, uint16_t relay_member = 0);

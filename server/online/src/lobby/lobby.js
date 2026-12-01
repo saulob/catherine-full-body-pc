@@ -45,11 +45,13 @@ export const LIMITS = {
   invitesPending: 20,
   // El Chavo Kart's invitation lifetime; an accepted one holds the seat for as long again.
   inviteMs: 60 * 1000,
+  gamePresenceMs: 15 * 1000,
   inviteMessageChars: 128,
   // A private code found by room.search lets that socket join the room for this long.
   codeGrantMs: 2 * 60 * 1000,
   codeGrants: 8,
   matchMs: 2 * 3600 * 1000,
+  resultMs: 60 * 1000,
   matchRounds: 99,
   rankingTop: 50,
   recentMatches: 20,
@@ -94,9 +96,17 @@ const HEX_ID = /^[0-9a-f]{32}$/;
 const ROOM_CODE = /^[A-Z2-9]{6}$/;
 const DEFAULT_NAME = 'Player';
 const CLIENTS = new Set(['game', 'launcher']);
+const INVITABLE_STATES = new Set(['main_menu', 'mode_select', 'online_menu', 'options', 'ranking', 'waiting', 'safe_menu']);
+const GAME_STATES = new Set([...INVITABLE_STATES, 'unknown', 'loading', 'preparing', 'saving', 'results', 'story', 'babel',
+  'colosseum', 'versus_ranked', 'versus_casual', 'versus_private']);
+const INVITE_MODES = new Set(['versus_ranked', 'versus_casual', 'versus_private']);
 
 export const MATCH_MODES = new Set(['versus_ranked', 'versus_casual', 'versus_private', 'coop']);
 const OUTCOMES = new Set(['win', 'loss', 'draw', 'complete', 'abandon']);
+const DECISIONS = new Set(['win', 'loss', 'draw']);
+const SCORE_SCOPES = new Set(['global', 'friends', 'accounts']);
+const POINT_TIERS = [0n, 200n, 500n, 1000n, 2000n, 4000n, 8000n, 15000n, 30000n, 50000n];
+const OVERALL_BOARD = 610;
 export const RATING = { start: 1000, k: 32 };
 
 export class LobbyError extends Error {
@@ -143,17 +153,44 @@ const SCHEMA = [
      rounds INTEGER, ms INTEGER NOT NULL, PRIMARY KEY (match, account))`,
   `CREATE TABLE IF NOT EXISTS ratings (account TEXT PRIMARY KEY, rating INTEGER NOT NULL, wins INTEGER NOT NULL,
      losses INTEGER NOT NULL, draws INTEGER NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS native_score_results (match TEXT NOT NULL, board INTEGER NOT NULL, account TEXT NOT NULL,
+     score TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (match, board, account))`,
+  `CREATE TABLE IF NOT EXISTS native_scores (board INTEGER NOT NULL, account TEXT NOT NULL, score TEXT NOT NULL,
+     recorded INTEGER NOT NULL, match TEXT NOT NULL, started INTEGER NOT NULL, match_order INTEGER NOT NULL,
+     PRIMARY KEY (board, account))`,
+  `CREATE INDEX IF NOT EXISTS native_scores_order ON native_scores (board, CAST(score AS INTEGER) DESC, recorded, account)`,
 ];
 
 // Applied once each, in order, after SCHEMA; meta 'schema' counts the ones done.
 const MIGRATIONS = [
   ['ALTER TABLE invitations ADD COLUMN gen INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE invitations ADD COLUMN intent INTEGER NOT NULL DEFAULT 0'],
+  ["ALTER TABLE invitations ADD COLUMN mode TEXT NOT NULL DEFAULT ''"],
+  ['ALTER TABLE matches ADD COLUMN rounds INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE matches ADD COLUMN invited INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE matches ADD COLUMN end_after INTEGER'],
+  ["ALTER TABLE rooms ADD COLUMN invitation TEXT NOT NULL DEFAULT ''"],
+  ['ALTER TABLE rooms ADD COLUMN invited INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE matches ADD COLUMN native_complete INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE matches ADD COLUMN decided INTEGER NOT NULL DEFAULT 0'],
+  ['ALTER TABLE matches ADD COLUMN play_ended INTEGER'],
+  ["ALTER TABLE rooms ADD COLUMN match TEXT NOT NULL DEFAULT ''"],
+  ['ALTER TABLE matches ADD COLUMN decision_day TEXT'],
+  ['ALTER TABLE matches ADD COLUMN rated INTEGER NOT NULL DEFAULT 0'],
+  ['CREATE INDEX matches_decision ON matches (decision_day, decided) WHERE decision_day IS NOT NULL'],
 ];
 
 // ---- input validation ----
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const uint32 = (v) => (isInt(v, 0, 0xffffffff) ? v : fail('bad_request', 'uint32 expected'));
+
+function signedScore(v) {
+  if (typeof v !== 'string' || !/^(?:0|-?[1-9][0-9]{0,18})$/.test(v)) fail('bad_request', 'score');
+  const n = BigInt(v);
+  if (n < -(1n << 63n) || n >= 1n << 63n) fail('bad_request', 'score');
+  return n;
+}
 
 function decimalId(v) {
   if (typeof v !== 'string' || !/^[1-9][0-9]{0,19}$/.test(v) || BigInt(v) > 0xffffffffffffffffn) {
@@ -287,7 +324,8 @@ export class Lobby {
     this.alarmAt = options.alarmAt ?? null;
     this.guards = {};
     for (const name of ['hello', 'roomCreateAccount', 'roomCreateAddress', 'roomJoinAccount', 'publicEndpoint', 'roomListAccount',
-      'roomListAddress', 'roomCodeAccount', 'roomCodeAddress', 'matchStartAccount', 'matchResultAccount', 'rankingAccount',
+      'roomListAddress', 'roomCodeAccount', 'roomCodeAddress', 'matchStartAccount', 'matchResultAccount', 'matchRoundAccount',
+      'rankingAccount',
       'netReportAccount', 'lobbyPublishAccount', 'lobbyListAccount', 'lobbyListAddress', 'lobbyRequestAccount',
       'stateWriteAccount', 'stateWriteAddress', 'friendWriteAccount', 'friendWriteAddress', 'inviteAccount', 'inviteAddress']) {
       this.guards[name] = new RateLimiter(PROTECTION[name]);
@@ -389,15 +427,19 @@ export class Lobby {
       seq = msg.seq;
       if (text.length > LIMITS.frameBytes) fail('too_large');
       const now = this.host.now();
-      const any = takeToken(att.ra, BUCKETS.any, now);
-      if (!any) this.slowDown();
-      att.ra = any;
-      if (att.lobby) att.lobby.seen = now;
-      if (ROOM_OPS.has(msg.op)) {
-        const room = takeToken(att.rr, BUCKETS.room, now);
-        if (!room) this.slowDown();
-        att.rr = room;
+      // The development server on loopback takes the game's whole headless suite in one burst; its per-socket frame
+      // budgets follow the loopback exemption of the per-address limits.
+      if (!this.exempt(att)) {
+        const any = takeToken(att.ra, BUCKETS.any, now);
+        if (!any) this.slowDown();
+        att.ra = any;
+        if (ROOM_OPS.has(msg.op)) {
+          const room = takeToken(att.rr, BUCKETS.room, now);
+          if (!room) this.slowDown();
+          att.rr = room;
+        }
       }
+      if (att.lobby) att.lobby.seen = now;
       if (!Object.hasOwn(HANDLERS, msg.op)) fail('bad_request', UNKNOWN_OP);
       if (!NO_SESSION_OPS.has(msg.op) && !att.hello) fail('no_session');
       this.index = null;
@@ -526,10 +568,11 @@ export class Lobby {
     const grace = this.host.sql.get('SELECT MIN(grace_until) AS t FROM members WHERE grace_until IS NOT NULL')?.t ?? null;
     const started = this.host.sql.get(`SELECT MIN(started) AS t FROM matches WHERE state = 'active'`)?.t ?? null;
     const timeout = started === null ? null : started + LIMITS.matchMs;
+    const leaving = this.host.sql.get(`SELECT MIN(end_after) AS t FROM matches WHERE state = 'active' AND end_after IS NOT NULL`)?.t ?? null;
     const sample = this.sockets().length || this.metrics.waiting() ? sampleBucket(this.host.now()) + SAMPLE_MS : null;
     const invited = this.host.sql.get('SELECT MIN(ms) AS t FROM invitations')?.t ?? null;
     const invite = invited === null ? null : invited + LIMITS.inviteMs;
-    const due = [grace, timeout, sample, invite].filter((t) => t !== null);
+    const due = [grace, timeout, leaving, sample, invite].filter((t) => t !== null);
     const at = due.length ? Math.min(...due) : null;
     if (at && at !== this.alarmAt) {
       this.alarmAt = at;
@@ -556,8 +599,8 @@ export class Lobby {
       return counts;
     };
     const seated = new Set(this.host.sql.all('SELECT DISTINCT account FROM members WHERE conn IS NOT NULL').map((r) => r.account));
-    const playing = new Set(this.host.sql.all(`SELECT DISTINCT m.account FROM matches x JOIN members m ON m.room = x.room
-      AND m.account IN (x.a_account, x.b_account) WHERE x.state = 'active' AND m.conn IS NOT NULL`).map((r) => r.account));
+    const matches = this.liveMatches();
+    const playing = new Set(matches.flatMap((m) => [m.a_account, m.b_account]));
     return {
       online: players.size,
       in_rooms: seated.size,
@@ -566,7 +609,7 @@ export class Lobby {
       rooms: rooms.length,
       public_rooms: rooms.filter((r) => !r.private).length,
       private_rooms: rooms.filter((r) => r.private).length,
-      active_matches: this.host.sql.get(`SELECT COUNT(*) AS n FROM matches WHERE state = 'active'`).n,
+      active_matches: matches.length,
       joinable_rooms: rooms.filter((r) => publicRoom(r) && r.members > 0 && r.members < r.slots).length,
       room_players: roomTally((r) => `${r.members}/${r.slots}`),
       room_build: roomTally((r) => (BUILDS.has(r.build) ? r.build : 'None')),
@@ -650,21 +693,26 @@ export class Lobby {
     return {
       players_online: online.size,
       public_rooms: this.host.sql.get('SELECT COUNT(*) AS n FROM rooms WHERE private = 0').n,
-      active_matches: this.host.sql.get(`SELECT COUNT(*) AS n FROM matches WHERE state = 'active'`).n,
+      active_matches: this.liveMatches().length,
     };
   }
 
   metricsSummary() {
     this.expireMatches();
     const live = this.liveMetrics();
-    const recent = this.host.sql.all('SELECT mode, state, started, ended FROM matches ORDER BY started DESC LIMIT ?',
-      LIMITS.recentMatches);
+    const recent = this.host.sql.all(`SELECT mode, started, ended, rounds, invited, decided,
+      CASE WHEN state = 'active' AND end_after IS NOT NULL THEN 'awaiting_result' ELSE state END AS state
+      FROM matches ORDER BY started DESC, rowid DESC LIMIT ?`, LIMITS.recentMatches);
     return { ...this.metrics.summary(live), players: this.playerCounts(live), recent_matches: recent, backend: BACKEND_VERSION,
       proto: PROTOCOL, builds: [...BUILDS] };
   }
 
   metricsHistory(days) {
-    return this.metrics.history(days);
+    const history = this.metrics.history(days);
+    history.dimensions.match_verdict = this.host.sql.all(`SELECT
+      CASE decided WHEN 1 THEN 'decisive' WHEN 2 THEN 'draw' ELSE 'disputed' END AS value, COUNT(*) AS count
+      FROM matches WHERE decision_day BETWEEN ? AND ? GROUP BY decided ORDER BY count DESC, value`, history.first, history.last);
+    return history;
   }
 
   // ---- helpers ----
@@ -815,12 +863,15 @@ export class Lobby {
     const member = room && this.memberRow(roomId, memberId);
     if (!member) return;
     this.host.sql.run('DELETE FROM members WHERE room = ? AND member = ?', roomId, memberId);
+    if (room.invited || room.match) this.host.sql.run(`UPDATE rooms SET invited = 0, match = '' WHERE id = ?`, roomId);
     this.relays.forgetMember(roomId, memberId);
     this.leftMatch(roomId, member.account);
     const rest = this.memberRows(roomId);
-    // Invitations die with their room and with their sender's seat.
+    // Invitations die with their room and with their sender's seat; a matchmaking intent is re-pointed at the next
+    // temporary room by its sender and survives a normal temporary leave.
     for (const row of this.host.sql.all('SELECT * FROM invitations WHERE room = ? AND (sender = ? OR ? = 0)', roomId,
       member.account, rest.length)) {
+      if (row.intent === 1 && why === 'leave') continue;
       this.endInvitation(row, why === 'disconnect' ? 'room_closed' : 'host_left');
     }
     if (!rest.length) {
@@ -919,10 +970,13 @@ export class Lobby {
     return (att.codes?.[String(roomId)] ?? 0) > this.host.now();
   }
 
-  // Seats held by live invitations, other than one held for `account`.
   reservedSeats(roomId, account = null) {
-    return this.host.sql.get('SELECT COUNT(*) AS n FROM invitations WHERE room = ? AND ms > ? AND target != ?', roomId,
-      this.host.now() - LIMITS.inviteMs, account ?? '').n;
+    const room = this.roomRow(roomId);
+    if (!room) return 0;
+    const owner = this.memberRow(room.id, room.owner)?.account;
+    const rows = this.host.sql.all('SELECT * FROM invitations WHERE (room = ? OR id = ?) AND ms > ?', room.id,
+      room.invitation, this.host.now() - LIMITS.inviteMs);
+    return new Set(rows.map((row) => this.inviteCounterpart(row, owner)).filter((other) => other && other !== account)).size;
   }
 
   // Open for `viewer`: compatible, not closed, no active match, a seat free after other players' reservations.
@@ -968,6 +1022,9 @@ export class Lobby {
     this.sweepInvitations();
     const room = this.joinTarget(att, msg);
     if (!room || room.game !== att.game || !this.mayEnter(att, room)) this.joinFailed('not_found');
+    if (msg.invitation !== undefined && !this.inviteRoom(this.matchmakingInvite(att, msg.invitation), att, room)) {
+      this.joinFailed('not_found');
+    }
     if (!compatible(att, room)) {
       this.countReject(room.compat === att.compat ? 'online_protocol' : 'compat', att.account);
       const owner = this.memberRow(room.id, room.owner);
@@ -978,9 +1035,7 @@ export class Lobby {
     if (members.length >= room.slots) this.joinFailed('full');
     if (room.flags & FLAG_CLOSED) this.joinFailed('closed');
     // A seat reserved by an invitation is only its recipient's.
-    const reserved = this.host.sql.all('SELECT * FROM invitations WHERE room = ?', room.id);
-    const mine = reserved.find((r) => r.target === att.account && (r.state === 'accepted' || !room.private));
-    if (!mine && members.length + reserved.length >= room.slots) this.joinFailed('full');
+    if (members.length + this.reservedSeats(room.id, att.account) >= room.slots) this.joinFailed('full');
     // The game finds its own player among the members by online id: two members must never share one.
     if (members.some((m) => m.name.toLowerCase() === att.name.toLowerCase() || m.account === att.account)) {
       this.joinFailed('name_taken');
@@ -991,7 +1046,7 @@ export class Lobby {
     const memberBin = binAttrs(msg.member_bin);
     this.limitRoomJoin(att);
     this.insertMember(att, room.id, memberId, memberBin);
-    if (mine) this.host.sql.run('DELETE FROM invitations WHERE id = ?', mine.id);
+    const paired = members.length === 1 && this.consumeInvitations(room, att.account, members[0].account);
     this.host.sql.run('UPDATE rooms SET peak_members = MAX(peak_members, ?) WHERE id = ? AND peak_members > 0', members.length + 1,
       room.id);
     this.host.sql.run('UPDATE rooms SET platforms = platforms | ? WHERE id = ? AND platforms > 0', platformBit(att.platform), room.id);
@@ -1000,39 +1055,79 @@ export class Lobby {
     const roomId = room.id;
     this.later(() => this.exchangeEndpoints(roomId, memberId));
     this.track(() => this.metrics.count('room_joins'));
-    return { room: this.fullRoom(this.roomRow(room.id)), me: memberId };
+    return { room: this.fullRoom(this.roomRow(room.id)), me: memberId,
+      ...(paired && { invitation: paired.id, gen: paired.gen }) };
   }
 
   // ---- matches ----
   activeMatch(roomId) {
-    return this.host.sql.get(`SELECT * FROM matches WHERE room = ? AND state = 'active'`, roomId) ?? null;
+    return this.host.sql.get(`SELECT * FROM matches WHERE room = ? AND state = 'active' AND end_after IS NULL`, roomId) ?? null;
+  }
+
+  liveMatches() {
+    return this.host.sql.all(`SELECT x.a_account, x.b_account FROM matches x WHERE x.state = 'active'
+      AND x.end_after IS NULL AND 2 = (SELECT COUNT(*) FROM members m WHERE m.room = x.room AND m.conn IS NOT NULL
+      AND m.account IN (x.a_account, x.b_account))`);
+  }
+
+  participantMatch(att, id) {
+    if (typeof id !== 'string' || !HEX_ID.test(id)) fail('bad_request', 'match');
+    const match = this.host.sql.get('SELECT rowid AS match_order, * FROM matches WHERE id = ?', id);
+    if (!match || (match.a_account !== att.account && match.b_account !== att.account)) fail('not_found');
+    return match;
   }
 
   results(matchId) {
     return this.host.sql.all('SELECT account, outcome, rounds FROM match_results WHERE match = ?', matchId);
   }
 
-  // Ends a match once; only a completed ranked match moves ratings.
   endMatch(match, state, results = []) {
     const now = this.host.now();
-    this.host.sql.run(`UPDATE matches SET state = ?, ended = ? WHERE id = ? AND state = 'active'`, state, now, match.id);
-    if (state === 'completed' && match.ranked && results.length === 2) this.rate(match, results);
+    const updated = this.host.sql.get(`UPDATE matches SET state = ?, ended = COALESCE(play_ended, ?)
+      WHERE id = ? AND state = 'active' RETURNING rounds`, state, now, match.id);
+    if (!updated) return;
+    if (state === 'completed' && results.length === 2) this.decideMatch(match, results);
     this.track(() => this.metrics.matchEnded(state));
-    const event = { ev: 'match.ended', match: match.id, room: String(match.room), state };
+    const event = { ev: 'match.ended', match: match.id, room: String(match.room), state, rounds: updated.rounds };
     this.later(() => {
       for (const account of [match.a_account, match.b_account]) this.notifyAccount(account, event);
     });
   }
 
-  // Both members agree (win against loss, or a draw both ways), or the match is disputed: one client is never believed
-  // alone. `complete` says the match ran to its end without naming a winner, so it completes the match but rates nobody.
+  decideMatch(match, results) {
+    const scores = this.host.sql.all(`SELECT DISTINCT account, outcome FROM native_score_results
+      WHERE match = ? AND outcome != ''`, match.id);
+    const claims = new Map([...results.filter((row) => DECISIONS.has(row.outcome)), ...scores].map((row) => [row.account, row]));
+    if (!scores.length && claims.size < 2) return;
+    const opposite = (account) => account === match.a_account ? match.b_account : match.a_account;
+    const choices = new Set([...claims.values()].map(({ account, outcome }) =>
+      outcome === 'win' ? account : outcome === 'loss' ? opposite(account) : 'draw'));
+    const decided = choices.size > 1 ? 3 : choices.has('draw') ? 2 : 1;
+    this.host.sql.run(`UPDATE matches SET decided = ?, decision_day = COALESCE(decision_day, ?)
+      WHERE id = ? AND decided <> ?`, decided, metricsDay(this.host.now()), match.id, decided);
+    if (decided === 3 || !match.ranked || claims.size !== 2) return;
+    const rated = this.host.sql.get('UPDATE matches SET rated = 1 WHERE id = ? AND rated = 0 RETURNING id', match.id);
+    if (rated) this.rate(match, [...claims.values()]);
+  }
+
+  recordRounds(match, rounds) {
+    if (rounds <= match.rounds) return;
+    this.host.sql.run('UPDATE matches SET rounds = ? WHERE id = ?', rounds, match.id);
+    this.track(() => this.metrics.roundsCompleted(rounds - match.rounds));
+  }
+
   settle(match) {
     const results = this.results(match.id);
-    if (results.some((r) => r.outcome === 'abandon')) return this.endMatch(match, 'abandoned');
-    if (results.length < 2) return null;
     const pair = results.map((r) => r.outcome).sort().join('/');
-    if (pair === 'loss/win' || pair === 'draw/draw') return this.endMatch(match, 'completed', results);
-    if (pair.includes('complete')) return this.endMatch(match, 'completed');
+    const agrees = pair === 'loss/win' || pair === 'draw/draw';
+    if (match.state === 'completed') {
+      this.decideMatch(match, results);
+      return;
+    }
+    if (results.some((r) => r.outcome === 'abandon')) return this.endMatch(match, 'abandoned');
+    if (results.some((r) => r.outcome === 'complete')) return this.endMatch(match, 'completed');
+    if (results.length < 2) return;
+    if (agrees) return this.endMatch(match, 'completed', results);
     return this.endMatch(match, 'disputed');
   }
 
@@ -1054,17 +1149,21 @@ export class Lobby {
     }
   }
 
-  // A member who leaves (or whose grace ran out) before reporting abandons the active match of that room.
   leftMatch(roomId, account) {
     const match = this.activeMatch(roomId);
     if (!match || (match.a_account !== account && match.b_account !== account)) return;
-    if (this.host.sql.get('SELECT 1 AS x FROM match_results WHERE match = ? AND account = ?', match.id, account)) return;
-    this.endMatch(match, 'abandoned');
+    const now = this.host.now();
+    this.host.sql.run(`UPDATE matches SET play_ended = ?, end_after = ? WHERE id = ?`, now, now + LIMITS.resultMs, match.id);
+    this.scheduleAlarm();
   }
 
   expireMatches() {
-    const old = this.host.sql.all(`SELECT * FROM matches WHERE state = 'active' AND started <= ?`, this.host.now() - LIMITS.matchMs);
+    const now = this.host.now();
+    const old = this.host.sql.all(`SELECT * FROM matches WHERE state = 'active' AND started <= ?`, now - LIMITS.matchMs);
     for (const match of old) this.endMatch(match, 'abandoned');
+    const left = this.host.sql.all(`SELECT * FROM matches WHERE state = 'active' AND end_after IS NOT NULL AND end_after <= ?`,
+      now);
+    for (const match of left) this.endMatch(match, 'abandoned');
   }
 
   rankOf(rating) {
@@ -1078,15 +1177,56 @@ export class Lobby {
   }
 
   // ---- invitations ----
+  inviteCounterpart(row, account) {
+    if (row.sender === account) return row.target;
+    return row.target === account ? row.sender : null;
+  }
+
+  matchmakingInvite(att, id) {
+    if (typeof id !== 'string' || !HEX_ID.test(id)) fail('bad_request', 'invitation');
+    const row = this.host.sql.get(`SELECT * FROM invitations WHERE id = ? AND intent = 1 AND ms > ?
+      AND (sender = ? OR (target = ? AND state = 'accepted'))`, id, this.host.now() - LIMITS.inviteMs, att.account, att.account);
+    if (!row || !this.areFriends(row.sender, row.target)) fail('not_found');
+    return row;
+  }
+
+  inviteRoom(row, viewer, room) {
+    const owner = this.memberRow(room.id, room.owner);
+    if (owner?.account !== this.inviteCounterpart(row, viewer.account) || room.mode !== row.mode) return false;
+    const peer = this.socketByCid(owner.conn);
+    return peer?.att.client === 'game' && !this.inviteAvailability(peer.att, viewer);
+  }
+
+  consumeInvitations(room, a, b) {
+    const rows = this.host.sql.all(`SELECT * FROM invitations WHERE ((sender = ? AND target = ?) OR (sender = ? AND target = ?))
+      AND state IN ('pending', 'accepted') AND ((intent = 1 AND mode = ?) OR (intent = 0 AND room = ?))
+      ORDER BY (state = 'accepted') DESC, gen DESC`,
+    a, b, b, a, room.mode, room.id);
+    if (!rows.length || !this.areFriends(a, b)) return null;
+    this.host.sql.run('UPDATE rooms SET invited = 1 WHERE id = ?', room.id);
+    for (const row of rows) {
+      this.host.sql.run('DELETE FROM invitations WHERE id = ?', row.id);
+      const event = { ev: 'invite.used', invitation: row.id, gen: row.gen, room: String(room.id), mode: room.mode };
+      this.later(() => {
+        this.notifyAccount(a, { ...event, account: b });
+        this.notifyAccount(b, { ...event, account: a });
+      });
+      this.tally('activity', 'invites_used');
+    }
+    return rows[0];
+  }
+
   // An invitation as its target sees it: who sent it, to which build, whether that room can still take a player.
   invitationView(row, viewer) {
     const room = this.roomRow(row.room);
     const sender = this.accountRow(row.sender);
+    const game = this.gameSockets(row.sender).find((s) => s.att.game === viewer.game && compatible(s.att, viewer));
     const count = room ? this.memberRows(room.id).length : 0;
     return { invitation: row.id, gen: row.gen, state: row.state, room: String(row.room), account: row.sender,
-      name: sender?.name ?? '', ...this.shownAs(row.sender, sender?.name ?? ''), build: room?.build ?? '', players: count,
-      slots: room?.slots ?? 0, expires: row.ms + LIMITS.inviteMs,
-      joinable: Boolean(room && viewer.build && compatible(viewer, room) && count < room.slots && !(room.flags & FLAG_CLOSED)) };
+      name: sender?.name ?? '', mode: row.mode ?? '', ...this.shownAs(row.sender, sender?.name ?? ''),
+      build: room?.build ?? game?.att.build ?? '', players: count, slots: room?.slots ?? 0, expires: row.ms + LIMITS.inviteMs,
+      joinable: Boolean(room && viewer.build && compatible(viewer, room) && count < room.slots && !(room.flags & FLAG_CLOSED)
+        && this.memberRow(room.id, room.owner)?.account === row.sender) };
   }
 
   // Ends one invitation and frees its seat. `reason`: declined, cancelled, replaced, host_left, room_closed, expired.
@@ -1136,14 +1276,17 @@ export class Lobby {
     inviteAddress.take(address, now);
   }
 
-  // Free to be invited: a running, compatible game that is not in a full room or an active match. Sitting alone in its
-  // own session counts as free.
-  available(target, viewer) {
-    if (!viewer.build || target.att.game !== viewer.game || !compatible(target.att, viewer)) return false;
-    if (!target.att.room) return true;
-    const room = this.roomRow(target.att.room);
-    if (!room) return true;
-    return this.memberRows(room.id).length < 2 && !this.activeMatch(room.id);
+  gameActivity(att) {
+    return att.activity && att.activity_until > this.host.now() ? att.activity : 'unknown';
+  }
+
+  inviteAvailability(att, viewer) {
+    if (!viewer.build || att.game !== viewer.game || !compatible(att, viewer)) return 'version_mismatch';
+    const activity = this.gameActivity(att);
+    if (activity === 'unknown') return 'stale';
+    if (!INVITABLE_STATES.has(activity)) return 'busy';
+    if (att.room && (this.memberRows(att.room).length > 1 || this.activeMatch(att.room))) return 'busy';
+    return '';
   }
 
   // ---- friends ----
@@ -1165,14 +1308,20 @@ export class Lobby {
     const viewerGame = viewer.game;
     const row = this.accountRow(account);
     const view = { account, name: row?.name ?? '', online: false, in_game: false, available: false,
+      activity: 'offline', availability_reason: 'offline',
       ...this.shownAs(account, row?.name) };
     const present = this.presentSockets(account);
     if (!present.length) return view;
     view.online = true;
     const games = present.filter((s) => s.att.client === 'game');
     view.in_game = games.length > 0;
-    view.available = games.some((s) => this.available(s, viewer));
-    const inRoom = games.find((s) => s.att.room) ?? games[0] ?? present.find((s) => s.att.room) ?? present[0];
+    const matching = games.filter((s) => viewer.build && s.att.game === viewerGame && compatible(s.att, viewer));
+    const ready = matching.find((s) => !this.inviteAvailability(s.att, viewer));
+    const inRoom = ready ?? matching.find((s) => this.gameActivity(s.att) !== 'unknown') ?? matching[0]
+      ?? games[0] ?? present.find((s) => s.att.room) ?? present[0];
+    view.available = Boolean(ready);
+    view.activity = view.in_game ? this.gameActivity(inRoom.att) : 'unknown';
+    view.availability_reason = view.in_game ? this.inviteAvailability(inRoom.att, viewer) : 'not_in_game';
     view.game = inRoom.att.game;
     Object.assign(view, { online_protocol: inRoom.att.online_protocol ?? 0, build: inRoom.att.build ?? '',
       compat: inRoom.att.compat ?? '', dlc: inRoom.att.dlc === true }, clientOf(inRoom.att));
@@ -1505,6 +1654,8 @@ const HANDLERS = {
     const isPrivate = msg.private === true || inviteOnly;
     if (msg.code !== undefined && (!isPrivate || inviteOnly)) fail('bad_request', 'code');
     if (msg.mode !== undefined && (typeof msg.mode !== 'string' || !MATCH_MODES.has(msg.mode))) fail('bad_request', 'mode');
+    const invitation = msg.invitation === undefined ? null : this.matchmakingInvite(att, msg.invitation);
+    if (invitation && (invitation.mode !== msg.mode || msg.slots !== 2 || isPrivate)) fail('bad_request', 'invitation room');
     const given = msg.code === undefined ? null : normalizeFriendCode(msg.code);
     const flags = uint32(msg.flags ?? 0);
     const ints = merge([], intAttrs(msg.ints), LIMITS.intAttrsPerRoom);
@@ -1520,11 +1671,12 @@ const HANDLERS = {
     do code = this.randomCode(6);
     while (this.host.sql.get('SELECT 1 AS x FROM rooms WHERE code = ?', code));
     this.host.sql.run(`INSERT INTO rooms (id, game, world, slots, flags, owner, code, key, ints, bin_int, bin_ext, created,
-      online_protocol, peak_members, platforms, build, compat, private, code_hash, creator, mode)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`, id, att.game,
+      online_protocol, peak_members, platforms, build, compat, private, code_hash, creator, mode, invitation)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)`, id, att.game,
     msg.world, msg.slots, (flags & ~FLAG_FULL) >>> 0, MEMBER_IDS[0], code, this.randomHex(16), JSON.stringify(ints),
     JSON.stringify(binInt), JSON.stringify(binExt), this.host.now(), att.online_protocol ?? 0, platformBit(att.platform), att.build,
-    att.compat, isPrivate ? 1 : 0, privateCodeText ? this.codeHash(privateCodeText) : '', att.account, msg.mode ?? '');
+    att.compat, isPrivate ? 1 : 0, privateCodeText ? this.codeHash(privateCodeText) : '', att.account, msg.mode ?? '',
+    invitation?.id ?? '');
     this.insertMember(att, id, MEMBER_IDS[0], memberBin);
     this.track(() => {
       this.metrics.count('rooms_created');
@@ -1540,7 +1692,17 @@ const HANDLERS = {
     requireBuild(att);
     const from = isInt(msg.from, 1, 0x7fffffff) ? msg.from : 1;
     const count = isInt(msg.count, 1, LIMITS.searchMax) ? msg.count : LIMITS.searchMax;
+    if (msg.invitation !== undefined) {
+      const invitation = this.matchmakingInvite(att, msg.invitation);
+      const rooms = this.host.sql.all(`SELECT r.* FROM rooms r JOIN members m ON m.room = r.id AND m.member = r.owner
+        WHERE r.game = ? AND r.mode = ? AND r.private = 0 AND m.account = ? ORDER BY r.id DESC`, att.game,
+      invitation.mode, this.inviteCounterpart(invitation, att.account)).filter((room) =>
+        this.inviteRoom(invitation, att, room) && this.openFor(att, room));
+      return { total: rooms.length, from, rooms: rooms.slice(from - 1, from - 1 + count)
+        .map((room) => this.briefRoom(room, this.memberRows(room.id))) };
+    }
     let rooms;
+    let filtered = 0;
     if (msg.code !== undefined) {
       const code = privateCode(msg.code);
       if (code === null) {
@@ -1562,20 +1724,31 @@ const HANDLERS = {
       });
       rooms = this.host.sql.all('SELECT * FROM rooms WHERE game = ? AND private = 0 AND (? = 0 OR world = ?) ORDER BY id',
         att.game, msg.world, msg.world).filter((room) => {
-        if (room.flags & (FLAG_CLOSED | FLAG_HIDDEN)) return false;
-        if (((room.flags & mask) >>> 0) !== ((value & mask) >>> 0)) return false;
+        if (room.flags & (FLAG_CLOSED | FLAG_HIDDEN)) {
+          filtered++;
+          return false;
+        }
+        if (((room.flags & mask) >>> 0) !== ((value & mask) >>> 0)) {
+          filtered++;
+          return false;
+        }
         const ints = new Map(JSON.parse(room.ints));
-        return checks.every(([id, op, want]) => {
+        const matches = checks.every(([id, op, want]) => {
           const have = ints.get(id) ?? 0;
           return [have === want, have !== want, have < want, have <= want, have > want, have >= want][op - 1];
         });
+        if (!matches) filtered++;
+        return matches;
       });
     }
     const open = [];
-    let incompatible = 0;
+    let incompatible = 0, full = 0;
     for (const room of rooms) {
       const members = this.memberRows(room.id);
-      if (members.length + this.reservedSeats(room.id, att.account) >= room.slots) continue;
+      if (members.length + this.reservedSeats(room.id, att.account) >= room.slots) {
+        full++;
+        continue;
+      }
       if (!compatible(att, room)) {
         incompatible++;
         continue;
@@ -1583,7 +1756,8 @@ const HANDLERS = {
       if (room.private) this.grantCode(att, room.id);
       open.push(this.briefRoom(room, members));
     }
-    return { total: open.length, from, rooms: open.slice(from - 1, from - 1 + count), incompatible };
+    // `filtered` counts rooms the game's predicates, flags or visibility left out; `full` those without a free seat.
+    return { total: open.length, from, rooms: open.slice(from - 1, from - 1 + count), incompatible, filtered, full };
   },
 
   'room.join'(att, msg) {
@@ -1674,6 +1848,10 @@ const HANDLERS = {
     if (flags === room.flags && binIntText === room.bin_int) return {};
     this.limitWrite(att, 'state');
     this.host.sql.run('UPDATE rooms SET flags = ?, bin_int = ? WHERE id = ?', flags, binIntText, room.id);
+    if (room.match && (room.flags & FLAG_CLOSED) && !(flags & FLAG_CLOSED)) {
+      this.leftMatch(room.id, att.account);
+      this.host.sql.run(`UPDATE rooms SET match = '' WHERE id = ?`, room.id);
+    }
     const count = this.memberRows(room.id).length;
     this.toRoom(room.id, { ev: 'room.internal', room: String(room.id), flags: this.roomFlags({ ...room, flags }, count),
       bin_int: changed }, att.member);
@@ -1724,15 +1902,27 @@ const HANDLERS = {
     return {};
   },
 
-  // Sent from the sender's invitation session (room.create {invite_only: true}) or its own public room: one friend, in
-  // game and compatible, holds the other seat until answer or expiry.
+  // Sent from the sender's existing room: one friend, in game and compatible, holds the other seat until answer or
+  // expiry. `intent` keeps the invitation alive across the sender's temporary matchmaking rooms; its room is updated by
+  // invite.retarget.
   'invite.send'(att, msg) {
-    const room = this.requireRoom(att, msg.room);
-    if ((room.private && room.code_hash !== '') || room.owner !== att.member) fail('not_found', 'not your invitation session');
+    const intent = msg.intent === true;
+    // A room-less intent is a pre-match invitation: the sender has not created its matchmaking room yet and attaches
+    // one later with invite.retarget. A non-intent invite, and an intent that already names a room, keep the old path.
+    const roomless = intent && (msg.room === undefined || msg.room === null || String(msg.room) === '' || String(msg.room) === '0');
+    let room = null;
+    if (!roomless) {
+      room = this.requireRoom(att, msg.room);
+      if ((room.private && room.code_hash !== '') || room.owner !== att.member) fail('not_found', 'not your invitation session');
+    }
     const targets = msg.to;
     if (!Array.isArray(targets) || targets.length < 1) fail('bad_request', 'to');
     if (targets.length > 1) fail('invite_limit');
     const message = msg.message === undefined ? '' : cleanText(msg.message, LIMITS.inviteMessageChars);
+    const mode = msg.mode === undefined ? '' : msg.mode;
+    if (intent && !INVITE_MODES.has(mode)) fail('bad_request', 'mode');
+    if (intent && room && room.mode && room.mode !== mode) fail('bad_request', 'mode');
+    if (!intent && mode !== '') fail('bad_request', 'mode');
     const target = decimalId(targets[0]);
     if (target === att.account) fail('bad_request', 'own account');
     if (!this.areFriends(att.account, target)) fail('not_friends');
@@ -1740,31 +1930,69 @@ const HANDLERS = {
     if (!this.presentSockets(target).length) fail('offline');
     const games = this.gameSockets(target);
     if (!games.length) fail('not_in_game');
-    if (!games.some((s) => s.att.game === room.game && compatible(s.att, room))) fail('version_mismatch');
-    if (games.some((s) => s.att.room === room.id)) fail('already_in_room');
-    if (!games.some((s) => this.available(s, att))) fail('busy');
-    const members = this.memberRows(room.id).length;
-    if (members >= room.slots) fail('room_full');
-    const others = this.host.sql.all('SELECT * FROM invitations WHERE room = ?', room.id);
-    // One remote seat: an invitation to someone else holds it; a second one to the same friend replaces the first.
-    if (others.some((r) => r.target !== target) || members + others.length > room.slots) fail('invite_limit');
-    const pending = this.host.sql.get('SELECT COUNT(*) AS n FROM invitations WHERE target = ? AND room != ?', target, room.id).n;
+    const senderGames = this.gameSockets(att.account);
+    if (room) {
+      if (!games.some((s) => s.att.game === room.game && compatible(s.att, room))) fail('version_mismatch');
+      if (games.some((s) => s.att.room === room.id)) fail('already_in_room');
+    } else {
+      // No room yet: the two players only have to be able to meet in the same game/build right now.
+      if (!senderGames.length) fail('not_in_game');
+      if (!games.some((s) => senderGames.some((sg) => sg.att.game === s.att.game && compatible(sg.att, s.att))))
+        fail('version_mismatch');
+    }
+    const eligible = games.filter((s) => !this.inviteAvailability(s.att, att));
+    if (!eligible.length) fail('busy');
+    if (room) {
+      const members = this.memberRows(room.id).length;
+      if (members >= room.slots) fail('room_full');
+    }
+    if (att.client !== 'game' || !att.presence) fail('not_in_game');
+    if (this.inviteAvailability(att, att)) fail('busy');
+    if (room) {
+      const members = this.memberRows(room.id).length;
+      const others = this.host.sql.all('SELECT * FROM invitations WHERE room = ?', room.id);
+      // One remote seat: an invitation to someone else holds it; a second one to the same friend replaces the first.
+      if (others.some((r) => r.target !== target) || members + others.length > room.slots) fail('invite_limit');
+      for (const old of others) this.endInvitation(old, 'replaced');
+    }
+    const pending = this.host.sql.get('SELECT COUNT(*) AS n FROM invitations WHERE target = ? AND room != ?', target, room ? room.id : 0).n;
     if (pending >= LIMITS.invitesPending) fail('limit', 'too many pending invitations');
     this.limitInvite(att);
-    for (const old of others) this.endInvitation(old, 'replaced');
     const id = this.randomHex(16);
     const gen = this.nextInviteGen();
     const now = this.host.now();
-    this.host.sql.run('INSERT INTO invitations (id, room, sender, target, ms, state, gen) VALUES (?, ?, ?, ?, ?, ?, ?)', id,
-      room.id, att.account, target, now, 'pending', gen);
+    this.host.sql.run(`INSERT INTO invitations (id, room, sender, target, ms, state, gen, intent, mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, room ? room.id : 0, att.account, target, now, 'pending', gen, intent ? 1 : 0, mode);
     const row = this.host.sql.get('SELECT * FROM invitations WHERE id = ?', id);
     const event = { ev: 'invite.received', message, ...this.invitationView(row, {}) };
     delete event.joinable;
     delete event.state;
-    this.later(() => this.notifyAccount(target, event));
+    this.later(() => {
+      for (const { conn, att: recipient } of eligible) if (!this.inviteAvailability(recipient, att)) this.send(conn, event);
+    });
     this.tally('activity', 'invites_sent');
     this.scheduleAlarm();
     return { sent: 1, invitation: id, gen, expires: now + LIMITS.inviteMs };
+  },
+
+  // A matchmaking intent follows the sender's temporary room: the invitation keeps its identity and recipient, and the
+  // reserved seat moves to the new room. The target hears the new destination at once.
+  'invite.retarget'(att, msg) {
+    const row = this.matchmakingInvite(att, msg.invitation);
+    if (row.sender !== att.account) fail('not_found');
+    const room = this.requireRoom(att, msg.room);
+    if (room.owner !== att.member) fail('not_owner');
+    if (row.mode && room.mode !== row.mode) fail('bad_request', 'mode');
+    if (room.flags & FLAG_CLOSED) fail('closed');
+    const members = this.memberRows(room.id).length;
+    if (members >= room.slots) fail('room_full');
+    this.limitWrite(att, 'state');
+    this.host.sql.run('UPDATE invitations SET room = ? WHERE id = ?', room.id, row.id);
+    const updated = this.host.sql.get('SELECT * FROM invitations WHERE id = ?', row.id);
+    this.later(() => this.notifyAccount(row.target, { ev: 'invite.destination', invitation: row.id, gen: row.gen,
+      room: String(room.id), mode: row.mode, account: row.sender, name: att.name, joinable: true }));
+    this.scheduleAlarm();
+    return { room: String(room.id), mode: row.mode, ...this.invitationView(updated, {}) };
   },
 
   // The sender takes back its invitation (pending or accepted but not yet used).
@@ -1779,21 +2007,23 @@ const HANDLERS = {
   // Invitations waiting for this player's answer, newest first.
   'invite.list'(att) {
     this.sweepInvitations();
+    if (att.client !== 'game' || !att.presence || this.inviteAvailability(att, att)) return { invitations: [] };
     const rows = this.host.sql.all(`SELECT * FROM invitations WHERE target = ? AND state = 'pending' ORDER BY ms DESC LIMIT ?`,
       att.account, LIMITS.invitesPending);
-    return { invitations: rows.map((row) => this.invitationView(row, att)).filter((v) => v.build) };
+    return { invitations: rows.filter((row) => this.gameSockets(row.sender).some((s) => !this.inviteAvailability(s.att, att)))
+      .map((row) => this.invitationView(row, att)).filter((v) => v.build) };
   },
 
   // Accept or Decline. Only the recipient, from a compatible running game, can accept; the answer names the room it then
-  // joins by id. A refused accept leaves the invitation as it was.
+  // joins by id, or a matchmaking intent that is waiting for the sender's next temporary room.
   'invite.answer'(att, msg) {
     if (typeof msg.invitation !== 'string' || !HEX_ID.test(msg.invitation)) fail('bad_request', 'invitation');
     if (typeof msg.accept !== 'boolean') fail('bad_request', 'accept');
     this.sweepInvitations();
     const row = this.host.sql.get('SELECT * FROM invitations WHERE id = ? AND target = ?', msg.invitation, att.account);
     if (!row) fail('not_found');
-    const room = this.roomRow(row.room);
-    if (!room || !this.areFriends(row.sender, att.account)) {
+    const intent = row.intent === 1;
+    if (!this.areFriends(row.sender, att.account)) {
       this.endInvitation(row, 'room_closed');
       fail('not_found');
     }
@@ -1803,17 +2033,24 @@ const HANDLERS = {
       this.scheduleAlarm();
       return {};
     }
-    const answer = { room: String(row.room), joinable: true, build: room.build, gen: row.gen, invitation: row.id };
+    if (att.client !== 'game' || !att.presence) fail('not_in_game');
+    const room = this.roomRow(row.room);
+    if (!intent && !room) fail('not_found');
+    const senderGames = this.gameSockets(row.sender);
+    if (!senderGames.length) fail('offline');
+    if (!senderGames.some((s) => s.att.game === att.game && compatible(att, s.att))) fail('version_mismatch');
+    if (!intent && (!compatible(att, room) || att.game !== room.game)) fail('version_mismatch');
+    if (this.inviteAvailability(att, att) || !senderGames.some((s) => !this.inviteAvailability(s.att, att))) fail('busy');
+    const joinable = room && this.invitationView(row, att).joinable;
+    if (!intent && !joinable) fail('room_full');
+    const answer = { mode: row.mode, gen: row.gen, invitation: row.id,
+      ...(joinable ? { room: String(row.room), joinable: true, build: room.build } : { waiting: true }) };
     if (row.state === 'accepted') return answer;
-    if (att.client !== 'game') fail('not_in_game');
-    if (!compatible(att, room) || att.game !== room.game) fail('version_mismatch');
-    if (this.memberRows(room.id).length >= room.slots || room.flags & FLAG_CLOSED) fail('room_full');
-    if (att.room && att.room !== room.id && this.memberRows(att.room).length > 1) fail('busy');
     this.limitWrite(att, 'friend');
     this.host.sql.run(`UPDATE invitations SET state = 'accepted', ms = ? WHERE id = ?`, this.host.now(), row.id);
     this.tally('activity', 'invites_accepted');
     this.later(() => this.notifyAccount(row.sender, { ev: 'invite.answered', invitation: row.id, gen: row.gen,
-      room: String(row.room), account: att.account, name: att.name, accept: true }));
+      room: String(row.room), mode: row.mode, account: att.account, name: att.name, accept: true }));
     this.scheduleAlarm();
     return answer;
   },
@@ -1824,45 +2061,132 @@ const HANDLERS = {
     return {};
   },
 
-  // The owner starts a match once both seats are taken; the lobby names it.
   'match.start'(att, msg) {
     const room = this.requireRoom(att, msg.room);
-    this.requireOwner(att, room);
     if (typeof msg.mode !== 'string' || !MATCH_MODES.has(msg.mode)) fail('bad_request', 'mode');
-    if (msg.mode === 'versus_ranked' && room.private) fail('bad_request', 'mode');
+    if ((msg.mode === 'versus_ranked' && room.private) || (room.mode && room.mode !== msg.mode)) fail('bad_request', 'mode');
+    if (msg.age_ms !== undefined && !isInt(msg.age_ms, 0, LIMITS.matchMs)) fail('bad_request', 'age_ms');
     const members = this.memberRows(room.id);
     if (members.length !== 2 || members.some((m) => !m.conn) || members[0].account === members[1].account) fail('not_ready');
-    if (this.activeMatch(room.id)) fail('busy');
+    const prior = room.match ? this.participantMatch(att, room.match) : this.activeMatch(room.id);
+    if (prior) {
+      if (prior.mode !== msg.mode) fail('busy');
+      return { match: prior.id, state: prior.state };
+    }
     this.limitAccount(att, 'matchStartAccount', 'match_start_limited', 'starting matches too fast');
     const id = this.randomHex(16);
     const other = members.find((m) => m.member !== att.member);
-    this.host.sql.run(`INSERT INTO matches (id, room, mode, ranked, state, started, a_account, b_account)
-      VALUES (?, ?, ?, ?, 'active', ?, ?, ?)`, id, room.id, msg.mode, msg.mode === 'versus_ranked' ? 1 : 0, this.host.now(),
-    att.account, other.account);
-    this.track(() => this.metrics.matchStarted(msg.mode));
+    const started = this.host.now() - (msg.age_ms ?? 0);
+    this.host.sql.run(`INSERT INTO matches (id, room, mode, ranked, state, started, a_account, b_account, invited)
+      VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)`, id, room.id, msg.mode, msg.mode === 'versus_ranked' ? 1 : 0, started,
+    att.account, other.account, room.invited);
+    this.host.sql.run('UPDATE rooms SET match = ? WHERE id = ?', id, room.id);
+    this.track(() => this.metrics.matchStarted(msg.mode, room.invited === 1));
     this.toRoom(room.id, { ev: 'match.started', room: String(room.id), match: id, mode: msg.mode }, att.member);
-    return { match: id };
+    return { match: id, state: 'active' };
+  },
+
+  'match.round'(att, msg) {
+    if (!isInt(msg.rounds, 1, LIMITS.matchRounds)) fail('bad_request', 'rounds');
+    this.expireMatches();
+    const match = this.participantMatch(att, msg.match);
+    if (msg.rounds <= match.rounds) return { rounds: match.rounds, state: match.state };
+    const recent = match.ended + LIMITS.resultMs > this.host.now() &&
+      (match.state === 'completed' || match.state === 'abandoned');
+    if (match.state !== 'active' && !recent) fail('closed', '', { state: match.state });
+    this.limitAccount(att, 'matchRoundAccount', null, 'reporting too fast');
+    this.recordRounds(match, msg.rounds);
+    return { rounds: msg.rounds, state: match.state };
   },
 
   // Each member reports its own outcome once; repeating it changes nothing, changing it is refused.
   'match.result'(att, msg) {
-    if (typeof msg.match !== 'string' || !HEX_ID.test(msg.match)) fail('bad_request', 'match');
     if (typeof msg.outcome !== 'string' || !OUTCOMES.has(msg.outcome)) fail('bad_request', 'outcome');
     if (msg.rounds !== undefined && !isInt(msg.rounds, 0, LIMITS.matchRounds)) fail('bad_request', 'rounds');
     this.expireMatches();
-    const match = this.host.sql.get('SELECT * FROM matches WHERE id = ?', msg.match);
-    if (!match || (match.a_account !== att.account && match.b_account !== att.account)) fail('not_found');
+    const match = this.participantMatch(att, msg.match);
     const mine = this.host.sql.get('SELECT outcome FROM match_results WHERE match = ? AND account = ?', match.id, att.account);
     if (mine) {
       if (mine.outcome !== msg.outcome) fail('already_reported', '', { state: match.state });
       return { state: match.state };
     }
-    if (match.state !== 'active') fail('closed', '', { state: match.state });
+    const corroborating = match.state === 'completed' && match.native_complete && match.ended + LIMITS.resultMs > this.host.now()
+      && ['win', 'loss', 'draw'].includes(msg.outcome);
+    if (match.state !== 'active' && !corroborating) fail('closed', '', { state: match.state });
     this.limitAccount(att, 'matchResultAccount', 'match_result_limited', 'reporting too fast');
     this.host.sql.run('INSERT INTO match_results (match, account, outcome, rounds, ms) VALUES (?, ?, ?, ?, ?)', match.id,
       att.account, msg.outcome, msg.rounds ?? null, this.host.now());
+    this.recordRounds(match, msg.rounds ?? 0);
     this.settle(match);
     return { state: this.host.sql.get('SELECT state FROM matches WHERE id = ?', match.id).state };
+  },
+
+  'score.record'(att, msg) {
+    if (att.client !== 'game') fail('not_in_game');
+    const points = signedScore(msg.score);
+    const tier = Math.max(0, POINT_TIERS.findLastIndex((threshold) => points >= threshold));
+    if (msg.board !== OVERALL_BOARD && msg.board !== 600 + tier) fail('bad_request', 'board');
+    this.expireMatches();
+    const match = this.participantMatch(att, msg.match);
+    if (!match.ranked || match.mode !== 'versus_ranked') fail('bad_request', 'match mode');
+    const known = this.host.sql.all('SELECT board, score FROM native_score_results WHERE match = ? AND account = ?',
+      match.id, att.account);
+    if (known.some((row) => row.score !== msg.score)) fail('already_reported', '', { state: match.state });
+    if (!known.some((row) => row.board === msg.board)) {
+      const now = this.host.now();
+      if (match.state !== 'active' && (match.state !== 'completed' || match.ended + LIMITS.resultMs <= now)) {
+        fail('closed', '', { state: match.state });
+      }
+      this.limitAccount(att, 'matchResultAccount', 'match_result_limited', 'reporting too fast');
+      this.host.sql.transaction(() => {
+        this.host.sql.run(`INSERT INTO native_score_results (match, board, account, score, outcome)
+          VALUES (?, ?, ?, ?, '')`, match.id, msg.board, att.account, msg.score);
+        this.host.sql.run(`INSERT INTO native_scores (board, account, score, recorded, match, started, match_order)
+          VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(board, account) DO UPDATE SET score = excluded.score,
+          recorded = excluded.recorded, match = excluded.match, started = excluded.started, match_order = excluded.match_order
+          WHERE (excluded.started, excluded.match_order) > (native_scores.started, native_scores.match_order)`,
+        msg.board, att.account, msg.score, now, match.id, match.started, match.match_order);
+        if (!match.native_complete) this.host.sql.run('UPDATE matches SET native_complete = 1 WHERE id = ?', match.id);
+        if (match.state === 'active') this.endMatch(match, 'completed');
+      });
+    }
+    const current = this.host.sql.get(`SELECT match, (SELECT COUNT(*) + 1 FROM native_scores AS higher
+      WHERE higher.board = s.board AND CAST(higher.score AS INTEGER) > CAST(s.score AS INTEGER)) AS rank
+      FROM native_scores AS s WHERE s.board = ? AND s.account = ?`, msg.board, att.account);
+    return { state: 'completed', rank: current.rank, published: current.match === match.id };
+  },
+
+  'score.read'(att, msg) {
+    const board = uint32(msg.board);
+    const scope = msg.scope ?? 'global';
+    const first = msg.from ?? 1;
+    const count = msg.count ?? (scope === 'accounts' ? 101 : 100);
+    if (!SCORE_SCOPES.has(scope)) fail('bad_request', 'scope');
+    if (!isInt(first, 1, 0x7fffffff) || !isInt(count, 1, scope === 'accounts' ? 101 : 100)) fail('bad_request', 'range');
+    if (msg.include_self !== undefined && typeof msg.include_self !== 'boolean') fail('bad_request', 'include_self');
+    let requested = [];
+    if (scope === 'accounts') {
+      if (!Array.isArray(msg.accounts) || msg.accounts.length < 1 || msg.accounts.length > 101) fail('bad_request', 'accounts');
+      requested = msg.accounts.map(decimalId);
+    }
+    this.limitAccount(att, 'rankingAccount', null, 'reading the ranking too fast');
+    const filter = scope === 'friends'
+      ? 'AND (s.account IN (SELECT friend FROM friends WHERE account = ?) OR s.account = ?)'
+      : '';
+    const filterArgs = scope === 'friends' ? [att.account, msg.include_self === true ? att.account : ''] : [];
+    const { total, last } = this.host.sql.get(`SELECT COUNT(*) AS total, COALESCE(MAX(recorded), 0) AS last
+      FROM native_scores s WHERE s.board = ? ${filter}`, board, ...filterArgs);
+    const accountFilter = scope === 'accounts' ? 'AND s.account IN (SELECT value FROM json_each(?))' : filter;
+    const rowArgs = scope === 'accounts' ? [JSON.stringify(requested)] : filterArgs;
+    const rows = this.host.sql.all(`WITH ordered AS (
+      SELECT account, score, recorded, RANK() OVER (ORDER BY CAST(score AS INTEGER) DESC) AS rank,
+        ROW_NUMBER() OVER (ORDER BY CAST(score AS INTEGER) DESC, recorded, account) AS serial
+      FROM native_scores WHERE board = ?)
+      SELECT s.account, a.name, s.score, s.recorded, s.rank, s.serial FROM ordered s
+      JOIN accounts a USING (account) WHERE 1 = 1 ${accountFilter} ORDER BY s.serial LIMIT ? OFFSET ?`,
+    board, ...rowArgs, count, first - 1);
+    return { total, last, rows, update_mode: 1, sort_mode: 0, rank_limit: 100, upload_num_limit: 1,
+      upload_size_limit: 0 };
   },
 
   'ranking.top'(att, msg) {
@@ -1910,6 +2234,17 @@ const HANDLERS = {
     const status = hexBytes(msg.status ?? '', LIMITS.presenceStatusBytes);
     att.pdata = data || undefined;
     att.pstatus = data && status ? status : undefined;
+    return {};
+  },
+
+  'presence.game'(att, msg) {
+    if (att.client !== 'game' || !att.presence) fail('not_in_game');
+    if (!GAME_STATES.has(msg.state)) fail('bad_request', 'state');
+    const changed = this.gameActivity(att) !== msg.state;
+    att.activity = msg.state;
+    att.activity_until = this.host.now() + LIMITS.gamePresenceMs;
+    if (changed) this.later(() => this.notifyFriends(att.account, { ev: 'friend.status', account: att.account,
+      in_game: true, activity: msg.state }));
     return {};
   },
 

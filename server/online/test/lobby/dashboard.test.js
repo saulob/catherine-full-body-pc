@@ -390,6 +390,8 @@ test('the Catherine sections render real lobby, match and connection numbers, an
   b.call('match.result', { match, outcome: 'loss' });
   const other = c.call('room.create', { world: 1, slots: 2, private: true }).room.id;
   assert.equal(d.call('room.join_code', { code: 'WXYZ-WXYZ' }).code, 'not_found');
+  assert.equal(b.call('room.leave', { room }).code, 'ok');
+  assert.equal(b.call('room.join', { room }).code, 'ok');
   assert.equal(a.call('match.start', { room, mode: 'coop' }).code, 'ok');
   a.call('net.report', { kind: 'connect_failed', reason: 'nat' });
   b.call('net.report', { kind: 'desync', reason: 'input_mismatch' });
@@ -398,12 +400,12 @@ test('the Catherine sections render real lobby, match and connection numbers, an
   assert.deepEqual(['c-online', 'c-waiting', 'c-in-matches', 'c-rooms', 'c-public', 'c-private', 'c-matches']
     .map((id) => page.get(id).textContent), ['4', '1', '2', '2', '1', '1', '1']);
   const matches = cardsIn(page, 'matches-cards');
-  assert.deepEqual([matches['Matches started'][0], matches.Completed[0], matches.Competitive[0], matches.Cooperative[0]],
-    ['2', '1 · 50%', '1', '1']);
+  assert.deepEqual([matches['Matches started'][0], matches.Completed[0], matches['Public matches'][0], matches['Invited matches'][0],
+    matches['Verified wins'][0], matches['Verified losses'][0]], ['2', '1 · 50%', '2', '0', '1', '1']);
   assert.deepEqual(cardsIn(page, 'players-cards')['Registered identities'], ['4']);
   assert.deepEqual(cardsIn(page, 'net-cards'), { 'Connection failures': ['1'], Disconnects: ['0'], Desyncs: ['1'] });
   const recent = page.get('recent').textContent;
-  assert.ok(recent.includes('Versus, ranked') && recent.includes('Completed') && recent.includes('Co-op') && recent.includes('Active'));
+  assert.ok(recent.includes('Ranked Match') && recent.includes('Completed') && recent.includes('Co-op') && recent.includes('Active'));
   assert.ok(!everyText(page).includes(match) && !everyText(page).includes(a.account) && !everyText(page).includes('198.51.100'));
   assert.ok(other);
   assert.ok(!/NaN|Infinity|undefined|\[object/.test(everyText(page)));

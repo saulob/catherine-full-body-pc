@@ -389,32 +389,55 @@ void TrophyNotice(const CfbTrophyToast::Toast& toast, float opacity) {
 // The in-game Online overlay: the Invite Friend prompt beside the game's own Confirm and Return on its room screen,
 // the friend pickers and the invitation prompt in the middle, and a short notice. Sizes follow the game's viewport
 // height (1080 = 1), so the text keeps its proportion at any window size.
-void ControllerGlyph(ImDrawList* draw, ImVec2 center, float radius, const char* button) {
+void ControllerGlyph(ImDrawList* draw, ImFont* font, ImVec2 center, float radius, float font_px, const char* button) {
     if (std::strcmp(button, "Y") == 0) {
         draw->AddCircleFilled(center, radius, IM_COL32(236, 191, 37, 255));
-        const ImVec2 size = ImGui::CalcTextSize("Y");
-        draw->AddText(ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f), IM_COL32(20, 20, 20, 255), "Y");
+        draw->AddCircle(center, radius, IM_COL32(20, 20, 20, 180), 0, std::max(1.0f, radius * 0.1f));
+        const float glyph_px = font_px * 0.85f;
+        const ImVec2 size = font->CalcTextSizeA(glyph_px, FLT_MAX, 0.0f, "Y");
+        draw->AddText(font, glyph_px, ImVec2(center.x - size.x * 0.5f, center.y - size.y * 0.5f),
+                      IM_COL32(20, 20, 20, 255), "Y");
     } else {
         draw->AddCircleFilled(center, radius, IM_COL32(30, 30, 30, 255));
+        draw->AddCircle(center, radius, IM_COL32(220, 220, 220, 160), 0, std::max(1.0f, radius * 0.1f));
         const float r = radius * 0.55f;
         draw->AddTriangle(ImVec2(center.x, center.y - r), ImVec2(center.x - r * 0.95f, center.y + r * 0.7f),
-                          ImVec2(center.x + r * 0.95f, center.y + r * 0.7f), IM_COL32(64, 226, 160, 255), radius * 0.16f);
+                          ImVec2(center.x + r * 0.95f, center.y + r * 0.7f), IM_COL32(64, 226, 160, 255),
+                          std::max(1.2f, radius * 0.16f));
     }
 }
 
-void OnlinePrompt(const CfbOnlineView& view, float unit) {
+struct GameViewportRect {
+    float x = 0.0f, y = 0.0f, width = 0.0f, height = 0.0f;
+    bool valid = false;
+};
+GameViewportRect g_game_viewport;
+
+void OnlinePrompt(const CfbOnlineView& view) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    ImGui::PushFont(nullptr, 24.0f * unit);
-    const ImVec2 text = ImGui::CalcTextSize(view.prompt);
-    const float glyph = view.prompt_button[0] ? ImGui::GetFontSize() * 1.15f : 0.0f;
-    // The game's own prompts end at the right of its safe area; this one ends where they begin.
-    const float right = viewport->WorkPos.x + viewport->WorkSize.x * 0.705f;
-    const float baseline = viewport->WorkPos.y + viewport->WorkSize.y * 0.935f;
-    const float x = right - text.x - (glyph ? glyph + 10.0f * unit : 0.0f);
-    if (glyph) ControllerGlyph(draw, ImVec2(x + glyph * 0.5f, baseline - text.y * 0.5f), glyph * 0.5f, view.prompt_button);
-    draw->AddText(ImVec2(right - text.x, baseline - text.y), IM_COL32(255, 255, 255, 255), view.prompt);
-    ImGui::PopFont();
+    ImFont* font = ImGui::GetFont();
+    const float vx = g_game_viewport.valid ? g_game_viewport.x : viewport->WorkPos.x;
+    const float vy = g_game_viewport.valid ? g_game_viewport.y : viewport->WorkPos.y;
+    const float vw = g_game_viewport.valid ? g_game_viewport.width : viewport->WorkSize.x;
+    const float vh = g_game_viewport.valid ? g_game_viewport.height : viewport->WorkSize.y;
+    // Scale strictly by the rendered 1920x1080 game viewport height; explicit pixel size avoids FontScaleMain doubling.
+    const float game_unit = std::max(vh / 1080.0f, 0.25f);
+    const float font_px = 22.0f * game_unit;
+    const ImVec2 text = font->CalcTextSizeA(font_px, FLT_MAX, 0.0f, view.prompt);
+    const float glyph = view.prompt_button[0] ? font_px * 1.18f : 0.0f;
+    const float gap = 8.0f * game_unit;
+    const float right = vx + vw * 0.695f;
+    const float baseline = vy + vh * 0.935f;
+    const float x = right - text.x - (glyph > 0.0f ? glyph + gap : 0.0f);
+    if (glyph > 0.0f) {
+        ControllerGlyph(draw, font, ImVec2(x + glyph * 0.5f, baseline - text.y * 0.48f), glyph * 0.5f, font_px,
+                        view.prompt_button);
+    }
+    const float shadow = std::max(1.0f, 1.5f * game_unit);
+    const ImVec2 text_pos(right - text.x, baseline - text.y);
+    draw->AddText(font, font_px, ImVec2(text_pos.x + shadow, text_pos.y + shadow), IM_COL32(0, 0, 0, 190), view.prompt);
+    draw->AddText(font, font_px, text_pos, IM_COL32(255, 255, 255, 255), view.prompt);
 }
 
 void OnlineNote(const CfbOnlineView& view, float unit) {
@@ -473,7 +496,8 @@ void OnlineDialog(const CfbOnlineView& view, float unit) {
         ImGui::SetCursorScreenPos(ImVec2(at.x, std::max(at.y + row, ImGui::GetCursorScreenPos().y)));
     }
     ImGui::Separator();
-    ImGui::TextDisabled("%s  Select       %s  Back", view.confirm, view.back);
+    ImGui::TextDisabled(view.invitation ? "%s  Accept       %s  Decline" : "%s  Select       %s  Back",
+                        view.confirm, view.back);
     ImGui::PopFont();
     ImGui::End();
     ImGui::PopStyleVar(4);
@@ -482,7 +506,7 @@ void OnlineDialog(const CfbOnlineView& view, float unit) {
 
 void OnlineOverlay(const CfbOnlineView& view) {
     const float unit = std::max(ImGui::GetMainViewport()->WorkSize.y / 1080.0f, 0.6f);
-    if (view.prompt[0] && !view.dialog_open) OnlinePrompt(view, unit);
+    if (view.prompt[0] && !view.dialog_open) OnlinePrompt(view);
     if (view.note[0]) OnlineNote(view, unit);
     if (view.dialog_open) OnlineDialog(view, unit);
 }
@@ -826,6 +850,12 @@ void Shutdown() {
     }
     toast_serial = 0;
 }
+
+void SetGameViewport(float x, float y, float width, float height) {
+    g_game_viewport = {x, y, width, height, true};
+}
+
+void ClearGameViewport() { g_game_viewport.valid = false; }
 
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, Vulkan::Scheduler& scheduler) {
     const auto now = std::chrono::steady_clock::now();

@@ -73,6 +73,7 @@ void LobbyLink::stop() {
     wake_.notify_all();
     if (socket) socket->close();
     if (thread_.joinable()) thread_.join();
+    FailCallbacks(kLinkLost);
 }
 
 uint32_t LobbyLink::request(const std::string& op, Json body, bool urgent) {
@@ -86,6 +87,17 @@ uint32_t LobbyLink::request(const std::string& op, Json body, bool urgent) {
     }
     wake_.notify_all();
     return seq;
+}
+
+bool LobbyLink::request_callback(const std::string& op, Json body, ResponseCallback callback) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    constexpr size_t kMaxCallbackRequests = 64;
+    if (stopping_ || !greeted_ || holding_ || !callback || callbacks_.size() >= kMaxCallbackRequests) return false;
+    const uint32_t seq = next_seq_++;
+    callbacks_.emplace(seq, std::move(callback));
+    outgoing_.push_back({seq, Envelope(op, seq, std::move(body)), false});
+    wake_.notify_all();
+    return true;
 }
 
 void LobbyLink::release_held() {
@@ -146,15 +158,29 @@ void LobbyLink::Push(LobbyMessage message) {
 }
 
 void LobbyLink::FailInFlight() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const uint32_t seq : in_flight_) {
-        LobbyMessage m;
-        m.kind = LobbyMessage::Kind::kResponse;
-        m.seq = seq;
-        m.code = kLinkLost;
-        inbox_.push_back(std::move(m));
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        for (const uint32_t seq : in_flight_) {
+            if (callbacks_.contains(seq)) continue;
+            LobbyMessage m;
+            m.kind = LobbyMessage::Kind::kResponse;
+            m.seq = seq;
+            m.code = kLinkLost;
+            inbox_.push_back(std::move(m));
+        }
+        in_flight_.clear();
     }
-    in_flight_.clear();
+    FailCallbacks(kLinkLost);
+}
+
+void LobbyLink::FailCallbacks(const char* code) {
+    std::map<uint32_t, ResponseCallback> callbacks;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        callbacks.swap(callbacks_);
+        std::erase_if(outgoing_, [&](const Outgoing& out) { return callbacks.contains(out.seq); });
+    }
+    for (auto& entry : callbacks) entry.second(code, Json());
 }
 
 // One socket, from connect to its end.
@@ -205,7 +231,7 @@ LobbyLink::SessionEnd LobbyLink::Session(bool reconnecting) {
                 out.seq = uint32_t(m["re"].as_int());
                 out.code = m["code"].as_string();
                 out.body = m;
-                std::lock_guard<std::mutex> lock(mutex_);
+                std::unique_lock<std::mutex> lock(mutex_);
                 if (out.seq == hello_seq_) {
                     if (out.code == "ok") {
                         greeted_ = true;
@@ -222,7 +248,13 @@ LobbyLink::SessionEnd LobbyLink::Session(bool reconnecting) {
                     continue;
                 }
                 std::erase(in_flight_, out.seq);
-                inbox_.push_back(std::move(out));
+                auto callback = callbacks_.extract(out.seq);
+                if (callback.empty()) {
+                    inbox_.push_back(std::move(out));
+                } else {
+                    lock.unlock();
+                    callback.mapped()(std::move(out.code), std::move(out.body));
+                }
             } else if (m["ev"].is_string()) {
                 out.kind = LobbyMessage::Kind::kEvent;
                 out.event = m["ev"].as_string();

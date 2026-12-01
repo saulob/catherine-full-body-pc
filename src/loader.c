@@ -55,6 +55,8 @@ static char (*names)[128];
 static uint64_t import_count;
 static unsigned char *image;
 static uint64_t image_bytes;
+void runtime_online_native_menu_init(void) __attribute__((weak));
+void runtime_online_install_score_hook(void) __attribute__((weak));
 static const CfbEngineSites *engine_sites; /* verified before the image runs */
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
@@ -398,6 +400,7 @@ static int read_guest(uint64_t address, void *out, size_t size, void *context) {
 }
 
 uint64_t cfb_guest_image_base(void) { return (uint64_t)(uintptr_t)image; }
+uint64_t cfb_guest_image_size(void) { return image_bytes; }
 static int engine_progress(uint64_t *frames) {
     int ok=0;
     if (engine_sites && image) *frames=cfb_engine_frame_count((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&ok);
@@ -1220,6 +1223,12 @@ int main(int argc, char **argv) {
             render=&cfb_resolutions[0];
             runtime_memory_hide_direct_extra();
         }
+    }
+    if (runtime_online_active()) {
+        void (*online_menu)(void) = runtime_online_native_menu_init;
+        if (online_menu) online_menu();
+        void (*online_score)(void) = runtime_online_install_score_hook;
+        if (online_score) online_score();
     }
     if (render!=&cfb_resolutions[0]) cfb_ui_canvas_start(render->width,render->height,log_ui);
     printf("Display: render resolution %dx%d, UI canvas 1920x1080\n",render->width,render->height);

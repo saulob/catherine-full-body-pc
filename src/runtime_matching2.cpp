@@ -12,11 +12,13 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <random>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include "game_timing.h"
@@ -104,7 +106,7 @@ struct Signal {
 };
 enum class Kind {
     kGame, kInternal, kResume, kUdp, kSearch, kCreateJoin, kWorlds, kRoomsExternal, kLeave, kMatchStart, kFriends,
-    kInviteSend, kInviteAnswer, kUserInfo};
+    kInviteSend, kInviteAnswer, kInviteList, kUserInfo, kMatchRound, kMatchResult};
 // Invitations (ECK's order): the inviter's game hosts a hidden session first, the invitation follows once the lobby has
 // the host seated; the invitee's next room search returns only that session, so the game's own join enters it.
 struct Invites {
@@ -114,22 +116,41 @@ struct Invites {
     std::string armed_account, armed_name;
     bool invite_room = false;
     std::string sent_invitation, sent_account, sent_name;
+    int sent_mode = -1;
     uint64_t sent_gen = 0;
     bool sent_accepted = false;
+    struct Staged {
+        std::string account, name;
+        int mode = -1;
+    };
+    std::optional<Staged> staged;
+// a friend picked before the native matchmaking room exists
+    struct Intent {
+        std::string invitation, account, name;
+        int mode = -1;
+        uint64_t gen = 0, until_ms = 0, room = 0;
+        bool accepted = false;
+    };
+    std::optional<Intent> intent;
+// the logical Ranked/Casual invitation, alive across temporary rooms
     std::vector<MenuIncoming> incoming;
     std::map<std::string, uint64_t> gens;
 // the newest generation seen for each invitation
     struct Join {
         std::string invitation, account, name;
         uint64_t room = 0, until_ms = 0;
+        int mode = -1;
+        bool begun = false;
     };
     std::optional<Join> joining;
+    int failed_join_mode = -1;
 
 // The game's Friend List dialog (its Search): running until a friend is picked or it is cancelled.
     enum class Dialog { kNone, kRunning, kFinished } dialog = Dialog::kNone;
     bool dialog_picked = false;
     std::string dialog_account, dialog_name;
     std::string answering;
+    MenuIncoming answer_payload;
 // the invitation whose answer is on its way
     bool answering_accept = false;
     std::string note;
@@ -142,9 +163,13 @@ struct Pending {
     void* arg = nullptr;
     uint16_t event = 0;
     uint64_t room = 0;
+    uint64_t match_generation = 0;
+    uint64_t request_generation = 0;
+    int rounds = 0;
     bool random = false;
     uint64_t issued_ms = 0;
     uint64_t cancel_ms = 0; // leave: the game is answered locally by then
+    bool joined = false;    // CreateJoinRoomA answered by an actual join
     std::vector<uint64_t> accounts;
 // GetUserInfoListA
 };
@@ -154,9 +179,33 @@ struct Diagnostics {
     std::string connect_failure = "none", disconnect_reason = "none";
     uint64_t matches = 0;
 };
+struct PendingScore {
+    uint32_t board;
+    int64_t score;
+    ScoreReply done;
+};
+struct NativeMatch {
+    uint64_t room = 0, generation = 0, opponent = 0, closed_ms = 0;
+    int mode = -1, rounds = 0, rounds_acked = 0;
+    std::string id, outcome;
+    std::optional<int64_t> ranked_score;
+    std::vector<PendingScore> scores;
+    uint16_t score_boards = 0;
+    uint64_t start_retry_ms = 0, round_retry_ms = 0, result_retry_ms = 0;
+    bool round_in_progress = true;
+    bool result_acked = false;
+};
+// An invited guest's CreateJoinRoomA held until the inviter's room is known.
+struct DeferredJoin {
+    Pending pending;
+    Json body;
+    uint64_t until_ms = 0;
+};
 struct State {
     bool initialized = false, context = false, start_wanted = false, presence = false;
     uint64_t retry_ms = 0;
+    uint64_t activity_sent_ms = 0;
+    std::string activity_sent;
     ContextCallback context_cb = nullptr;
     void* context_arg = nullptr;
     RoomCallback room_cb = nullptr;
@@ -168,11 +217,13 @@ struct State {
     uint32_t your_ip = 0, public_ip = 0;
     bool lobby_on_lan = false;
     uint32_t next_request = 1;
+    uint64_t request_generation = 1;
     std::map<uint32_t, Pending> pending;
     std::vector<std::function<void()>> calls;
 
 // the room we are in
     uint64_t room = 0;
+    uint64_t room_generation = 0;
     uint16_t me = 0, owner = 0, slots = 0;
     uint16_t owner_leaving = 0;
 // the lobby handed the room on; the owner's own leave follows
@@ -180,17 +231,17 @@ struct State {
     Json bin_int = Json::Array();
     int mode = -1;
 // the game's int attribute 0x4d of our room
+    int matchmaking_mode = -1;
+// Ranked (0) or Casual (1) matchmaking is running, including the gaps between temporary rooms
+    bool ranked_matchmaking = false;
+// retained for diagnostics: matchmaking_mode == 0
     net::RoomKey key{};
     std::map<uint16_t, Member> members;
     std::map<uint16_t, Signal> signals;
-    std::string match;
-// the lobby's id of the running match
-    bool match_wanted = false, match_finished = false;
-    uint64_t match_retry_ms = 0;
-    std::string result_after_start;
-
-    // Rounds the game recorded as finished in this room; board 505 is its per-round casual record.
-    int rounds = 0;
+    std::optional<NativeMatch> match;
+    std::deque<NativeMatch> previous_matches;
+    uint64_t next_match_generation = 1;
+    std::string announced_match;
 
 
 // our endpoint as reported to the lobby; the socket belongs to the P2P layer
@@ -204,10 +255,13 @@ struct State {
     std::string last_external;
     Diagnostics diag;
     Invites inv;
+    std::optional<DeferredJoin> deferred_join;
 };
 std::mutex g_mutex;
 State g;
 std::atomic<int> g_service{0};
+void CancelIntent(const char* why);
+void CancelDeferredJoin(int32_t error);
 // 0 off, 1 connecting, 2 connected, 3 unavailable
 uint64_t RtcTick(int64_t unix_ms) { return uint64_t(unix_ms) * 1000 + UINT64_C(62135596800000000); }
 std::string SafeName(const std::string& name) { return net::online_name(name, "Player"); }
@@ -215,10 +269,96 @@ const char* ModeName(int mode) {
     switch (mode) {
     case 0: return "versus_ranked";
     case 1: return "versus_casual";
-    case 2: return "versus_casual";
+    case 2: return "versus_private";
 // Make/Search room match: a public room joined through the friend list
     default: return nullptr;
     }
+}
+const char* ModeTitle(int mode) {
+    switch (mode) {
+    case 0: return "Ranked Match";
+    case 1: return "Casual Match";
+    case 2: return "Friend Match";
+    default: return "match";
+    }
+}
+extern "C" int runtime_online_native_menu_state(int* state, int* cursor, int* mode, int* menu, int* waiting)
+    __attribute__((weak));
+extern "C" const char* runtime_online_native_activity() __attribute__((weak));
+extern "C" int runtime_online_native_prematch() __attribute__((weak));
+extern "C" int runtime_online_native_committed_mode() __attribute__((weak));
+
+constexpr uint64_t kResultRetentionMs = 60000;
+
+bool Invitable(std::string_view activity) {
+    return activity == "main_menu" || activity == "mode_select" || activity == "online_menu" ||
+           activity == "options" || activity == "ranking" || activity == "waiting" || activity == "safe_menu";
+}
+
+std::string_view ActivityNow() {
+    const char* native = runtime_online_native_activity ? runtime_online_native_activity() : nullptr;
+    const std::string_view activity = native ? native : "unknown";
+    const bool stale = activity == "unknown" || Invitable(activity);
+    if (g.match && g.match->round_in_progress && stale) return ModeName(g.match->mode);
+    if (stale && g.room && g.members.size() >= 2) return "preparing";
+    // An expired hook must not turn a pre-match Ranked/Casual/Friend flow (character or stage selection without an
+    // opponent) into unknown: the player is available. The Waiting screen keeps its own token.
+    if (activity == "unknown" && g.matchmaking_mode >= 0 && g.matchmaking_mode <= 2)
+        return "waiting";
+    // A just-completed match keeps the post-match Play Again / results screen recognized.
+    if (activity == "unknown" && !g.previous_matches.empty() &&
+        net::now_ms() - g.previous_matches.back().closed_ms < kResultRetentionMs)
+        return "results";
+    return activity;
+}
+
+// One guard for outgoing invitations and incoming availability: an accepted invitation or an occupied session wins
+// over every native selection screen.
+bool InviteOccupied() {
+    if (g.inv.answering_accept || g.inv.joining || g.match) return true;
+    if (g.inv.intent && g.inv.intent->accepted) return true;
+    return g.room && (g.me != g.owner || g.members.size() >= 2);
+}
+
+// The inviter stays joinable while its accepted invitation is pending; the lobby checks the host's presence when the
+// guest's room search joins it. Only the invited side, and a room that already has its guest, read as busy.
+bool PresenceBusy() {
+    return g.inv.answering_accept || g.inv.joining || (g.room && (g.me != g.owner || g.members.size() >= 2));
+}
+
+// The native Friend Match room screen: the host is alone in its own mode 2 room.
+bool FriendRoomInvitable() {
+    if (!g.room || g.mode != 2 || g.me != g.owner || g.members.size() != 1 || g.match ||
+        (g.flags & kFlagClosed))
+        return false;
+    const auto activity = ActivityNow();
+    return activity == "babel" || activity == "preparing" || activity == "versus_private" ||
+           activity == "waiting" || activity == "unknown";
+}
+
+int InviteModeNow() {
+    if (InviteOccupied()) return -1;
+    if (FriendRoomInvitable()) return 2;
+    const auto activity = ActivityNow();
+    // A Ranked/Casual matchmaking gap (temporary room created, left or searched) keeps the mode alive.
+    const bool gap = (activity == "waiting" || activity == "loading" || activity == "unknown") &&
+                     (g.matchmaking_mode == 0 || g.matchmaking_mode == 1) &&
+                     !(g.room && g.members.size() >= 2);
+    const bool prematch = runtime_online_native_prematch && runtime_online_native_prematch();
+    const int committed = runtime_online_native_committed_mode ? runtime_online_native_committed_mode() : -1;
+    if (prematch && (committed == 0 || committed == 1) && !(g.room && g.members.size() >= 2)) return committed;
+    if (!Invitable(activity) && activity != "unknown" && !gap) return -1;
+    int state = -1, cursor = -1, mode = -1, menu = 0, waiting = 0;
+    if (runtime_online_native_menu_state &&
+        runtime_online_native_menu_state(&state, &cursor, &mode, &menu, &waiting) && (menu || waiting))
+        return mode == 0 || mode == 1 ? mode : -1;
+    if (gap) return g.matchmaking_mode;
+    // A build without the native activity hook falls back to the verified room/matchmaking state.
+    if (activity == "unknown") {
+        if (g.room && (g.mode == 0 || g.mode == 1) && g.members.size() < 2) return g.mode;
+        if (!g.room && (g.matchmaking_mode == 0 || g.matchmaking_mode == 1)) return g.matchmaking_mode;
+    }
+    return -1;
 }
 // ---- request bodies from the game's structs ----
 // BinAttr {u16 id @0, data @8, size @0x10}.
@@ -433,7 +573,16 @@ void Complete(const Pending& p, int32_t error, std::shared_ptr<Block> block = nu
     const uint32_t request = p.request;
     const uint16_t event = p.event;
     g.calls.emplace_back([=] {
-        cb(kContextId, request, event, error, data, arg);
+        int32_t result = error;
+        const void* payload = data;
+        if (p.request_generation) {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (p.request_generation != g.request_generation) {
+                result = kErrServiceDown;
+                payload = nullptr;
+            }
+        }
+        cb(kContextId, request, event, result, payload, arg);
         (void)block;
     });
 }
@@ -449,6 +598,8 @@ Pending GamePending(Kind kind, const void* opt, uint16_t event) {
     p.callback = opt && Rd<RequestCallback>(opt, 0) ? Rd<RequestCallback>(opt, 0) : g.default_cb;
     p.arg = opt && Rd<RequestCallback>(opt, 0) ? Rd<void*>(opt, 8) : g.default_arg;
     p.request = g.next_request++;
+    if (kind == Kind::kCreateJoin || kind == Kind::kSearch || kind == Kind::kWorlds)
+        p.request_generation = g.request_generation;
     return p;
 }
 // Sends a request for the game; answers it with "service unavailable" when there is no link.
@@ -502,12 +653,36 @@ void Internal(const std::string& op, Json body, Kind kind = Kind::kInternal) {
     const uint32_t seq = g.link->request(op, std::move(body));
     g.pending[seq] = OfKind(kind);
 }
+void PublishActivity(uint64_t now) {
+    if (!g.up || !LinkUsable() || g.lost) return;
+    std::string activity = PresenceBusy() && !g.match ? std::string("preparing") : std::string(ActivityNow());
+    if (FriendRoomInvitable()) activity = "waiting";
+    const bool changed = activity != g.activity_sent;
+    if (!changed && now - g.activity_sent_ms < 5000) return;
+    const bool became_invitable = Invitable(activity) && !Invitable(g.activity_sent);
+    g.activity_sent = activity;
+    g.activity_sent_ms = now;
+    Json body = Json::Object();
+    body.set("state", g.activity_sent);
+    Internal("presence.game", std::move(body));
+    if (changed) std::printf("DEBUG_SAULO Online: activity=%s invitations=%s\n", g.activity_sent.c_str(),
+                             Invitable(activity) ? "available" : "blocked");
+    if (became_invitable) Internal("invite.list", Json::Object(), Kind::kInviteList);
+}
 void PushRoomEvent(uint16_t event, std::shared_ptr<Block> block, const uint8_t* data) {
     if (!g.room_cb) return;
     const RoomCallback cb = g.room_cb;
     void* arg = g.room_arg;
     const uint64_t room = g.room;
+    const uint64_t generation = g.room_generation;
     g.calls.emplace_back([=] {
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            const bool current = room == g.room && generation == g.room_generation;
+            const bool terminal = (event == kRoomDestroyed || event == kRoomKicked) &&
+                                  !g.room && g.room_generation == generation + 1;
+            if ((!current && !terminal) || cb != g.room_cb || arg != g.room_arg) return;
+        }
         cb(kContextId, room, event, data, arg);
         (void)block;
     });
@@ -534,82 +709,112 @@ void NetReport(const char* kind, const char* reason) {
     body.set("reason", reason);
     Internal("net.report", std::move(body));
 }
-// ---- the match: the owner closing the full room for play starts it; the game's result boards 600-610 end it; a
-// seat lost before that, or any leave, abandons it ----
-void SendResult(const char* outcome) {
-    if (g.match.empty() || g.match_finished) return;
-    g.match_finished = true;
+constexpr size_t kResultRetentionCount = 8;
+
+NativeMatch* MatchByGeneration(uint64_t generation) {
+    if (g.match && g.match->generation == generation) return &*g.match;
+    for (NativeMatch& match : g.previous_matches)
+        if (match.generation == generation) return &match;
+    return nullptr;
+}
+
+void MatchRequest(NativeMatch& match, Kind kind, const char* op, Json body) {
+    Pending p = OfKind(kind);
+    p.match_generation = match.generation;
+    p.room = match.room;
+    p.rounds = match.rounds;
+    g.pending[g.link->request(op, std::move(body))] = std::move(p);
+}
+
+bool SendScore(const NativeMatch& match, const PendingScore& publication) {
     Json body = Json::Object();
-    body.set("match", g.match);
-    body.set("outcome", outcome);
-    body.set("rounds", int64_t(g.rounds));
-    Internal("match.result", std::move(body));
-    g.diag.lobby_state = "finished";
-    std::printf("Online: match %s\n", std::string(outcome) == "complete" ? "completed" : "abandoned");
+    body.set("match", match.id);
+    body.set("board", int64_t(publication.board));
+    body.set("score", std::to_string(publication.score));
+    return g.link->request_callback("score.record", std::move(body),
+        [board = publication.board, generation = match.generation, done = publication.done]
+        (std::string code, Json reply) {
+            const std::string state = reply["state"].as_string();
+            std::printf("DEBUG_SAULO Score: board=%u generation=%llu Worker acknowledgment=%s state=%s\n", board,
+                        (unsigned long long)generation, code.c_str(), state.c_str());
+            if (done) done(std::move(code), std::move(reply));
+        });
 }
 
-void ForgetMatch() {
-    g.match.clear();
-    g.match_wanted = g.match_finished = false;
-    g.match_retry_ms = 0;
-    g.result_after_start.clear();
-    g.rounds = 0;
-}
-
-bool PeersConnected() {
-    if (g.members.size() != 2) return false;
-    for (const auto& entry : g.members) {
-        if (entry.first == g.me) continue;
-        const auto signal = g.signals.find(entry.first);
-        if (signal == g.signals.end() || !signal->second.established) return false;
+void FlushMatch(NativeMatch& match, uint64_t now) {
+    if (!LinkUsable() || !g.up || g.lost) return;
+    if (match.id.empty()) {
+        if (match.closed_ms || now < match.start_retry_ms) return;
+        match.start_retry_ms = now + 2000;
+        Json body = Json::Object();
+        body.set("room", net::u64_text(match.room));
+        body.set("mode", ModeName(match.mode));
+        MatchRequest(match, Kind::kMatchStart, "match.start", std::move(body));
+        return;
     }
-    return true;
-}
-
-void SendMatchStart() {
-    const char* mode = ModeName(g.mode);
-    if (!mode) return;
-    g.match_wanted = true;
-    g.match_retry_ms = net::now_ms() + 1000;
+    std::erase_if(match.scores, [&](const PendingScore& publication) { return SendScore(match, publication); });
+    if (match.rounds > match.rounds_acked && now >= match.round_retry_ms) {
+        match.round_retry_ms = now + 2000;
+        Json body = Json::Object();
+        body.set("match", match.id);
+        body.set("rounds", int64_t(match.rounds));
+        MatchRequest(match, Kind::kMatchRound, "match.round", std::move(body));
+    }
+    if (match.outcome.empty() || match.result_acked || now < match.result_retry_ms) return;
+    match.result_retry_ms = now + 2000;
     Json body = Json::Object();
-    body.set("room", net::u64_text(g.room));
-    body.set("mode", mode);
-    Internal("match.start", std::move(body), Kind::kMatchStart);
+    body.set("match", match.id);
+    body.set("outcome", match.outcome);
+    body.set("rounds", int64_t(match.rounds));
+    MatchRequest(match, Kind::kMatchResult, "match.result", std::move(body));
 }
 
-void RequestMatch() {
-    if (g.me != g.owner || !g.room || g.match_wanted || !g.match.empty() || !PeersConnected()) return;
-    SendMatchStart();
-}
-void MaybeStartMatch() {
-    if (g.flags & kFlagClosed) RequestMatch();
-}
-void RetryMatch(uint64_t now) {
-    if (!g.match_wanted || !g.match.empty() || !g.room || !LinkUsable() || now < g.match_retry_ms) return;
-    if (g.me != g.owner || !PeersConnected()) return;
-    SendMatchStart();
-}
-void NoteMatchStarted(const std::string& id) {
-    if (!id.empty() && id == g.match) return;
-    g.match = id;
-    g.match_wanted = false;
-    g.match_finished = false;
-    g.diag.lobby_state = "in_match";
+void NoteMatchStarted(NativeMatch& match, const std::string& id) {
+    if (id.empty() || !match.id.empty()) return;
+    match.id = id;
     ++g.diag.matches;
-    std::printf("Online: match started (%s, %s)\n", g.diag.mode.c_str(), g.me == g.owner ? "host" : "client");
-    if (!g.result_after_start.empty()) {
-        const std::string outcome = std::exchange(g.result_after_start, std::string());
-        SendResult(outcome.c_str());
-    }
+    DebugLog("Worker acknowledged match start room=%llu generation=%llu mode=%s", (unsigned long long)match.room,
+             (unsigned long long)match.generation, ModeTitle(match.mode));
+    FlushMatch(match, net::now_ms());
 }
-void ClearRoom() {
-    if (const std::shared_ptr<net::PeerSocket> socket = g.socket.lock()) {
-        for (const auto& [member, s] : g.signals) socket->forget_peer(s.account);
-        socket->disable_relay();
+
+void FinishMatch(bool interrupted) {
+    if (!g.match) return;
+    NativeMatch& match = *g.match;
+    match.closed_ms = net::now_ms();
+    if (match.mode != 0 && match.outcome.empty())
+        match.outcome = !interrupted && match.rounds && !match.round_in_progress ? "complete" : "abandon";
+    DebugLog("retaining match generation=%llu (%s, %d rounds)", (unsigned long long)match.generation,
+             match.outcome.empty() ? "awaiting native result" : match.outcome.c_str(), match.rounds);
+    FlushMatch(match, match.closed_ms);
+    g.previous_matches.push_back(std::move(match));
+    if (g.previous_matches.size() > kResultRetentionCount) {
+        for (PendingScore& publication : g.previous_matches.front().scores)
+            if (publication.done) publication.done("unverified_match", Json{});
+        g.previous_matches.pop_front();
     }
-    p2p_forget_members();
-    ForgetMatch();
+    g.match.reset();
+    g.announced_match.clear();
+    g.diag.lobby_state = "finished";
+}
+
+void PumpMatches(uint64_t now) {
+    if (g.match) FlushMatch(*g.match, now);
+    while (!g.previous_matches.empty() && now - g.previous_matches.front().closed_ms >= kResultRetentionMs) {
+        for (PendingScore& publication : g.previous_matches.front().scores)
+            if (publication.done) publication.done("unverified_match", Json{});
+        g.previous_matches.pop_front();
+    }
+    for (NativeMatch& match : g.previous_matches) FlushMatch(match, now);
+}
+
+void ClearRoom() {
+    CancelDeferredJoin(kErrNoRoom);
+    if (g.room) p2p_end_room();
+    FinishMatch(true);
+    g.announced_match.clear();
     if (g.room) DebugLog("left the room; lockstep action holds off");
+    if (g.room) ++g.room_generation;
     cfb_timing_set_lockstep(0);
     g.room = 0;
     g.me = g.owner = g.slots = g.owner_leaving = 0;
@@ -620,15 +825,26 @@ void ClearRoom() {
     g.signals.clear();
     g.last_external.clear();
 
-// The lobby ends a hidden session's invitation with its room.
+// A matchmaking intent outlives its temporary room; it is cancelled explicitly when matchmaking is cancelled.
     g.inv.invite_room = false;
-    g.inv.sent_invitation.clear();
-    g.inv.sent_account.clear();
-    g.inv.sent_name.clear();
-    g.inv.sent_accepted = false;
     g.diag.role = "none";
     g.diag.mode = "none";
     if (g.diag.lobby_state != "finished") g.diag.lobby_state = "browsing";
+}
+// The game's room screen can lead to another matchmaking mode without a LeaveRoom call. The lobby keeps one room per
+// player, so the previous seat is released before the game's next create or join; both requests travel in order on the
+// same link, and any late answer or event of the old room is ignored.
+void DropPreviousRoom(const char* next) {
+    if (!g.room) return;
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: room %llu still held before %s; leaving it first\n",
+                (unsigned long long)net::now_ms(), (unsigned long long)g.room, next);
+    FinishMatch(true);
+    if (LinkUsable()) {
+        Json body = Json::Object();
+        body.set("room", net::u64_text(g.room));
+        Internal("room.leave", std::move(body));
+    }
+    ClearRoom();
 }
 // RoomDataInternalA (0x58): public slots u16 @0 (the game bounds its member array by it), open public slots @4, max
 // slots @8, server u16 @0xa, world @0xc, room id @0x18, room groups @0x30/@0x38, flags @0x40, bin attrs internal
@@ -655,6 +871,7 @@ uint8_t* JoinResponse(Block& b, const Json& body, bool created) {
     ClearRoom();
     const Json& room = body["room"];
     g.room = room["id"].as_u64();
+    p2p_begin_room(g.room);
     cfb_timing_set_lockstep(1);
     DebugLog("entered as member 0x%x (%s), lockstep action holds on", unsigned(body["me"].as_int()),
              created ? "created" : "joined");
@@ -667,6 +884,9 @@ uint8_t* JoinResponse(Block& b, const Json& body, bool created) {
     g.key = KeyOf(room["key"].as_string());
     for (const Json& pair : room["ints"].items())
         if (pair.items().size() == 2 && pair.items()[0].as_int() == kModeAttr) g.mode = int(pair.items()[1].as_int());
+    g.matchmaking_mode = g.mode == 0 || g.mode == 1 ? g.mode : -1;
+    g.ranked_matchmaking = g.mode == 0;
+    DebugLog("room attributes: mode %d, flags 0x%x, ints %s", g.mode, unsigned(g.flags), room["ints"].dump().c_str());
     uint8_t *head = nullptr, *previous = nullptr, *me = nullptr, *owner = nullptr;
     uint64_t count = 0;
     std::vector<uint8_t*> structs;
@@ -756,7 +976,7 @@ uint8_t* WorldsResponse(Block& b, const Json& body) {
 // Kicked or destroyed: {cause u8 @0, error @4}.
 void RoomGone(uint16_t event, uint8_t cause, int32_t error = 0) {
     if (!g.room) return;
-    if (!g.match.empty()) SendResult("abandon");
+    FinishMatch(true);
     auto block = std::make_shared<Block>();
     uint8_t* data = block->alloc(0x10);
     data[0] = cause;
@@ -782,9 +1002,9 @@ void OwnerLeft(uint16_t id, const std::string& why) {
     const bool vanished = why == "disconnect";
     std::printf("Matching2: room owner 0x%x left (%s); the room ends\n", id, why.c_str());
     g.diag.disconnect_reason = vanished ? "timeout" : "peer_left";
-    if (!g.match.empty() && !g.match_finished) {
+    if (g.match) {
         NetReport("disconnect", vanished ? "timeout" : "peer_left");
-        SendResult("abandon");
+        FinishMatch(why != "leave");
     }
     Json body = Json::Object();
     body.set("room", net::u64_text(g.room));
@@ -820,22 +1040,126 @@ void ReadFriends(const Json& body) {
         f.available = row["available"].as_bool();
         f.room = row["room"].as_u64();
         f.joinable = f.room && row["joinable"].as_bool();
+        f.activity = row["activity"].as_string();
+        f.availability_reason = row["availability_reason"].as_string();
+        if (f.availability_reason == "version_mismatch") {
+            const Settings& cfg = settings();
+            if (row["online_protocol"].as_int() != net::kOnlineProtocolVersion) f.availability_reason = "protocol";
+            else if (row["dlc"].as_bool() != cfg.dlc) f.availability_reason = "dlc";
+            else if (row["build"].as_string() == cfg.build) f.availability_reason = "gameplay_rate";
+        }
         if (!f.account.empty()) g.inv.friends.push_back(std::move(f));
     }
     g.inv.friends_known = true;
 }
-void SendInvite() {
-    if (!g.room || g.inv.armed_account.empty() || !LinkUsable()) return;
+void SendInviteNow(const std::string& account, const std::string& name, int mode, uint64_t room) {
+    if (account.empty() || !LinkUsable()) return;
     Json to = Json::Array();
-    to.push(g.inv.armed_account);
+    to.push(account);
     Json body = Json::Object();
-    body.set("room", net::u64_text(g.room));
+    // A room of 0 is a pre-match intent: the room is attached later with invite.retarget once the game creates it.
+    if (room) body.set("room", net::u64_text(room));
     body.set("to", std::move(to));
-    g.inv.sent_account = g.inv.armed_account;
-    g.inv.sent_name = g.inv.armed_name;
-    g.inv.armed_account.clear();
-    g.inv.armed_name.clear();
+    body.set("intent", true);
+    body.set("mode", ModeName(mode));
+    g.inv.sent_account = account;
+    g.inv.sent_name = name;
+    g.inv.sent_mode = mode;
+    g.inv.sent_invitation.clear();
+    g.inv.sent_gen = 0;
+    g.inv.sent_accepted = false;
+    Invites::Intent intent;
+    intent.account = account;
+    intent.name = name;
+    intent.mode = mode;
+    intent.until_ms = net::now_ms() + 60000;
+    intent.room = room;
+    g.inv.intent = std::move(intent);
     Internal("invite.send", std::move(body), Kind::kInviteSend);
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation intent for %s (%s) %s\n",
+                (unsigned long long)net::now_ms(), name.c_str(), ModeTitle(mode),
+                room ? "in room" : "pre-match (no room yet)");
+}
+void SendInviteForRoom(const std::string& account, const std::string& name, int mode) {
+    if (!g.room) return;
+    SendInviteNow(account, name, mode, g.room);
+}
+void CancelIntent(const char* why) {
+    if (!g.inv.intent) return;
+    const std::string name = g.inv.intent->name;
+    if (!g.inv.intent->invitation.empty() && LinkUsable()) {
+        Json body = Json::Object();
+        body.set("invitation", g.inv.intent->invitation);
+        Internal("invite.cancel", std::move(body));
+    }
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation intent for %s cancelled (%s)\n",
+                (unsigned long long)net::now_ms(), name.c_str(), why);
+    g.inv.intent.reset();
+    g.inv.sent_invitation.clear();
+    g.inv.sent_account.clear();
+    g.inv.sent_name.clear();
+    g.inv.sent_mode = -1;
+    g.inv.sent_gen = 0;
+    g.inv.sent_accepted = false;
+}
+void ForgetIntent() {
+    g.inv.intent.reset();
+    g.inv.staged.reset();
+    g.inv.sent_invitation.clear();
+    g.inv.sent_account.clear();
+    g.inv.sent_name.clear();
+    g.inv.sent_mode = -1;
+    g.inv.sent_gen = 0;
+    g.inv.sent_accepted = false;
+}
+const std::string* InviteForMode(int mode) {
+    if (g.inv.joining && g.inv.joining->begun && ((mode < 0) || g.inv.joining->mode == mode))
+        return &g.inv.joining->invitation;
+    if (g.inv.intent && !g.inv.intent->invitation.empty() && ((mode < 0) || g.inv.intent->mode == mode))
+        return &g.inv.intent->invitation;
+    return nullptr;
+}
+void RetargetIntent() {
+    if (!g.inv.intent || g.inv.intent->invitation.empty() || g.inv.intent->mode != g.mode || !g.room) return;
+    Json body = Json::Object();
+    body.set("invitation", g.inv.intent->invitation);
+    body.set("room", net::u64_text(g.room));
+    g.inv.intent->room = g.room;
+    Internal("invite.retarget", std::move(body));
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation destination moved to room %llu\n",
+                (unsigned long long)net::now_ms(), (unsigned long long)g.room);
+}
+void MaybeInviteForRoom() {
+    if (g.me != g.owner || !g.room) return;
+    if (g.inv.staged) {
+        const Invites::Staged staged = *g.inv.staged;
+        g.inv.staged.reset();
+        if (staged.mode == g.mode) SendInviteForRoom(staged.account, staged.name, staged.mode);
+        return;
+    }
+    RetargetIntent();
+}
+// The guest's native CreateJoinRoomA waits for the inviter's room, then joins it as the game's own create answer.
+void SendDeferredJoin(uint64_t now) {
+    if (!g.deferred_join || !g.inv.joining || !g.inv.joining->room) return;
+    DeferredJoin deferred = std::move(*g.deferred_join);
+    g.deferred_join.reset();
+    if (!LinkUsable() || g.lost) {
+        Complete(deferred.pending, kErrServiceDown);
+        return;
+    }
+    const uint64_t room = g.inv.joining->room;
+    deferred.body.set("room", net::u64_text(room));
+    deferred.pending.issued_ms = now;
+    const uint32_t seq = g.link->request("room.join", std::move(deferred.body));
+    g.pending[seq] = std::move(deferred.pending);
+    DebugLog("invited guest joins the intended room %llu directly", (unsigned long long)room);
+}
+void CancelDeferredJoin(int32_t error) {
+    if (!g.deferred_join) return;
+    const Pending pending = std::move(g.deferred_join->pending);
+    g.deferred_join.reset();
+    Complete(pending, error);
 }
 // Generations only grow; an event older than what this invitation already showed belongs to a previous state.
 bool Fresh(const std::string& invitation, uint64_t gen) {
@@ -844,8 +1168,35 @@ bool Fresh(const std::string& invitation, uint64_t gen) {
     seen = gen;
     return true;
 }
+void ConsumeInvitation(const std::string& invitation, const std::string& counterpart, uint64_t room) {
+    if (invitation.empty() || counterpart.empty()) return;
+    const bool sender = g.inv.intent && g.inv.intent->invitation == invitation && g.inv.intent->account == counterpart;
+    const bool recipient = g.inv.joining && g.inv.joining->invitation == invitation && g.inv.joining->account == counterpart;
+    if (!sender && !recipient) return;
+    if (sender) ForgetIntent();
+    if (recipient) g.inv.joining.reset();
+    DebugLog("invitation consumed in room %llu by the intended participants", (unsigned long long)room);
+}
+void FailIncomingJoin() {
+    if (g.inv.joining && g.inv.joining->begun) g.inv.failed_join_mode = g.inv.joining->mode;
+    g.inv.joining.reset();
+}
 void DropIncoming(const std::string& invitation) {
     std::erase_if(g.inv.incoming, [&](const MenuIncoming& i) { return i.invitation == invitation; });
+}
+void ReadInvitations(const Json& body) {
+    g.inv.incoming.clear();
+    for (const Json& row : body["invitations"].items()) {
+        MenuIncoming in;
+        in.invitation = row["invitation"].as_string();
+        if (in.invitation.empty()) continue;
+        in.account = row["account"].as_string();
+        in.name = SafeName(row["display_name"].as_string().empty() ? row["name"].as_string() : row["display_name"].as_string());
+        in.gen = uint64_t(row["gen"].as_int());
+        const std::string mode = row["mode"].as_string();
+        in.mode = mode == "versus_ranked" ? 0 : mode == "versus_casual" ? 1 : mode == "versus_private" ? 2 : -1;
+        if (Fresh(in.invitation, in.gen)) g.inv.incoming.push_back(std::move(in));
+    }
 }
 void OnInviteEvent(const std::string& event, const Json& b) {
     const std::string invitation = b["invitation"].as_string();
@@ -857,25 +1208,54 @@ void OnInviteEvent(const std::string& event, const Json& b) {
         in.account = b["account"].as_string();
         in.name = SafeName(b["display_name"].as_string().empty() ? b["name"].as_string() : b["display_name"].as_string());
         in.gen = uint64_t(b["gen"].as_int());
+        const std::string mode = b["mode"].as_string();
+        in.mode = mode == "versus_ranked" ? 0 : mode == "versus_casual" ? 1 : mode == "versus_private" ? 2 : -1;
         g.inv.incoming.push_back(std::move(in));
-        std::printf("Online: invitation from %s\n", g.inv.incoming.back().name.c_str());
+        std::printf("Online: invitation from %s (%s)\n", g.inv.incoming.back().name.c_str(),
+                    ModeTitle(g.inv.incoming.back().mode));
+    } else if (event == "invite.destination") {
+        if (!g.inv.joining || g.inv.joining->invitation != invitation ||
+            g.inv.joining->account != b["account"].as_string()) return;
+        g.inv.joining->room = b["room"].as_u64();
+        g.inv.joining->until_ms = net::now_ms() + 60000;
+        DebugLog("accepted invitation destination updated to room=%llu generation=%lld",
+                 (unsigned long long)g.inv.joining->room, (long long)b["gen"].as_int());
+        SendDeferredJoin(net::now_ms());
+    } else if (event == "invite.used") {
+        ConsumeInvitation(invitation, b["account"].as_string(), b["room"].as_u64());
+        DropIncoming(invitation);
     } else if (event == "invite.answered") {
-        if (invitation != g.inv.sent_invitation) return;
+        const bool mine = invitation == g.inv.sent_invitation ||
+                          (g.inv.intent && invitation == g.inv.intent->invitation);
+        if (!mine) return;
         if (b["accept"].as_bool()) {
             g.inv.sent_accepted = true;
+            if (g.inv.intent) {
+                g.inv.intent->accepted = true;
+                g.inv.intent->until_ms = net::now_ms() + 60000;
+            }
+            Note(g.inv.sent_name + " accepted");
         } else {
             Note(g.inv.sent_name + " declined");
+            g.inv.intent.reset();
             g.inv.sent_invitation.clear();
             g.inv.sent_account.clear();
+            g.inv.sent_name.clear();
+            g.inv.sent_mode = -1;
+            g.inv.sent_accepted = false;
         }
     } else if (event == "invite.cancelled" || event == "invite.expired") {
-        const bool mine = invitation == g.inv.sent_invitation;
+        const bool mine = invitation == g.inv.sent_invitation ||
+                          (g.inv.intent && invitation == g.inv.intent->invitation);
         DropIncoming(invitation);
-        if (g.inv.joining && g.inv.joining->invitation == invitation) g.inv.joining.reset();
+        if (g.inv.joining && g.inv.joining->invitation == invitation) FailIncomingJoin();
         if (mine) {
             if (event == "invite.expired") Note(g.inv.sent_name + " did not answer");
+            g.inv.intent.reset();
             g.inv.sent_invitation.clear();
             g.inv.sent_account.clear();
+            g.inv.sent_name.clear();
+            g.inv.sent_mode = -1;
             g.inv.sent_accepted = false;
         }
     }
@@ -919,50 +1299,87 @@ void OnResponse(const net::LobbyMessage& m) {
     const Pending p = it->second;
     g.pending.erase(it);
     const int32_t error = ErrorOf(m.code);
+    if (p.request_generation && p.request_generation != g.request_generation) {
+        if (p.kind == Kind::kCreateJoin && !error) {
+            Json body = Json::Object();
+            body.set("room", m.body["room"]["id"].as_string());
+            Internal("room.leave", std::move(body));
+        }
+        Complete(p, kErrServiceDown);
+        return;
+    }
     switch (p.kind) {
     case Kind::kInternal: return;
     case Kind::kMatchStart:
-        if (!error) {
-            NoteMatchStarted(m.body["match"].as_string());
-        } else {
-            const bool pending = !g.result_after_start.empty();
-            g.match_wanted = pending;
-            std::printf("Online: the lobby did not start a match (%s)%s\n", m.code.c_str(),
-                        pending ? "; retrying for the recorded result" : "");
+    case Kind::kMatchRound:
+    case Kind::kMatchResult:
+        if (NativeMatch* match = MatchByGeneration(p.match_generation)) {
+            if (!error && p.kind == Kind::kMatchStart) NoteMatchStarted(*match, m.body["match"].as_string());
+            if ((!error || m.code == "closed") && p.kind == Kind::kMatchRound)
+                match->rounds_acked = std::max(match->rounds_acked, p.rounds);
+            if (p.kind == Kind::kMatchResult) {
+                const std::string state = m.body["state"].as_string();
+                const bool terminal = state == "completed" || state == "abandoned" || state == "disputed";
+                if ((!error && terminal) || m.code == "closed" || m.code == "already_reported")
+                    match->result_acked = true;
+                else if (!error)
+                    match->result_retry_ms = net::now_ms() + 5000;
+            }
+            DebugLog("Worker match acknowledgment generation=%llu code=%s state=%s",
+                     (unsigned long long)match->generation, m.code.c_str(), m.body["state"].as_string().c_str());
         }
         return;
     case Kind::kFriends:
         g.inv.friends_inflight = false;
         if (!error) ReadFriends(m.body);
         return;
+    case Kind::kInviteList:
+        if (!error) ReadInvitations(m.body);
+        return;
     case Kind::kInviteSend:
         if (!error) {
             g.inv.sent_invitation = m.body["invitation"].as_string();
             g.inv.sent_gen = uint64_t(m.body["gen"].as_int());
             Fresh(g.inv.sent_invitation, g.inv.sent_gen);
+            if (g.inv.intent) {
+                g.inv.intent->invitation = g.inv.sent_invitation;
+                g.inv.intent->gen = g.inv.sent_gen;
+                g.inv.intent->room = g.room;
+                g.inv.intent->until_ms = net::now_ms() + 60000;
+            }
             Note(g.inv.sent_name + " invited");
+            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation %s created for %s (%s)\n",
+                        (unsigned long long)net::now_ms(), g.inv.sent_invitation.c_str(), g.inv.sent_name.c_str(),
+                        ModeTitle(g.inv.sent_mode));
         } else {
             std::printf("Online: invitation refused (%s)\n", m.code.c_str());
             Note(g.inv.sent_name + " cannot be invited");
+            g.inv.intent.reset();
             g.inv.sent_account.clear();
             g.inv.sent_name.clear();
+            g.inv.sent_mode = -1;
         }
         return;
     case Kind::kInviteAnswer: {
         const std::string invitation = std::exchange(g.inv.answering, std::string());
-        auto in = std::find_if(g.inv.incoming.begin(), g.inv.incoming.end(),
-                               [&](const MenuIncoming& i) { return i.invitation == invitation; });
-        const MenuIncoming answered = in != g.inv.incoming.end() ? *in : MenuIncoming{};
+        const MenuIncoming answered = std::exchange(g.inv.answer_payload, MenuIncoming{});
+        const bool accepted = std::exchange(g.inv.answering_accept, false);
         DropIncoming(invitation);
-        if (!g.inv.answering_accept) return;
+        if (!accepted) return;
         if (error) {
             std::printf("Online: invitation could not be accepted (%s)\n", m.code.c_str());
             Note("The invitation is no longer available");
             return;
         }
         g.inv.joining = Invites::Join{invitation, answered.account, answered.name, m.body["room"].as_u64(),
-                                      net::now_ms() + 60000};
-        Note("Choose Search in the Online menu to join " + answered.name);
+                                      net::now_ms() + 60000, answered.mode >= 0 ? answered.mode : -1};
+        const std::string mode = m.body["mode"].as_string();
+        if (g.inv.joining->mode < 0)
+            g.inv.joining->mode = mode == "versus_ranked" ? 0 : mode == "versus_casual" ? 1 : mode == "versus_private" ? 2 : -1;
+        Note("Joining " + answered.name + "'s " + ModeTitle(g.inv.joining->mode));
+        std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation %s accepted%s (%s)\n",
+                    (unsigned long long)net::now_ms(), invitation.c_str(),
+                    m.body["waiting"].as_bool() ? ", waiting for its room" : "", ModeTitle(g.inv.joining->mode));
         return;
     }
     case Kind::kUdp:
@@ -1005,6 +1422,12 @@ void OnResponse(const net::LobbyMessage& m) {
         if (p.kind == Kind::kSearch) {
             data = SearchResponse(*block, m.body, uint32_t(m.body["from"].as_int(1)), p.random);
             std::printf("Matching2: search found %u room(s)\n", Rd<uint32_t>(data, 8));
+            const long long filtered = (long long)m.body["filtered"].as_int();
+            const long long full = (long long)m.body["full"].as_int();
+            if (filtered || full)
+                std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: search left out %lld room(s) by predicates or visibility, "
+                            "%lld full or reserved\n",
+                            (unsigned long long)net::now_ms(), filtered, full);
         }
         if (p.kind == Kind::kLeave) {
             uint8_t* left = block->alloc(0x18);
@@ -1012,19 +1435,30 @@ void OnResponse(const net::LobbyMessage& m) {
             data = left;
         }
         if (p.kind == Kind::kCreateJoin) {
-            data = JoinResponse(*block, m.body, p.event == kEvCreateJoinA);
-            if (p.event == kEvJoinA && g.inv.joining && g.inv.joining->room == g.room) g.inv.joining.reset();
+            data = JoinResponse(*block, m.body, p.event == kEvCreateJoinA && !p.joined);
+            const std::string used = m.body["invitation"].as_string();
+            for (const auto& [member, other] : g.members) {
+                if (member == g.me) continue;
+                const std::string account = net::u64_text(other.account);
+                const bool expected = g.inv.joining && account == g.inv.joining->account;
+                ConsumeInvitation(!used.empty() ? used : expected ? g.inv.joining->invitation : std::string(), account,
+                                  g.room);
+            }
+            MaybeInviteForRoom();
             std::printf("Matching2: %s room %llu as member 0x%x (owner 0x%x, %zu member(s), %u slots)\n",
-                        p.event == kEvJoinA ? "joined" : "created", (unsigned long long)g.room, g.me, g.owner,
-                        g.members.size(), g.slots);
+                        p.event == kEvJoinA || p.joined ? "joined" : "created", (unsigned long long)g.room, g.me,
+                        g.owner, g.members.size(), g.slots);
+            if (g.members.size() >= 2) {
+                std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
+                            "invitation no longer eligible\n",
+                            (unsigned long long)net::now_ms(), (unsigned long long)g.room, g.members.size());
+            }
         }
     } else {
         std::printf("Matching2: request 0x%04x failed: %s\n", p.event, m.code.c_str());
         if (p.event == kEvSetExternal) g.last_external.clear();
-        if (p.event == kEvJoinA && g.inv.joining) {
-            Note("Unable to join " + g.inv.joining->name);
-            g.inv.joining.reset();
-        }
+        if (p.event == kEvJoinA && g.inv.joining)
+            DebugLog("native invite join attempt will wait for its destination (%s)", m.code.c_str());
         if (p.kind == Kind::kCreateJoin) {
             g.diag.connect_failure = m.code == "incompatible" ? "incompatible"
                                    : m.code == "full"
@@ -1048,7 +1482,9 @@ void OnResponse(const net::LobbyMessage& m) {
 }
 void OnPeer(const Json& b) {
     const uint16_t member = uint16_t(b["member"].as_int());
-    if (member == g.me) return;
+    const uint64_t account = b["account"].as_u64();
+    const auto roster = g.members.find(member);
+    if (member == g.me || !account || roster == g.members.end() || roster->second.account != account) return;
     Signal& s = g.signals[member];
     const net::Endpoint address{net::parse_ip(b["ip"].as_string()), uint16_t(b["port"].as_int())};
     std::vector<net::Endpoint> lan;
@@ -1056,7 +1492,7 @@ void OnPeer(const Json& b) {
         const net::Endpoint e{net::parse_ip(c["ip"].as_string()), uint16_t(c["port"].as_int())};
         if (e.valid() && net::is_lan(e.ip) && lan.size() < 4) lan.push_back(e);
     }
-    s.account = b["account"].as_u64();
+    s.account = account;
     if (address != s.address || lan != s.lan || !s.changed_ms) {
         s.address = address;
         s.lan = lan;
@@ -1145,19 +1581,21 @@ void OnEvent(const net::LobbyMessage& m) {
     if (!g.room || b["room"].as_u64() != g.room) return;
     auto block = std::make_shared<Block>();
     if (m.event == "room.member_joined") {
-        if (!g.inv.sent_invitation.empty()) {
-            g.inv.sent_invitation.clear();
-            g.inv.sent_account.clear();
-            g.inv.sent_name.clear();
-            g.inv.sent_accepted = false;
-        }
         const Member joined = MemberOf(b["member"]);
+        if (g.inv.intent && net::u64_text(joined.account) == g.inv.intent->account)
+            ConsumeInvitation(g.inv.intent->invitation, net::u64_text(joined.account), g.room);
+        else if (g.inv.intent && g.members.size() + 1 >= g.slots)
+            CancelIntent("room full");
         g.members[joined.id] = joined;
         std::printf("Matching2: member 0x%x joined (DLC %s)\n", joined.id, joined.dlc ? "on" : "off");
+        if (g.members.size() >= 2) {
+            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
+                        "invitation no longer eligible\n",
+                        (unsigned long long)net::now_ms(), (unsigned long long)g.room, g.members.size());
+        }
         uint8_t* data = block->alloc(0x10);
         Wr<uint8_t*>(data, 0, MemberStruct(*block, joined));
         PushRoomEvent(kRoomMemberJoinedA, block, data);
-        MaybeStartMatch();
     } else if (m.event == "room.member_left") {
         const uint16_t id = uint16_t(b["member"].as_int());
         if (id != g.me && (id == g.owner_leaving || (id == g.owner && !(g.flags & kFlagOwnerAutoGrant)))) {
@@ -1172,16 +1610,17 @@ void OnEvent(const net::LobbyMessage& m) {
         const std::string why = b["why"].as_string();
         std::printf("Matching2: member 0x%x left (%s)\n", id, why.c_str());
         g.diag.disconnect_reason = why == "disconnect" ? "timeout" : "peer_left";
-        if (!g.match.empty() && !g.match_finished) {
+        if (g.match) {
             NetReport("disconnect", why == "disconnect" ? "timeout" : why == "kicked" ? "kicked" : "peer_left");
-            SendResult("abandon");
+            FinishMatch(why != "leave");
         }
         uint8_t* data = block->alloc(0x10);
         Wr<uint8_t*>(data, 0, MemberStruct(*block, left));
         PushRoomEvent(kRoomMemberLeftA, block, data);
     } else if (m.event == "room.member_updated") {
         const Member updated = MemberOf(b["member"]);
-        if (!g.members.count(updated.id)) return;
+        const auto roster = g.members.find(updated.id);
+        if (updated.id == g.me || roster == g.members.end() || roster->second.account != updated.account) return;
         DebugLog("member 0x%x data updated: %s", updated.id, AttrSummary(b["member"]["bin"]).c_str());
         g.members[updated.id] = updated;
         PushMemberUpdated(updated);
@@ -1190,6 +1629,7 @@ void OnEvent(const net::LobbyMessage& m) {
         g.flags = uint32_t(b["flags"].as_int());
         MergeAttrs(g.bin_int, b["bin_int"]);
         PushInternalUpdated(previous, b["bin_int"]);
+        if ((previous & kFlagClosed) && !(g.flags & kFlagClosed)) FinishMatch(false);
     } else if (m.event == "room.owner") {
         const uint16_t from = uint16_t(b["from"].as_int());
         if (from != g.me && !(g.flags & kFlagOwnerAutoGrant)) {
@@ -1208,12 +1648,10 @@ void OnEvent(const net::LobbyMessage& m) {
         std::printf("Matching2: %s\n", kicked ? "kicked from the room" : "the room was closed");
         RoomGone(kicked ? kRoomKicked : kRoomDestroyed, kicked ? kCauseKicked : kCauseServer);
     } else if (m.event == "match.started") {
-        NoteMatchStarted(b["match"].as_string());
+        if (g.match) NoteMatchStarted(*g.match, b["match"].as_string());
+        else g.announced_match = b["match"].as_string();
     } else if (m.event == "match.ended") {
-        if (b["match"].as_string() == g.match) {
-            std::printf("Online: the lobby closed the match (%s)\n", b["state"].as_string().c_str());
-            g.match_finished = true;
-        }
+        DebugLog("Worker settled match (%s)", b["state"].as_string().c_str());
     } else if (m.event == "peer") {
         OnPeer(b);
     } else if (m.event == "peer.gone") {
@@ -1236,6 +1674,7 @@ void OnLink(const net::LobbyMessage& m) {
         NoteRelayCapability(m.body);
         g.up = true;
         g_service = 2;
+        g.activity_sent.clear();
         if (g.diag.connect_failure == "lobby_unreachable") g.diag.connect_failure = "none";
         NoteLobbyAddress(m.body["ip"].as_string());
         std::printf("Matching2: signed in to the lobby as %s (build %s, lobby %s)\n", settings().online_id.c_str(),
@@ -1249,6 +1688,7 @@ void OnLink(const net::LobbyMessage& m) {
     } else if (m.kind == K::kBack) {
         NoteRelayCapability(m.body);
         NoteLobbyAddress(m.body["ip"].as_string());
+        g.activity_sent.clear();
         if (g.room) {
             Json body = Json::Object();
             body.set("room", net::u64_text(g.room));
@@ -1269,6 +1709,9 @@ void OnLink(const net::LobbyMessage& m) {
         g.down = true;
         g.lost = false;
         g_service = 3;
+        g.matchmaking_mode = -1;
+        g.ranked_matchmaking = false;
+        ForgetIntent();
         g.udp_inflight = g.udp_acked = false;
         g.reported_port = 0;
         g.reported_ip = 0;
@@ -1279,6 +1722,10 @@ void OnLink(const net::LobbyMessage& m) {
         else g.diag.connect_failure = "lobby_unreachable";
         for (auto& [seq, p] : g.pending) Complete(p, p.kind == Kind::kLeave ? 0 : kErrServiceDown);
         g.pending.clear();
+        CancelDeferredJoin(kErrServiceDown);
+        g.inv.answering.clear();
+        g.inv.answer_payload = MenuIncoming{};
+        g.inv.answering_accept = false;
         g.retry_ms = net::now_ms() + 30000;
         RoomGone(kRoomDestroyed, kCauseConnection, kErrServiceDown);
         if (g.start_wanted) PushContextEvent(kCtxStartOver, kErrServiceDown);
@@ -1359,7 +1806,6 @@ void LinkMembers(uint64_t now) {
             s.established = true;
             std::printf("Matching2: member 0x%x connected\n", member);
             SessionSummary("connected");
-            MaybeStartMatch();
         }
         if (s.linked && !s.established && !s.failure_reported && now - s.linked_ms > kSignalingTimeoutMs) {
             s.failure_reported = true;
@@ -1381,6 +1827,7 @@ bool StartLink() {
     SetRelayEnds(nullptr, g.socket.lock());
     g.link.reset();
     g.down = g.up = g.lost = false;
+    g.activity_sent.clear();
     g.udp_inflight = g.udp_acked = false;
     g.reported_port = 0;
     g.reported_ip = 0;
@@ -1451,14 +1898,25 @@ CFB_SYSV int32_t m2_context_start(uint16_t context, uint64_t timeout) {
     return 0;
 }
 void Stop() {
+    CancelIntent("matchmaking cancelled");
+    CancelDeferredJoin(kErrServiceDown);
+    g.inv.staged.reset();
+    g.inv.answering.clear();
+    g.inv.answer_payload = MenuIncoming{};
+    g.inv.answering_accept = false;
+    if (g.inv.joining && g.inv.joining->begun) FailIncomingJoin();
+    g.inv.failed_join_mode = -1;
+    ++g.request_generation;
+    FinishMatch(false);
     if (g.room && LinkUsable()) {
-        if (!g.match.empty()) SendResult("abandon");
         Json body = Json::Object();
         body.set("room", net::u64_text(g.room));
         Internal("room.leave", std::move(body));
     }
     ClearRoom();
     g.start_wanted = false;
+    g.matchmaking_mode = -1;
+    g.ranked_matchmaking = false;
     g.reported_port = 0;
     g.udp_acked = false;
 }
@@ -1499,6 +1957,8 @@ CFB_SYSV int32_t m2_set_default_request_opt(uint16_t context, const void* opt) {
 CFB_SYSV int32_t m2_get_world_info_list(uint16_t context, const void* request, const void* opt, uint32_t* id) {
     (void)context, (void)request;
     std::lock_guard<std::mutex> lock(g_mutex);
+    g.matchmaking_mode = -1;
+    g.ranked_matchmaking = false;
     const uint32_t r = Issue(Kind::kWorlds, "worlds", Json::Object(), opt, kEvWorlds);
     if (id) *id = r;
     return 0;
@@ -1524,8 +1984,55 @@ CFB_SYSV int32_t m2_create_join_room(uint16_t context, const uint8_t* request, c
     body.set("bin_int", BinAttrs(Rd<const uint8_t*>(request, 0x60), Rd<uint64_t>(request, 0x68)));
     body.set("bin_ext", BinAttrs(Rd<const uint8_t*>(request, 0x90), Rd<uint64_t>(request, 0x98)));
     body.set("member_bin", BinAttrs(Rd<const uint8_t*>(request, 0xa0), Rd<uint64_t>(request, 0xa8)));
-    std::printf("DEBUG_SAULO Matching2: Make: create a public room (slots %u, mode %d, ints %s)\n", wanted, mode,
-                ints.dump().c_str());
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: Make: create a public room (slots %u, flags 0x%x, mode %d, ints %s)\n",
+                (unsigned long long)net::now_ms(), wanted, Rd<uint32_t>(request, 8), mode, ints.dump().c_str());
+    if (g.inv.intent && g.inv.intent->mode != mode) CancelIntent("mode changed");
+    if (g.inv.staged && g.inv.staged->mode != mode) g.inv.staged.reset();
+    if (g.inv.failed_join_mode >= 0 && g.inv.failed_join_mode == mode) {
+        g.inv.failed_join_mode = -1;
+        const Pending p = GamePending(Kind::kCreateJoin, opt, kEvCreateJoinA);
+        Complete(p, kErrNoRoom);
+        if (id) *id = p.request;
+        return 0;
+    }
+    // The invited guest already knows its opponent: its native Make joins the inviter's room instead of creating a
+    // temporary one. The callback is still the game's CreateJoinRoomA answer, which native PSN also uses for a join.
+    if (g.inv.joining && g.inv.joining->begun && (g.inv.joining->mode < 0 || g.inv.joining->mode == mode)) {
+        if (!LinkUsable()) {
+            const Pending p = GamePending(Kind::kCreateJoin, opt, kEvCreateJoinA);
+            Complete(p, kErrServiceDown);
+            if (id) *id = p.request;
+            return 0;
+        }
+        DropPreviousRoom("accepted invitation");
+        g.matchmaking_mode = mode == 0 || mode == 1 ? mode : -1;
+        g.ranked_matchmaking = mode == 0;
+        Pending p = GamePending(Kind::kCreateJoin, opt, kEvCreateJoinA);
+        p.joined = true;
+        const uint32_t request_id = p.request;
+        Json join = Json::Object();
+        join.set("member_bin", BinAttrs(Rd<const uint8_t*>(request, 0xa0), Rd<uint64_t>(request, 0xa8)));
+        if (const std::string* invitation = InviteForMode(-1)) join.set("invitation", *invitation);
+        CancelDeferredJoin(kErrNoRoom);
+        if (g.inv.joining->room) {
+            join.set("room", net::u64_text(g.inv.joining->room));
+            p.issued_ms = net::now_ms();
+            const uint32_t seq = g.link->request("room.join", std::move(join));
+            g.pending[seq] = std::move(p);
+            DebugLog("invited guest joins the intended room %llu directly",
+                     (unsigned long long)g.inv.joining->room);
+        } else {
+            g.deferred_join = DeferredJoin{std::move(p), std::move(join), net::now_ms() + 5000};
+            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invited guest waits for the intended room\n",
+                        (unsigned long long)net::now_ms());
+        }
+        if (id) *id = request_id;
+        return 0;
+    }
+    if (const std::string* invitation = InviteForMode(mode)) body.set("invitation", *invitation);
+    DropPreviousRoom("room.create");
+    g.matchmaking_mode = mode == 0 || mode == 1 ? mode : -1;
+    g.ranked_matchmaking = mode == 0;
     Pending p = GamePending(Kind::kCreateJoin, opt, kEvCreateJoinA);
     const uint32_t r = Issue(p, "room.create", std::move(body));
     if (id) *id = r;
@@ -1540,6 +2047,15 @@ CFB_SYSV int32_t m2_join_room(uint16_t context, const uint8_t* request, const vo
     body.set("room", net::u64_text(Rd<uint64_t>(request, 0)));
     body.set("member_bin", BinAttrs(Rd<const uint8_t*>(request, 0x18), Rd<uint64_t>(request, 0x20)));
     std::printf("Matching2: join room %llu\n", (unsigned long long)Rd<uint64_t>(request, 0));
+    if (g.inv.failed_join_mode >= 0) {
+        g.inv.failed_join_mode = -1;
+        const Pending p = GamePending(Kind::kCreateJoin, opt, kEvJoinA);
+        Complete(p, kErrNoRoom);
+        if (id) *id = p.request;
+        return 0;
+    }
+    if (const std::string* invitation = InviteForMode(-1)) body.set("invitation", *invitation);
+    DropPreviousRoom("room.join");
     const uint32_t r = Issue(Kind::kCreateJoin, "room.join", std::move(body), opt, kEvJoinA);
     if (id) *id = r;
     return 0;
@@ -1549,7 +2065,7 @@ CFB_SYSV int32_t m2_leave_room(uint16_t context, const uint8_t* request, const v
     if (!request) return kErrInvalid;
     std::lock_guard<std::mutex> lock(g_mutex);
     const uint64_t room = Rd<uint64_t>(request, 0);
-    if (room == g.room && !g.match.empty()) SendResult("abandon");
+    if (room == g.room) FinishMatch(false);
     std::printf("Matching2: leave room %llu\n", (unsigned long long)room);
     Pending p = GamePending(Kind::kLeave, opt, kEvLeave);
     p.room = room;
@@ -1566,6 +2082,12 @@ CFB_SYSV int32_t m2_leave_room(uint16_t context, const uint8_t* request, const v
     if (room == g.room) ClearRoom();
     return 0;
 }
+// Search int filter operators as the game's Matching2 uses them (Catherine's Ranked search: attr 0x4c >= lower bound,
+// 0x4c <= upper bound, 0x4d == mode).
+const char* SearchOperator(int op) {
+    static const char* const kNames[] = {"==", "!=", "<", "<=", ">", ">="};
+    return op >= 1 && op <= 6 ? kNames[op - 1] : "?";
+}
 // SearchRoom: option u8 @0 (0x10 random order), world @4, start @0x10, max @0x14, flag filter @0x18, flag attr @0x1c,
 // int filters @0x20/@0x28 (16 bytes: operator u8 @0, attr u16 @8, value u32 @0xc).
 CFB_SYSV int32_t m2_search_room(uint16_t context, const uint8_t* request, const void* opt, uint32_t* id) {
@@ -1580,20 +2102,39 @@ CFB_SYSV int32_t m2_search_room(uint16_t context, const uint8_t* request, const 
     body.set("flag_mask", int64_t(Rd<uint32_t>(request, 0x18)));
     body.set("flag_value", int64_t(Rd<uint32_t>(request, 0x1c)));
     Json filters = Json::Array();
+    std::string predicates;
     const uint8_t* list = Rd<const uint8_t*>(request, 0x20);
     const uint64_t n = Rd<uint64_t>(request, 0x28);
+    int search_mode = -1;
     for (uint64_t i = 0; list && i < n && i < 16; ++i) {
         const uint8_t op = list[i * 16];
         if (op < 1 || op > 6) continue;
+        const uint16_t attr = Rd<uint16_t>(list, size_t(i * 16 + 8));
+        const uint32_t value = Rd<uint32_t>(list, size_t(i * 16 + 0xc));
+        if (op == 1 && attr == kModeAttr && value <= 2) search_mode = int(value);
         Json f = Json::Array();
-        f.push(int64_t(Rd<uint16_t>(list, size_t(i * 16 + 8))));
+        f.push(int64_t(attr));
         f.push(int64_t(op));
-        f.push(int64_t(Rd<uint32_t>(list, size_t(i * 16 + 0xc))));
+        f.push(int64_t(value));
         filters.push(std::move(f));
+        char one[40];
+        std::snprintf(one, sizeof(one), "%s0x%x%s%u", predicates.empty() ? "" : ", ", unsigned(attr), SearchOperator(op),
+                      unsigned(value));
+        predicates += one;
     }
-    std::printf("Matching2: search %s\n", filters.dump().c_str());
+    if (predicates.empty()) predicates = "none";
+    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: search world %u from %u flags 0x%x/0x%x: %s\n",
+                (unsigned long long)net::now_ms(), Rd<uint32_t>(request, 4), start, Rd<uint32_t>(request, 0x18),
+                Rd<uint32_t>(request, 0x1c), predicates.c_str());
     body.set("filters", std::move(filters));
     Pending p = GamePending(Kind::kSearch, opt, kEvSearchA);
+    if (g.inv.failed_join_mode >= 0 && (search_mode < 0 || search_mode == g.inv.failed_join_mode)) {
+        g.inv.failed_join_mode = -1;
+        Complete(p, kErrNoRoom);
+        if (id) *id = p.request;
+        return 0;
+    }
+    if (const std::string* invitation = InviteForMode(search_mode)) body.set("invitation", *invitation);
     p.random = (request[0] & 0x10) != 0;
     const uint32_t r = Issue(p, "room.search", std::move(body));
     if (id) *id = r;
@@ -1615,14 +2156,12 @@ CFB_SYSV int32_t m2_set_room_internal(uint16_t context, const uint8_t* request, 
     if (Rd<uint64_t>(request, 0) == g.room) {
         g.flags = (g.flags & ~mask) | (value & mask);
         MergeAttrs(g.bin_int, attrs);
-        if (!(g.flags & kFlagClosed) && !g.match.empty()) {
-            SendResult("abandon");
-            ForgetMatch();
+        if (!(g.flags & kFlagClosed) && g.match) {
+            FinishMatch(false);
             g.diag.lobby_state = "waiting";
         }
     }
     const uint32_t r = Issue(Kind::kGame, "room.set_internal", std::move(body), opt, kEvSetInternal);
-    MaybeStartMatch();
     if (id) *id = r;
     return 0;
 }
@@ -1657,8 +2196,15 @@ CFB_SYSV int32_t m2_set_member_internal(uint16_t context, const uint8_t* request
     if (!request) return kErrInvalid;
     std::lock_guard<std::mutex> lock(g_mutex);
     const uint16_t member = Rd<uint16_t>(request, 8);
+    const uint64_t room = Rd<uint64_t>(request, 0);
+    if (!g.room || room != g.room || (member && member != g.me)) {
+        const Pending p = GamePending(Kind::kGame, opt, kEvSetMember);
+        Complete(p, !g.room || room != g.room ? kErrNoRoom : kErrNoMember);
+        if (id) *id = p.request;
+        return 0;
+    }
     Json body = Json::Object();
-    body.set("room", net::u64_text(Rd<uint64_t>(request, 0)));
+    body.set("room", net::u64_text(room));
     body.set("member", int64_t(member ? member : g.me));
     const Json bin = BinAttrs(Rd<const uint8_t*>(request, 0x18), Rd<uint64_t>(request, 0x20));
     body.set("member_bin", bin);
@@ -1721,7 +2267,7 @@ CFB_SYSV int32_t friend_dialog_open(const uint8_t* param) {
     g.inv.dialog_picked = false;
     g.inv.dialog_account.clear();
     g.inv.dialog_name.clear();
-    if (g.inv.joining && net::now_ms() <= g.inv.joining->until_ms) {
+    if (g.inv.joining && g.inv.joining->mode == 2 && net::now_ms() <= g.inv.joining->until_ms) {
         g.inv.dialog = Invites::Dialog::kFinished;
         g.inv.dialog_picked = true;
         g.inv.dialog_account = g.inv.joining->account;
@@ -1825,7 +2371,7 @@ CFB_SYSV int32_t m2_connection_status(uint16_t context, uint64_t room, uint16_t 
     std::lock_guard<std::mutex> lock(g_mutex);
     if (!g.room || room != g.room || member == g.me || !g.members.count(member)) return kErrNoMember;
     auto it = g.signals.find(member);
-    const bool active = it != g.signals.end() && it->second.established;
+    const bool active = it != g.signals.end() && it->second.established && p2p_member_connected(member);
     const net::Endpoint at = peer_endpoint(member);
     if (status) *status = active ? kSignalingActive : kSignalingPending;
     if (address) *address = active ? __builtin_bswap32(at.ip) : 0;
@@ -1891,8 +2437,10 @@ const Export kExports[] = {
 void leave_for_exit() {
     std::unique_lock<std::mutex> lock(g_mutex, std::try_to_lock);
     if (!lock.owns_lock() || !g.link) return;
+    CancelIntent("exit");
+    g.inv.staged.reset();
+    FinishMatch(true);
     if (g.room && LinkUsable()) {
-        if (!g.match.empty()) SendResult("abandon");
         Json body = Json::Object();
         body.set("room", net::u64_text(g.room));
         g.link->request("room.leave", std::move(body), true);
@@ -1901,24 +2449,157 @@ void leave_for_exit() {
     if (g.link->drain(1000)) g.link->stop();
     std::printf("Matching2: left the lobby for exit\n");
 }
-void match_result_recorded(uint32_t board) {
+bool request_online_score(const char* op, net::Json body, ScoreReply done) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (g.match_finished) return;
+    if (!LinkUsable() || !g.up || g.lost) return false;
+    return g.link->request_callback(op, std::move(body), std::move(done));
+}
+
+// Caller holds g_mutex.
+bool StartNativeMatch(int mode) {
+    if (!g.room || g.members.size() != 2 || !ModeName(g.mode) || (mode >= 0 && mode != g.mode)) return false;
+    const auto peer = std::find_if(g.members.begin(), g.members.end(), [](const auto& entry) { return entry.first != g.me; });
+    if (peer == g.members.end() || !peer->second.account || !p2p_member_connected(peer->first)) return false;
+    if (g.match) {
+        // A natively completed match is not reopened; a new battle after it is Play Again (handled by play_again).
+        if (!g.match->outcome.empty()) return true;
+        g.match->round_in_progress = true;
+        return true;
+    }
+    NativeMatch& match = g.match.emplace();
+    match.room = g.room;
+    match.generation = g.next_match_generation++;
+    match.opponent = peer->second.account;
+    match.mode = g.mode;
+    g.diag.lobby_state = "in_match";
+    g.matchmaking_mode = -1;
+    g.ranked_matchmaking = false;
+    DebugLog("native gameplay started generation=%llu mode=%s", (unsigned long long)match.generation, ModeTitle(match.mode));
+    NoteMatchStarted(match, std::exchange(g.announced_match, std::string()));
+    FlushMatch(match, net::now_ms());
+    return true;
+}
+
+extern "C" int runtime_online_native_match_started(int mode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return StartNativeMatch(mode) ? 1 : 0;
+}
+
+extern "C" void runtime_online_native_round_completed(int local_won) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g.match || !g.match->round_in_progress || g.match->rounds >= 99) return;
+    NativeMatch& match = *g.match;
+    ++match.rounds;
+    match.round_in_progress = false;
+    DebugLog("native round completed generation=%llu rounds=%d local_won=%d", (unsigned long long)match.generation,
+             match.rounds, local_won);
+    FlushMatch(match, net::now_ms());
+}
+
+extern "C" void runtime_online_native_match_completed(int local_won) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    NativeMatch* match = g.match && g.match->mode != 0 ? &*g.match : nullptr;
+    if (!match && !g.previous_matches.empty()) {
+        NativeMatch& previous = g.previous_matches.back();
+        if (previous.mode != 0 && net::now_ms() - previous.closed_ms < kResultRetentionMs) match = &previous;
+    }
+    if (!match || !match->outcome.empty()) return;
+    (void)local_won;
+    match->outcome = "complete";
+    match->round_in_progress = false;
+    DebugLog("native match completed generation=%llu rounds=%d", (unsigned long long)match->generation, match->rounds);
+    FlushMatch(*match, net::now_ms());
+}
+
+extern "C" void runtime_online_native_play_again(void) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g.match && !g.match->outcome.empty()) FinishMatch(false);
+}
+
+extern "C" void runtime_online_native_ranked_completed(int local_won, int64_t score) {
+    if (local_won != 0 && local_won != 1) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    NativeMatch* match = g.match && g.match->mode == 0 ? &*g.match : nullptr;
+    if (!match && !g.previous_matches.empty()) {
+        NativeMatch& previous = g.previous_matches.back();
+        if (previous.mode == 0 && net::now_ms() - previous.closed_ms < kResultRetentionMs) match = &previous;
+    }
+    if (!match || match->ranked_score) return;
+    match->ranked_score = score;
+    match->outcome = local_won ? "win" : "loss";
+    DebugLog("native Ranked result generation=%llu score=%lld outcome=%s", (unsigned long long)match->generation,
+             (long long)score, match->outcome.c_str());
+    FlushMatch(*match, net::now_ms());
+}
+
+void match_result_recorded(uint32_t board, int64_t score, ScoreReply done) {
+    std::lock_guard<std::mutex> lock(g_mutex);
     if (board == 505) {
-        if (g.rounds >= 99) return;
-        ++g.rounds;
-        DebugLog("round %d recorded (board 505)", g.rounds);
-        if (g.match.empty()) RequestMatch();
+        // A casual/friend round; the battle transition counts it too, so only the first signal counts this round.
+        if (!g.match && g.mode != 0) StartNativeMatch(-1);
+        NativeMatch* match = g.match && g.match->mode != 0 ? &*g.match : nullptr;
+        if (!match && !g.previous_matches.empty()) {
+            NativeMatch& previous = g.previous_matches.back();
+            if (previous.mode != 0 && net::now_ms() - previous.closed_ms < kResultRetentionMs) match = &previous;
+        }
+        if (!match) {
+            if (done) done("unverified_match", Json{});
+            return;
+        }
+        if (match->round_in_progress) {
+            ++match->rounds;
+            match->round_in_progress = false;
+            DebugLog("native round completed from board 505 generation=%llu rounds=%d", (unsigned long long)match->generation,
+                     match->rounds);
+            FlushMatch(*match, net::now_ms());
+        }
+        if (done) done("ok", Json{});
         return;
     }
-    if (board < 600 || board > 610) return;
-    std::printf("Online: the game recorded its online result (board %u)\n", board);
-    if (!g.match.empty()) {
-        SendResult("complete");
+    if (board < 600 || board > 610) {
+        if (done) done("unverified_match", Json{});
         return;
     }
-    g.result_after_start = "complete";
-    RequestMatch();
+    const uint64_t now = net::now_ms();
+    NativeMatch* target = nullptr;
+    NativeMatch* retry = nullptr;
+    NativeMatch* fallback = nullptr;
+    bool ambiguous = false;
+    bool ambiguous_retry = false;
+    bool ambiguous_fallback = false;
+    const uint16_t bit = uint16_t(1u << (board - 600));
+    auto correlate = [&](NativeMatch& match) {
+        if (match.mode != 0 || (match.closed_ms && now - match.closed_ms >= kResultRetentionMs)) return;
+        if (match.ranked_score) {
+            if (*match.ranked_score != score) return;
+            if (match.score_boards & bit) {
+                ambiguous_retry |= retry != nullptr;
+                retry = &match;
+            } else {
+                ambiguous |= target != nullptr;
+                target = &match;
+            }
+        } else if (match.closed_ms && now - match.closed_ms <= 15000) {
+            // The profile hook proves the score; this covers a build or path where the native profile update is not
+            // reached, only within seconds of that room closing.
+            ambiguous_fallback |= fallback != nullptr;
+            fallback = &match;
+        }
+    };
+    for (NativeMatch& match : g.previous_matches) correlate(match);
+    if (g.match) correlate(*g.match);
+    if (!target && !ambiguous_retry) target = retry;
+    if (!target && !ambiguous_fallback) target = fallback;
+    if (!target || ambiguous || target->scores.size() >= 12) {
+        DebugLog("native score board=%u uncorrelated (%s)", board, ambiguous ? "ambiguous" : "no pending result");
+        if (done) done("unverified_match", Json{});
+        return;
+    }
+    DebugLog("native score board=%u correlated room=%llu generation=%llu closed=%d", board,
+             (unsigned long long)target->room, (unsigned long long)target->generation, target->closed_ms != 0);
+    target->scores.push_back(PendingScore{board, score, std::move(done)});
+    target->score_boards |= bit;
+    FlushMatch(*target, now);
 }
 
 void pump() {
@@ -1929,18 +2610,32 @@ void pump() {
         std::lock_guard<std::mutex> lock(g_mutex);
         HandleLobbyMessages();
         const uint64_t now = net::now_ms();
+        if (g.deferred_join &&
+            (now > g.deferred_join->until_ms || !g.inv.joining || !g.inv.joining->begun)) {
+            DebugLog("invited guest did not receive the intended room in time");
+            CancelDeferredJoin(kErrNoRoom);
+        }
         if (g.presence && (!g.link || g.down) && now >= g.retry_ms) {
             g.retry_ms = now + 30000;
             StartLink();
         }
         ReportEndpoint(now);
         LinkMembers(now);
-        RetryMatch(now);
+        PublishActivity(now);
+        PumpMatches(now);
         ExpireRequests(now);
-        if (g.start_wanted && g.up && (!g.inv.friends_known || now - g.inv.friends_at > 30000)) RequestFriends(now);
+        if (g.up && (Invitable(ActivityNow()) || FriendRoomInvitable()) &&
+            (!g.inv.friends_at || now - g.inv.friends_at >= 5000)) RequestFriends(now);
         if (g.inv.joining && now > g.inv.joining->until_ms) {
             Note("The invitation from " + g.inv.joining->name + " expired");
-            g.inv.joining.reset();
+            FailIncomingJoin();
+        }
+        if (g.inv.intent && now > g.inv.intent->until_ms) CancelIntent("expired");
+        if (g.inv.intent && g.inv.intent->room == 0) {
+            const bool prematch = runtime_online_native_prematch && runtime_online_native_prematch();
+            const auto activity = ActivityNow();
+            if (!prematch && (activity == "online_menu" || activity == "main_menu" || activity == "mode_select"))
+                CancelIntent("cancelled before matchmaking");
         }
         calls.swap(g.calls);
     }
@@ -1958,19 +2653,50 @@ MenuSnapshot menu_snapshot() {
                                    : MenuService::kConnecting;
     s.in_room = g.room != 0;
     s.owner = s.in_room && g.me == g.owner;
-    s.in_match = s.in_room && ((g.flags & kFlagClosed) || !g.match.empty());
-    s.online_menu = g.start_wanted && !s.in_match;
+    s.mode = g.mode;
+    s.ranked_matchmaking = g.ranked_matchmaking;
+    const bool prematch = runtime_online_native_prematch && runtime_online_native_prematch();
+    const int committed = runtime_online_native_committed_mode ? runtime_online_native_committed_mode() : -1;
+    int native_state = -1, native_cursor = -1, native_mode = -1, native_menu = 0, native_waiting = 0;
+    const bool native = runtime_online_native_menu_state &&
+                        runtime_online_native_menu_state(&native_state, &native_cursor, &native_mode, &native_menu,
+                                                         &native_waiting);
+    if (native) {
+        s.native_state = native_state;
+        s.native_cursor = native_cursor;
+        s.native_menu = native_menu != 0;
+        s.native_waiting = native_waiting != 0;
+    }
+    s.matchmaking = g.matchmaking_mode == 0 || g.matchmaking_mode == 1 ||
+                    (prematch && (committed == 0 || committed == 1)) ||
+                    (native && native_waiting && (native_mode == 0 || native_mode == 1));
+    s.in_match = s.in_room && (g.match || g.members.size() >= 2);
+    const auto activity = ActivityNow();
+    s.online_menu = activity == "online_menu" || activity == "waiting" || prematch;
+    s.room_screen = s.in_room && g.mode == 2 && !g.match &&
+                    (activity == "babel" || activity == "preparing" || activity == "versus_private" ||
+                     activity == "waiting" || activity == "unknown");
+    s.can_receive_invitation = !g.lost && !InviteOccupied() && Invitable(activity);
+    s.invite_mode = InviteModeNow();
     s.members = int(g.members.size());
     s.invite_room = g.inv.invite_room;
-    s.sent_account = !g.inv.armed_account.empty() ? g.inv.armed_account : g.inv.sent_account;
-    s.sent_name = !g.inv.armed_name.empty() ? g.inv.armed_name : g.inv.sent_name;
-    s.sent = !g.inv.armed_account.empty()
-     ? SentState::kWaitingForHost
-           : g.inv.sent_invitation.empty()
-     ? SentState::kNone
-           : g.inv.sent_accepted
-               ? SentState::kConnecting
-                                               : SentState::kInvited;
+    s.joining = g.inv.answering_accept || g.inv.joining.has_value();
+    s.joining_mode = g.inv.joining ? g.inv.joining->mode : -1;
+    s.sent_account = g.inv.sent_account;
+    if (!g.inv.armed_account.empty()) s.sent_account = g.inv.armed_account;
+    else if (g.inv.intent) s.sent_account = g.inv.intent->account;
+    s.sent_name = g.inv.sent_name;
+    if (g.inv.staged) s.sent_name = g.inv.staged->name;
+    else if (!g.inv.armed_name.empty()) s.sent_name = g.inv.armed_name;
+    else if (g.inv.intent) s.sent_name = g.inv.intent->name;
+    s.sent_mode = g.inv.intent ? g.inv.intent->mode : g.inv.sent_mode;
+    const bool waiting_for_host = g.inv.staged || !g.inv.armed_account.empty() ||
+                                  (g.inv.intent && g.inv.intent->invitation.empty() && g.inv.sent_invitation.empty());
+    const bool accepted = g.inv.sent_accepted || (g.inv.intent && g.inv.intent->accepted);
+    s.sent = SentState::kNone;
+    if (waiting_for_host) s.sent = SentState::kWaitingForHost;
+    else if (accepted) s.sent = SentState::kConnecting;
+    else if (!g.inv.sent_invitation.empty()) s.sent = SentState::kInvited;
     if (g.inv.joining) s.joining_name = g.inv.joining->name;
     for (const auto& [id, m] : g.members) {
         if (id == g.me) continue;
@@ -1987,13 +2713,35 @@ MenuSnapshot menu_snapshot() {
 }
 bool menu_invite(const std::string& account, const std::string& name) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!LinkUsable() || !g.up || !g.inv.armed_account.empty() || !g.inv.sent_invitation.empty()) return false;
-
-// The host's own room, waiting for player 2: the invitation reserves its free seat, no other room is made.
-    if (!g.room || g.me != g.owner || g.members.size() != 1 || (g.flags & kFlagClosed) || !g.match.empty()) return false;
-    g.inv.armed_account = account;
-    g.inv.armed_name = name;
-    SendInvite();
+    if (!LinkUsable() || !g.up || g.lost || !g.inv.armed_account.empty() || g.inv.staged) return false;
+    if (InviteOccupied()) return false;
+    const int mode = InviteModeNow();
+    if (mode != 0 && mode != 1 && mode != 2) return false;
+    const auto friend_it = std::find_if(g.inv.friends.begin(), g.inv.friends.end(), [&](const MenuFriend& f) {
+        return f.account == account && f.available;
+    });
+    if (friend_it == g.inv.friends.end()) return false;
+    if (g.inv.intent && g.inv.intent->mode != mode) CancelIntent("selected mode changed");
+    if (g.inv.intent) return false;
+    PublishActivity(net::now_ms());
+    if (mode == 2) {
+        if (!FriendRoomInvitable()) return false;
+        SendInviteForRoom(account, name, mode);
+        return true;
+    }
+    if (g.room && g.me == g.owner && g.members.size() == 1 && !(g.flags & kFlagClosed) && !g.match &&
+        g.mode == mode && ActivityNow() == "waiting") {
+        SendInviteForRoom(account, name, mode);
+        return true;
+    }
+    // Pre-match Character/Stage Select: deliver the invitation at once, before any room exists. The game attaches the
+    // room with invite.retarget when it creates one, and the invitee joins automatically then.
+    if (!g.room && runtime_online_native_prematch && runtime_online_native_prematch()) {
+        SendInviteNow(account, name, mode, 0);
+        return true;
+    }
+    g.inv.staged = Invites::Staged{account, name, mode};
+    Note(name + " will be invited when you start " + ModeTitle(mode));
     return true;
 }
 void expire_requests_at(uint64_t now_ms) {
@@ -2010,13 +2758,43 @@ void menu_choose_room(const std::string& account, const std::string& name) {
 }
 void menu_answer(const std::string& invitation, bool accept) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    if (!LinkUsable() || !g.inv.answering.empty()) return;
+    if (!LinkUsable() || !g.up || g.lost || !g.inv.answering.empty()) return;
+    const auto invite = std::find_if(g.inv.incoming.begin(), g.inv.incoming.end(), [&](const MenuIncoming& entry) {
+        return entry.invitation == invitation;
+    });
+    if (invite == g.inv.incoming.end() || (accept && (InviteOccupied() || !Invitable(ActivityNow())))) return;
+    PublishActivity(net::now_ms());
     Json body = Json::Object();
     body.set("invitation", invitation);
     body.set("accept", accept);
     g.inv.answering = invitation;
+    g.inv.answer_payload = *invite;
     g.inv.answering_accept = accept;
     Internal("invite.answer", std::move(body), Kind::kInviteAnswer);
+}
+int JoinModeNow() {
+    if (!g.up || g.lost || !g.inv.joining || g.inv.joining->begun ||
+        g.inv.joining->until_ms <= net::now_ms() || !Invitable(ActivityNow())) return -1;
+    if (std::any_of(g.pending.begin(), g.pending.end(), [](const auto& entry) {
+            return entry.second.kind == Kind::kCreateJoin;
+        })) return -1;
+    const int mode = g.inv.joining->mode;
+    return mode == 0 || mode == 1 || mode == 2 ? mode : -1;
+}
+extern "C" int runtime_online_native_join_mode() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return JoinModeNow();
+}
+extern "C" void runtime_online_native_join_begin(int mode) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (mode < 0 || mode != JoinModeNow()) return;
+    ++g.request_generation;
+    CancelIntent("accepting an invitation");
+    g.inv.staged.reset();
+    DropPreviousRoom("accepted invitation");
+    g.inv.failed_join_mode = -1;
+    g.inv.joining->begun = true;
+    DebugLog("native automatic join entered %s for %s", ModeTitle(mode), g.inv.joining->name.c_str());
 }
 void start_presence() {
     std::lock_guard<std::mutex> lock(g_mutex);

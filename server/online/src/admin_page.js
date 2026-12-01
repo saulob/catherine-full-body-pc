@@ -725,8 +725,9 @@ export const ADMIN_JS = String.raw`(function () {
     online_protocol: 'Room join refused: different online protocol', compat: 'Room join refused: different compatibility key' };
   var JOIN_FAILED = { not_found: 'Room not found', full: 'Room full', closed: 'Room closed', incompatible: 'Incompatible room',
     name_taken: 'Name already in the room' };
-  var MODES = { versus_ranked: 'Versus, ranked', versus_casual: 'Versus, casual', versus_private: 'Versus, private', coop: 'Co-op' };
-  var STATES = { active: 'Active', completed: 'Completed', abandoned: 'Abandoned', disputed: 'Disputed' };
+  var MODES = { versus_ranked: 'Ranked Match', versus_casual: 'Casual Match', versus_private: 'Friend Match', coop: 'Co-op' };
+  var STATES = { active: 'Active', awaiting_result: 'Awaiting result', completed: 'Completed', abandoned: 'Abandoned',
+    disputed: 'Disputed' };
   var NET = {
     connect_failed: ['Connection failures', { timeout: 'Timed out', nat: 'NAT traversal', relay_unavailable: 'Relay unavailable',
       refused: 'Refused', incompatible: 'Incompatible', unknown: 'Unknown' }],
@@ -1263,10 +1264,16 @@ export const ADMIN_JS = String.raw`(function () {
     node.appendChild(card('Completed', fmt(t.matches_completed) + ' · ' + share(t.matches_completed, t.matches_started), c.matches_completed));
     node.appendChild(card('Abandoned', fmt(t.matches_abandoned) + ' · ' + share(t.matches_abandoned, t.matches_started)));
     node.appendChild(card('Disputed', fmt(t.matches_disputed) + ' · ' + share(t.matches_disputed, t.matches_started)));
-    node.appendChild(card('Competitive', fmt(t.matches_versus)));
-    node.appendChild(card('Cooperative', fmt(t.matches_coop)));
+    node.appendChild(card('Completed rounds', fmt(t.rounds_completed)));
+    var kinds = dim(history, 'match_kind');
+    var verdicts = dim(history, 'match_verdict');
+    var decisive = total(verdicts.filter(function (v) { return v.value === 'decisive'; }));
+    node.appendChild(card('Public matches', fmt(total(kinds.filter(function (v) { return v.value === 'public'; })))));
+    node.appendChild(card('Invited matches', fmt(total(kinds.filter(function (v) { return v.value === 'invited'; })))));
+    node.appendChild(card('Verified wins', fmt(decisive)));
+    node.appendChild(card('Verified losses', fmt(decisive)));
     $('matches-note').textContent = t.matches_started > 0
-      ? 'Last ' + history.days + ' days. A match completes only when both players report matching results; ratings move only for completed ranked matches.'
+      ? 'Last ' + history.days + ' days. Ranked point submissions confirm completion. Verified wins and losses require complementary participant reports.'
       : 'No data yet: no match started in the last ' + history.days + ' days.';
     var modes = $('d-match-mode');
     clear(modes);
@@ -1277,9 +1284,13 @@ export const ADMIN_JS = String.raw`(function () {
     if (!recent.length) { box.appendChild(el('p', 'empty', 'No matches yet.')); return; }
     var tableNode = el('table');
     box.appendChild(tableNode);
-    table(tableNode, ['Started', 'Mode', 'State', 'Length'], recent.map(function (m) {
-      var length = m.ended ? Math.max(0, Math.round((m.ended - m.started) / 60000)) + ' min' : '–';
-      return [stampLabel.format(m.started), MODES[m.mode] || m.mode, STATES[m.state] || m.state, length];
+    table(tableNode, ['Started', 'Mode', 'Entry', 'State', 'Rounds', 'Length'], recent.map(function (m) {
+      var seconds = Math.max(0, Math.round((m.ended - m.started) / 1000));
+      var length = m.ended ? Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '-';
+      var entry = m.invited ? 'Invited' : m.mode === 'versus_private' ? 'Friend' : 'Public';
+      var state = STATES[m.state] || m.state;
+      if (m.decided) state += ' · Verified result';
+      return [stampLabel.format(m.started), MODES[m.mode] || m.mode, entry, state, fmt(m.rounds || 0), length];
     }));
   }
 

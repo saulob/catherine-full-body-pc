@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -86,6 +87,9 @@ public:
     // Queues a request; returns its number. Requests wait while there is no greeted socket, and after kBack until
     // release_held(); `urgent` ones go first and do not wait for the release.
     uint32_t request(const std::string& op, Json body, bool urgent = false);
+    using ResponseCallback = std::function<void(std::string, Json)>;
+    // Dispatches completion on the transport thread, independently of the owner's poll loop.
+    bool request_callback(const std::string& op, Json body, ResponseCallback callback);
     void release_held();
     bool poll(LobbyMessage& out);
 
@@ -114,6 +118,7 @@ private:
     SessionEnd Session(bool reconnecting);
     void Push(LobbyMessage message);
     void FailInFlight();
+    void FailCallbacks(const char* code);
 
     Options options_;
     mutable std::mutex mutex_;
@@ -122,6 +127,7 @@ private:
     std::shared_ptr<WebSocket> socket_;
     std::deque<Outgoing> outgoing_;
     std::vector<uint32_t> in_flight_;
+    std::map<uint32_t, ResponseCallback> callbacks_;
     std::deque<LobbyMessage> inbox_;
     std::deque<std::vector<uint8_t>> binary_out_;
     BinarySink binary_sink_;

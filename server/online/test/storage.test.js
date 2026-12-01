@@ -2,14 +2,13 @@
 // storage changes no table and loses no row, and the two never share a table, so the development server may keep both in
 // one SQLite file.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { objectBinding, sqliteState } from '../local/host.js';
 import { startOnlineServer } from '../local/server.js';
 import { DurableObjectState } from './support/hibernation.js';
+import { testStorage } from './support/test_storage.js';
 import { Client } from './lobby/harness.js';
 import { report } from './reports/harness.js';
 
@@ -74,8 +73,8 @@ test('the two classes share no table, and one --db file keeps accounts and repor
   const reportTables = tables((q) => reportState.storage.sql.exec(q).toArray());
   assert.deepEqual(lobbyTables.filter((t) => reportTables.includes(t)), []);
 
-  const dir = mkdtempSync(join(tmpdir(), 'cfb-online-storage-'));
-  const db = join(dir, 'online.sqlite');
+  const storage = testStorage('cfb-online-storage-');
+  const db = join(storage.dir, 'online.sqlite');
   const token = 'cfb-storage-test-token-0123456789';
   try {
     let server = await startOnlineServer({ port: 0, db, adminToken: token });
@@ -93,6 +92,6 @@ test('the two classes share no table, and one --db file keeps accounts and repor
       await server.close();
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    storage.cleanup(['online.sqlite', 'online.sqlite-wal', 'online.sqlite-shm']);
   }
 });

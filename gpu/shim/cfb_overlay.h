@@ -44,6 +44,11 @@ CfbFrameReport::Counters FrameCounters();
 /// notice's icon once the GPU is done with it.
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, Vulkan::Scheduler& scheduler);
 
+/// The game image rectangle inside the swapchain (letterbox excluded), in swapchain pixels. The presenter sets it
+/// each frame so overlay prompts anchor to the game viewport instead of the black bars.
+void SetGameViewport(float x, float y, float width, float height);
+void ClearGameViewport();
+
 /// Presenter teardown, after its schedulers finished: frees the notice icon.
 void Shutdown();
 

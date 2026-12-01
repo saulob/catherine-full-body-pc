@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -46,8 +47,14 @@ void pump();
 void start_presence();
 // The game is ending: leaves the room and closes the lobby link, waiting at most a second.
 void leave_for_exit();
-// A score board the game recorded online: 505 is one finished casual round; 600-610 is the match's final result.
-void match_result_recorded(uint32_t board);
+using ScoreReply = std::function<void(std::string, net::Json)>;
+bool request_online_score(const char* op, net::Json body, ScoreReply done);
+void match_result_recorded(uint32_t board, int64_t score, ScoreReply done);
+extern "C" int runtime_online_native_match_started(int mode);
+extern "C" void runtime_online_native_round_completed(int local_won);
+extern "C" void runtime_online_native_match_completed(int local_won);
+extern "C" void runtime_online_native_play_again(void);
+extern "C" void runtime_online_native_ranked_completed(int local_won, int64_t score);
 uintptr_t matching2_export(const std::string& symbol);
 uintptr_t p2p_export(const std::string& symbol);
 uintptr_t score_export(const std::string& symbol);
@@ -63,7 +70,8 @@ UpnpView upnp_view();
 // The room members the P2P socket may reach: added when Matching2 starts linking a member, removed when it leaves.
 void p2p_set_member(uint16_t member, uint64_t account);
 void p2p_forget_member(uint16_t member);
-void p2p_forget_members();
+void p2p_begin_room(uint64_t room);
+void p2p_end_room();
 bool p2p_member_connected(uint16_t member);
 // The guest image base, for diagnostics that name a native caller by image offset.
 extern "C" uint64_t cfb_guest_image_base(void);
@@ -82,21 +90,34 @@ struct MenuFriend {
     bool online = false, in_game = false, available = false;
     uint64_t room = 0;     // the friend's room, when the lobby lets this player see it
     bool joinable = false; // a free seat in it for this player
+    std::string activity, availability_reason;
 };
 struct MenuIncoming {
     std::string invitation, account, name;
     uint64_t gen = 0;
+    int mode = -1; // 0 Ranked, 1 Casual, 2 Friend, -1 unknown
 };
 enum class SentState { kNone, kWaitingForHost, kInvited, kConnecting, kConnected };
 struct MenuSnapshot {
     MenuService service = MenuService::kOff;
     bool online_menu = false; // the game started its Matching2 context and is not in a match
+    bool can_receive_invitation = false;
     bool in_room = false, owner = false, in_match = false;
+    int mode = -1; // the room's searchable int attribute 0x4d: 0 ranked, 1 casual, 2 friend, -1 none
+    int invite_mode = -1; // -1: no Invite Friend; 0 Ranked; 1 Casual; 2 Friend
+    bool matchmaking = false; // Ranked or Casual matchmaking is running, including its temporary-room gaps
+    int native_state = -1, native_cursor = -1; // the verified native Online-menu screen and list cursor
+    bool native_menu = false, native_waiting = false;
+    bool room_screen = false; // the native Friend Match room setup (Puzzle / Character / Stage Select, OK)
+    bool ranked_matchmaking = false; // retained for diagnostics: Ranked matchmaking is running
     int members = 0;
     bool invite_room = false; // our room is the hidden session of an invitation
+    bool joining = false;     // an accepted incoming invitation is being joined, answer in flight included
     std::string sent_account, sent_name;
+    int sent_mode = -1;
     SentState sent = SentState::kNone;
     std::string joining_name; // an accepted invitation the game's next room search joins
+    int joining_mode = -1;    // 0 Ranked, 1 Casual, 2 Friend
     std::vector<std::pair<std::string, bool>> others; // the other player in our room, and whether its link is up
     bool friends_known = false;
     std::vector<MenuFriend> friends;
@@ -110,6 +131,8 @@ MenuSnapshot menu_snapshot();
 // once the lobby confirms it. In such a session already (alone, nobody invited), the invitation goes at once.
 bool menu_invite(const std::string& account, const std::string& name);
 void menu_answer(const std::string& invitation, bool accept);
+extern "C" int runtime_online_native_join_mode();
+extern "C" void runtime_online_native_join_begin(int mode);
 // The friend whose room the game's Search joins (an empty account cancels); answers the game's Friend List dialog.
 void menu_choose_room(const std::string& account, const std::string& name);
 // Ends the game's requests older than 60 s at `now_ms` (net::now_ms clock); pump() does it every frame.

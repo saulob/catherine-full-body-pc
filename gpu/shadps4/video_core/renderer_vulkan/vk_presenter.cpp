@@ -544,6 +544,7 @@ void Presenter::PresentLoadingFrame() {
                            range);
     barrier(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eColorAttachmentOptimal,
             vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eColorAttachmentWrite);
+    CfbOverlay::ClearGameViewport();
     CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
     barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits::eColorAttachmentWrite, {});
@@ -691,6 +692,9 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
                                vk::DependencyFlagBits::eByRegion, {}, {}, post_barriers);
         CfbOverlay::LogPresent(is_reusing_frame);
         if (ui) {
+            CfbOverlay::SetGameViewport(float(blit.dstOffsets[0].x), float(blit.dstOffsets[0].y),
+                                        float(blit.dstOffsets[1].x - blit.dstOffsets[0].x),
+                                        float(blit.dstOffsets[1].y - blit.dstOffsets[0].y));
             CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
             const vk::ImageMemoryBarrier to_present{
                 .srcAccessMask = vk::AccessFlagBits::eColorAttachmentWrite,

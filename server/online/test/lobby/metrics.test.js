@@ -244,7 +244,8 @@ test('no per-session or per-player analytics table exists', () => {
   const tables = env.host.sql.all(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)
     .map((r) => r.name).sort();
   assert.deepEqual(tables, ['accounts', 'friend_requests', 'friends', 'invitations', 'match_results', 'matches', 'members', 'meta',
-    'metrics_daily', 'metrics_daily_dimensions', 'metrics_samples', 'ratings', 'registrations', 'rooms']);
+    'metrics_daily', 'metrics_daily_dimensions', 'metrics_samples', 'native_score_results', 'native_scores', 'ratings',
+    'registrations', 'rooms']);
   const forbidden = /account|name|ip|port|code|friend|room_id|session_id|user|device|machine|hash|city|lat|lon|postal/;
   for (const table of tables.filter((t) => t.startsWith('metrics_'))) {
     for (const { name } of env.host.sql.all(`PRAGMA table_info(${table})`)) {

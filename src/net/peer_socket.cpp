@@ -258,6 +258,21 @@ void PeerSocket::set_room(const RoomKey& key, uint64_t self_account) {
     self_ = self_account;
 }
 
+void PeerSocket::clear_room() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (auto& [id, link] : links_) Close(link, "room ended", true, kCloseByGame);
+    links_.clear();
+    next_link_ = 1;
+    peers_.clear();
+    relay_members_.clear();
+    relay_send_ = nullptr;
+    relay_token_ = relay_seq_ = 0;
+    relay_stats_ = {};
+    relay_bucket_ms_ = 0;
+    room_key_ = {};
+    self_ = 0;
+}
+
 void PeerSocket::set_peer(uint64_t account, std::vector<Endpoint> candidates, uint16_t relay_member) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (relay_member) {

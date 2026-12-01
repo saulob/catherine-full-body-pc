@@ -79,8 +79,9 @@ unchanged by the move to `cfb-online`.
   operations need a build; a launcher session without an installed game has none.
 - `compat` (optional, `[a-z0-9-]{1,32}`, for example `cfb-western-1`) names builds that play together. Two clients meet
   when their game, `compat` (the build when absent) and `online_protocol` match: searches leave other rooms out (counted
-  in `incompatible`), a join is refused with `incompatible` and the room's `build`, `compat` and `online_protocol`, and the
-  relay never routes between two keys.
+  in `incompatible`; rooms the game's own predicates or visibility excluded are counted in `filtered`, and rooms without
+  a free seat in `full`), a join is refused with `incompatible` and the room's `build`, `compat` and `online_protocol`, and
+  the relay never routes between two keys.
 - `dlc` (boolean) is carried per member (`room.members`, room members, `room.member_joined`), in search rows and in
   `rooms.list` rows. The lobby never refuses a join over it; the game decides.
 
@@ -116,39 +117,52 @@ El Chavo Kart's invitation semantics (`eck-lobby`), adapted to two seats. One tr
    at all (no `private_code` in the answer, `code` refused), never listed, searched or shown to anyone not invited. Or
    it invites from a public room it already owns (the game's in-room "Invite Friend"): the room stays public.
 2. Once that seat is confirmed, `invite.send {room, to: [account], message?}` → `{sent: 1, invitation, gen, expires}`.
-   Refusals: `not_found` (not the owner of an `invite_only` or public room), `bad_request` (own account, empty `to`),
+   A Ranked/Casual invitation from matchmaking also carries `intent: true, mode: versus_ranked|versus_casual`; a Friend
+   Match room invitation carries `intent: true, mode: versus_private` and its existing room. A Ranked/Casual intent is a
+   logical intent rather than a room's short life and follows the sender's temporary rooms (step 5). Refusals:
+   `not_found` (not the owner of an `invite_only` or public room), `bad_request` (own account, empty `to`, bad `mode`),
    `not_friends`, `offline`, `not_in_game` (only a launcher is online), `version_mismatch` (game, `compat` or
-   `online_protocol` differ), `already_in_room`, `busy` (in a full room or an active match), `room_full`, `invite_limit`
+   `online_protocol` differ), `already_in_room`, `busy` (unsafe or stale game activity, a full room or an active match), `room_full`, `invite_limit`
    (another friend already holds the remote seat, or more than one account in `to`), `limit`.
 3. The invitation reserves the remote seat for its recipient until it is answered, cancelled or expires (60 s, ECK's
    value). A second invitation to the same friend replaces the first (`invite.cancelled {reason: "replaced"}`); to
    another friend it is `invite_limit`.
-4. `invite.answer {invitation, accept}`: only the recipient. Accepting needs a running game (`client: "game"`,
-   else `not_in_game`), compatible (`version_mismatch`), with the room not full (`room_full`) and the player not in a
-   full room of its own (`busy`); a refused accept leaves the invitation as it was. It answers
-   `{room, joinable, build, gen, invitation}` and restarts the 60 s for the join. Only that recipient can then
-   `room.join {room}` (anyone else: `not_found`, or `full` while the seat is held); the join consumes the invitation.
+4. `invite.answer {invitation, accept}`: only the recipient. Accepting checks that both games are compatible and still
+   available. It answers `{room, joinable, build, mode, gen, invitation}` and restarts the 60 s join window. An intent
+   whose destination is temporarily unavailable answers `{waiting: true, mode, gen, invitation}`. Native matchmaking
+   can carry `invitation` in `room.search`, `room.create` and `room.join`. The lobby restricts those operations to the
+   intended counterpart and mode. Either participant can host the match. The invitee must accept before using the
+   invitation in its matchmaking requests.
    In a public room the recipient may also join by id without answering (the Search path); while held, the seat counts
    as taken for everyone else (`room.join` → `full`, `room.search` skips the room, `rooms.list` and friend rows show it
    not joinable).
    Declining answers `{}`.
-5. `invite.cancel {invitation}` by the sender → `{}` (unknown is also `{}`). `invite.list` → pending invitations
-   `{invitation, gen, state, room, account, name, build, players, slots, expires, joinable}`. `invite.used` is kept and
-   does nothing.
+5. `invite.retarget {invitation, room}` by the sender moves a matchmaking intent's reserved seat to its next temporary
+   room, keeping the invitation's identity, recipient and `mode`; the recipient hears `invite.destination`. An intent
+   survives the sender's normal `room.leave` (the temporary room is replaced) but not a disconnect, `invite.cancel` or
+   expiry. `invite.cancel {invitation}` by the sender → `{}` (unknown is also `{}`). `invite.list` → pending invitations
+   `{invitation, gen, state, room, account, name, mode, build, players, slots, expires, joinable}` for an available game.
+   Joining the exact players in the intended mode consumes the invitation, including when they meet with reversed roles
+   or through public matchmaking before the recipient answers.
 
-Events (to every socket of the account):
+Events:
 
-- `invite.received {invitation, gen, room, account, name, display_name?, build, players, slots, expires, message}` → recipient
-- `invite.answered {invitation, gen, room, account, name, accept}` → sender (accept or decline)
+- `invite.received {invitation, gen, room, account, name, display_name?, mode?, build, players, slots, expires, message}` → available recipient game
+- `invite.destination {invitation, gen, room, mode, account, name, joinable}` → recipient after `invite.retarget`
+- `invite.answered {invitation, gen, room, mode?, account, name, accept}` → sender (accept or decline)
 - `invite.cancelled {invitation, gen, reason}` → recipient; `reason`: `cancelled`, `replaced`, `host_left` (the sender
   left its room), `room_closed` (its seat timed out or the room ended)
 - `invite.expired {invitation, gen}` → recipient; `{invitation, gen, room, account}` → sender
+- `invite.used {invitation, gen, room, mode, account}` → both players, with `account` identifying the other participant.
+  Once consumed, the invitation cannot expire or receive an answer.
 
 `gen` is a lobby-wide counter (meta `invite_gen`) that only grows, one per invitation: a client keeps the newest `gen`
-it holds and drops any event with a smaller one. Invitations die with their room and with the sender's seat; the alarm
-ends expired ones.
+it holds and drops any event with a smaller one. A room's invitation dies with the room and with the sender's seat; a
+matchmaking intent outlives both until it is cancelled, declined, expired, accepted into a match, or its sender
+disconnects. The alarm ends expired ones.
 
-**Friend rows** (`friends.list`, `friend.added`): `account, name, display_name?, online, in_game, available` and, while
+**Friend rows** (`friends.list`, `friend.added`): `account, name, display_name?, online, in_game, available, activity,
+availability_reason` and, while
 online, `game, online_protocol, build, compat, dlc, version, platform`, a room's decimal `room` id and `joinable` (a
 public room, or a private one only to its invited viewer; never a room code or address), `data`/`status`. `joinable`:
 same game, `compat` and `online_protocol` as the viewer, not closed, no active match, and a seat free after seats
@@ -156,24 +170,36 @@ reserved for other players. This is the game's Search path: the guest picks the 
 `room.external {rooms: [room]}` (a compatible friend of a member reads a friend's public room even when not listed) and
 `room.join {room}`. `in_game`: a socket greeted with `client: "game"` is online
 (hello `client` is `"game"` or `"launcher"`, default `"launcher"`). `available` is relative to the viewer: in game, same
-game, `compat` and `online_protocol`, not in a full room or an active match (alone in its own session counts as free).
-`friend.online` carries `in_game`; `friend.status {account, in_game}` follows a game session arriving or ending while
-the account stays online.
+game, `compat` and `online_protocol`, with fresh activity from a safe menu or unused waiting room and no active match.
+The game publishes `presence.game {state}` when its verified activity changes and refreshes it every 5 seconds.
+The lease lasts 15 seconds. Unknown and stale activity block invitations. `friend.status {account, in_game, activity?}`
+lets an open picker refresh the friend list when a known game state changes.
 
 ### Matches and the ranking
 
-- `match.start {room, mode}` from the room owner when both seats are taken and connected; `mode` is `versus_ranked`,
-  `versus_casual`, `versus_private` or `coop` (`versus_ranked` is refused in a private room). Answers `{match}` (32 hex
-  digits from a CSPRNG); the other member gets `match.started {room, match, mode}`. One active match per room (`busy`).
+- `match.start {room, mode}` is sent when native gameplay begins. Either connected participant can start the match when
+  both seats are occupied. `mode` is `versus_ranked`, `versus_casual`, `versus_private` or `coop`. Another start for the
+  same paired room returns the same `{match, state}`. The other member gets `match.started {room, match, mode}`.
+- `match.round {match, rounds}` carries the native cumulative completed round count from either participant. The lobby
+  counts increases once per match. Completed rounds remain in the totals if a later round is abandoned.
 - `match.result {match, outcome: win|loss|draw|complete|abandon, rounds?}` from each member, once: repeating it answers the
-  current `state`, changing it is `already_reported`, and anyone else gets `not_found`. A match is `completed` only when
-  both outcomes agree (win against loss, or draw and draw) or either says only `complete` (the match ran to its end, no
-  winner named), `disputed` when they disagree otherwise, and `abandoned` when a member reports `abandon`, leaves (or loses
-  the seat after the 30-second grace) before reporting, or the match is still open after two hours. Both members get
-  `match.ended {match, room, state}`.
-- Only a completed `versus_ranked` match with a win/loss or draw/draw pair updates the ratings (Elo, start 1000, K 32;
-  wins, losses, draws), computed here. `ranking.top {limit?: 1..50}` lists `{rank, name, rating, wins, losses, draws}`;
-  `ranking.me` answers the reader's own record and rank (`null` before a ranked match).
+  current `state`, changing it is `already_reported`, and anyone else gets `not_found`. A result of `complete` confirms
+  gameplay completion. Complementary outcomes confirm a decision and mismatched reports dispute an unresolved match.
+  A member leaving makes the match inactive for the dashboard and starts a 60-second result window. If the match has no
+  completion evidence when that window ends, it is abandoned. Both members get `match.ended {match, room, state}` once.
+- `score.record {match, board, score}` takes the game's signed decimal point total from an authenticated Ranked match
+  participant. Catherine submits the latest native profile total to one point-tier board (600–609) and the overall board
+  (610). Tier minimums are 0, 200, 500, 1000, 2000, 4000, 8000, 15000, 30000 and 50000. Each board keeps the latest
+  submission from that player's match chronology and sorts totals descending. One verified native write completes the
+  match. Its second board, retries and the other participant's writes can publish scores without counting another match.
+  The total alone leaves the outcome undecided. Later complementary reports can verify the win and loss once.
+- Invited and public Ranked matches share the native boards. The native cumulative total incorporates both kinds of
+  matches. The dashboard identifies invited matches separately. The lobby's independent Elo ratings still require
+  complementary Ranked results. `ranking.top {limit?: 1..50}` and `ranking.me` read those ratings.
+- `score.read {board, scope, from?, count?, accounts?, include_self?}` reads native point boards. `scope` is `global`,
+  `friends` or `accounts`. Range starts are one-based. The reply includes `total`, `last` and each stored row's
+  `account`, `name`, `score`, `recorded`, `rank` and `serial`. Rank is shared for equal totals. Serial order breaks ties
+  by date then account. An unpopulated board returns a successful empty page.
 
 ### Connection reports
 
@@ -275,8 +301,9 @@ Every protection is invisible to a client that behaves.
   an unknown lobby protocol (`proto`) or game (`wrong_game`) is refused and counted once per address per 10 minutes.
 - **Requests**: 60 burst then 20/s per socket; room operations 30 then 1/s; `room.create` 6 then 1 per 20 s per account
   (20 then 1 per 6 s per address); `room.join` 20 then 1 per 5 s per account; private codes as above; `rooms.list` 6
-  then 1 per 5 s per account (60 then 3/s per address); `match.start` 6 then 1 per 30 s; `match.result` 12 then 1 per
-  10 s; `ranking.*` 10 then 1 per 3 s; `net.report` 10 then 1 per 30 s; `invite.send` 20 then 1 per 3 s per
+  then 1 per 5 s per account (60 then 3/s per address); `match.start` 6 then 1 per 30 s; `match.round` 18 then 1/s;
+  `match.result` and `score.record` share 12 then 1 per 10 s; ranking reads share 10 then 1 per 3 s;
+  `net.report` 10 then 1 per 30 s; `invite.send` 20 then 1 per 3 s per
   account (60 then 1 per 2 s per address, El Chavo Kart's budgets).
 - **Writes**: unchanged `udp`, `room.set_internal`, `room.set_external` and `invite.answer` write nothing. A change spends
   a budget of the socket, the account and the address (room data and endpoints 40 then 1/s; friend changes 20 then 1 per

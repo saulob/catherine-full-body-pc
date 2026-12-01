@@ -15,6 +15,7 @@ function player(env, fields = {}, ip = null) {
   const client = env.connect(ip ?? `198.51.120.${nextIp++}`);
   const reply = client.hello({ ...BUILD, ...fields });
   assert.equal(reply.code, 'ok');
+  assert.equal(client.call('presence.game', { state: 'online_menu' }).code, 'ok');
   client.friendCode = reply.friend_code;
   return client;
 }
@@ -29,6 +30,7 @@ function befriend(a, b) {
 function make(client, room = MAKE) {
   const created = client.call('room.create', room);
   assert.equal(created.code, 'ok');
+  assert.equal(client.call('presence.game', { state: 'waiting' }).code, 'ok');
   return created.room.id;
 }
 

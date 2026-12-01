@@ -8,7 +8,7 @@ export const SAMPLE_MS = 15 * 60 * 1000;
 export const SAMPLE_DAYS = 90;
 export const HISTORY_MAX_DAYS = 365;
 export const DIMENSIONS = ['platform', 'platform_mix', 'version', 'build', 'country', 'reject', 'abuse', 'occupancy', 'lifetime',
-  'join_failed', 'relay', 'activity', 'match_mode', 'net'];
+  'join_failed', 'relay', 'activity', 'match_mode', 'match_kind', 'match_verdict', 'net'];
 // What net.report may say: a kind and one of its reasons, never free text.
 export const NET_REASONS = {
   connect_failed: ['timeout', 'nat', 'relay_unavailable', 'refused', 'incompatible', 'unknown'],
@@ -20,7 +20,7 @@ export const TALLIES = {
   join_failed: new Set(['not_found', 'full', 'closed', 'incompatible', 'name_taken']),
   relay: new Set(['frames', 'bytes']),
   activity: new Set(['room_leaves', 'friend_requests', 'friendships', 'invites_sent', 'invites_accepted', 'invites_declined',
-    'invites_cancelled', 'invites_expired']),
+    'invites_cancelled', 'invites_expired', 'invites_used']),
   net: new Set(Object.entries(NET_REASONS).flatMap(([kind, reasons]) => reasons.map((r) => `${kind}.${r}`))),
 };
 export const LIFETIMES = [['under_1m', 60e3], ['1_5m', 5 * 60e3], ['5_15m', 15 * 60e3], ['15_60m', 60 * 60e3], ['over_1h', Infinity]];
@@ -40,11 +40,11 @@ const CLEANUP_ROWS = 500;
 const MATCH_COLUMNS = ['matches_started', 'matches_completed', 'matches_abandoned', 'matches_disputed', 'matches_coop',
   'matches_versus'];
 const COUNTERS = new Set(['sessions', 'rooms_created', 'private_rooms_created', 'room_joins', 'incompatible_rejects',
-  ...MATCH_COLUMNS]);
+  'rounds_completed', ...MATCH_COLUMNS]);
 export const MATCH_ENDS = { completed: 'matches_completed', abandoned: 'matches_abandoned', disputed: 'matches_disputed' };
 
 const ROOM_COLUMNS = ['rooms_closed', 'rooms_with_guest', 'rooms_relayed', 'party_total', 'rooms_cross_platform'];
-const ADDED_COLUMNS = [...ROOM_COLUMNS, 'private_rooms_created', ...MATCH_COLUMNS];
+const ADDED_COLUMNS = [...ROOM_COLUMNS, 'private_rooms_created', 'rounds_completed', ...MATCH_COLUMNS];
 const DAY_COLUMNS = ['sessions', 'rooms_created', 'room_joins', 'incompatible_rejects', 'peak_online', 'peak_in_rooms',
   'peak_rooms', ...ADDED_COLUMNS];
 const SUMMED = ['sessions', 'rooms_created', 'room_joins', 'incompatible_rejects', ...ADDED_COLUMNS];
@@ -206,15 +206,23 @@ export class Metrics {
     this.addDimension(day, 'country', countryCode(client.country));
   }
 
-  matchStarted(mode) {
+  matchStarted(mode, invited) {
     const day = metricsDay(this.now());
     this.count('matches_started', day);
     this.count(mode === 'coop' ? 'matches_coop' : 'matches_versus', day);
     this.addDimension(day, 'match_mode', mode);
+    this.addDimension(day, 'match_kind', invited ? 'invited' : mode === 'versus_private' ? 'friend' : 'public');
   }
 
   matchEnded(state) {
     if (MATCH_ENDS[state]) this.count(MATCH_ENDS[state]);
+  }
+
+  roundsCompleted(amount) {
+    if (!(amount > 0)) return;
+    const day = metricsDay(this.now());
+    this.sql.run(`INSERT INTO metrics_daily (day, rounds_completed) VALUES (?, ?)
+      ON CONFLICT(day) DO UPDATE SET rounds_completed = rounds_completed + ?`, day, amount, amount);
   }
 
   reject(reason) {
