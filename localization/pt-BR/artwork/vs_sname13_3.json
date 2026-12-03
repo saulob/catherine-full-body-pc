@@ -1,0 +1,31 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_3.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_3.dds", "size": 262272, "crc": "4a06ed39"},
+    "F": {"entry": "vs/F/vs_sname13_3.dds", "size": 262272, "crc": "df895019"},
+    "G": {"entry": "vs/G/vs_sname13_3.dds", "size": 262272, "crc": "8e9a9bc1"},
+    "I": {"entry": "vs/I/vs_sname13_3.dds", "size": 262272, "crc": "77088369"},
+    "S": {"entry": "vs/S/vs_sname13_3.dds", "size": 262272, "crc": "9b3db70d"}
+  },
+  "donors": {
+    "quadrangle": {"entry": "vs/vs_sname13_5.dds", "size": 262272, "crc": "8a0399e4"}
+  },
+  "labels": [
+    {
+      "text": "Câmara de Tortura", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 8, "anchor": [502, 140], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [495, 65, 210, 85], "cols": [470, 544], "base": 142},
+        {"lang": "E", "box": [560, 90, 75, 50], "cols": [572, 590], "gap": 1, "dx": 12},
+        {"draw": "circumflex", "on": 1, "size": 14, "stroke": 5, "gap": 4},
+        {"lang": "E", "box": [580, 90, 55, 45], "keep": [[616, 116]], "gap": 1},
+        {"donor": "quadrangle", "box": [455, 90, 42, 52], "keep": [[477, 120]], "gap": 2},
+        {"donor": "quadrangle", "box": [512, 82, 55, 58], "keep": [[529, 107], [549, 113]], "gap": 2},
+        {"donor": "quadrangle", "box": [482, 78, 40, 64], "keep": [[505, 117]], "gap": 24},
+        {"lang": "E", "box": [456, 100, 30, 46], "keep": [[473, 125]], "gap": 2},
+        {"lang": "E", "box": [300, 80, 165, 92], "keep": [[349, 118], [362, 134], [387, 134], [426, 135], [450, 126]], "gap": 24, "base": 151},
+        {"lang": "E", "box": [560, 90, 75, 50], "cols": [572, 590], "gap": 2}
+      ]
+    }
+  ]
+}

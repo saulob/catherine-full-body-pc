@@ -1,0 +1,29 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_7.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_7.dds", "size": 262272, "crc": "fd4b5bf6"},
+    "F": {"entry": "vs/F/vs_sname13_7.dds", "size": 262272, "crc": "61309fc8"},
+    "G": {"entry": "vs/G/vs_sname13_7.dds", "size": 262272, "crc": "e158f5a2"},
+    "I": {"entry": "vs/I/vs_sname13_7.dds", "size": 262272, "crc": "f4be011b"},
+    "S": {"entry": "vs/S/vs_sname13_7.dds", "size": 262272, "crc": "553703c0"}
+  },
+  "donors": {
+    "torture": {"entry": "vs/vs_sname13_3.dds", "size": 262272, "crc": "4a06ed39"},
+    "prison": {"entry": "vs/vs_sname13_2.dds", "size": 262272, "crc": "16038c61"},
+    "encounter": {"entry": "vs/vs_sname13_10.dds", "size": 262272, "crc": "70a0c434"}
+  },
+  "labels": [
+    {
+      "text": "Corredor Espiral", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 10, "anchor": [505, 138], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [485, 60, 125, 90], "keep": [[543, 111]], "base": 140},
+        {"donor": "torture", "box": [456, 100, 30, 46], "keep": [[473, 125]], "gap": 2},
+        {"lang": "E", "box": [610, 60, 85, 75], "keep": [[629, 106], [643, 106], [671, 98]], "gap": 2},
+        {"donor": "encounter", "box": [430, 62, 110, 95], "erase": [[470, 100, 70, 60]], "gap": 26, "base": 150},
+        {"donor": "prison", "box": [596, 74, 60, 78], "keep": [[608, 113], [629, 100]], "gap": 2, "base": 129},
+        {"lang": "E", "box": [398, 80, 82, 80], "keep": [[405, 140], [414, 113], [425, 128], [447, 130], [464, 119]], "gap": 2, "base": 146}
+      ]
+    }
+  ]
+}

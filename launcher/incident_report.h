@@ -67,7 +67,9 @@ std::optional<size_t> DiagnosticsLog(const std::vector<ReportLog>& logs);
 bool DefaultAttachCrashReport(const ReportLog& log);
 
 const char* LogRoleText(LogRole role);
-// "Nov 5, 2026 03:51", local time.
+// "Nov 5, 2026 03:51", or "05/11/2026 03:51" in Portuguese (Brazil), local time, 24 hours.
+std::string LogDateText(std::time_t written, bool portuguese);
+// In the language the launcher shows.
 std::string LogDateText(std::time_t written);
 
 size_t CountCharacters(std::string_view text);

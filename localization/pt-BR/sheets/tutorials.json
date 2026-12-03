@@ -1,0 +1,1365 @@
+{
+  "language": "pt-BR",
+  "sheet": "tutorials",
+  "entries": [
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:0:DETAIL_000:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:0:DETAIL_000:p0",
+      "source_sha256": "4405efe9fdd434ab4e021542d24a14fd52838def362d01596c4653c60809d941",
+      "pt_br": "{D841}Puxe tantos blocos quanto "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:0:DETAIL_000:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:0:DETAIL_000:p0:l1",
+      "source_sha256": "57c64063eb9eac51e6eb81b6c02d0ca2a378264cdc983ffcd1900e91af2d3959",
+      "pt_br": "o número de degraus que pretende subir."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:0:DETAIL_000:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:0:DETAIL_000:p0:l2",
+      "source_sha256": "c14ee4756e0f5ed2228dae27b5d81baf8395d01bfa425e6bb006bbf868cab847",
+      "pt_br": "Você terá o apoio necessário para chegar "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:0:DETAIL_000:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:0:DETAIL_000:p0:l3",
+      "source_sha256": "889afbd798a8f725b4b7e61a52f4ea8b5c8ec21cbf0d72961175aeba15b6058b",
+      "pt_br": "cada vez mais alto, como uma pirâmide."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:0:DETAIL_000:p0:l4",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:0:DETAIL_000:p0:l4",
+      "source_sha256": "68760ea20b67941deb0bed5c95854b13f13effbba35fcc1eac9ffe50c2bc6e47",
+      "pt_br": "Lembre-se desta técnica básica!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:10:DETAIL_010:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:10:DETAIL_010:p0",
+      "source_sha256": "a533c580705e36b0d9f643acb3a02d4a746c2fb12ed72cb0d125f13a56ae98b7",
+      "pt_br": "{D841}Ao puxar um bloco, desça e se pendure, depois vá para"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:10:DETAIL_010:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:10:DETAIL_010:p0:l1",
+      "source_sha256": "f42eafaf046ef75d2b00338a68f16173b6876b500191ee702aab59304ed99bb0",
+      "pt_br": "o outro lado. Agora você pode empurrar o bloco!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:10:DETAIL_010:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:10:DETAIL_010:p0:l2",
+      "source_sha256": "73d89582956b3700621c44d86b170ab5ad363f89a9da840564bf4017bab3f613",
+      "pt_br": "É útil em espaços apertados. Lembre-se desta!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:11:DETAIL_011:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:11:DETAIL_011:p0",
+      "source_sha256": "8af824b773a445cf78ce86a5abe0468960deb468da6677b945cf7e9df6bb5c63",
+      "pt_br": "{D841}Agarre um bloco após o outro e mova-o em direção"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:11:DETAIL_011:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:11:DETAIL_011:p0:l1",
+      "source_sha256": "db8bcb9e5e2be1b0c71348713036a4c97c101a44aa7ffa12e3a2ab6eaf96a404",
+      "pt_br": "ao destino para abrir caminho."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:11:DETAIL_011:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:11:DETAIL_011:p0:l2",
+      "source_sha256": "8460785b6fd49b9ee12fd9e1861483f98bb2b81e4b6b0135fd5af318493c7a05",
+      "pt_br": "É importante reconhecer"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:11:DETAIL_011:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:11:DETAIL_011:p0:l3",
+      "source_sha256": "c1444580d75f6f1e16190e15348e03bdff68866b9731194ced277a43f7127589",
+      "pt_br": "quais blocos você pode deixar cair."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:12:DETAIL_012:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:12:DETAIL_012:p0",
+      "source_sha256": "954256f40c8303a16723c74120c4f83706a6f3a1136c4d36eaad3ce72dab4a87",
+      "pt_br": "{D841}Usando os mesmos princípios do Recorte,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:12:DETAIL_012:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:12:DETAIL_012:p0:l1",
+      "source_sha256": "d3d52c41aa7d2f5b867aee36263836a2d72a9cf87268e35acfff1b9969a26c42",
+      "pt_br": "jogue fora todos os blocos que você puxou."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:12:DETAIL_012:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:12:DETAIL_012:p0:l2",
+      "source_sha256": "4a1eced8e4591216d8b4ca683a95913048d2afd6b7d66ad832ab79e868d11fb6",
+      "pt_br": "Ao mover vários blocos para uma área"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:12:DETAIL_012:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:12:DETAIL_012:p0:l3",
+      "source_sha256": "d48f8bd4efec8548a08997623489ab61a40b6f14de31017c9ba8d93daffa77f4",
+      "pt_br": "instável, você pode criar seu próprio apoio!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:13:DETAIL_013:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:13:DETAIL_013:p0",
+      "source_sha256": "7a528042cdbda16bcbd575bfc357dfa292185841e06e7ee6c3a6bd738151800e",
+      "pt_br": "{D841}Tente mover os blocos para formar um L."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:13:DETAIL_013:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:13:DETAIL_013:p0:l1",
+      "source_sha256": "825eaa8bdb593beb49ce41ceabb67249171fca393dd63b0440aaf20ec1080e8b",
+      "pt_br": "Quando estiver pendurado, você pode se mover entre"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:13:DETAIL_013:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:13:DETAIL_013:p0:l2",
+      "source_sha256": "48632bab3f12bc2df2fb2b6ee9d62a1e4c31269e4cc02b66e22fc9f2d2e74f3d",
+      "pt_br": "blocos que não compartilham uma borda!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:14:DETAIL_014:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:14:DETAIL_014:p0",
+      "source_sha256": "0dac0a325a67c0d1774baea28af54f3d4280c3469c65680de43de207614c5f0a",
+      "pt_br": "{D841}Sempre fique atento ao seu redor quando"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:14:DETAIL_014:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:14:DETAIL_014:p0:l1",
+      "source_sha256": "550fc97d24bf3b19d5ead4d6a507080f33b0eab1cd87ac5e82f92784af8b47f6",
+      "pt_br": "encontrar uma parede intransponível!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:14:DETAIL_014:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:14:DETAIL_014:p0:l2",
+      "source_sha256": "dbb67f018e4c6df393a9ec40920b051b4463c3cc50a49220a48e1c2aba9051b4",
+      "pt_br": "Você pode se pendurar nos blocos para"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:14:DETAIL_014:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:14:DETAIL_014:p0:l3",
+      "source_sha256": "cba6e89cd64459c4ad6ad5f4a6007b2b3ba60aa5043db048096af5d962445b2f",
+      "pt_br": "chegar aos seus destinos!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:15:DETAIL_015:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:15:DETAIL_015:p0",
+      "source_sha256": "430e8edff133cea313be7cbe2ea7b99a9e00afd88455c054294508f95b8d0fbe",
+      "pt_br": "{D841}Se quiser se mover em volta de blocos de gelo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:15:DETAIL_015:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:15:DETAIL_015:p0:l1",
+      "source_sha256": "87f4aa1ec2277596616cb6c6b8f2fbfc14a20de1cb1c6833b66bd9689e5252e2",
+      "pt_br": "sem escorregar, pendure-se!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:15:DETAIL_015:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:15:DETAIL_015:p0:l2",
+      "source_sha256": "b145f358dc3ee1b521fc96c1f57ebdfe6c59b4cb37a2cb80eb599c471ec4915d",
+      "pt_br": "Enquanto estiver pendurado na lateral,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:15:DETAIL_015:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:15:DETAIL_015:p0:l3",
+      "source_sha256": "f3f635bf8390f1da867e1680d63532b73b26f5759dc0dfa654fc069af23414bf",
+      "pt_br": "você não precisará se preocupar em escorregar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:16:DETAIL_016:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:16:DETAIL_016:p0",
+      "source_sha256": "69f1a83fff1bdffbd7988b9e6d5d8c6e16466c6d8117678016512ccce235cfe8",
+      "pt_br": "{D841}Se estiver segurando um bloco ao se mover para"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:16:DETAIL_016:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:16:DETAIL_016:p0:l1",
+      "source_sha256": "ea405693dff05339757fa635c1a119f179270f0a1c7f050058abf8de58c0daa9",
+      "pt_br": "um Bloco de Gelo, você não sairá deslizando!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:16:DETAIL_016:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:16:DETAIL_016:p0:l2",
+      "source_sha256": "e416def1511aefa006ecef4655f83392971e2953a999a5cd20d030cb9e0cc9a7",
+      "pt_br": "Mas lembre-se: não dá para empurrar enquanto está"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:16:DETAIL_016:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:16:DETAIL_016:p0:l3",
+      "source_sha256": "ef711ba88649389107f6c2dfd472786b03929ddf32730a9a8d6879a72df69ced",
+      "pt_br": "sobre um Bloco de Gelo; só dá para puxar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:17:DETAIL_017:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:17:DETAIL_017:p0",
+      "source_sha256": "d26b00f2bff06acbb9a04cc34b4dc1cd3c099762b0094b70ca226becafe23498",
+      "pt_br": "{D841}Ao cair de um bloco, você pode se segurar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:17:DETAIL_017:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:17:DETAIL_017:p0:l1",
+      "source_sha256": "9ccf8d0f8d39e819edf7042697cfe150a5448a59457d68231c62d3f532df6d49",
+      "pt_br": "se houver onde se agarrar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:17:DETAIL_017:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:17:DETAIL_017:p0:l2",
+      "source_sha256": "68bcc05213b30e4fa42ba2e65fc7e0d709c44c53d51b4fc73ded26b02a8e2d00",
+      "pt_br": "Se vir um lugar onde possa se agarrar, você pode"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:17:DETAIL_017:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:17:DETAIL_017:p0:l3",
+      "source_sha256": "29b2e4eff8a30553d50ecf108e0dd220c0d4a316b4945aedeec948b849e7e018",
+      "pt_br": "então se soltar sem nenhum medo."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:18:DETAIL_018:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:18:DETAIL_018:p0",
+      "source_sha256": "51e008cf6bfdbccd874c19fa16d5c268a21860c8066a0da34891c2384594d6c1",
+      "pt_br": "{D841}Diante de blocos que formam "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:18:DETAIL_018:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:18:DETAIL_018:p0:l1",
+      "source_sha256": "a0501e0978aefc71bf4ab5023d12ac5d6fc9858c82c31f43754f0e6cfd90ad2c",
+      "pt_br": "um teto sobre sua cabeça, tente empurrar os "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:18:DETAIL_018:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:18:DETAIL_018:p0:l2",
+      "source_sha256": "440ffb6a447c54dc9aa00ee4efdbcd36a686e594e26f491ebec082a738d9b737",
+      "pt_br": "blocos de apoio para fazê-lo desabar. Pense em quais "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:18:DETAIL_018:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:18:DETAIL_018:p0:l3",
+      "source_sha256": "c8848a76c20f2018434047550e1d1a31a8673d7dc8dc46904094a876084ea7ac",
+      "pt_br": "blocos empurrar para derrubar os blocos que você "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:18:DETAIL_018:p0:l4",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:18:DETAIL_018:p0:l4",
+      "source_sha256": "5ca17ec49442aa652b32f9bf3a2f02b0f6d178a50e084f01d95c38c52bee81dd",
+      "pt_br": "quer. Depois, suba no teto desabado!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:19:DETAIL_019:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:19:DETAIL_019:p0",
+      "source_sha256": "7d3fab9d05d6a7a15924cca899ab2aa997ee672939d99d742014cbf75c565bd1",
+      "pt_br": "{D841}Os Blocos Bomba são obstáculos que transformam blocos"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:19:DETAIL_019:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:19:DETAIL_019:p0:l1",
+      "source_sha256": "b28c4fb726a6b9ea092c40acd4806ce2604f83f21dd3085a9879db9dbc495a67",
+      "pt_br": "ao redor deles em Blocos Rachados."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:19:DETAIL_019:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:19:DETAIL_019:p0:l2",
+      "source_sha256": "1577b625617f7f5512dd5b778eb744b556c6e2d57ff9b60174d8d6f2b2067413",
+      "pt_br": "Mas Blocos Sombrios nunca racham, então"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:19:DETAIL_019:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:19:DETAIL_019:p0:l3",
+      "source_sha256": "8b7d8cee7502274d4999a827315a5532fb40b580947ea43644980bec8edbda89",
+      "pt_br": "aproveite isso para criar caminhos."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:1:DETAIL_001:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:1:DETAIL_001:p0",
+      "source_sha256": "45bce605539be27d248988023c4b6547b4349a609f3026a08a2e02ab01a73f06",
+      "pt_br": "{D841}Puxe dois blocos na vertical e depois deslize"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:1:DETAIL_001:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:1:DETAIL_001:p0:l1",
+      "source_sha256": "7645403bf4f8312fed15564ccd718eebb85aefbb119857990b0beb30b6547e65",
+      "pt_br": "o de baixo para o lado."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:1:DETAIL_001:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:1:DETAIL_001:p0:l2",
+      "source_sha256": "9ea480eb800aa3ebb10dc7c54a37b56a5632b818a0c9ad19148290b0529338db",
+      "pt_br": "Como as bordas se conectam, dá para fazer"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:1:DETAIL_001:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:1:DETAIL_001:p0:l3",
+      "source_sha256": "ed233811d6a2f4f01008f7faf39ee5a331b2889889a81202320fc666d0efa2ba",
+      "pt_br": "uma escada, até em espaços apertados!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:20:DETAIL_020:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:20:DETAIL_020:p0",
+      "source_sha256": "cc5b42973f03d80c0ea6b2569cd0793644951d6e0eaa62d6df44f470e46b07ae",
+      "pt_br": "{D841}Se quiser derrubar uma parede inteira, deixe um"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:20:DETAIL_020:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:20:DETAIL_020:p0:l1",
+      "source_sha256": "92ba5f73aeaca5b6d79c480e3e74b3da3833a764f7b0f096be82db8dec7b0e9c",
+      "pt_br": "bloco de apoio e empurre todos os outros."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:20:DETAIL_020:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:20:DETAIL_020:p0:l2",
+      "source_sha256": "eb615e7e66fc39c740f719b69b306d158fcb78f0bcccfc26ccf2832d305ac134",
+      "pt_br": "Depois empurre o bloco de apoio, e a parede"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:20:DETAIL_020:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:20:DETAIL_020:p0:l3",
+      "source_sha256": "88bb6f22d03807e2d2bf504dbeb7b804cfdb48b33e98055cc4f412f8689b9aa1",
+      "pt_br": "toda cairá de uma vez."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:21:DETAIL_021:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:21:DETAIL_021:p0",
+      "source_sha256": "4fd5332b7d969687a3528f3347b13cd2c520721c3353c35a1f442ed5ce2c14f9",
+      "pt_br": "{D841}Depois de ativar um Bloco Bomba, mova-se rapidamente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:21:DETAIL_021:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:21:DETAIL_021:p0:l1",
+      "source_sha256": "adff9d520a17a78ada9079586bef23ea1006caccb47e72ecae1d14904a39f08e",
+      "pt_br": "para longe da área."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:21:DETAIL_021:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:21:DETAIL_021:p0:l2",
+      "source_sha256": "88ffa96f0ac6ae8c81cc76a24f7a9370387774a72ff21c628166da0acc6fc6c3",
+      "pt_br": "Se empurrar o Bloco Bomba para fora da borda"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:21:DETAIL_021:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:21:DETAIL_021:p0:l3",
+      "source_sha256": "f47a77df0c15b92ecf71c9d00de15fd08d9a587ff68bb517e38121efdfefb9ec",
+      "pt_br": "antes de explodir, os blocos ao seu redor"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:21:DETAIL_021:p0:l4",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:21:DETAIL_021:p0:l4",
+      "source_sha256": "0cfe06dc1590334e508e540b2ed7ca34f973995424657e7860d774b1629812fc",
+      "pt_br": "não serão danificados."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:22:DETAIL_022:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:22:DETAIL_022:p0",
+      "source_sha256": "608bdcc51c0848ae835d50a7efc86d8648bf66ccc32fa8dc76f3911b16ab08f8",
+      "pt_br": "{D841}Quando um bloco imóvel estiver no seu"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:22:DETAIL_022:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:22:DETAIL_022:p0:l1",
+      "source_sha256": "d4e668d4935dfa62838865325e9080a70e9b4a5b6df58099cf5c345de71e5295",
+      "pt_br": "caminho, tente mover os blocos abaixo dele."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:22:DETAIL_022:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:22:DETAIL_022:p0:l2",
+      "source_sha256": "57a708e732da81c9cadca6afd4d4c539975421027f0fe8db5b96ba4c648bdc46",
+      "pt_br": "Com esse bloco imóvel fora do caminho,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:22:DETAIL_022:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:22:DETAIL_022:p0:l3",
+      "source_sha256": "4be2adf2e8b076d7bc0c498255d88ebab1851952ea6afd03dc38c2ee5a8a3344",
+      "pt_br": "você pode criar seu próprio caminho."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:23:DETAIL_023:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:23:DETAIL_023:p0",
+      "source_sha256": "dcf9f69cdcf5cdac61e56ca648ce12f244ebcf6d563bc8f9c0d1f2589d5ed895",
+      "pt_br": "{D841}Ao escalar uma parede plana com três blocos em fila,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:23:DETAIL_023:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:23:DETAIL_023:p0:l1",
+      "source_sha256": "c24ec907f21c7a08e872a33673e512f299b1a7440b344115af3899b82173585f",
+      "pt_br": "use as técnicas de puxar blocos e se pendurar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:23:DETAIL_023:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:23:DETAIL_023:p0:l2",
+      "source_sha256": "d34e9058154be082f3ef20190d835c95ceded7cf97c2dc28433ce52a96c8bd9c",
+      "pt_br": "Se repetir o mesmo padrão, você pode subir em"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:23:DETAIL_023:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:23:DETAIL_023:p0:l3",
+      "source_sha256": "c7c1e3bb4e625aa361e756136d909940a41e97e5b1fd59904a65789f9977f45d",
+      "pt_br": "zigue-zague sem desmoronar a parede."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:24:DETAIL_024:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:24:DETAIL_024:p0",
+      "source_sha256": "fd134ffbc131b3ad2eb70337cca4502b910e0afa21a353731e57b7eea7f547b2",
+      "pt_br": "{D841}Você pode escalar paredes planas com quatro blocos"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:24:DETAIL_024:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:24:DETAIL_024:p0:l1",
+      "source_sha256": "5407622f0bb8a74f897c303a7934603e88a0020971b521019b66b94fdf08c7d5",
+      "pt_br": "em fila da mesma forma."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:24:DETAIL_024:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:24:DETAIL_024:p0:l2",
+      "source_sha256": "7a9c6ce67ec19e31b0ea85b4649e0b05d126c9d735ba9f4e2442645a58a77599",
+      "pt_br": "O segredo está em mover o bloco para o lado"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:24:DETAIL_024:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:24:DETAIL_024:p0:l3",
+      "source_sha256": "64b314b9be629a57acc742400a5137b9fb821e02ab30f2a999d885a2c95dc73c",
+      "pt_br": "da parede por onde quer subir e criar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:24:DETAIL_024:p0:l4",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:24:DETAIL_024:p0:l4",
+      "source_sha256": "993ed5487d2d1a315eb49520ed8e24c128c6c444e875b5684188be1250d961fe",
+      "pt_br": "um degrau."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:25:DETAIL_025:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:25:DETAIL_025:p0",
+      "source_sha256": "e31824b7b2b383d45d19d1af2ccd140739bd6928e25fbdee24655d2bb797f1df",
+      "pt_br": "{D841}Ao empurrar um bloco de apoio, mova-se rapidamente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:25:DETAIL_025:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:25:DETAIL_025:p0:l1",
+      "source_sha256": "f0509a66e55fa768f58c54fef4aa5866f6cd260aec5cc42228f6d2fbbc3c7344",
+      "pt_br": "para onde ele estava para não ser esmagado por"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:25:DETAIL_025:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:25:DETAIL_025:p0:l2",
+      "source_sha256": "f871ac5d33adece0717a58b08c822a5edf528f26b8b41069d9fcb7ec6417b9b7",
+      "pt_br": "blocos que caem!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:25:DETAIL_025:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:25:DETAIL_025:p0:l3",
+      "source_sha256": "e15080c1efc938d3dd2c8f2270fc67cba5af8985836a679ce089fb796d2ba4e1",
+      "pt_br": "É importante não ser esmagado."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:26:DETAIL_026:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:26:DETAIL_026:p0",
+      "source_sha256": "8b11d6dad22e769217a0d1ec0f51d7158d76c82560c8efe04cd58875a8066e0b",
+      "pt_br": "{D841}Quando estiver pendurado, você pode se mover para"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:26:DETAIL_026:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:26:DETAIL_026:p0:l1",
+      "source_sha256": "0fa869ce71b63ca20c946aebfd0fa77b0c73d1ad0a7e8a2e9f0e3508e1550434",
+      "pt_br": "o lado de trás dos blocos."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:26:DETAIL_026:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:26:DETAIL_026:p0:l2",
+      "source_sha256": "1fc347d307c81723c55b209a3a721ea17a15baf9c51d67ee862eb78b21a8a70c",
+      "pt_br": "Às vezes plataformas que parecem inalcançáveis"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:26:DETAIL_026:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:26:DETAIL_026:p0:l3",
+      "source_sha256": "f99de1163833c37cd04abbd637e6e2351a26e22b5034493f877d803f830af9fb",
+      "pt_br": "podem ser alcançadas por trás."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:27:DETAIL_027:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:27:DETAIL_027:p0",
+      "source_sha256": "b1b68d9cd3ccfc329d0d5af04083ad4711b972bba1a2f4bd0fc56fdba605d3e3",
+      "pt_br": "{D841}Se estiver encurralado, tente empurrar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:27:DETAIL_027:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:27:DETAIL_027:p0:l1",
+      "source_sha256": "0145d17cbf51139bcf61e1c0b9f92c3c5edccce95b4f8332907ca07a7a41bb89",
+      "pt_br": "blocos para criar um novo apoio."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:27:DETAIL_027:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:27:DETAIL_027:p0:l2",
+      "source_sha256": "c811196f22d07c4814b0405faeaac47d2dd27287a93e89bac8dd6ee6688ac44a",
+      "pt_br": "Ao conectar mais blocos a ele, você só"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:27:DETAIL_027:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:27:DETAIL_027:p0:l3",
+      "source_sha256": "1e02279552177becd8ec52445231500c08fcf9bfc86e1db6a573a9a73fffa9b9",
+      "pt_br": "precisa se pendurar e se mover."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:28:DETAIL_028:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:28:DETAIL_028:p0",
+      "source_sha256": "5ffcf1fd4b6aa64a0165a337de8fd79a90764e79de0ab5e0c525835aadfbd3fc",
+      "pt_br": "{D841}Se mover o bloco desejado fizer outros "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:28:DETAIL_028:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:28:DETAIL_028:p0:l1",
+      "source_sha256": "5426d676301c57a02ae1caae0fcde374c980a85cf68cb0320d1d10a45db339e9",
+      "pt_br": "blocos caírem, adicione mais apoio com outro "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:28:DETAIL_028:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:28:DETAIL_028:p0:l2",
+      "source_sha256": "472bfe75b5f2ff86526242b015f1567ce41f5635f269c50714f17ce23a8782c5",
+      "pt_br": "bloco antes. Com os outros blocos sustentados, "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:28:DETAIL_028:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:28:DETAIL_028:p0:l3",
+      "source_sha256": "b4af841b945ccbddf83d519b982eed8a24761fe7a6625a113e12636d6893dd37",
+      "pt_br": "você poderá mover o bloco alvo sem se preocupar "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:28:DETAIL_028:p0:l4",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:28:DETAIL_028:p0:l4",
+      "source_sha256": "58e71e7dcb04a684ccecf67c2ce2b840d92669d0073a5c9a8fbda7d08998d17a",
+      "pt_br": "com a queda dos outros."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:29:DETAIL_029:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:29:DETAIL_029:p0",
+      "source_sha256": "7d6a3fdd256c9363d4b4381e57bcea370b1fe1bc7145e3ef8912b08ccebd666a",
+      "pt_br": "{D841}Ao subir em um Bloco Mola, você pode pular"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:29:DETAIL_029:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:29:DETAIL_029:p0:l1",
+      "source_sha256": "fb6cd62119dfcab67f4eb55263d7908ef4a510dc8ead8d4423f21cb9b9769c5b",
+      "pt_br": "cinco blocos para cima."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:29:DETAIL_029:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:29:DETAIL_029:p0:l2",
+      "source_sha256": "80ff6649107345f9ef4e0ac7d113a49f0155786664f174f9ab09449c1bce46c9",
+      "pt_br": "Blocos Mola podem ser movidos, então use esse"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:29:DETAIL_029:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:29:DETAIL_029:p0:l3",
+      "source_sha256": "c1cac2420f95052e4ea8fa223bffd95ba277056e7e9ec4d22ff0eca90c5fea9a",
+      "pt_br": "conhecimento para levar suas habilidades a novas alturas!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:2:DETAIL_002:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:2:DETAIL_002:p0",
+      "source_sha256": "c11743f0e6fd6d242def7d6bb1a3a261568dacaeacdb77e6e752aac3598a64c1",
+      "pt_br": "{D841}Empurre um bloco para fora da borda, sem nada embaixo dele."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:2:DETAIL_002:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:2:DETAIL_002:p0:l1",
+      "source_sha256": "5f8625f766ff7ae6614b859d438226943b65f646a39e32b859a12e72c0c0b16d",
+      "pt_br": "Enquanto as bordas estiverem conectadas, o bloco "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:2:DETAIL_002:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:2:DETAIL_002:p0:l2",
+      "source_sha256": "ed098a6a1755e54bf9a8ff1d0e39f3694da412f0afa5f2a931f03c05d2209d85",
+      "pt_br": "permanecerá no lugar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:3:DETAIL_003:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:3:DETAIL_003:p0",
+      "source_sha256": "64d8d026662b466817941dcda5c5345c8df72151500b1a2979573d966d7e5564",
+      "pt_br": "{D841}Se você subir e ficar preso, tente puxar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:3:DETAIL_003:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:3:DETAIL_003:p0:l1",
+      "source_sha256": "055e02105b6a6cbea908c4232771660bc39c8c620a709feacb314d0118ba0e8f",
+      "pt_br": "um bloco e recuar."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:3:DETAIL_003:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:3:DETAIL_003:p0:l2",
+      "source_sha256": "ecdbea47a1842bff503f8171f93c5d6110105c464c3469ae029b94f2555bb399",
+      "pt_br": "Ao criar uma escada enquanto desce, você"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:3:DETAIL_003:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:3:DETAIL_003:p0:l3",
+      "source_sha256": "03723fdb62c2545e7a258f059f1ec6494b84e7dd68535c10dc6b1ae76f85abaf",
+      "pt_br": "poderá chegar mais alto do que antes."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:4:DETAIL_004:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:4:DETAIL_004:p0",
+      "source_sha256": "b753b50c392865881d0b1ef45a33c01f0c61fc45eb4a772e8aa1961c216d1d00",
+      "pt_br": "{D841}Se houver blocos empilhados por todo lado,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:4:DETAIL_004:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:4:DETAIL_004:p0:l1",
+      "source_sha256": "38720b0fa9311518c062b0532854a58721e66449d2bb9fe46025ec752c174376",
+      "pt_br": "acalme-se e puxe-os um por um."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:4:DETAIL_004:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:4:DETAIL_004:p0:l2",
+      "source_sha256": "05a35af9794c594515dfa2d3cb5c37db4654b8fe5da80c11787338c223e8ad89",
+      "pt_br": "Mova-os para o lado e derrube-os "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:4:DETAIL_004:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:4:DETAIL_004:p0:l3",
+      "source_sha256": "171ac2c4d6cc91994a26d53d439a2abb362cba1d91b92df66eab1516c1a1be3c",
+      "pt_br": "como um tornado!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:5:DETAIL_005:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:5:DETAIL_005:p0",
+      "source_sha256": "3ac7cfe4edb4fbe92b83f138177a70e94f3f37b6fde004e95984a72d2b081727",
+      "pt_br": "{D841}Se precisar atravessar um vão, mova um bloco"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:5:DETAIL_005:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:5:DETAIL_005:p0:l1",
+      "source_sha256": "8c066092793c4be08cb76e94cd562330b6c0f785940a8c7358624390de5c6201",
+      "pt_br": "sobre ele para criar uma ponte."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:5:DETAIL_005:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:5:DETAIL_005:p0:l2",
+      "source_sha256": "0237498d7a55f8cb6d34fee98cbf925d0302840090b2428672e2683e40f5760b",
+      "pt_br": "Assim você poderá chegar ao outro lado do vão!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:6:DETAIL_006:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:6:DETAIL_006:p0",
+      "source_sha256": "f44f9ae195cc07102f512dca9b0b8eadfeb453e9d6c7bc84d237ac939a41ec15",
+      "pt_br": "{D841}Empurre o mesmo bloco duas vezes para empurrar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:6:DETAIL_006:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:6:DETAIL_006:p0:l1",
+      "source_sha256": "4662332f64f11767ba745a45ac8e9dd5fa98502d5626d70fc3c52fa38dd67be1",
+      "pt_br": "ele para o outro lado."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:6:DETAIL_006:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:6:DETAIL_006:p0:l2",
+      "source_sha256": "664bba3ddb755e4d026f560baa7a93e2dcaa58f1688b7cc1d8ad66293120dd5e",
+      "pt_br": "Depois, adicione outro bloco"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:6:DETAIL_006:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:6:DETAIL_006:p0:l3",
+      "source_sha256": "bb6b2cd90cd1638a1dff0cccb43b9609cb8bfa4756b7ec850fc505cf2e8c4e8a",
+      "pt_br": "ao lado para completar a ponte."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:7:DETAIL_007:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:7:DETAIL_007:p0",
+      "source_sha256": "9ed197b31d207b071912ec1eaf161900b4d8bea8103e25536a772b220dcbe40b",
+      "pt_br": "{D841}Se houver um bloco no caminho, tente se pendurar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:7:DETAIL_007:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:7:DETAIL_007:p0:l1",
+      "source_sha256": "e28293d1f423f0cdda68d5a6dabd6afa936ad60bc49041cfc9bc5b189d073842",
+      "pt_br": "na borda e contorná-lo."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:7:DETAIL_007:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:7:DETAIL_007:p0:l2",
+      "source_sha256": "ebf7f7a4f7fd78d5a47ceccc8d82b20ebf771d2fbb1a2bdb7f276ca7f3ee6505",
+      "pt_br": "Ao contornar, você pode"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:7:DETAIL_007:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:7:DETAIL_007:p0:l3",
+      "source_sha256": "11f576d32eeaf2241e8945af82fd65525fda000af645f8b23750535ba85c5c96",
+      "pt_br": "evitar ter que mover blocos."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:8:DETAIL_008:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:8:DETAIL_008:p0",
+      "source_sha256": "b9e2a16ea2785618975d93f00c9e001e349c10fb472e0d8c272f1ce4ac628dfb",
+      "pt_br": "{D841}Se uma pilha de blocos estiver cheia de buracos, empurrar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:8:DETAIL_008:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:8:DETAIL_008:p0:l1",
+      "source_sha256": "65306b2d280254b9b0f199befc35b309ee0ef1d1eb65cd534a37a6fae94a1836",
+      "pt_br": "os blocos de baixo é uma opção."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:8:DETAIL_008:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:8:DETAIL_008:p0:l2",
+      "source_sha256": "b88477774df53ba9c2705272a1333c7510c40bfbe9b7a515f26b4c9f5a0f5240",
+      "pt_br": "Ao derrubar blocos, você pode encontrar um caminho para cima."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:9:DETAIL_009:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:9:DETAIL_009:p0",
+      "source_sha256": "f08bb01ce2833f5f974f8335c4998651b07ca615b61a78cee3c85e410ca15378",
+      "pt_br": "{D841}Usando as bordas, você pode conectar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:9:DETAIL_009:p0:l1",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:9:DETAIL_009:p0:l1",
+      "source_sha256": "457fbd51294ad55fa1c1cda0f252fd770773767b8ade2f970b329dfbbb93bde6",
+      "pt_br": "com blocos que formam paredes."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:9:DETAIL_009:p0:l2",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:9:DETAIL_009:p0:l2",
+      "source_sha256": "eb2244e8499f1921599ac8db7a5a80446bf5a420ba24c6da93947c38e44b9c67",
+      "pt_br": "Os blocos se conectam por todos os lados,"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Detail.bmd::msg:9:DETAIL_009:p0:l3",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Detail.bmd",
+      "slot": "msg:9:DETAIL_009:p0:l3",
+      "source_sha256": "cc1b45d1472152bcaad49a3545e762ca43d571f0344a928407830c08dfdc6d42",
+      "pt_br": "não apenas nas laterais."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Other.bmd::msg:0:OTHER_000:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Other.bmd",
+      "slot": "msg:0:OTHER_000:p0",
+      "source_sha256": "f7634135dede090e1cef50af9d0f19f2f975e6997e9cc88ac4632e5529bba676",
+      "pt_br": "{D841}Revisar técnicas de escalada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Other.bmd::msg:1:OTHER_001:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Other.bmd",
+      "slot": "msg:1:OTHER_001:p0",
+      "source_sha256": "f7bfa41ad71041c7c9d5a6d20301ade377f61a60ba23092b7df78b0bea9bacf6",
+      "pt_br": "{D841}Selecionar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Other.bmd::msg:2:OTHER_002:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Other.bmd",
+      "slot": "msg:2:OTHER_002:p0",
+      "source_sha256": "c228146d66f3852b5e655d1e62377cf2d910249973c3e57e42fcc8579d17c558",
+      "pt_br": "{D841}Voltar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:0:TITLE_000:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:0:TITLE_000:p0",
+      "source_sha256": "665371130a488f9a507585352f5f87c94d02425b30e5df89557c68f3db278937",
+      "pt_br": "{D841}Pirâmide"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:10:TITLE_010:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:10:TITLE_010:p0",
+      "source_sha256": "157ee5f94e5ca230e6e9acf39bcb7a818b456bfee2c40fe7e4f33c6d24fa4b43",
+      "pt_br": "{D841}Balanço"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:11:TITLE_011:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:11:TITLE_011:p0",
+      "source_sha256": "23d0443d72e45ff2ecaef1ff69e67e1c4d48c0605f539b7e47dba8a2bde3b1dd",
+      "pt_br": "{D841}Recorte"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:12:TITLE_012:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:12:TITLE_012:p0",
+      "source_sha256": "b0f082a9be3c1e09185e5ecc090910eb7ede5ad768e67b12689567885959b023",
+      "pt_br": "{D841}Travessia"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:13:TITLE_013:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:13:TITLE_013:p0",
+      "source_sha256": "596cdd9bd9032e67025cd8e71b6d012a2624e49786c1d6dd8b58dc4e24294358",
+      "pt_br": "{D841}Aranha de Quina"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:14:TITLE_014:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:14:TITLE_014:p0",
+      "source_sha256": "408302b80503850f59f1426eb931047179bd422089d6ff444b246c19d044c285",
+      "pt_br": "{D841}Aranha de Parede"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:15:TITLE_015:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:15:TITLE_015:p0",
+      "source_sha256": "5bf4f9a6b096fae7ec1e7d81ab9534bc1afcde090919ed6df3503ad3720715af",
+      "pt_br": "{D841}Esquiva no Gelo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:16:TITLE_016:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:16:TITLE_016:p0",
+      "source_sha256": "3c163bcf87f1f4990fe6f48404dad17d9ff504a29cb1525985cd3d522f387b23",
+      "pt_br": "{D841}Puxada no Gelo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:17:TITLE_017:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:17:TITLE_017:p0",
+      "source_sha256": "a6eed383dc4771d73f9d67c50e9116a719ebd9021b12c0c7c298898bafda2599",
+      "pt_br": "{D841}Gerônimo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:18:TITLE_018:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:18:TITLE_018:p0",
+      "source_sha256": "82fec81c4c4954af8c08915df5198d0a413149f4c6ced16d027cdf681c6f186b",
+      "pt_br": "{D841}Demolição Controlada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:19:TITLE_019:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:19:TITLE_019:p0",
+      "source_sha256": "701ea80af21fb0993770fd92c34472efb4b61f3a5a78fbce6b666628e75aacb5",
+      "pt_br": "{D841}Explosão Controlada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:1:TITLE_001:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:1:TITLE_001:p0",
+      "source_sha256": "1872785b47340d65097ae07dde1732f24e27c247d65cc6a79c66fdcf2f31de8b",
+      "pt_br": "{D841}Deslizamento"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:20:TITLE_020:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:20:TITLE_020:p0",
+      "source_sha256": "71a3dcaed8b5959f15ba5a186a0426ace2b6f2ec1fcae0bd47964851cbaa84e9",
+      "pt_br": "{D841}Derrubada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:21:TITLE_021:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:21:TITLE_021:p0",
+      "source_sha256": "9288085d3ddde328f1be28a215d05d8a6bdc1a670bfc5535965e4568f7c236a2",
+      "pt_br": "{D841}Lá Vai Bomba"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:22:TITLE_022:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:22:TITLE_022:p0",
+      "source_sha256": "70f0e77b3fcf5cbb434fb901eafc7b71b2d5b92917e29eeeec8ddd7d355e4b84",
+      "pt_br": "{D841}Desenraizamento"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:24:TITLE_024:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:24:TITLE_024:p0",
+      "source_sha256": "a17695e0becadffa48dc271f4987bbfb12af357f43bbb4e041e4925fc272df13",
+      "pt_br": "{D841}Inazuma Variante "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:25:TITLE_025:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:25:TITLE_025:p0",
+      "source_sha256": "35906ee3289e74a196d952418f9e512227232184b1d63ce257d319c853cc5b5c",
+      "pt_br": "{D841}Esquiva de Queda"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:26:TITLE_026:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:26:TITLE_026:p0",
+      "source_sha256": "3c1ed7e8d90160059fd6b75d2e4c62c1c8117e029170b11058c42ced9742e13a",
+      "pt_br": "{D841}Aranha de Costas"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:27:TITLE_027:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:27:TITLE_027:p0",
+      "source_sha256": "fa002315ef5b824174d3d33c1b0cbb2c6f3e09d0bb9478b96117dae66fbb0701",
+      "pt_br": "{D841}Aranha em Marcha"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:28:TITLE_028:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:28:TITLE_028:p0",
+      "source_sha256": "ec3fa0526acbd0df4c0dc3a483f2ce59f2c6ac7cf8168a58cb83b67098acf874",
+      "pt_br": "{D841}Escora"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:29:TITLE_029:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:29:TITLE_029:p0",
+      "source_sha256": "a12d5e5edb8d1d439f3de63b647a2431cee4595300ec5f415ca10177dec77ece",
+      "pt_br": "{D841}Boing"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:2:TITLE_002:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:2:TITLE_002:p0",
+      "source_sha256": "677159a002c4b8584386b76fd9b3cf3e0b164604fd5517dbaab7c4fc8e2a689c",
+      "pt_br": "{D841}Suspensão"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:3:TITLE_003:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:3:TITLE_003:p0",
+      "source_sha256": "32562aa5c19233c59bd0b5fda9ac3b7dfc7ab0bb0183022aaa97da55c846b276",
+      "pt_br": "{D841}Recuo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:5:TITLE_005:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:5:TITLE_005:p0",
+      "source_sha256": "581f76885965a1c10708e0951780fc34353f58e1caecfa98fc7345af0fd46c77",
+      "pt_br": "{D841}Ponte"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:6:TITLE_006:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:6:TITLE_006:p0",
+      "source_sha256": "bcdd75f4599d02d7c6a6ee1f68f97c1498709dfe81e4aae6978ebb8bb6061ef3",
+      "pt_br": "{D841}Ponte Suspensa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:7:TITLE_007:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:7:TITLE_007:p0",
+      "source_sha256": "db36f6f32ea5fb34275fdadb98a4118e822dd977c0c6fcb2b9180e7684193e7c",
+      "pt_br": "{D841}Aranha"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:8:TITLE_008:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:8:TITLE_008:p0",
+      "source_sha256": "4bd2df1aa0f68c6c52172de6f1f53a62232962410b50e2ff4a8291085dc46384",
+      "pt_br": "{D841}Tombamento"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/message/skillMemo.pac::skillMemo_Title.bmd::msg:9:TITLE_009:p0",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/message/skillMemo.pac",
+      "member": "skillMemo_Title.bmd",
+      "slot": "msg:9:TITLE_009:p0",
+      "source_sha256": "d066317ce2aeaf7f403fb5254f3e3adc7aa6aa5cba6c3ef3c64211e2c7fc2117",
+      "pt_br": "{D841}Suspensão na Parede"
+    }
+  ]
+}

@@ -58,6 +58,28 @@ std::span<const char> LocalizedSources(char language);
 using AtlasOf = std::function<const Atlas*(char language)>;
 std::optional<Label> ComposeLocalizedLabel(char language, const AtlasOf& atlas_of, std::string* error);
 
+// A mesh of the title scene model whose material's diffuse map is the menu atlas: its triangles in atlas pixels (u * 1024,
+// v * 4096, so y grows down the atlas as its rows do), three corners of x, y each.
+struct MenuFace {
+    std::string node, material;
+    std::vector<float> corners;
+};
+// Every such mesh of the model: the piano keys' labels, the black keys' headers and their front faces.
+std::optional<std::vector<MenuFace>> MenuFaces(std::span<const uint8_t> gmd, std::string* error);
+
+// Atlas rows are 150 pixels tall; row 5 is the sixth key's.
+inline constexpr int kRowHeight = 150;
+struct Box {
+    int x0, y0, x1, y1; // atlas pixels, inclusive
+};
+// Where the label of atlas row `row` is seen whole: inside every face of that row that shows the label's left edge, and
+// `margin` pixels away from those faces' edges and from every pixel another face samples. Nothing when no face shows it.
+std::optional<Box> VisibleBox(std::span<const MenuFace> faces, int row, int margin);
+
+// The Portuguese (Brazil) menu rows, from the letters of the menu atlases `atlas_of` returns, set in `entry`: each row's
+// band is cleared and its label fitted into the part of the row its key shows (VisibleBox).
+std::optional<Bytes> PaintPortugueseMenu(Bytes entry, const AtlasOf& atlas_of, std::string* error);
+
 // The entry with the label set in its slot, after checking the slot is empty there.
 std::optional<Bytes> PaintLabel(Bytes entry, const Label& label, std::string* error);
 

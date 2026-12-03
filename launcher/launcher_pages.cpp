@@ -4,6 +4,7 @@
 
 #include "cfb_frame_rate.h"
 #include "game_process.h"
+#include "localization/ui_text.h"
 #include "options.h"
 #include "render_resolution.h"
 #include "settings.h"
@@ -154,7 +155,7 @@ PadBindingRequest ControllerBindingRows(trg::Ui& ui, int capturing) {
                 if (ui.AccentButton("Press a controller button...  (Esc cancels)")) {
                     request.cancel = true;
                 }
-            } else if (ImGui::Button(PadBindingLabel(bindings, static_cast<CfbPadAction>(action)).c_str(),
+            } else if (ImGui::Button(Verbatim(PadBindingLabel(bindings, static_cast<CfbPadAction>(action))),
                                      ImVec2(-FLT_MIN, 0))) {
                 request.begin = action;
             }
@@ -192,7 +193,7 @@ void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& acti
     if (!view.failure_title.empty()) {
         ui.Spacer(4);
         ImGui::PushStyleColor(ImGuiCol_Text, ui.theme().warn_dot);
-        ImGui::TextUnformatted(view.failure_title.c_str());
+        ImGui::TextUnformatted(Tr(view.failure_title.c_str()));
         ImGui::PopStyleColor();
         ui.Help(view.failure_text.c_str());
         ui.Spacer(4);
@@ -222,7 +223,7 @@ void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& acti
     }
     ui.Row("Game files", view.files_help.c_str());
     if (!view.install || !ui.TaskProgress(*view.install)) {
-        const bool clicked = view.ready ? ImGui::Button("Reinstall game...", ImVec2(-FLT_MIN, 0))
+        const bool clicked = view.ready ? ImGui::Button(Tr("Reinstall game..."), ImVec2(-FLT_MIN, 0))
                                         : ui.AccentButton("Install game...");
         if (clicked) {
             Run(actions.install);

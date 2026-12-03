@@ -1,0 +1,20 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/panel.pac",
+  "member": "pzl_2d02sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/panel.pac", "size": 10058176, "crc": "13745362"},
+    "F": {"entry": "puzzle/panel/F_panel.pac", "size": 10058176, "crc": "a96e3aec"},
+    "G": {"entry": "puzzle/panel/G_panel.pac", "size": 10058176, "crc": "7f169ebf"},
+    "I": {"entry": "puzzle/panel/I_panel.pac", "size": 10058176, "crc": "b282d7fe"},
+    "S": {"entry": "puzzle/panel/S_panel.pac", "size": 10058176, "crc": "b6294666"}
+  },
+  "labels": [
+    {
+      "text": "TEMPO", "sprite": 36, "rect": [666, 466, 100, 36], "anchor": [668, 492], "margin": 1,
+      "pieces": [
+        {"lang": "I", "box": [664, 463, 118, 38]}
+      ]
+    }
+  ]
+}

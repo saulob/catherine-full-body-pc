@@ -1,0 +1,54 @@
+{
+  "archive": "data/Model.cpk",
+  "entry": "field/bg/f090_005.GMD",
+  "sources": {
+    "E": {"entry": "field/bg/f090_005.GMD", "size": 3462541, "crc": "3d582efd"},
+    "F": {"entry": "field/bg/F_f090_005.GMD", "size": 3462541, "crc": "3b932e90"},
+    "G": {"entry": "field/bg/G_f090_005.GMD", "size": 3462541, "crc": "140b96e2"},
+    "I": {"entry": "field/bg/I_f090_005.GMD", "size": 3462541, "crc": "f2a463e3"},
+    "S": {"entry": "field/bg/S_f090_005.GMD", "size": 3462541, "crc": "a4564842"}
+  },
+  "donors": {
+    "chr_e": {"entry": "field/obj/m090_021.GMD", "size": 263898, "crc": "66e0eea3"},
+    "chr_f": {"entry": "field/obj/F_m090_021.GMD", "size": 263898, "crc": "25bd6d59"},
+    "chr_i": {"entry": "field/obj/I_m090_021.GMD", "size": 263898, "crc": "4bf19881"},
+    "puz_f": {"entry": "field/obj/F_m090_033.GMD", "size": 264393, "crc": "7dc89581"}
+  },
+  "labels": [
+    {
+      "text": "1", "texture": 3, "rect": [0, 0, 64, 64], "anchor": [32, 43], "align": "center", "margin": 0,
+      "pieces": [{"lang": "E", "keep": [[15, 30]]}]
+    },
+    {
+      "text": "2", "texture": 3, "rect": [64, 0, 64, 64], "anchor": [96, 41], "align": "center", "margin": 0,
+      "pieces": [{"lang": "E", "keep": [[82, 28]]}]
+    },
+    {
+      "text": "Seleção de fase", "texture": 5, "rect": [0, 0, 512, 256], "anchor": [256, 168], "align": "center",
+      "pieces": [
+        {"donor": "chr_e", "box": [600, 55, 250, 165], "cols": [613, 846], "tint": [82, 82, 82]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[863, 145]], "gap": 3, "tint": [82, 82, 82]},
+        {"draw": "cedilla", "on": 1, "size": 30, "stroke": 9, "below": true, "gap": 3},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[288, 161]], "gap": 3, "tint": [82, 82, 82]},
+        {"draw": "tilde", "on": 3, "size": 38, "stroke": 8, "gap": 8},
+        {"donor": "chr_i", "box": [915, 100, 85, 95], "cols": [941, 1000], "gap": 3, "tint": [82, 82, 82]},
+        {"donor": "chr_f", "box": [0, 0, 1024, 256], "keep": [[398, 127]], "gap": 30, "tint": [82, 82, 82]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[739, 157]], "gap": 3, "tint": [82, 82, 82]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[930, 129]], "flip": "y", "gap": 44, "tint": [82, 82, 82]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[288, 161]], "gap": 2, "tint": [82, 82, 82]},
+        {"donor": "puz_f", "box": [0, 0, 1024, 256], "keep": [[640, 173]], "gap": 3, "tint": [82, 82, 82]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[739, 157]], "gap": 3, "tint": [82, 82, 82]}
+      ]
+    },
+    {
+      "text": "Dificuldade", "texture": 4, "rect": [0, 0, 512, 512], "clear": "letters", "clear_rects": [[0, 20, 345, 345]],
+      "pieces": [
+        {"lang": "S", "box": [10, 75, 235, 285], "keep": [[76, 309], [60, 228], [120, 244], [104, 210], [113, 171], [147, 192], [157, 174], [187, 150], [212, 112]]},
+        {"lang": "S", "box": [298, 28, 45, 88], "keep": [[323, 84]], "shift": [-68, 18], "rotate": -200},
+        {"lang": "S", "box": [258, 66, 58, 56], "keep": [[283, 99]], "shift": [0, 0]},
+        {"lang": "S", "box": [298, 28, 45, 88], "keep": [[323, 84]], "shift": [0, 0]},
+        {"lang": "F", "box": [292, 62, 46, 50], "keep": [[312, 87]], "shift": [44, -4], "rotate": 80}
+      ]
+    }
+  ]
+}

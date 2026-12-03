@@ -279,6 +279,10 @@ int SystemLanguageOf(std::string_view text_language) {
     return kTextLanguages[0].system_language;
 }
 
+bool IsPortugueseBrazil(std::string_view text_language) {
+    return text_language == kPortugueseBrazilKey;
+}
+
 bool LauncherWanted(bool game_ready, bool show_setting, bool shift_held, bool skip_once) {
     if (!game_ready) {
         return true;
@@ -304,6 +308,15 @@ extern "C" int cfb_text_language(const char* settings_file) {
     }
     const LauncherSettings settings(PathFromUtf8(settings_file));
     return SystemLanguageOf(settings.Get(kTextLanguageKey, kDefaultTextLanguage));
+}
+
+extern "C" int cfb_text_language_is_pt_br(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return IsPortugueseBrazil(settings.Get(kTextLanguageKey, kDefaultTextLanguage)) ? 1 : 0;
 }
 
 extern "C" int cfb_render_resolution(const char* settings_file) {

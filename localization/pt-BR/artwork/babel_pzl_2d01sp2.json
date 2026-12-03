@@ -1,0 +1,87 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/panel.pac",
+  "member": "babel_pzl_2d01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/panel.pac", "size": 10058176, "crc": "13745362"},
+    "F": {"entry": "puzzle/panel/F_panel.pac", "size": 10058176, "crc": "a96e3aec"},
+    "G": {"entry": "puzzle/panel/G_panel.pac", "size": 10058176, "crc": "7f169ebf"},
+    "I": {"entry": "puzzle/panel/I_panel.pac", "size": 10058176, "crc": "b282d7fe"},
+    "S": {"entry": "puzzle/panel/S_panel.pac", "size": 10058176, "crc": "b6294666"}
+  },
+  "donors": {
+    "tI": {"entry": "puzzle/panel/I_panel.pac", "member": "pzl_2d02sp2.spd", "size": 10058176, "crc": "b282d7fe", "texture": 1},
+    "gS": {"entry": "puzzle/panel/S_panel.pac", "member": "pzl_2d01sp2.spd", "size": 10058176, "crc": "b6294666", "texture": 1},
+    "bt2": {"entry": "puzzle/panel/panel.pac", "member": "babel_pzl_2d01sp2.spd", "size": 10058176, "crc": "13745362", "texture": 2}
+  },
+  "labels": [
+    {
+      "text": "TEMPO", "sprite": 162, "rect": [1, 100, 510, 134], "clear_rects": [[70, 124, 37, 23], [89, 104, 18, 13], [88, 117, 19, 7], [107, 104, 66, 34]], "anchor": [78, 141], "margin": 0,
+      "pieces": [
+        {"donor": "tI", "box": [696, 466, 92, 32], "cols": [702, 800], "base": 491, "erase": [[696, 464, 8, 8]], "scale": 1100, "rotate": -80}
+      ]
+    },
+    {
+      "text": "NÍVEL", "sprite": 163, "rect": [513, 118, 181, 69], "slant": 30, "ink": 120, "halo": 6, "min_fragment": 20,
+      "pieces": [
+        {"lang": "E", "box": [513, 118, 181, 69], "cols": [-1000000000, 530], "erase": [[527, 163, 40, 20]]},
+        {"lang": "E", "box": [513, 118, 181, 69], "cols": [591, 610], "flip": "x", "shift": [-71, 4]},
+        {"lang": "E", "box": [513, 118, 181, 69], "cols": [536, 548], "erase": [[520, 165, 40, 15]], "shift": [6, 6]},
+        {"lang": "E", "box": [513, 118, 181, 69], "cols": [536, 548], "erase": [[520, 165, 40, 15]], "shift": [32, 3]},
+        {"on": 3, "draw": "acute", "size": 14, "stroke": 6, "gap": 3},
+        {"lang": "E", "box": [513, 118, 181, 69], "cols": [572, 1000000000], "shift": [10, 0]}
+      ]
+    },
+    {
+      "text": "NÍVEL", "sprite": 171, "rect": [517, 376, 206, 110], "slant": 30, "ink": 8, "halo": 2, "min_fragment": 20,
+      "pieces": [
+        {"lang": "E", "box": [517, 376, 206, 110], "cols": [-1000000000, 528], "erase": [[533, 466, 30, 20]]},
+        {"lang": "E", "box": [517, 376, 206, 110], "cols": [540, 554], "erase": [[520, 468, 32, 18]], "rotate": -380, "shift": [-2, 0]},
+        {"lang": "E", "box": [517, 376, 206, 110], "cols": [540, 554], "erase": [[520, 468, 32, 18]], "shift": [3, 3]},
+        {"lang": "E", "box": [517, 376, 206, 110], "cols": [540, 554], "erase": [[520, 468, 32, 18]], "shift": [27, 1]},
+        {"on": 3, "lang": "E", "box": [562, 428, 30, 12], "rotate": -250, "scale": 600, "gap": 2},
+        {"lang": "E", "box": [517, 376, 206, 110], "cols": [575, 1000000000], "shift": [10, 0]}
+      ]
+    },
+    {
+      "text": "Agarrar", "rect": [104, 612, 245, 156], "anchor": [109, 744], "slant": 80, "ink": 40, "margin": 1,
+      "pieces": [
+        {"donor": "gS", "box": [560, 770, 432, 160], "cols": [588, 1000000000]}
+      ]
+    },
+    {
+      "text": "(circle)", "rect": [60, 632, 44, 136], "anchor": [60, 767], "ink": 1, "margin": 0, "min_fragment": 1,
+      "pieces": [
+        {"lang": "E", "box": [16, 632, 44, 136], "flip": "x", "base": 767}
+      ]
+    },
+    {
+      "text": "Melhor recorde", "texture": 2, "sprite": 172, "rect": [1, 1, 714, 340], "anchor": [30, 300], "rise": 16, "ink": 240, "halo": 8, "margin": 7, "min_fragment": 30,
+      "pieces": [
+        {"glyph": {"strokes": [{"path": [[0, 0], [0, -150]], "along": [[608, 182], [688, 26]], "half": 8.5}, {"path": [[2, -148], [38, -45]], "along": [[688, 26], [645, 110]], "half": 8.5}, {"path": [[38, -45], [72, -148]], "along": [[645, 110], [688, 26]], "half": 8.5}, {"path": [[74, -148], [74, 0]], "along": [[688, 26], [608, 182]], "half": 8.5}], "slant": 45}, "base": 0},
+        {"lang": "E", "box": [150, 170, 95, 95], "keep": [[184, 215]], "gap": 4},
+        {"glyph": {"strokes": [{"path": [[0, 0], [0, -165]], "along": [[608, 182], [688, 26]], "half": 8.5}], "slant": 45}, "base": 0, "gap": 4},
+        {"glyph": {"strokes": [{"path": [[0, 0], [0, -165]], "along": [[608, 182], [688, 26]], "half": 8.5}, {"path": [[2, -38], [12, -62], [28, -78], [44, -76], [53, -58], [52, -24], [48, 0]], "along": [[690, 22], [636, 122]], "half": 8.5}], "slant": 45}, "base": 0, "gap": 4},
+        {"lang": "E", "box": [465, 135, 65, 80], "keep": [[489, 174]], "gap": 4},
+        {"lang": "E", "box": [510, 90, 100, 110], "keep": [[540, 138]], "gap": 2},
+        {"lang": "E", "box": [510, 90, 100, 110], "keep": [[540, 138]], "gap": 40},
+        {"lang": "E", "box": [150, 170, 95, 95], "keep": [[184, 215]], "gap": 2},
+        {"lang": "E", "box": [420, 140, 70, 90], "keep": [[442, 192]], "gap": 2},
+        {"lang": "E", "box": [465, 135, 65, 80], "keep": [[489, 174]], "gap": 2},
+        {"lang": "E", "box": [510, 90, 100, 110], "keep": [[540, 138]], "gap": 2},
+        {"lang": "E", "box": [530, 10, 170, 190], "keep": [[599, 135]], "gap": 2},
+        {"lang": "E", "box": [150, 170, 95, 95], "keep": [[184, 215]], "gap": 2}
+      ]
+    },
+    {
+      "text": "Melhor recorde", "sprite": 173, "rect": [428, 558, 340, 208], "anchor": [411, 755], "rise": 16, "margin": -40, "max_scale": 1000, "ink": 240, "halo": 1, "min_fragment": 30, "glow": {"own": true, "fill": [255, 215, 252], "shade": [255, 84, 237], "sigma": 90, "gain": 1100, "cap": 225, "full": 215},
+      "pieces": [
+        {"glyph": {"strokes": [{"path": [[0, 0], [0, -165]], "along": [[608, 182], [688, 26]], "half": 8.5}, {"path": [[2, -38], [12, -62], [28, -78], [44, -76], [53, -58], [52, -24], [48, 0]], "along": [[690, 22], [636, 122]], "half": 8.5}], "slant": 45}, "base": 0, "donor": "bt2", "tint": [255, 215, 252]},
+        {"box": [465, 135, 65, 80], "keep": [[489, 174]], "gap": 4, "donor": "bt2", "tint": [255, 215, 252]},
+        {"box": [510, 90, 100, 110], "keep": [[540, 138]], "gap": 2, "donor": "bt2", "tint": [255, 215, 252]},
+        {"box": [510, 90, 100, 110], "keep": [[540, 138]], "gap": 40, "donor": "bt2", "tint": [255, 215, 252]},
+        {"box": [150, 170, 95, 95], "keep": [[184, 215]], "gap": 2, "donor": "bt2", "tint": [255, 215, 252]}
+      ]
+    }
+  ]
+}

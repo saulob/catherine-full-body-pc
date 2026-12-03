@@ -45,7 +45,14 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
+# The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
+set(CFB_MOVIE_SUBTITLES_PTBR ${CMAKE_SOURCE_DIR}/localization/pt-BR/movie_subtitles.tsv)
+set_source_files_properties(src/movie_subtitles_ptbr.c PROPERTIES
+    COMPILE_DEFINITIONS "CFB_MOVIE_SUBTITLES_PTBR_PATH=\"${CFB_MOVIE_SUBTITLES_PTBR}\"" OBJECT_DEPENDS "${CFB_MOVIE_SUBTITLES_PTBR}")
+set(CFB_NATIVE_TEXT_PTBR ${CMAKE_SOURCE_DIR}/localization/pt-BR/native_text.tsv)
+set_source_files_properties(src/native_text_ptbr.c PROPERTIES
+    COMPILE_DEFINITIONS "CFB_NATIVE_TEXT_PTBR_PATH=\"${CFB_NATIVE_TEXT_PTBR}\"" OBJECT_DEPENDS "${CFB_NATIVE_TEXT_PTBR}")
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
 
@@ -77,6 +84,14 @@ target_link_libraries(cfb_net PUBLIC winhttp ws2_32 bcrypt)
 
 add_subdirectory(gpu)
 add_subdirectory(launcher)
+
+# pt-BR picture text over the English burned into a few movies (Videodec2 frames), from numeric tables and Catherine.ttf.
+add_library(cfb_movie_overlay STATIC src/movie_overlay_ptbr.cpp)
+set_target_properties(cfb_movie_overlay PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb_movie_overlay PUBLIC src PRIVATE launcher gpu/third_party/imgui)
+set_source_files_properties(src/movie_overlay_ptbr.cpp PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/movie_overlay_ptbr_data.inc")
+target_compile_options(cfb_movie_overlay PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb_movie_overlay PUBLIC cfb_launcher_core)
 
 set(CFB_RUNTIME_SOURCES
     src/runtime.c
@@ -131,7 +146,7 @@ target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI
 # The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
 # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
 target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
+target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches cfb_movie_overlay SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
     ws2_32 -pthread)
 
 # The launcher reads its images next to the executable; each copy is a build output, so an image-only change syncs.
@@ -362,6 +377,43 @@ target_include_directories(cfb-controller-prompts-tests PRIVATE src launcher)
 target_compile_definitions(cfb-controller-prompts-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_link_libraries(cfb-controller-prompts-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
 
+add_executable(cfb-localization-tests EXCLUDE_FROM_ALL tests/localization_tests.cpp)
+set_target_properties(cfb-localization-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-localization-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-localization-tests PRIVATE src launcher)
+target_compile_definitions(cfb-localization-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
+    CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
+target_link_libraries(cfb-localization-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
+# The pt-BR baked-text artwork (launcher/artwork_text.cpp) on the real archives when CFB_GAME_ROOT is set.
+add_executable(cfb-artwork-text-tests EXCLUDE_FROM_ALL tests/artwork_text_tests.cpp)
+set_target_properties(cfb-artwork-text-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-artwork-text-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-artwork-text-tests PRIVATE src launcher)
+target_compile_definitions(cfb-artwork-text-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-artwork-text-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
+add_executable(cfb-rapunzel-font-tests EXCLUDE_FROM_ALL tests/rapunzel_font_tests.cpp)
+set_target_properties(cfb-rapunzel-font-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-rapunzel-font-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-rapunzel-font-tests PRIVATE src launcher)
+target_compile_definitions(cfb-rapunzel-font-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-rapunzel-font-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
+add_executable(cfb-native-text-tests EXCLUDE_FROM_ALL tests/native_text_tests.cpp)
+set_target_properties(cfb-native-text-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-native-text-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-native-text-tests PRIVATE src launcher)
+target_compile_definitions(cfb-native-text-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-native-text-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
+add_executable(cfb-movie-subtitles-tests EXCLUDE_FROM_ALL tests/movie_subtitles_tests.cpp)
+set_target_properties(cfb-movie-subtitles-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-movie-subtitles-tests PRIVATE -Wall -Wextra -Werror)
+target_include_directories(cfb-movie-subtitles-tests PRIVATE src launcher)
+target_compile_definitions(cfb-movie-subtitles-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_link_libraries(cfb-movie-subtitles-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+
 # Focused tests of scePthreadCancel and its cancellation points (tools\test.ps1); not part of the default build.
 add_executable(cfb-thread-cancel-tests EXCLUDE_FROM_ALL tests/thread_cancel_tests.c src/runtime_thread.c src/runtime_kernel.c
     src/runtime_mutex.c src/runtime_sema.c src/runtime_eventflag.c src/compat_win.c)
@@ -382,6 +434,13 @@ add_executable(cfb-videodec-tests EXCLUDE_FROM_ALL tests/videodec_tests.cpp gpu/
 set_target_properties(cfb-videodec-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-videodec-tests PRIVATE gpu/shim gpu/shadps4)
 target_compile_options(cfb-videodec-tests PRIVATE -Wall -Wextra -Werror)
+
+# pt-BR movie picture text: synthetic pictures, and the real movies decoded by the port's Videodec2 (tools\test.ps1).
+add_executable(cfb-movie-overlay-tests EXCLUDE_FROM_ALL tests/movie_overlay_tests.cpp)
+set_target_properties(cfb-movie-overlay-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-movie-overlay-tests PRIVATE gpu/shim gpu/shadps4 src launcher ${CMAKE_BINARY_DIR}/gpu/include)
+target_compile_options(cfb-movie-overlay-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-movie-overlay-tests PRIVATE cfb_movie_overlay cfbgpu ZLIB::ZLIB)
 
 # Focused tests of the game window's cursor visibility (tools\test.ps1); not part of the default build.
 add_executable(cfb-cursor-tests EXCLUDE_FROM_ALL tests/cursor_tests.cpp)

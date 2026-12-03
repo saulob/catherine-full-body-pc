@@ -1,0 +1,9 @@
+#include "trophies/trophy_pt_br.h"
+
+namespace cfb::trophies {
+
+std::string_view PortugueseTrophyTable() {
+    return R"tsv(@CFB_PT_BR_TROPHIES@)tsv";
+}
+
+} // namespace cfb::trophies

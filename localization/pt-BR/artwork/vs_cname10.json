@@ -1,0 +1,28 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_cname10.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_cname10.dds", "size": 65664, "crc": "8817246f"},
+    "F": {"entry": "vs/F/vs_cname10.dds", "size": 65664, "crc": "68567195"},
+    "G": {"entry": "vs/G/vs_cname10.dds", "size": 65664, "crc": "d4a46070"},
+    "I": {"entry": "vs/I/vs_cname10.dds", "size": 65664, "crc": "d9be8107"},
+    "S": {"entry": "vs/S/vs_cname10.dds", "size": 65664, "crc": "c4203d42"}
+  },
+  "donors": {
+    "vincent": {"entry": "vs/vs_cname01.dds", "size": 65664, "crc": "7b041df3"},
+    "orlando": {"entry": "vs/vs_cname05.dds", "size": 65664, "crc": "82c2369a"}
+  },
+  "labels": [
+    {
+      "text": "BONÉ AZUL", "rect": [0, 0, 512, 128], "visible": [72, 0, 370, 128], "anchor": [256, 84], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [100, 15, 62, 80], "keep": [[135, 50]]},
+        {"donor": "orlando", "box": [100, 12, 62, 80], "keep": [[139, 65]], "gap": 2},
+        {"donor": "vincent", "box": [188, 15, 50, 90], "keep": [[211, 62]], "gap": 2},
+        {"lang": "E", "box": [222, 25, 54, 70], "keep": [[243, 61]], "gap": 2},
+        {"draw": "acute", "on": 3, "size": 18, "stroke": 6, "gap": 3},
+        {"lang": "S", "box": [280, 25, 140, 90], "keep": [[349, 70]], "gap": 20}
+      ]
+    }
+  ]
+}

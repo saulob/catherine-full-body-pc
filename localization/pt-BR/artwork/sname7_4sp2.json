@@ -1,0 +1,49 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname7_4sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname7_4sp2.spd", "size": 1048944, "crc": "137a6323"},
+    "F": {"entry": "puzzle/stagename_F/sname7_4sp2.spd", "size": 1048944, "crc": "d6af54a9"},
+    "G": {"entry": "puzzle/stagename_G/sname7_4sp2.spd", "size": 1048944, "crc": "b13600dc"},
+    "I": {"entry": "puzzle/stagename_I/sname7_4sp2.spd", "size": 1048944, "crc": "99a33611"},
+    "S": {"entry": "puzzle/stagename_S/sname7_4sp2.spd", "size": 1048944, "crc": "4d4759f5"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname9_5sp2.spd", "size": 2097856, "crc": "e71d42e6", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_S/sname7_5sp2.spd", "size": 2097856, "crc": "02d23e81", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Corredor Espiral - Quarto Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [1005, 331], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[745, 287, 276, 62]],
+      "pieces": [
+        {"lang": "F", "box": [390, 302, 32, 34], "cols": [383, 421], "base": 332, "whole": true},
+        {"lang": "F", "box": [416, 309, 28, 27], "cols": [411, 443], "base": 332, "whole": true, "gap": 5},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 5},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 2},
+        {"lang": "F", "box": [857, 309, 25, 27], "cols": [852, 881], "base": 332, "whole": true, "gap": 1},
+        {"lang": "I", "box": [562, 300, 30, 36], "cols": [555, 591], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [416, 309, 28, 27], "cols": [411, 443], "base": 332, "whole": true, "gap": 5},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"lang": "F", "box": [542, 309, 25, 27], "cols": [537, 566], "base": 332, "whole": true, "gap": 1},
+        {"lang": "F", "box": [561, 309, 31, 36], "cols": [554, 591], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [504, 300, 18, 35], "cols": [499, 519], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 6},
+        {"lang": "F", "box": [616, 309, 26, 27], "cols": [611, 641], "base": 332, "whole": true, "gap": 1},
+        {"lang": "F", "box": [466, 300, 17, 35], "cols": [459, 482], "base": 332, "whole": true, "gap": 5},
+        {"lang": "I", "box": [805, 315, 19, 10], "cols": [803, 823], "base": 332, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [732, 331, 35, 36], "cols": [725, 766], "base": 361, "whole": true, "gap": 14},
+        {"lang": "F", "box": [442, 309, 29, 27], "cols": [437, 470], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [616, 309, 26, 27], "cols": [611, 641], "base": 332, "whole": true, "gap": 3},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 5},
+        {"lang": "F", "box": [749, 305, 23, 31], "cols": [743, 771], "base": 332, "whole": true, "gap": 1},
+        {"lang": "F", "box": [416, 309, 28, 27], "cols": [411, 443], "base": 332, "whole": true, "gap": 3},
+        {"donor": "d2", "box": [816, 303, 30, 32], "rows": [305, 335], "cols": [810, 845], "base": 332, "whole": true, "gap": 14},
+        {"lang": "I", "box": [949, 309, 29, 26], "cols": [944, 977], "base": 332, "whole": true, "gap": 4},
+        {"lang": "I", "box": [562, 300, 30, 36], "cols": [555, 591], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [616, 309, 26, 27], "cols": [611, 641], "base": 332, "whole": true, "gap": 4},
+        {"lang": "F", "box": [515, 309, 25, 26], "cols": [510, 539], "base": 332, "whole": true, "gap": 5}
+      ]
+    }
+  ]
+}

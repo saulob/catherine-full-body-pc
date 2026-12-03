@@ -27,6 +27,13 @@
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "exit_game.h"
+#include "native_text_ptbr.h"
+#include "title_menu_ptbr.h"
+#include "rapunzel_font_ptbr.h"
+#include "movie_subtitles_ptbr.h"
+#include "movie_overlay_ptbr.h"
+#include "cfb_video_observer.h"
+#include "cfb_ui_text.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -314,6 +321,7 @@ static int plan_exit_game(const unsigned char *image, uint64_t size, const char 
     uint64_t *targets=calloc(nr ? nr : 1,sizeof(*targets));
     if (!targets) fail("allocation failed");
     for (uint64_t i=0;i<nr;++i) targets[i]=relocs[i].target;
+    cfb_exit_game_set_pt_br(cfb_text_language_is_pt_br(settings_file));
     CfbPatchSet scratch=*others;
     const int verified=app0 && cfb_exit_game_plan(image,size,exit_sites,&exit_plan,error,sizeof(error)) &&
                        cfb_exit_game_check_relocations(&exit_plan,targets,(size_t)nr,error,sizeof(error)) &&
@@ -1006,6 +1014,7 @@ int main(int argc, char **argv) {
                paths.logs_dir[0] ? paths.logs_dir : "default");
     runtime_pad_set_settings(settings_file);
     runtime_set_language(cfb_text_language(settings_file));
+    cfb_ui_text_load_language(settings_file);
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
         /* Before anything of the game is read: its textures and messages are loaded once and kept. */
@@ -1014,7 +1023,7 @@ int main(int argc, char **argv) {
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))
             runtime_savedata_configure(id);
-        trophy_runtime_configure(app0, user_dir ? user_dir : "user");
+        trophy_runtime_configure(app0, user_dir ? user_dir : "user", cfb_text_language_is_pt_br(settings_file));
         const int dlc=cfb_dlc_content(settings_file,paths.image_dir);
         if (dlc)
             printf("DLC content: built-in content entries exposed: %zu\n",runtime_content_enable_builtin());
@@ -1143,7 +1152,7 @@ int main(int argc, char **argv) {
             if (!executable) fail("native function is not executable");
         }
     }
-    image = allocate(round_page(size));
+    image = allocate(round_page(size) + CFB_NATIVE_TEXT_POOL);
     image_bytes = size;
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
@@ -1273,6 +1282,41 @@ int main(int argc, char **argv) {
         }
     }
     if (exit_planned) apply_exit_game(image,size);
+    if (known_build && cfb_text_language_is_pt_br(settings_file)) {
+        char pt_err[256]="";
+        const int patched=cfb_title_menu_ptbr_apply(image,size,game_build.key,pt_err,sizeof(pt_err));
+        if (patched>0) printf("Localization: pt-BR applied %d embedded title-menu descriptions\n",patched);
+        else printf("Localization: pt-BR title-menu descriptions skipped (%s)\n",pt_err);
+        size_t native_size=0;
+        const char *native_table=cfb_native_text_ptbr_table(&native_size);
+        CfbNativeTextStats native={0};
+        const int native_changed=cfb_native_text_ptbr_apply(image,size,image+round_page(size),CFB_NATIVE_TEXT_POOL,game_build.key,
+                                                            native_table,native_size,&native,pt_err,sizeof(pt_err));
+        if (native_changed>0) printf("Localization: pt-BR native text %d of %d strings (%d in place, %d moved; %d stale, %d rejected)\n",
+                                     native_changed,native.rows,native.in_place,native.redirected,native.stale,native.rejected);
+        else printf("Localization: pt-BR native text skipped (%s)\n",pt_err);
+        if (cfb_rapunzel_font_ptbr_ready()) {
+            const int glyphs=cfb_rapunzel_font_ptbr_apply(image,size,game_build.key,pt_err,sizeof(pt_err));
+            if (glyphs>0) printf("Localization: pt-BR Rapunzel font has %d accented letters\n",glyphs);
+            else printf("Localization: pt-BR Rapunzel font accents skipped (%s)\n",pt_err);
+        }
+        /* After the relocations: the cue table's text slots hold their relocated row addresses. */
+        size_t movie_size=0;
+        const char *movie_table=cfb_movie_subtitles_ptbr_table(&movie_size);
+        CfbMovieSubtitleStats movie={0};
+        const int cues=cfb_movie_subtitles_ptbr_apply(image,size,cfb_movie_subtitles_ptbr_sites(game_build.key),movie_table,
+                                                      movie_size,&movie,pt_err,sizeof(pt_err));
+        if (cues>0) printf("Localization: pt-BR movie subtitles for %d of %d rows (%d cues; %d table lines rejected, %d stale)\n",
+                           movie.translated,movie.rows,cues,movie.rejected,movie.stale);
+        else printf("Localization: pt-BR movie subtitles skipped (%s)\n",pt_err);
+        /* The English burned into a few movies' pictures: replaced while the verified movie plays. */
+        const int pictures=app0 ? cfb_movie_overlay_ptbr_configure(app0) : 0;
+        if (pictures>0) {
+            runtime_file_set_open_observer(cfb_movie_overlay_ptbr_opened);
+            cfb_videodec_set_frame_observer(cfb_movie_overlay_ptbr_frame);
+            printf("Localization: pt-BR picture text ready for %d movies\n",pictures);
+        }
+    }
     if (runtime_online_active()) {
         void (*online_menu)(void) = runtime_online_native_menu_init;
         if (online_menu) online_menu();

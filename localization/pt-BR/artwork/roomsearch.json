@@ -1,0 +1,43 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/roomsearch.spd",
+  "sources": {
+    "E": {"entry": "vs/roomsearch.spd", "size": 1053744, "crc": "d3600d9b"},
+    "F": {"entry": "vs/F/roomsearch.spd", "size": 1053744, "crc": "9f845296"},
+    "G": {"entry": "vs/G/roomsearch.spd", "size": 1053744, "crc": "0bda43ba"},
+    "I": {"entry": "vs/I/roomsearch.spd", "size": 1053744, "crc": "f6eaf778"},
+    "S": {"entry": "vs/S/roomsearch.spd", "size": 1053744, "crc": "261378a6"}
+  },
+  "labels": [
+    {
+      "text": "Lista de salas", "sprite": 16, "rect": [193, 1, 446, 190], "slant": 45, "anchor": [416, 150], "align": "center",
+      "pieces": [
+        {"lang": "S", "box": [425, 40, 180, 115], "whole": true},
+        {"lang": "F", "keep": [[411, 83]], "gap": 18},
+        {"lang": "S", "box": [420, 40, 190, 120], "cols": [485, 500], "gap": 18},
+        {"lang": "S", "box": [555, 60, 50, 90], "whole": true, "gap": 1},
+        {"lang": "I", "box": [200, 40, 240, 130], "cols": [276, 297], "gap": 1},
+        {"lang": "S", "box": [555, 60, 50, 90], "whole": true, "gap": 1},
+        {"lang": "S", "box": [420, 40, 190, 120], "cols": [485, 500], "gap": 1}
+      ]
+    },
+    {
+      "text": "Criar", "sprite": 11, "rect": [1, 513, 510, 254], "slant": 40,
+      "pieces": [
+        {"lang": "S", "keep": [[134, 643]]},
+        {"lang": "S", "keep": [[222, 651]], "gap": 1},
+        {"lang": "S", "box": [420, 40, 190, 120], "cols": [474, 487], "scale": 1500, "gap": 3},
+        {"lang": "S", "keep": [[329, 645]], "gap": 3},
+        {"lang": "S", "keep": [[390, 616]], "gap": 1}
+      ]
+    },
+    {
+      "text": "Buscar", "sprite": 12, "rect": [513, 513, 510, 254],
+      "pieces": [{"lang": "S"}]
+    },
+    {
+      "text": "Sala", "rect": [645, 60, 151, 100],
+      "pieces": [{"lang": "S"}]
+    }
+  ]
+}

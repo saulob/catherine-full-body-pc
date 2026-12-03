@@ -48,6 +48,7 @@ inline constexpr char kTrophyNotificationsKey[] = "trophy_notifications";
 // The game's menus and subtitles: the PS4 system language the game reads at start. English by default.
 inline constexpr char kTextLanguageKey[] = "text_language";
 inline constexpr char kDefaultTextLanguage[] = "english";
+inline constexpr char kPortugueseBrazilKey[] = "pt-BR";
 
 struct TextLanguage {
     std::string_view key;
@@ -55,15 +56,16 @@ struct TextLanguage {
     int system_language;  // SCE_SYSTEM_PARAM_LANG_*
 };
 
-// The text sets installed with the supported USA build (event_F/G/I/S and the F_/G_/I_/S_ menu files of its CPKs). The
-// game picks one from the system language and shows English for every other.
+// The text sets installed with the supported USA build (event_F/G/I/S and the F_/G_/I_/S_ menu files of its CPKs),
+// plus Portuguese (Brazil), which uses English as its internal native base and overlays pt-BR resources at runtime.
 inline constexpr TextLanguage kTextLanguages[] = {
-    {"english", "English", 1}, {"french", "French", 2}, {"italian", "Italian", 5},
-    {"german", "German", 4},   {"spanish", "Spanish", 3},
+    {"english", "English", 1}, {"pt-BR", "Português (Brasil)", 1}, {"french", "French", 2},
+    {"italian", "Italian", 5}, {"german", "German", 4},           {"spanish", "Spanish", 3},
 };
 
 // The system language for a saved text_language; English for a missing or unknown one.
 int SystemLanguageOf(std::string_view text_language);
+bool IsPortugueseBrazil(std::string_view text_language);
 inline constexpr int kDefaultSharpenStrength = 75;
 // Keeps the run log of normal sessions; crash logs are kept whatever it says.
 inline constexpr char kDetailedLoggingKey[] = "detailed_logging";

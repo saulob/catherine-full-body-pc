@@ -1,0 +1,32 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_2.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_2.dds", "size": 262272, "crc": "16038c61"},
+    "F": {"entry": "vs/F/vs_sname13_2.dds", "size": 262272, "crc": "cccea27a"},
+    "G": {"entry": "vs/G/vs_sname13_2.dds", "size": 262272, "crc": "f1bedd67"},
+    "I": {"entry": "vs/I/vs_sname13_2.dds", "size": 262272, "crc": "a37e4c2f"},
+    "S": {"entry": "vs/S/vs_sname13_2.dds", "size": 262272, "crc": "9c124b58"}
+  },
+  "donors": {
+    "quadrangle": {"entry": "vs/vs_sname13_5.dds", "size": 262272, "crc": "8a0399e4"}
+  },
+  "labels": [
+    {
+      "text": "Prisão do Desespero", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 9, "anchor": [510, 136], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [300, 85, 110, 95], "keep": [[330, 122], [369, 128], [378, 143], [384, 122], [394, 137]], "base": 150},
+        {"lang": "E", "box": [628, 85, 40, 45], "keep": [[649, 111]], "gap": 2},
+        {"draw": "tilde", "on": 1, "size": 18, "stroke": 5, "gap": 4},
+        {"lang": "E", "box": [402, 108, 34, 40], "keep": [[426, 130]], "gap": 2},
+        {"donor": "quadrangle", "box": [482, 78, 40, 64], "keep": [[505, 117]], "gap": 24},
+        {"lang": "E", "box": [402, 108, 34, 40], "keep": [[426, 130]], "gap": 2},
+        {"lang": "E", "box": [530, 66, 94, 80], "keep": [[556, 95], [593, 118], [608, 113]], "gap": 24, "base": 136},
+        {"lang": "E", "box": [578, 74, 78, 78], "keep": [[593, 118], [608, 113], [629, 100]], "gap": 2, "base": 132},
+        {"lang": "E", "box": [578, 94, 26, 44], "keep": [[593, 118]], "gap": 2},
+        {"lang": "E", "box": [668, 72, 46, 54], "keep": [[689, 96]], "gap": 2},
+        {"lang": "E", "box": [402, 108, 34, 40], "keep": [[426, 130]], "gap": 4}
+      ]
+    }
+  ]
+}

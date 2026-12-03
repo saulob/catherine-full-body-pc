@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <system_error>
 
+#include "localization/ui_text.h"
 #include "utf8.h"
 
 namespace fs = std::filesystem;
@@ -105,12 +106,12 @@ FolderListing ListFolder(const fs::path& folder, std::string_view extension, boo
 
 std::vector<Place> StandardPlaces(const fs::path& program_folder) {
     std::vector<Place> places;
-    AddIfFolder(places, "Program folder", program_folder);
+    AddIfFolder(places, Tr("Program folder"), program_folder);
     const fs::path home = HomeFolder();
     if (!home.empty()) {
-        AddIfFolder(places, "Home", home);
+        AddIfFolder(places, Tr("Home"), home);
         for (const char* name : {"Downloads", "Desktop", "Documents"}) {
-            AddIfFolder(places, name, home / name);
+            AddIfFolder(places, Tr(name), home / name);
         }
     }
 #ifndef _WIN32
@@ -122,7 +123,7 @@ std::vector<Place> StandardPlaces(const fs::path& program_folder) {
     }
     AddChildren(places, "/media");
     AddChildren(places, "/mnt");
-    AddIfFolder(places, "Computer", "/");
+    AddIfFolder(places, Tr("Computer"), "/");
 #endif
     return places;
 }

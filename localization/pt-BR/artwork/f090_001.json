@@ -1,0 +1,27 @@
+{
+  "archive": "data/Model.cpk",
+  "entry": "field/bg/f090_001.GMD",
+  "sources": {
+    "E": {"entry": "field/bg/f090_001.GMD", "size": 3616675, "crc": "edae1472"},
+    "F": {"entry": "field/bg/F_f090_001.GMD", "size": 3616675, "crc": "23a8cc97"},
+    "G": {"entry": "field/bg/G_f090_001.GMD", "size": 3616675, "crc": "6d3274f2"},
+    "I": {"entry": "field/bg/I_f090_001.GMD", "size": 3616675, "crc": "ac95dca8"},
+    "S": {"entry": "field/bg/S_f090_001.GMD", "size": 3616675, "crc": "10a53266"}
+  },
+  "labels": [
+    {
+      "text": "1", "texture": 13, "rect": [0, 0, 256, 256], "anchor": [128, 172], "align": "center",
+      "pieces": [{"lang": "E", "keep": [[73, 127]]}]
+    },
+    {
+      "text": "Dificuldade", "texture": 12, "rect": [0, 0, 512, 512], "clear": "letters", "clear_rects": [[0, 20, 345, 345]],
+      "pieces": [
+        {"lang": "S", "box": [10, 75, 235, 285], "keep": [[76, 309], [60, 228], [120, 244], [104, 210], [113, 171], [147, 192], [157, 174], [187, 150], [212, 112]]},
+        {"lang": "S", "box": [298, 28, 45, 88], "keep": [[323, 84]], "shift": [-68, 18], "rotate": -200},
+        {"lang": "S", "box": [258, 66, 58, 56], "keep": [[283, 99]], "shift": [0, 0]},
+        {"lang": "S", "box": [298, 28, 45, 88], "keep": [[323, 84]], "shift": [0, 0]},
+        {"lang": "F", "box": [292, 62, 46, 50], "keep": [[312, 87]], "shift": [44, -4], "rotate": 80}
+      ]
+    }
+  ]
+}

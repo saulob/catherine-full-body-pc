@@ -1,0 +1,22 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_9.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_9.dds", "size": 262272, "crc": "4c143d3a"},
+    "F": {"entry": "vs/F/vs_sname13_9.dds", "size": 262272, "crc": "dbd102bc"},
+    "G": {"entry": "vs/G/vs_sname13_9.dds", "size": 262272, "crc": "a5d39abf"},
+    "I": {"entry": "vs/I/vs_sname13_9.dds", "size": 262272, "crc": "14682e71"},
+    "S": {"entry": "vs/S/vs_sname13_9.dds", "size": 262272, "crc": "67fd2932"}
+  },
+  "donors": {"obelisk": {"entry": "vs/vs_sname11_3.dds", "size": 262272, "crc": "a39dd4b8"}},
+  "labels": [
+    {
+      "text": "O Empíreo", "rect": [0, 0, 1024, 256], "anchor": [512, 150], "align": "center",
+      "pieces": [
+        {"donor": "obelisk", "box": [370, 70, 85, 100], "keep": [[424, 104]], "scale": 950},
+        {"lang": "E", "box": [455, 55, 225, 105], "erase": [[588, 74, 13, 14]], "gap": 24},
+        {"draw": "acute", "on": 1, "at": [575, 592], "size": 16, "stroke": 5, "gap": 4}
+      ]
+    }
+  ]
+}

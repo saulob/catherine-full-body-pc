@@ -46,7 +46,8 @@ struct UnlockNotice {
 
 class TrophyService {
 public:
-    void Configure(const std::filesystem::path& app0, const std::filesystem::path& user_dir);
+    // `portuguese`: the trophy names and details in Brazilian Portuguese (the pt-BR text language).
+    void Configure(const std::filesystem::path& app0, const std::filesystem::path& user_dir, bool portuguese = false);
     void SetClock(std::function<int64_t()> unix_seconds);
 
     int32_t CreateContext(int32_t* context, int32_t user, uint32_t label, uint64_t options);

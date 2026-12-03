@@ -66,6 +66,9 @@ static const char *const kTexts[CFB_EXIT_GAME_LANGUAGES] = {
     ("Spiel beenden und zum Desktop zur\xc3\xbc" "ckkehren."),
     "Salir del juego y volver al escritorio.",
 };
+static const char kPtBrText[] = "Sair do jogo e voltar para a \xc3\xa1" "rea de trabalho.";
+static int exit_game_pt_br;
+void cfb_exit_game_set_pt_br(int active) { exit_game_pt_br = active != 0; }
 static const char *const kTextNames[CFB_EXIT_GAME_LANGUAGES] = {
     "exit game text (English)", "exit game text (French)", "exit game text (Italian)", "exit game text (German)",
     "exit game text (Spanish)",
@@ -253,7 +256,8 @@ static int plan_text(const uint8_t *image, uint64_t size, const CfbExitGameSites
         return fail(error, error_size, "a menu message differs");
     uint16_t units[72];
     uint8_t text[160] = {0};
-    const size_t count = to_utf16(kTexts[language], units, COUNT(units));
+    const char *label = (language == 0 && exit_game_pt_br) ? kPtBrText : kTexts[language];
+    const size_t count = to_utf16(label, units, COUNT(units));
     if (!count || count * 2 + 4 > length || length > sizeof(text))
         return fail(error, error_size, "the Exit Game text does not fit its message");
     for (size_t i = 0; i < count; ++i) {
@@ -389,5 +393,6 @@ CFB_GUEST_ABI int cfb_exit_game_title_entry(void *title) {
 void cfb_exit_game_reset(void) {
     __atomic_store_n(&requested, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&active, 0, __ATOMIC_RELEASE);
+    exit_game_pt_br = 0;
     host_close = NULL;
 }

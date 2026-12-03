@@ -1,0 +1,28 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "makaimura/makaimura.APK",
+  "member": "puzzle/panel/gameover_dead01.spd",
+  "sources": {
+    "E": {"entry": "makaimura/makaimura.APK", "size": 3407280, "crc": "4cffc72f"},
+    "F": {"entry": "makaimura/F_makaimura.APK", "size": 3382000, "crc": "1f6633c5"},
+    "G": {"entry": "makaimura/G_makaimura.APK", "size": 3393056, "crc": "42b80eab"},
+    "I": {"entry": "makaimura/I_makaimura.APK", "size": 3395328, "crc": "ebb6b257"},
+    "S": {"entry": "makaimura/S_makaimura.APK", "size": 3398032, "crc": "6633349f"}
+  },
+  "labels": [
+    {
+      "text": "Mortes desta noite:", "texture": 1, "sprite": 8, "rect": [416, 2, 320, 90], "rise": 14, "ink": 60, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "sigma": 5, "gain": 300, "cap": 130, "full": 255, "offset": [4, 4]}, "clear": "rect", "margin": 3, "anchor": [428, 83], "align": "left",
+      "pieces": [
+        {"lang": "F", "box": [429, 38, 90, 45], "keep": [[436, 63], [465, 63], [494, 55]], "base": 75, "dy": -6},
+        {"lang": "S", "box": [510, 41, 33, 32], "keep": [[519, 56], [532, 56]], "base": 69, "gap": 2, "dy": -2},
+        {"lang": "S", "box": [546, 26, 38, 42], "keep": [[560, 49], [572, 49]], "base": 64, "gap": 8, "dy": -2},
+        {"lang": "S", "box": [602, 23, 44, 37], "keep": [[610, 45], [619, 42]], "base": 55, "gap": 2, "dy": -3},
+        {"lang": "S", "box": [650, 21, 39, 32], "keep": [[665, 35], [682, 35]], "base": 49, "gap": 8, "dy": -3},
+        {"lang": "F", "box": [678, 6, 15, 42], "keep": [[681, 12], [688, 32]], "base": 46, "gap": 2, "dy": -1},
+        {"lang": "F", "box": [689, 11, 22, 36], "keep": [[695, 27]], "base": 44, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [587, 32, 21, 30], "keep": [[596, 45]], "base": 59, "gap": 2, "dy": -1},
+        {"lang": "F", "box": [716, 13, 13, 30], "keep": [[721, 18], [726, 36]], "base": 41, "gap": 2, "dy": -1}
+      ]
+    }
+  ]
+}

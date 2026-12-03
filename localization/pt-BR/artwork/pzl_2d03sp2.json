@@ -1,0 +1,147 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/panel.pac",
+  "member": "pzl_2d03sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/panel.pac", "size": 10058176, "crc": "13745362"},
+    "F": {"entry": "puzzle/panel/F_panel.pac", "size": 10058176, "crc": "a96e3aec"},
+    "G": {"entry": "puzzle/panel/G_panel.pac", "size": 10058176, "crc": "7f169ebf"},
+    "I": {"entry": "puzzle/panel/I_panel.pac", "size": 10058176, "crc": "b282d7fe"},
+    "S": {"entry": "puzzle/panel/S_panel.pac", "size": 10058176, "crc": "b6294666"}
+  },
+  "labels": [
+    {
+      "text": "Começar", "rect": [60, 348, 94, 48], "anchor": [63, 379], "ink": 60, "min_fragment": 20,
+      "pieces": [
+        {"lang": "F", "box": [292, 274, 66, 30], "cols": [292, 357], "base": 299},
+        {"lang": "F", "box": [373, 279, 21, 23], "cols": [376, 391], "base": 299, "gap": 1},
+        {"lang": "F", "box": [402, 278, 20, 24], "cols": [405, 419], "base": 299, "gap": 1},
+        {"size": 9, "stroke": 3, "gap": 3, "on": 2, "draw": "cedilla", "below": true},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1}
+      ]
+    },
+    {
+      "text": "Começar", "rect": [294, 268, 94, 48], "anchor": [297, 299], "ink": 60, "min_fragment": 20,
+      "pieces": [
+        {"lang": "F", "box": [292, 274, 66, 30], "cols": [292, 357], "base": 299},
+        {"lang": "F", "box": [373, 279, 21, 23], "cols": [376, 391], "base": 299, "gap": 1},
+        {"lang": "F", "box": [402, 278, 20, 24], "cols": [405, 419], "base": 299, "gap": 1},
+        {"size": 9, "stroke": 3, "gap": 3, "on": 2, "draw": "cedilla", "below": true},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1}
+      ]
+    },
+    {
+      "text": "Parar", "rect": [60, 398, 94, 48], "anchor": [63, 429], "ink": 60, "min_fragment": 20,
+      "pieces": [
+        {"lang": "S", "box": [338, 279, 21, 31], "cols": [341, 356], "base": 305, "scale": 1150, "keep": [[348, 290]]},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1}
+      ]
+    },
+    {
+      "text": "Parar", "rect": [294, 318, 94, 48], "anchor": [297, 349], "ink": 60, "min_fragment": 20,
+      "pieces": [
+        {"lang": "S", "box": [338, 279, 21, 31], "cols": [341, 356], "base": 305, "scale": 1150, "keep": [[348, 290]]},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1},
+        {"lang": "E", "box": [331, 278, 37, 25], "cols": [333, 365], "base": 299, "gap": 1}
+      ]
+    },
+    {
+      "text": "1", "sprite": 49, "rect": [390, 268, 120, 120], "anchor": [450, 369], "align": "center", "ink": 90,
+      "pieces": [
+        {"lang": "E", "box": [390, 268, 120, 120], "keep": [[420, 333]]}
+      ]
+    },
+    {
+      "text": "2", "sprite": 50, "rect": [390, 390, 120, 120], "slant": 40, "anchor": [450, 482], "align": "center",
+      "pieces": [
+        {"lang": "I", "box": [390, 390, 120, 120], "cols": [380, 426]}
+      ]
+    },
+    {
+      "text": "1", "sprite": 63, "rect": [950, 602, 72, 72], "anchor": [986, 659], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [950, 602, 72, 72], "keep": [[972, 635]]}
+      ]
+    },
+    {
+      "text": "2", "sprite": 64, "rect": [950, 676, 72, 72], "anchor": [986, 731], "align": "center", "ink": 90,
+      "pieces": [
+        {"lang": "I", "box": [950, 676, 72, 72], "keep": [[960, 706]]}
+      ]
+    },
+    {
+      "text": "Ajuda!", "sprite": 97, "rect": [176, 778, 200, 110], "slant": 40, "ink": 40,
+      "pieces": [
+        {"lang": "S", "box": [180, 780, 190, 108], "cols": [190, 226], "base": 847},
+        {"lang": "S", "box": [180, 780, 190, 108], "cols": [234, 252], "base": 847, "gap": -3},
+        {"lang": "I", "box": [262, 805, 12, 15], "on": 1, "gap": 4, "dx": 8},
+        {"lang": "S", "box": [180, 780, 190, 108], "cols": [252, 1000000000.0], "base": 847, "gap": 1}
+      ]
+    },
+    {
+      "text": "Boa!", "sprite": 98, "rect": [378, 778, 200, 110], "slant": 40, "ink": 60, "glow": {"fill": [252, 252, 252], "shade": [16, 16, 16], "sigma": 20, "gain": 300, "cap": 215, "offset": [3, 3]},
+      "pieces": [
+        {"lang": "S", "box": [406, 810, 60, 51], "cols": [386, 464], "base": 849, "keep": [[427, 839]]},
+        {"lang": "E", "box": [467, 825, 26, 26], "cols": [466, 489], "base": 847, "keep": [[485, 835]], "gap": 1},
+        {"lang": "S", "box": [309, 815, 31, 34], "cols": [310, 336], "base": 847, "keep": [[332, 835]], "gap": 1, "scale": 780, "erase": [[335, 838, 12, 10]]},
+        {"lang": "E", "box": [508, 794, 50, 62], "keep": [[518, 848], [538, 820]], "gap": 3}
+      ]
+    },
+    {
+      "text": "(botão)",
+      "sprite": 40,
+      "rect": [514, 118, 348, 156],
+      "place": [514, 118, 465, 171],
+      "ink": 200,
+      "halo": 14,
+      "pieces": [
+        {"lang": "F", "box": [514, 118, 90, 171]}
+      ]
+    },
+    {
+      "text": "Aperte",
+      "rect": [514, 118, 465, 171],
+      "clear": "none",
+      "ink": 30,
+      "min_fragment": 20,
+      "glow": {"own": true, "chroma": true, "floor": 40, "shade": [255, 255, 255], "sigma": 45, "gain": 2000, "cap": 255},
+      "slant": 13,
+      "pieces": [
+        {"lang": "F", "box": [570, 125, 175, 150], "cols": [500, 735]},
+        {"lang": "F", "box": [864, 165, 110, 75], "shift": [-126, 0]},
+        {"lang": "F", "base": 0, "glyph": {"strokes": [{"path": [[867, 162], [858, 200]], "width": 8, "along": [[598, 251], [627, 210]], "half": 4.5}, {"path": [[859, 193], [850, 235]], "width": 9, "along": [[741, 210], [733, 258]], "half": 5}, {"path": [[843, 193], [881, 185]], "width": 6, "along": [[597, 222], [611, 217]], "half": 3}]}, "shift": [830, 149]},
+        {"lang": "F", "box": [864, 165, 49, 75], "shift": [18, 0]},
+        {"lang": "F", "base": 0, "glyph": {"strokes": [{"path": [[916, 229], [930, 224], [942, 211]], "width": 7, "along": [[640, 190], [598, 251]], "half": 4.5}]}, "shift": [904, 199]}
+      ]
+    },
+    {
+      "text": "(botão)",
+      "sprite": 41,
+      "rect": [2, 242, 232, 104],
+      "place": [685, 305, 318, 120],
+      "ink": 200,
+      "halo": 10,
+      "pieces": [
+        {"lang": "F", "box": [685, 305, 62, 120]}
+      ]
+    },
+    {
+      "text": "Aperte",
+      "rect": [685, 305, 318, 120],
+      "clear": "none",
+      "ink": 30,
+      "min_fragment": 20,
+      "glow": {"own": true, "chroma": true, "floor": 40, "shade": [255, 255, 255], "sigma": 30, "gain": 2000, "cap": 255},
+      "slant": 13,
+      "anchor": [741, 411],
+      "pieces": [
+        {"lang": "F", "box": [570, 125, 175, 150], "cols": [500, 735], "scale": 667},
+        {"lang": "F", "box": [864, 165, 110, 75], "shift": [-84, 0], "scale": 667},
+        {"lang": "F", "base": 0, "glyph": {"strokes": [{"path": [[867, 162], [858, 200]], "width": 8, "along": [[598, 251], [627, 210]], "half": 4.5}, {"path": [[859, 193], [850, 235]], "width": 9, "along": [[741, 210], [733, 258]], "half": 5}, {"path": [[843, 193], [881, 185]], "width": 6, "along": [[597, 222], [611, 217]], "half": 3}]}, "shift": [554, 99], "scale": 667},
+        {"lang": "F", "box": [864, 165, 49, 75], "shift": [12, 0], "scale": 667},
+        {"lang": "F", "base": 0, "glyph": {"strokes": [{"path": [[916, 229], [930, 224], [942, 211]], "width": 7, "along": [[640, 190], [598, 251]], "half": 4.5}]}, "shift": [603, 133], "scale": 667}
+      ]
+    }
+  ]
+}

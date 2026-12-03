@@ -6,10 +6,19 @@
 
 #include "common/alignment.h"
 #include "common/assert.h"
+#include "cfb_video_observer.h"
 #include "common/logging/log.h"
 #include "video_utils.h"
 #include "videodec2_impl.h"
 #include "videodec_error.h"
+
+namespace {
+std::atomic<CfbVideoFrameObserver> g_frame_observer{nullptr};
+} // namespace
+
+extern "C" void cfb_videodec_set_frame_observer(CfbVideoFrameObserver observer) {
+    g_frame_observer.store(observer, std::memory_order_release);
+}
 
 namespace Libraries::Videodec2 {
 
@@ -110,7 +119,11 @@ VdecDecoder::VdecDecoder(const OrbisVideodec2DecoderConfigInfo& config_info,
     m_codec_context = std::move(context);
 }
 
-VdecDecoder::~VdecDecoder() = default;
+VdecDecoder::~VdecDecoder() {
+    if (const CfbVideoFrameObserver observer = g_frame_observer.load(std::memory_order_acquire)) {
+        observer(this, nullptr, nullptr, 0, 0, 0, 0);
+    }
+}
 
 void VdecDecoder::DrainFrames() {
     while (true) {
@@ -208,6 +221,9 @@ s32 VdecDecoder::Flush(OrbisVideodec2FrameBuffer& frame_buffer,
 }
 
 s32 VdecDecoder::Reset() {
+    if (const CfbVideoFrameObserver observer = g_frame_observer.load(std::memory_order_acquire)) {
+        observer(this, nullptr, nullptr, 0, 0, 0, 0);
+    }
     m_frame_queue = {};
     avcodec_flush_buffers(m_codec_context.get());
     return ORBIS_OK;
@@ -236,6 +252,11 @@ s32 VdecDecoder::WriteOutput(AVFramePtr frame, OrbisVideodec2FrameBuffer& frame_
         return ORBIS_VIDEODEC2_ERROR_FRAME_BUFFER_SIZE;
     }
     frame_buffer.is_accepted = true;
+    if (const CfbVideoFrameObserver observer = g_frame_observer.load(std::memory_order_acquire)) {
+        u8* const luma = static_cast<u8*>(frame_buffer.frame_buffer);
+        observer(this, luma, luma + u64{geometry.pitch} * geometry.height, geometry.pitch, u32(frame->width),
+                 u32(frame->height), frame->pts);
+    }
 
     // DEBUG_SAULO: a movie's decoded size, when it changes.
     static std::atomic<u32> logged_size{0};

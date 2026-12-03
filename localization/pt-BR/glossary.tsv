@@ -1,0 +1,60 @@
+category	source	pt_br	status	notes
+mode	Golden Playhouse	Teatro Dourado	approved	Main story mode; matches piano menu artwork plan
+mode	Babel	Babel	approved	Challenge tower mode; kept as proper noun
+mode	Colosseum	Coliseu	approved	Local versus mode
+mode	Online Arena	Arena Online	approved	Online multiplayer mode
+mode	Config	Configurações	approved	Settings menu
+mode	Exit Game	Sair do jogo	approved	Native sixth piano menu option
+mode	Rapunzel	Rapunzel	approved	Arcade minigame in Stray Sheep
+mode	Remix Mode	Modo Remix	approved	Full Body puzzle mode with combination blocks
+mode	Classic Mode	Modo Clássico	approved	Original puzzle mode
+difficulty	Safety	Seguro	approved	No time limit, skip & autoplay available
+difficulty	Easy	Fácil	approved	Beginner difficulty
+difficulty	Normal	Normal	approved	Standard difficulty
+difficulty	Hard	Difícil	approved	Advanced difficulty
+mechanic	Undo	Desfazer	approved	Rewind block move (L1/LB)
+mechanic	Autoplay	Jogo Automático	approved	Automatic climbing on Safety/Easy
+mechanic	Skip	Pular	approved	Skip stage on Safety difficulty
+mechanic	Combination block	Bloco combinado	approved	Multi-cube Remix Mode block
+mechanic	Landing	Patamar	approved	Safe area between nightmare stages
+mechanic	Confessional	Confessionário	approved	Nightmare Q&A booth
+mechanic	Registry Desk	Balcão de Registro	approved	Landing sheep desk for techniques
+mechanic	Stray Sheep	Stray Sheep	approved	Bar name; kept as proper noun
+character	Vincent Brooks	Vincent Brooks	approved	Character name preserved
+character	Katherine	Katherine	approved	Character name preserved
+character	Catherine	Catherine	approved	Character name preserved
+character	Rin	Rin	approved	Character name preserved
+character	Trisha	Trisha	approved	Character name preserved ("The Midnight Venus" -> "A Vênus da Meia-Noite")
+character	Erica	Erica	approved	Character name preserved
+character	Jonny	Jonny	approved	Character name preserved
+character	Orlando	Orlando	approved	Character name preserved
+character	Toby	Toby	approved	Character name preserved
+character	Boss	Chefe	approved	Bar owner (Master/Boss)
+character	Midnight Venus	Vênus da Meia-Noite	approved	Trisha's title
+ui	Pause menu	Menu de pausa	approved	In-game pause menu
+ui	Title Screen	Tela de título	approved	Main title screen
+ui	Wireless controller	Controle sem fio	approved	System messages
+mode	New Game	Novo jogo	approved	Piano menu
+mode	Load Game	Carregar jogo	approved	Piano menu
+mode	Single	Solo	approved	Babel, Records
+mode	Pair	Dupla	approved	Babel, Records
+ui	Records	Recordes	approved	Piano menu and Records screen
+ui	Babel Rank	Ranking de Babel	approved	Piano menu artwork row 16
+ui	Arena Rank	Ranking da Arena	approved	Piano menu artwork row 20
+ui	Ranked Match	Partida ranqueada	approved	Online Arena; sentence case
+ui	Casual Match	Partida casual	approved	Online Arena; sentence case
+ui	Friend Match	Partida com amigo	approved	Online Arena; sentence case
+ui	Puzzle	Quebra-cabeça	approved	Never puzle
+ui	Puzzle Type	Tipo de enigma	approved	Piano header artwork only: the header lettering has no q, b, r or ç
+ui	Stage	Fase	approved	Puzzle, Babel and Colosseum stages
+ui	Steps	Passos	approved	Babel height counter
+ui	Player 1	Jogador 1	approved	Never J1/1J/P1/1P
+ui	Player 2	Jogador 2	approved	Never J2/2J/P2/2P
+ui	Retry Assist	Ajuda ao tentar novamente	approved	Settings and item tutorial
+stage	Altar	Altar	approved	Babel stage 1
+stage	Menhir	Menir	approved	Babel stage 2
+stage	Obelisk	Obelisco	approved	Babel stage 3
+stage	Axis Mundi	Axis Mundi	approved	Babel stage 4; proper name
+ui	Phantom Thieves	Ladrões Fantasmas	approved	Persona 5 loading quotes
+ui	Press Any Button	Pressione qualquer botão	approved	Title screen artwork
+ui	All rights reserved.	Todos os direitos reservados.	approved	Title screen copyright

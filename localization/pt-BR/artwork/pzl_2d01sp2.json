@@ -1,0 +1,122 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/panel.pac",
+  "member": "pzl_2d01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/panel.pac", "size": 10058176, "crc": "13745362"},
+    "F": {"entry": "puzzle/panel/F_panel.pac", "size": 10058176, "crc": "a96e3aec"},
+    "G": {"entry": "puzzle/panel/G_panel.pac", "size": 10058176, "crc": "7f169ebf"},
+    "I": {"entry": "puzzle/panel/I_panel.pac", "size": 10058176, "crc": "b282d7fe"},
+    "S": {"entry": "puzzle/panel/S_panel.pac", "size": 10058176, "crc": "b6294666"}
+  },
+  "labels": [
+    {
+      "text": "DESFAZER", "rect": [728, 448, 94, 48], "anchor": [735, 481], "ink": 60,
+      "pieces": [
+        {"lang": "S", "box": [80, 803, 21, 26], "base": 825},
+        {"lang": "S", "box": [101, 803, 13, 26], "base": 825, "gap": 1},
+        {"lang": "S", "box": [114, 803, 14, 26], "base": 825, "gap": 1},
+        {"lang": "F", "box": [175, 803, 16, 26], "base": 825, "erase": [[179, 819, 12, 9]], "gap": 1},
+        {"lang": "F", "box": [80, 803, 22, 26], "base": 825, "gap": -2},
+        {"lang": "E", "box": [753, 460, 21, 24], "erase": [[753, 460, 4, 24], [757, 471, 1, 14], [769, 460, 5, 24]], "flip": "x", "scale": 1150, "gap": 2},
+        {"lang": "S", "box": [101, 805, 14, 5], "on": 5, "gap": -7, "dx": -1, "scale": 1250},
+        {"lang": "S", "box": [104, 821, 11, 5], "on": 5, "below": true, "gap": 4, "dx": -1, "scale": 1350},
+        {"lang": "S", "box": [176, 803, 15, 26], "base": 825, "gap": 2},
+        {"lang": "S", "box": [191, 803, 15, 26], "base": 825, "gap": 1}
+      ]
+    },
+    {
+      "text": "DESFAZER", "rect": [728, 498, 94, 48], "anchor": [735, 531], "ink": 60,
+      "pieces": [
+        {"lang": "S", "box": [80, 803, 21, 26], "base": 825},
+        {"lang": "S", "box": [101, 803, 13, 26], "base": 825, "gap": 1},
+        {"lang": "S", "box": [114, 803, 14, 26], "base": 825, "gap": 1},
+        {"lang": "F", "box": [175, 803, 16, 26], "base": 825, "erase": [[179, 819, 12, 9]], "gap": 1},
+        {"lang": "F", "box": [80, 803, 22, 26], "base": 825, "gap": -2},
+        {"lang": "E", "box": [753, 460, 21, 24], "erase": [[753, 460, 4, 24], [757, 471, 1, 14], [769, 460, 5, 24]], "flip": "x", "scale": 1150, "gap": 2},
+        {"lang": "S", "box": [101, 805, 14, 5], "on": 5, "gap": -7, "dx": -1, "scale": 1250},
+        {"lang": "S", "box": [104, 821, 11, 5], "on": 5, "below": true, "gap": 4, "dx": -1, "scale": 1350},
+        {"lang": "S", "box": [176, 803, 15, 26], "base": 825, "gap": 2},
+        {"lang": "S", "box": [191, 803, 15, 26], "base": 825, "gap": 1}
+      ]
+    },
+    {
+      "text": "Espere!", "sprite": 146, "rect": [1033, 510, 242, 115], "slant": 40, "ink": 60,
+      "pieces": [
+        {"lang": "S", "box": [1033, 510, 242, 115], "cols": [1020, 1166], "base": 590, "erase": [[1033, 550, 22, 25], [1033, 573, 28, 52], [1061, 601, 5, 24]]},
+        {"lang": "S", "box": [1033, 510, 242, 115], "cols": [1119, 1141], "base": 590, "gap": -10},
+        {"lang": "S", "box": [1033, 510, 242, 115], "cols": [1197, 1000000000.0], "base": 590, "gap": 1}
+      ]
+    },
+    {
+      "text": "Perfeito!", "sprite": 150, "rect": [958, 625, 414, 142], "anchor": [1160, 716], "align": "center", "slant": 60, "ink": 60,
+      "pieces": [
+        {"lang": "S", "box": [958, 642, 414, 133], "cols": [1035, 1140], "base": 718},
+        {"lang": "S", "box": [958, 642, 414, 133], "cols": [1010, 1035], "scale": 600, "gap": -6},
+        {"lang": "S", "box": [958, 642, 414, 133], "cols": [1147, 1188], "base": 718, "gap": -6},
+        {"lang": "S", "box": [958, 642, 414, 133], "cols": [1188, 1000000000.0], "base": 718, "gap": -6}
+      ]
+    },
+    {
+      "text": "Agarrar", "rect": [637, 610, 245, 156], "anchor": [642, 742], "slant": 80, "ink": 40, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [560, 770, 432, 160], "cols": [588, 1000000000.0]}
+      ]
+    },
+    {
+      "text": "(circle)", "rect": [593, 630, 44, 136], "anchor": [593, 765], "ink": 1, "margin": 0, "min_fragment": 1,
+      "pieces": [
+        {"lang": "E", "box": [549, 630, 44, 136], "flip": "x", "base": 765}
+      ]
+    },
+    {
+      "text": "1 AÇÃO", "rect": [1299, 178, 234, 92], "anchor": [1311, 252], "ink": 40, "min_fragment": 30, "max_scale": 880, "glow": {"own": true, "floor": 40, "shade": [0, 0, 0], "sigma": 25, "gain": 600, "cap": 110, "full": 150},
+      "pieces": [
+        {"box": [1299, 178, 234, 92], "cols": [1305, 1340]},
+        {"box": [1299, 178, 234, 92], "cols": [1362, 1400], "gap": 26, "erase": [[1397, 214, 6, 28]]},
+        {"box": [1299, 178, 234, 92], "cols": [1398, 1416], "gap": 3, "erase": [[1412, 200, 10, 14]]},
+        {"draw": "cedilla", "on": 2, "below": true, "size": 10, "stroke": 4, "gap": 1, "dy": -3},
+        {"box": [1299, 178, 234, 92], "cols": [1362, 1400], "gap": 3, "erase": [[1397, 214, 6, 28]]},
+        {"draw": "tilde", "on": 4, "size": 14, "stroke": 4, "gap": 1},
+        {"box": [1299, 178, 234, 92], "cols": [1456, 1486], "gap": 3}
+      ]
+    },
+    {
+      "text": "x PASSO", "rect": [514, 452, 90, 52], "clear": "inpaint", "clear_rects": [[520, 452, 82, 50]], "rise": 15, "anchor": [527, 498], "ink": 60, "min_fragment": 10, "halo": 1, "glow": {"fill": [98, 98, 98], "shade": [50, 50, 50], "gain": 0, "sigma": 10},
+      "pieces": [
+        {"box": [572, 452, 22, 40]},
+        {"base": 0, "gap": 2, "glyph": {"strokes": [{"path": [[0, 0], [6, -21], [12, 0]], "width": 4}, {"path": [[3, -8], [10, -8]], "width": 3.5}], "rough": 3}},
+        {"box": [523, 468, 19, 33], "cols": [523, 541], "gap": 2},
+        {"box": [523, 468, 19, 33], "cols": [523, 541], "gap": 2},
+        {"base": 0, "gap": 2, "glyph": {"strokes": [{"arc": [6, -10.5, 5.5, 10, 0, 360], "width": 4}], "rough": 3}}
+      ]
+    },
+    {
+      "text": "Perfeito (brilho)", "sprite": 151, "rect": [892, 531, 140, 92],
+      "pieces": [
+        {"lang": "S"}
+      ]
+    },
+    {
+      "text": "1 AÇÃO",
+      "sprite": 126,
+      "rect": [1276, 276, 258, 252],
+      "clear": "heal",
+      "heal": [130, 215],
+      "clear_rects": [[1352, 404, 102, 72], [1476, 404, 46, 70]],
+      "anchor": [1355, 475],
+      "ink": 40,
+      "min_fragment": 30,
+      "glow": {"own": true, "floor": 255, "fill": [0, 0, 0], "shade": [0, 0, 0], "sigma": 7, "gain": 300, "cap": 110},
+      "rise": -10,
+      "pieces": [
+        {"box": [1354, 408, 35, 68], "cols": [1354, 1389], "scale": 650, "erase": [[1346, 460, 14, 18]]},
+        {"box": [1386, 426, 26, 40], "cols": [1388, 1412], "gap": 1, "scale": 650, "erase": [[1400, 424, 14, 8]]},
+        {"on": 1, "below": true, "base": 0, "gap": -2, "scale": 650, "glyph": {"strokes": [{"path": [[0, -2], [0, 3], [3, 5], [3, 8], [-2, 10]], "width": 4, "along": [[1391, 438], [1391, 456]], "half": 3}]}, "dy": -3},
+        {"box": [1354, 408, 35, 68], "cols": [1354, 1389], "gap": 1, "scale": 650, "erase": [[1346, 460, 14, 18]]},
+        {"on": 3, "base": 0, "gap": 1, "scale": 650, "glyph": {"strokes": [{"path": [[-10, 4], [-5, -1], [0, 1.5], [5, 4], [10, -1]], "width": 5, "along": [[1391, 438], [1391, 456]], "half": 3}]}, "dy": 3},
+        {"base": 0, "gap": 1, "scale": 650, "glyph": {"strokes": [{"arc": [0, -17, 9, 14.5, 0, 360], "width": 5.5, "along": [[1391, 438], [1391, 456]], "half": 3}]}}
+      ]
+    }
+  ]
+}

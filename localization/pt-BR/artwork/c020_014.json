@@ -1,0 +1,23 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/puzzle.APK",
+  "member": "puzzle/object/c020_014.GMD",
+  "sources": {
+    "E": {"entry": "puzzle/puzzle.APK", "size": 64141696, "crc": "9053f4fc"}
+  },
+  "labels": [
+    {
+      "text": "FIM!", "texture": 2, "rect": [0, 36, 512, 54], "knockout": true, "clear": "fill", "fill": [0, 0, 0, 255], "anchor": [65, 81], "margin": 0, "halo": 0, "min_fragment": 1,
+      "pieces": [
+        {"box": [7, 42, 42, 42]},
+        {"box": [55, 42, 10, 42], "shift": [0, 0]},
+        {"box": [55, 42, 10, 42], "shift": [16, 0]},
+        {"box": [55, 42, 10, 42], "shift": [48, 0]},
+        {"box": [16, 43, 8, 8], "shift": [64, 8]},
+        {"box": [16, 43, 8, 8], "shift": [80, 8]},
+        {"box": [16, 43, 8, 8], "shift": [72, 16]},
+        {"box": [230, 42, 10, 42], "shift": [-111, 0]}
+      ]
+    }
+  ]
+}

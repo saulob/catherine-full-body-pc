@@ -1,0 +1,36 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/babel_clear01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/babel_clear01sp2.spd", "size": 1049264, "crc": "610d6990"}
+  },
+  "donors": {
+    "clear": {"entry": "puzzle/panel/babel_clear01sp2.spd", "size": 1049264, "crc": "610d6990", "texture": 1},
+    "conpe": {"entry": "puzzle/panel/conpe_1p2pwin01sp2.spd", "size": 2098480, "crc": "1c06f761", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Fase concluída!!", "sprite": 1, "rect": [1, 1, 1044, 296], "clear": "rect", "slant": 65, "anchor": [522, 250], "align": "center", "ink": 200, "min_fragment": 60, "halo": 2, "glow": {"own": true, "fill": [255, 255, 255], "shade": [255, 255, 255], "sigma": 60, "gain": 150, "cap": 255},
+      "pieces": [
+        {"donor": "conpe", "box": [1, 1, 1020, 390], "cols": [690, 770], "tint": [255, 255, 255], "scale": 850},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [560, 632], "keep": [[679, 184]], "gap": 0},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [-80, 69], "scale": 550, "keep": [[47, 176]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [250, 310], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [318, 420], "scale": 600, "gap": 45},
+        {"donor": "conpe", "box": [1, 1, 1020, 390], "cols": [765, 815], "tint": [255, 255, 255], "keep": [[897, 231]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [632, 708], "keep": [[818, 127]], "gap": 2, "scale": 750},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": -18, "scale": 500},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [318, 420], "scale": 600, "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": 2, "scale": 500},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [632, 708], "keep": [[818, 127]], "gap": -18, "flip": "xy", "scale": 750},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": 10, "scale": 500},
+        {"on": 12, "draw": "acute", "size": 50, "stroke": 14, "gap": 12},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [560, 632], "keep": [[679, 184]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": -22},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [560, 632], "keep": [[679, 184]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [708, 900], "gap": 0}
+      ]
+    }
+  ]
+}

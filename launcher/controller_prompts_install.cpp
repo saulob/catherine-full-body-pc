@@ -9,6 +9,7 @@
 #include "cfb_launcher.h"
 #include "cfb_pad_bindings.h"
 #include "controller_prompts.h"
+#include "game_translation.h"
 #include "settings.h"
 extern "C" {
 #include "runtime.h"
@@ -70,30 +71,60 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
     g_xbox_prompts = xbox;
     std::printf("Controller prompts: effective %s%s\n", xbox ? "Xbox" : "PlayStation",
                 requested == PromptStyle::kAutomatic ? " (kept for this session; a controller change applies at the next start)" : "");
-    if (!xbox) return 0;
-    if (settings_file && *settings_file && CustomBindings(settings_file)) {
+    const bool pt_br = settings_file && *settings_file && cfb_text_language_is_pt_br(settings_file) != 0;
+    if (!xbox && !pt_br) return 0;
+    if (xbox && settings_file && *settings_file && CustomBindings(settings_file)) {
         std::puts("Controller prompts: custom controller bindings are set; the prompts show the default Xbox layout");
     }
     const auto fallback = [](const std::string& why) {
         std::printf("Controller prompts: fallback to the original PlayStation prompts: %s\n", why.c_str());
         return 0;
     };
-    if (!app0 || !*app0 || !build_label) return fallback("not the supported game build");
-    std::printf("Controller prompts: supported build %s\n", build_label);
+    if (!app0 || !*app0 || !build_label) {
+        if (pt_br) std::puts("Localization: pt-BR overlay skipped (not the supported game build)");
+        return xbox ? fallback("not the supported game build") : 0;
+    }
     std::string error;
-    const std::optional<prompts::Pack> pack = prompts::ParsePack(prompts::EmbeddedXboxPack(), &error);
-    if (!pack) return fallback(error);
+    std::optional<prompts::Pack> pack;
+    if (xbox) {
+        std::printf("Controller prompts: supported build %s\n", build_label);
+        pack = prompts::ParsePack(prompts::EmbeddedXboxPack(), &error);
+        if (!pack) {
+            if (!pt_br) return fallback(error);
+            std::printf("Controller prompts: fallback to PlayStation prompts (%s)\n", error.c_str());
+        }
+    }
     const uint64_t start = SDL_GetTicks();
-    const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
-    const char language = prompts::LanguageLetter(system_language);
-    // DEBUG_SAULO: the text language whose copies of the menus and messages get the Xbox prompts.
-    std::printf("DEBUG_SAULO Controller prompts: text language %d (%s copies)\n", system_language,
-                language ? std::string(1, language).c_str() : "English");
-    std::optional<prompts::Installation> installation =
-        prompts::BuildInstallation(*pack, PathFromUtf8(app0), language, &error);
-    if (!installation) return fallback(error);
-    std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
-                installation->entries, installation->archives.size(), installation->bytes / 1024, SDL_GetTicks() - start);
+    std::optional<prompts::Installation> installation;
+    if (pt_br) {
+        const localization::TranslationCatalog catalog = localization::ParseCatalog(localization::EmbeddedPtBrSheets());
+        std::optional<localization::TranslationInstallation> pt_install =
+            localization::BuildPtBrInstallation(catalog, PathFromUtf8(app0), pack ? &*pack : nullptr, &error);
+        if (!pt_install) {
+            std::printf("Localization: pt-BR overlay failed (%s); falling back to English\n", error.c_str());
+            if (!pack) return 0;
+            installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), 0, &error);
+            if (!installation) return fallback(error);
+        } else {
+            std::printf("Localization: pt-BR built %zu resources (%zu translated, %zu English fallback, %zu mismatched, %" PRIu64 " KiB, %" PRIu64 " ms)\n",
+                        pt_install->translated_entries, pt_install->translated_strings, pt_install->fallback_strings,
+                        pt_install->mismatched_strings, pt_install->installation.bytes / 1024, SDL_GetTicks() - start);
+            for (const prompts::ArchiveResult& archive : pt_install->installation.archives) {
+                size_t resources = 0;
+                for (const prompts::FilePatch& patch : archive.overlay.patches) resources += !patch.label.empty();
+                std::printf("Localization: pt-BR %s replaces %zu resources (each is logged when the game first reads it)\n",
+                            archive.guest.c_str(), resources);
+            }
+            installation = std::move(pt_install->installation);
+        }
+    } else {
+        const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
+        const char language = prompts::LanguageLetter(system_language);
+        installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), language, &error);
+        if (!installation) return fallback(error);
+        std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
+                    installation->entries, installation->archives.size(), installation->bytes / 1024, SDL_GetTicks() - start);
+    }
     const size_t before = runtime_file_overlay_count();
     std::vector<RuntimeFilePatch> table;
     for (const prompts::ArchiveResult& archive : installation->archives) {

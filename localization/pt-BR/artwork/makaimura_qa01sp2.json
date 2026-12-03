@@ -1,0 +1,27 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "makaimura/makaimura.APK",
+  "member": "makaimura/makai_qa01sp2.spd",
+  "sources": {
+    "E": {"entry": "makaimura/makaimura.APK", "size": 3407280, "crc": "4cffc72f"},
+    "F": {"entry": "makaimura/F_makaimura.APK", "size": 3382000, "crc": "1f6633c5"},
+    "G": {"entry": "makaimura/G_makaimura.APK", "size": 3393056, "crc": "42b80eab"},
+    "I": {"entry": "makaimura/I_makaimura.APK", "size": 3395328, "crc": "ebb6b257"},
+    "S": {"entry": "makaimura/S_makaimura.APK", "size": 3398032, "crc": "6633349f"}
+  },
+  "labels": [
+    {
+      "text": "Pergunta e resposta", "sprite": 1, "rect": [1, 1, 714, 170], "clear": "rect", "ink": 150, "anchor": [350, 107], "align": "center", "min_fragment": 10, "halo": 2, "margin": 2, "glow": {"own": true, "floor": 60, "fill": [247, 8, 33], "shade": [110, 0, 40], "sigma": 40, "gain": 500, "cap": 160},
+      "pieces": [
+        {"lang": "S", "box": [26, 20, 82, 130], "cols": [28, 106], "base": 107, "erase": [[77, 71, 29, 45], [99, 60, 8, 11]]},
+        {"lang": "S", "box": [97, 62, 33, 88], "cols": [99, 128], "base": 107, "gap": 2, "erase": [[99, 62, 7, 5]]},
+        {"lang": "S", "box": [396, 20, 30, 130], "cols": [398, 424], "base": 108, "gap": 2},
+        {"lang": "S", "box": [126, 20, 168, 130], "cols": [128, 292], "base": 107, "gap": 2},
+        {"lang": "I", "box": [354, 20, 48, 130], "cols": [356, 400], "base": 112, "gap": 30, "dy": 0},
+        {"lang": "S", "box": [396, 20, 104, 130], "cols": [398, 498], "base": 108, "gap": 30},
+        {"lang": "I", "box": [532, 20, 30, 130], "cols": [534, 560], "base": 108, "gap": 2, "dy": 0},
+        {"lang": "S", "box": [587, 20, 83, 130], "cols": [589, 668], "base": 108, "gap": 2}
+      ]
+    }
+  ]
+}

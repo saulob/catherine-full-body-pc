@@ -1,0 +1,43 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname5_2sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname5_2sp2.spd", "size": 1048944, "crc": "49eed0ee"},
+    "F": {"entry": "puzzle/stagename_F/sname5_2sp2.spd", "size": 1048944, "crc": "9b84ca5b"},
+    "G": {"entry": "puzzle/stagename_G/sname5_2sp2.spd", "size": 1048944, "crc": "505daa03"},
+    "I": {"entry": "puzzle/stagename_I/sname5_2sp2.spd", "size": 1048944, "crc": "52f698c6"},
+    "S": {"entry": "puzzle/stagename_S/sname5_2sp2.spd", "size": 1048944, "crc": "a2fa8ed9"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname2_1sp2.spd", "size": 1048944, "crc": "8e825686", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_S/sname10_1sp2.spd", "size": 1048944, "crc": "caa2ac7a", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_F/sname2_1sp2.spd", "size": 1048944, "crc": "c851a4e9", "texture": 1},
+    "d4": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca", "texture": 1},
+    "d5": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Pátio - Segundo Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [936, 358], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[662, 313, 290, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [273, 325, 29, 32], "cols": [267, 301], "base": 354, "whole": true},
+        {"donor": "d2", "box": [898, 329, 26, 36], "cols": [893, 923], "base": 361, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [924, 327, 23, 31], "cols": [918, 946], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [311, 322, 18, 35], "cols": [306, 326], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [361, 331, 28, 27], "cols": [356, 388], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [815, 337, 19, 10], "cols": [813, 833], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d4", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [413, 331, 25, 27], "cols": [408, 437], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [321, 331, 31, 36], "cols": [314, 351], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [488, 331, 29, 27], "cols": [483, 516], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [386, 331, 29, 26], "cols": [381, 414], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [447, 322, 30, 36], "cols": [440, 476], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [361, 331, 28, 27], "cols": [356, 388], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d5", "box": [773, 321, 30, 32], "rows": [323, 353], "cols": [767, 802], "base": 350, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [386, 331, 29, 26], "cols": [381, 414], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [447, 322, 30, 36], "cols": [440, 476], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [517, 331, 26, 27], "cols": [512, 542], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [294, 331, 25, 26], "cols": [289, 318], "base": 354, "whole": true, "gap": 5}
+      ]
+    }
+  ]
+}

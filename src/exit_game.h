@@ -62,6 +62,9 @@ int cfb_exit_game_main_menu(const CfbExitGameSites *sites, uint64_t table, int c
 void cfb_exit_game_set_active(int active);
 int cfb_exit_game_active(void);
 
+/* Selects Portuguese (Brazil) for the English title menu Exit Game description slot. */
+void cfb_exit_game_set_pt_br(int active);
+
 /* The host's close request: nonzero when it took this one. */
 typedef int (*CfbExitGameClose)(void);
 void cfb_exit_game_set_host(CfbExitGameClose close);

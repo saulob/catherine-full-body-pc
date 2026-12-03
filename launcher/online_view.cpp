@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "localization/ui_text.h"
 #include "net/online_config.h"
 #include "net/online_version.h"
 
@@ -13,13 +14,18 @@ namespace {
 
 constexpr char kDot[] = " \xC2\xB7 ";
 
+// "há 1 minuto", "há 5 minutos": the count with its unit in the singular or the plural.
+std::string PortugueseCount(int64_t count, const char* one, const char* many) {
+    return std::to_string(count) + " " + (count == 1 ? one : many);
+}
+
 } // namespace
 
 const char* OnlineTabLabel(OnlineTab tab) {
     switch (tab) {
-    case OnlineTab::kSettings: return "Settings";
-    case OnlineTab::kFriends: return "Friends";
-    case OnlineTab::kLobby: return "Lobby";
+    case OnlineTab::kSettings: return Tr("Settings");
+    case OnlineTab::kFriends: return Tr("Friends");
+    case OnlineTab::kLobby: return Tr("Lobby");
     }
     return "";
 }
@@ -52,18 +58,18 @@ std::vector<OnlineSection> OnlinePageSections(bool on, OnlineTab tab, size_t fri
 }
 
 const char* ConnectionTestRunningNote(bool windows) {
-    return windows ? "If Windows asks whether to allow network access, choose Allow access so other players can connect "
-                     "to you."
+    return windows ? Tr("If Windows asks whether to allow network access, choose Allow access so other players can connect "
+                        "to you.")
                    : nullptr;
 }
 
 const char* ConnectionStateText(ConnectionState state) {
     switch (state) {
-    case ConnectionState::kOffline: return "Offline";
-    case ConnectionState::kConnecting: return "Connecting";
-    case ConnectionState::kConnected: return "Connected";
-    case ConnectionState::kLimited: return "Limited";
-    case ConnectionState::kNotReady: return "Not ready";
+    case ConnectionState::kOffline: return Tr("Offline");
+    case ConnectionState::kConnecting: return Tr("Connecting");
+    case ConnectionState::kConnected: return Tr("Connected");
+    case ConnectionState::kLimited: return Tr("Limited");
+    case ConnectionState::kNotReady: return Tr("Not ready");
     }
     return "";
 }
@@ -72,17 +78,18 @@ ConnectionStatus ConnectionStatusOf(bool online_on, OnlineLink link, const net::
     using Mark = net::ConnectionReport::Mark;
     ConnectionStatus status;
     if (!online_on) {
-        status.headline = "Online play is off: the game makes no online connections.";
+        status.headline = Tr("Online play is off: the game makes no online connections.");
         return status;
     }
     const bool up = link == OnlineLink::kUp;
     const bool unreachable = link == OnlineLink::kUnreachable;
     if (up) {
-        status.rows.push_back({"Lobby", Mark::kOk, "Ready", "Connected to the online service."});
+        status.rows.push_back({Tr("Lobby"), Mark::kOk, Tr("Ready"), Tr("Connected to the online service.")});
     } else if (unreachable) {
-        status.rows.push_back({"Lobby", Mark::kProblem, "Not ready", "Lobby unavailable: the online service cannot be reached."});
+        status.rows.push_back({Tr("Lobby"), Mark::kProblem, Tr("Not ready"),
+                               Tr("Lobby unavailable: the online service cannot be reached.")});
     } else {
-        status.rows.push_back({"Lobby", Mark::kNote, "Connecting", "Connecting to the online service..."});
+        status.rows.push_back({Tr("Lobby"), Mark::kNote, Tr("Connecting"), Tr("Connecting to the online service...")});
     }
     net::ConnectionReport report;
     if (last_test) {
@@ -93,39 +100,45 @@ ConnectionStatus ConnectionStatusOf(bool online_on, OnlineLink link, const net::
         status.tested = true;
         for (size_t i = 1; i < report.lines.size(); ++i) {
             const net::ConnectionReport::Line& line = report.lines[i];
-            status.rows.push_back({line.label, line.mark, net::ConnectionStatusText(line.mark), line.text});
+            status.rows.push_back({Tr(line.label), line.mark, Tr(net::ConnectionStatusText(line.mark)), TrValue(line.text)});
         }
     } else {
         for (const char* label : {"Public", "Direct", "Router", "Relay"}) {
-            status.rows.push_back({label, Mark::kNote, "Not tested", "Run the Connection test."});
+            status.rows.push_back({Tr(label), Mark::kNote, Tr("Not tested"), Tr("Run the Connection test.")});
         }
     }
     if (unreachable) {
         status.state = ConnectionState::kNotReady;
-        status.headline = "Not ready: the online service cannot be reached right now.";
+        status.headline = Tr("Not ready: the online service cannot be reached right now.");
     } else if (!up) {
         status.state = ConnectionState::kConnecting;
-        status.headline = "Connecting to the online service...";
+        status.headline = Tr("Connecting to the online service...");
     } else if (testing) {
         status.state = ConnectionState::kConnected;
-        status.headline = "Connected. Testing how other players reach you...";
+        status.headline = Tr("Connected. Testing how other players reach you...");
     } else if (!status.tested) {
         status.state = ConnectionState::kConnected;
-        status.headline = "Connected. Run the Connection test to check how other players reach you.";
+        status.headline = Tr("Connected. Run the Connection test to check how other players reach you.");
     } else if (report.ready) {
         const bool direct = report.lines.size() > 2 && report.lines[2].mark == Mark::kOk;
         status.state = ConnectionState::kConnected;
-        status.headline = direct ? "Connected. Ready for online play."
-                                 : "Connected. Ready for online play: players who cannot connect to you directly play "
-                                   "through the relay.";
+        status.headline = Tr(direct ? "Connected. Ready for online play."
+                                    : "Connected. Ready for online play: players who cannot connect to you directly play "
+                                      "through the relay.");
     } else {
         status.state = ConnectionState::kLimited;
-        status.headline = report.verdict + ".";
+        status.headline = TrValue(report.verdict + ".");
     }
     return status;
 }
 
 std::string TestedAgoText(int64_t seconds) {
+    if (localization::PortugueseBrazilSelected()) {
+        if (seconds < 60) return "Testado agora mesmo";
+        if (seconds < 3600) return "Testado h\xC3\xA1 " + PortugueseCount(seconds / 60, "minuto", "minutos");
+        if (seconds < 2 * 86400) return "Testado h\xC3\xA1 " + PortugueseCount(seconds / 3600, "hora", "horas");
+        return "Testado h\xC3\xA1 " + PortugueseCount(seconds / 86400, "dia", "dias");
+    }
     if (seconds < 60) return "Tested just now";
     if (seconds < 3600) return "Tested " + std::to_string(seconds / 60) + " min ago";
     if (seconds < 2 * 86400) return "Tested " + std::to_string(seconds / 3600) + " h ago";
@@ -133,7 +146,7 @@ std::string TestedAgoText(int64_t seconds) {
 }
 
 ConnectionTestLook ConnectionTestLookOf(bool required) {
-    return required ? ConnectionTestLook{true, true, "Connection test required"} : ConnectionTestLook{};
+    return required ? ConnectionTestLook{true, true, Tr("Connection test required")} : ConnectionTestLook{};
 }
 
 float ConnectionTestEmphasis(double seconds_since_blocked) {
@@ -161,8 +174,8 @@ std::vector<OnlinePlayer> ReadOnlinePlayers(const net::Json& rows) {
 }
 
 const char* FriendPresence(const OnlinePlayer& player) {
-    if (player.in_room) return "Online, in a room";
-    return player.online ? "Online" : "Offline";
+    if (player.in_room) return Tr("Online, in a room");
+    return player.online ? Tr("Online") : Tr("Offline");
 }
 
 FriendStatus FriendStatusOf(const OnlinePlayer& player, const std::string& local_build, const std::string& local_compat) {
@@ -184,7 +197,7 @@ FriendStatus FriendStatusOf(const OnlinePlayer& player, const std::string& local
 }
 
 std::string FriendSectionTitle(const char* section, size_t count) {
-    return std::string(section) + " (" + std::to_string(count) + ")";
+    return std::string(Tr(section)) + " (" + std::to_string(count) + ")";
 }
 
 void SortLobbyPlayers(std::vector<LobbyPlayer>& players) {
@@ -229,10 +242,14 @@ std::vector<LobbyPlayer> ReadLobbyPlayers(const net::Json& rows) {
 }
 
 std::string LobbyVersionLabel(const LobbyPlayer& player) {
-    return player.version.empty() ? "Version unknown" : "v" + player.version;
+    return player.version.empty() ? std::string(Tr("Version unknown")) : "v" + player.version;
 }
 
 std::string LobbyUpdatedText(int minutes) {
+    if (localization::PortugueseBrazilSelected()) {
+        return minutes < 1 ? "Atualizado agora mesmo"
+                           : "Atualizado h\xC3\xA1 " + PortugueseCount(minutes, "minuto", "minutos");
+    }
     return minutes < 1 ? "Updated just now" : "Updated " + std::to_string(minutes) + " min ago";
 }
 
@@ -248,10 +265,10 @@ LobbyStatus LobbyStatusOf(const LobbyPlayer& player, const std::string& local_co
 
 LobbyAction LobbyActionOf(LobbyRelation relation) {
     switch (relation) {
-    case LobbyRelation::kNone: return {"Send friend request", true, false};
-    case LobbyRelation::kPending: return {"Request sent", false, false};
-    case LobbyRelation::kFriend: return {"Friend", false, false};
-    case LobbyRelation::kIncoming: return {"Accept", true, true, true};
+    case LobbyRelation::kNone: return {Tr("Send friend request"), true, false};
+    case LobbyRelation::kPending: return {Tr("Request sent"), false, false};
+    case LobbyRelation::kFriend: return {Tr("Friend"), false, false};
+    case LobbyRelation::kIncoming: return {Tr("Accept"), true, true, true};
     }
     return {};
 }

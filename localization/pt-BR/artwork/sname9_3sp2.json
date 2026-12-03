@@ -1,0 +1,48 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname9_3sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname9_3sp2.spd", "size": 1048944, "crc": "8bf497fa"},
+    "F": {"entry": "puzzle/stagename_F/sname9_3sp2.spd", "size": 1048944, "crc": "e6c615b9"},
+    "G": {"entry": "puzzle/stagename_G/sname9_3sp2.spd", "size": 1048944, "crc": "71a30e2c"},
+    "I": {"entry": "puzzle/stagename_I/sname9_3sp2.spd", "size": 1048944, "crc": "42a54371"},
+    "S": {"entry": "puzzle/stagename_S/sname9_3sp2.spd", "size": 1048944, "crc": "9331a546"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_G/sname6_4sp2.spd", "size": 2097856, "crc": "e9654132", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_I/sname9_1sp2.spd", "size": 1048944, "crc": "9202f891", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_I/sname6_4sp2.spd", "size": 2097856, "crc": "5f011d3f", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_S/sname9_5sp2.spd", "size": 2097856, "crc": "9570e104", "texture": 1},
+    "d5": {"entry": "puzzle/stagename_S/sname10_1sp2.spd", "size": 1048944, "crc": "caa2ac7a", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "O Empíreo - Terceira Esfera", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [971, 360], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[712, 316, 275, 68]],
+      "pieces": [
+        {"donor": "d1", "box": [683, 320, 35, 34], "cols": [676, 717], "base": 350, "whole": true},
+        {"donor": "d2", "box": [546, 332, 28, 32], "cols": [540, 573], "base": 360, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [595, 327, 43, 26], "cols": [590, 637], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [845, 327, 31, 36], "cols": [838, 875], "base": 350, "whole": true, "gap": 6},
+        {"donor": "d4", "box": [642, 329, 19, 35], "cols": [637, 657], "base": 360, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 1},
+        {"donor": "d3", "box": [314, 327, 28, 27], "cols": [309, 341], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [724, 344, 19, 10], "cols": [722, 742], "base": 360, "whole": true, "gap": 14},
+        {"donor": "d3", "box": [298, 321, 27, 32], "cols": [292, 324], "base": 350, "whole": true, "gap": 21},
+        {"donor": "d1", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d5", "box": [389, 338, 26, 27], "cols": [384, 414], "base": 361, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [621, 318, 18, 35], "cols": [616, 636], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [546, 332, 28, 32], "cols": [540, 573], "base": 360, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [778, 327, 25, 27], "cols": [773, 802], "base": 350, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [894, 329, 26, 35], "cols": [887, 919], "base": 360, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 1}
+      ]
+    }
+  ]
+}

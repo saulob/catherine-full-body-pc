@@ -12,6 +12,7 @@
 #include "cfb_png.h"
 #include "trg/platform.h"
 #include "host.h"
+#include "localization/ui_text.h"
 #include "utf8.h"
 #include "trophies/trophy_store.h"
 
@@ -47,7 +48,7 @@ std::string UnlockDate(int64_t unix_seconds) {
     }
 #endif
     char text[32];
-    std::strftime(text, sizeof(text), "%Y-%m-%d", &local);
+    std::strftime(text, sizeof(text), localization::PortugueseBrazilSelected() ? "%d/%m/%Y" : "%Y-%m-%d", &local);
     return text;
 }
 
@@ -157,7 +158,7 @@ void TrophyPage::DrawKeySetup(trg::Ui& ui, const char* title, const char* detail
         modal_ = Modal::kEnter;
         open_modal_ = true;
     }
-    if (ImGui::Button("Import from shadPS4...", ImVec2(240 * ui.scale(), 0))) {
+    if (ImGui::Button(Tr("Import from shadPS4..."), ImVec2(240 * ui.scale(), 0))) {
         ImportKey();
     }
     ui.Spacer(8);
@@ -166,20 +167,20 @@ void TrophyPage::DrawKeySetup(trg::Ui& ui, const char* title, const char* detail
 void TrophyPage::DrawKeyRow(trg::Ui& ui) {
     const float scale = ui.scale();
     ImGui::PushFont(ui.fonts().semibold, 0.0f);
-    ImGui::TextUnformatted("Trophy Key");
+    ImGui::TextUnformatted(Tr("Trophy Key"));
     ImGui::PopFont();
     ImGui::SameLine(0, 16 * scale);
     ImGui::PushStyleColor(ImGuiCol_Text, ui.theme().dim);
-    ImGui::TextUnformatted("Configured");
+    ImGui::TextUnformatted(Tr("Configured"));
     ImGui::PopStyleColor();
     ImGui::SameLine(0, 24 * scale);
-    if (ImGui::Button("Change...")) {
+    if (ImGui::Button(Tr("Change..."))) {
         entry_error_.clear();
         modal_ = Modal::kEnter;
         open_modal_ = true;
     }
     ImGui::SameLine();
-    if (ImGui::Button("Remove")) {
+    if (ImGui::Button(Tr("Remove"))) {
         modal_ = Modal::kRemove;
         open_modal_ = true;
     }
@@ -260,10 +261,10 @@ void TrophyPage::DrawModals(trg::Ui& ui) {
     const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape, false);
     ImGui::PushFont(ui.fonts().semibold, 0.0f);
     switch (shown) {
-    case Modal::kEnter: ImGui::TextUnformatted("Enter Trophy Key"); break;
-    case Modal::kReplace: ImGui::TextUnformatted("A Trophy Key is already configured. Replace it?"); break;
-    case Modal::kRemove: ImGui::TextUnformatted("Remove the Trophy Key? Your trophies are kept."); break;
-    case Modal::kNotice: ImGui::TextUnformatted(notice_.c_str()); break;
+    case Modal::kEnter: ImGui::TextUnformatted(Tr("Enter Trophy Key")); break;
+    case Modal::kReplace: ImGui::TextUnformatted(Tr("A Trophy Key is already configured. Replace it?")); break;
+    case Modal::kRemove: ImGui::TextUnformatted(Tr("Remove the Trophy Key? Your trophies are kept.")); break;
+    case Modal::kNotice: ImGui::TextUnformatted(TrValue(notice_).c_str()); break;
     case Modal::kNone: break;
     }
     ImGui::PopFont();
@@ -271,10 +272,10 @@ void TrophyPage::DrawModals(trg::Ui& ui) {
     if (shown == Modal::kEnter) {
         ImGui::SetNextItemWidth(-FLT_MIN);
         ImGui::InputText("##key", entry_, sizeof(entry_), show_key_ ? 0 : ImGuiInputTextFlags_Password);
-        ImGui::Checkbox("Show key", &show_key_);
+        ImGui::Checkbox(Tr("Show key"), &show_key_);
         if (!entry_error_.empty()) {
             ImGui::PushStyleColor(ImGuiCol_Text, ui.theme().warn_dot);
-            ImGui::TextUnformatted(entry_error_.c_str());
+            ImGui::TextUnformatted(TrValue(entry_error_).c_str());
             ImGui::PopStyleColor();
         }
         ImGui::Dummy(ImVec2(0, 6 * scale));
@@ -289,7 +290,7 @@ void TrophyPage::DrawModals(trg::Ui& ui) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", button) || escape) {
+        if (ImGui::Button(Tr("Cancel"), button) || escape) {
             entry_error_.clear();
             close();
         }
@@ -303,7 +304,7 @@ void TrophyPage::DrawModals(trg::Ui& ui) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", button) || escape) {
+        if (ImGui::Button(Tr("Cancel"), button) || escape) {
             close();
         }
     } else if (shown == Modal::kRemove) {
@@ -316,7 +317,7 @@ void TrophyPage::DrawModals(trg::Ui& ui) {
             }
         }
         ImGui::SameLine();
-        if (ImGui::Button("Cancel", button) || escape) {
+        if (ImGui::Button(Tr("Cancel"), button) || escape) {
             close();
         }
     } else if (ui.AccentButton("OK", button) || escape) {
@@ -329,7 +330,7 @@ void TrophyPage::DrawSummary(trg::Ui& ui) {
     const trophies::TrophyView& view = content_->view;
     const float scale = ui.scale();
     ImGui::PushFont(ui.fonts().semibold, 0.0f);
-    ImGui::Text("%d / %d unlocked     %d%%", view.unlocked, view.total, view.percent);
+    ImGui::Text(Tr("%d / %d unlocked     %d%%"), view.unlocked, view.total, view.percent);
     ImGui::PopFont();
     ImGui::PushStyleColor(ImGuiCol_PlotHistogram, ui.theme().accent);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, ui.theme().frame);
@@ -364,7 +365,7 @@ void TrophyPage::DrawSavedUnlocks(trg::Ui& ui) {
     const float s = ui.scale();
     ui.Spacer(4);
     ImGui::PushFont(ui.fonts().semibold, 0.0f);
-    ImGui::TextUnformatted("Saved trophies");
+    ImGui::TextUnformatted(Tr("Saved trophies"));
     ImGui::PopFont();
     ui.Paragraph("Names, icons and grades appear once the trophy list can be read.");
     const float width = ImGui::GetContentRegionAvail().x;

@@ -1,0 +1,38 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_cname11.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_cname11.dds", "size": 65664, "crc": "ee7b3391"},
+    "F": {"entry": "vs/F/vs_cname11.dds", "size": 65664, "crc": "5f033f49"},
+    "G": {"entry": "vs/G/vs_cname11.dds", "size": 65664, "crc": "97e18582"},
+    "I": {"entry": "vs/I/vs_cname11.dds", "size": 65664, "crc": "7eec9ba1"},
+    "S": {"entry": "vs/S/vs_cname11.dds", "size": 65664, "crc": "1d7a62f4"}
+  },
+  "donors": {
+    "blue": {"entry": "vs/vs_cname10.dds", "size": 65664, "crc": "8817246f"},
+    "vincent": {"entry": "vs/vs_cname01.dds", "size": 65664, "crc": "7b041df3"},
+    "katherine": {"entry": "vs/vs_cname02.dds", "size": 65664, "crc": "1ec12c7a"},
+    "orlando": {"entry": "vs/vs_cname05.dds", "size": 65664, "crc": "82c2369a"}
+  },
+  "labels": [
+    {
+      "text": "BONÉ VERMELHO", "rect": [0, 0, 512, 128], "visible": [72, 0, 370, 128], "anchor": [256, 84], "align": "center",
+      "pieces": [
+        {"donor": "blue", "box": [100, 15, 62, 80], "keep": [[135, 50]]},
+        {"donor": "orlando", "box": [100, 12, 62, 80], "keep": [[139, 65]], "gap": 2},
+        {"donor": "vincent", "box": [188, 15, 50, 90], "keep": [[211, 62]], "gap": 2},
+        {"donor": "blue", "box": [222, 25, 54, 70], "keep": [[243, 61]], "gap": 2},
+        {"draw": "acute", "on": 3, "size": 18, "stroke": 6, "gap": 3},
+        {"donor": "vincent", "box": [100, 15, 60, 90], "keep": [[125, 59]], "gap": 18},
+        {"lang": "E", "box": [164, 30, 48, 62], "keep": [[182, 61]], "gap": 1},
+        {"lang": "E", "box": [120, 20, 58, 76], "keep": [[149, 52]], "gap": 1},
+        {"donor": "vincent", "box": [188, 15, 50, 90], "cols": [190, 220], "keep": [[200, 60], [205, 40]], "gap": 2},
+        {"donor": "vincent", "box": [188, 15, 50, 90], "cols": [190, 220], "keep": [[200, 60], [205, 40]], "flip": "x", "gap": -5},
+        {"lang": "E", "box": [164, 30, 48, 62], "keep": [[182, 61]], "gap": 1},
+        {"donor": "blue", "box": [148, 20, 42, 66], "keep": [[163, 60]], "gap": 1},
+        {"donor": "katherine", "box": [202, 30, 48, 64], "keep": [[227, 68]], "gap": 1},
+        {"donor": "orlando", "box": [100, 12, 62, 80], "keep": [[139, 65]], "gap": 1}
+      ]
+    }
+  ]
+}

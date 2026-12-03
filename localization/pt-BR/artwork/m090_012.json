@@ -1,0 +1,36 @@
+{
+  "archive": "data/Model.cpk",
+  "entry": "field/obj/m090_012.GMD",
+  "sources": {
+    "E": {"entry": "field/obj/m090_012.GMD", "size": 263885, "crc": "150b8694"},
+    "F": {"entry": "field/obj/F_m090_012.GMD", "size": 263885, "crc": "5bfddaaa"},
+    "G": {"entry": "field/obj/G_m090_012.GMD", "size": 263885, "crc": "e30ce4ed"},
+    "I": {"entry": "field/obj/I_m090_012.GMD", "size": 263885, "crc": "4f842199"},
+    "S": {"entry": "field/obj/S_m090_012.GMD", "size": 263885, "crc": "54e0205b"}
+  },
+  "donors": {
+    "chr_e": {"entry": "field/obj/m090_021.GMD", "size": 263898, "crc": "66e0eea3"},
+    "chr_f": {"entry": "field/obj/F_m090_021.GMD", "size": 263898, "crc": "25bd6d59"},
+    "chr_i": {"entry": "field/obj/I_m090_021.GMD", "size": 263898, "crc": "4bf19881"},
+    "puz_f": {"entry": "field/obj/F_m090_033.GMD", "size": 264393, "crc": "7dc89581"}
+  },
+  "labels": [
+    {
+      "text": "Seleção de fase", "rect": [0, 0, 1024, 256], "anchor": [512, 192], "align": "center",
+      "pieces": [
+        {"donor": "chr_e", "box": [600, 55, 250, 165], "cols": [613, 846]},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[863, 145]], "gap": 3},
+        {"draw": "cedilla", "on": 1, "size": 30, "stroke": 9, "below": true, "gap": 3},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[288, 161]], "gap": 3},
+        {"draw": "tilde", "on": 3, "size": 38, "stroke": 8, "gap": 8},
+        {"donor": "chr_i", "box": [915, 100, 85, 95], "cols": [941, 1000], "gap": 3},
+        {"donor": "chr_f", "box": [0, 0, 1024, 256], "keep": [[398, 127]], "gap": 30},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[739, 157]], "gap": 3},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[930, 129]], "flip": "y", "gap": 44},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[288, 161]], "gap": 2},
+        {"donor": "puz_f", "box": [0, 0, 1024, 256], "keep": [[640, 173]], "tint": [0, 0, 0], "gap": 3},
+        {"donor": "chr_e", "box": [0, 0, 1024, 256], "keep": [[739, 157]], "gap": 3}
+      ]
+    }
+  ]
+}

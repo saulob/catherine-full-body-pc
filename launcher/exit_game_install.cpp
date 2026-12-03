@@ -22,9 +22,10 @@ extern "C" int cfb_exit_game_art_install(const char* settings_file, const char* 
         std::puts("Exit Game: label art unavailable (no game folder)");
         return 0;
     }
+    const bool pt_br = settings_file && *settings_file && cfb_text_language_is_pt_br(settings_file) != 0;
     const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
-    const char language = prompts::LanguageLetter(system_language);
-    const char* name = language == 'F' ? "French" : language == 'I' ? "Italian" : language == 'G' ? "German" : language == 'S' ? "Spanish" : "English";
+    const char language = pt_br ? 'P' : prompts::LanguageLetter(system_language);
+    const char* name = language == 'P' ? "Portuguese (Brazil)" : language == 'F' ? "French" : language == 'I' ? "Italian" : language == 'G' ? "German" : language == 'S' ? "Spanish" : "English";
     const auto start = std::chrono::steady_clock::now();
     std::string error;
     std::optional<prompts::Installation> installation =
@@ -52,5 +53,9 @@ extern "C" int cfb_exit_game_art_install(const char* settings_file, const char* 
                 "(%" PRIu64 " KiB, %" PRIu64 " ms)\n",
                 name, name, installed->bytes / 1024,
                 uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+    if (language == 'P')
+        std::printf("Localization: pt-BR artwork installed in data/Model.cpk: %zu models (field/bg/f091_001.GMD titlemenu.dds, "
+                    "field/obj/m091_008.GMD pressanybutton.dds)\n",
+                    installed->entries);
     return 1;
 }

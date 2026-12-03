@@ -25,7 +25,9 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
-    crash_session.cpp crypto_win.cpp dlc_content.cpp exit_game_art.cpp prompt_archive.cpp prompt_texture.cpp
+    crash_session.cpp crypto_win.cpp dlc_content.cpp exit_game_art.cpp game_translation.cpp prompt_archive.cpp prompt_texture.cpp
+    title_screen_art.cpp artwork_text.cpp rapunzel_font.cpp
+    localization/ui_text.cpp localization/pt_br_ui_text.cpp
     file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp online_client.cpp
     online_settings.cpp online_view.cpp options.cpp pad_capture.cpp page_icons.cpp paths.cpp pkg_extract.cpp
     report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp settings.cpp
@@ -33,7 +35,13 @@ add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp contro
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_data.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_key.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_pack.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_runtime.cpp
     ${PROJECT_SOURCE_DIR}/src/trophies/trophy_service.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trophy_store.cpp
-    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_view.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trp_archive.cpp)
+    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_view.cpp ${PROJECT_SOURCE_DIR}/src/trophies/trp_archive.cpp
+    ${PROJECT_SOURCE_DIR}/src/trophies/trophy_pt_br.cpp ${CMAKE_BINARY_DIR}/generated/trophy_pt_br_table.cpp)
+# The pt-BR trophy names and details (localization/pt-BR/trophies.tsv) as a string.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/trophies.tsv)
+file(READ ${PROJECT_SOURCE_DIR}/localization/pt-BR/trophies.tsv CFB_PT_BR_TROPHIES)
+configure_file(${PROJECT_SOURCE_DIR}/src/trophies/trophy_pt_br_table.cpp.in ${CMAKE_BINARY_DIR}/generated/trophy_pt_br_table.cpp
+               @ONLY)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
 # Hashes and ciphers: Windows CNG. The report history's access list: advapi32. The game process's arguments: shell32.
 # The Online page's settings, model and lobby client: cfb_net.
@@ -63,6 +71,32 @@ add_custom_command(OUTPUT ${CFB_PROMPT_SOURCE}
     DEPENDS ${CFB_PROMPT_LIST} ${CFB_PROMPT_PACK} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
     COMMENT "Embedding the controller prompt set")
 target_sources(cfb_launcher_core PRIVATE ${CFB_PROMPT_SOURCE})
+
+# Embedded Brazilian Portuguese (pt-BR) translation sheets (localization/pt-BR/sheets/*.json).
+file(GLOB CFB_PT_BR_SHEETS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/sheets/*.json)
+list(SORT CFB_PT_BR_SHEETS)
+set(CFB_PT_BR_LIST ${CMAKE_BINARY_DIR}/generated/pt_br_sheets.txt)
+file(CONFIGURE OUTPUT ${CFB_PT_BR_LIST} CONTENT "${CFB_PT_BR_SHEETS}")
+set(CFB_PT_BR_SOURCE ${CMAKE_BINARY_DIR}/generated/pt_br_sheet_data.cpp)
+add_custom_command(OUTPUT ${CFB_PT_BR_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${CFB_PT_BR_LIST} -DOUTPUT=${CFB_PT_BR_SOURCE} -DSYMBOL=kPtBrSheetFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${CFB_PT_BR_LIST} ${CFB_PT_BR_SHEETS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the pt-BR translation sheets")
+target_sources(cfb_launcher_core PRIVATE ${CFB_PT_BR_SOURCE})
+
+# Embedded pt-BR artwork recipes (localization/pt-BR/artwork/*.json), artwork_text.cpp.
+file(GLOB CFB_PT_BR_ARTWORK CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/localization/pt-BR/artwork/*.json)
+list(SORT CFB_PT_BR_ARTWORK)
+set(CFB_PT_BR_ARTWORK_LIST ${CMAKE_BINARY_DIR}/generated/pt_br_artwork.txt)
+file(CONFIGURE OUTPUT ${CFB_PT_BR_ARTWORK_LIST} CONTENT "${CFB_PT_BR_ARTWORK}")
+set(CFB_PT_BR_ARTWORK_SOURCE ${CMAKE_BINARY_DIR}/generated/pt_br_artwork_data.cpp)
+add_custom_command(OUTPUT ${CFB_PT_BR_ARTWORK_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${CFB_PT_BR_ARTWORK_LIST} -DOUTPUT=${CFB_PT_BR_ARTWORK_SOURCE} -DSYMBOL=kPtBrArtworkFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${CFB_PT_BR_ARTWORK_LIST} ${CFB_PT_BR_ARTWORK} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the pt-BR artwork recipes")
+target_sources(cfb_launcher_core PRIVATE ${CFB_PT_BR_ARTWORK_SOURCE})
 
 add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
     launcher.cpp launcher_pages.cpp online_page.cpp

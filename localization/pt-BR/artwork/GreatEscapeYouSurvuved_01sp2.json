@@ -1,0 +1,45 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/GreatEscapeYouSurvuved_01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/GreatEscapeYouSurvuved_01sp2.spd", "size": 1049104, "crc": "136e63e4"}
+  },
+  "donors": {
+    "ge": {"entry": "puzzle/panel/GoodEscape_01sp2.spd", "size": 1048944, "crc": "b340bf43"}
+  },
+  "labels": [
+    {
+      "text": "Grande escapada!!", "sprite": 1, "rect": [2, 2, 1076, 316], "slant": 60, "rise": 6, "anchor": [20, 268], "ink": 120, "min_fragment": 200, "glow": {"own": true, "fill": [255, 110, 140], "floor": 75, "shade": [140, 38, 64], "sigma": 70, "gain": 650, "cap": 245, "offset": [-3, 3]},
+      "pieces": [
+        {"lang": "E", "cols": [-60, 170], "base": 262},
+        {"lang": "E", "cols": [600, 670], "erase": [[640, 195, 52, 40], [758, 80, 80, 80]], "base": 232, "gap": 12},
+        {"donor": "ge", "box": [1, 1, 1140, 346], "rows": [126, 240], "cols": [150, 255], "flip": "xy", "gap": 12},
+        {"lang": "E", "cols": [674, 730], "flip": "xy", "gap": 14},
+        {"lang": "E", "cols": [730, 771], "base": 222, "gap": 16},
+        {"lang": "E", "cols": [730, 771], "base": 222, "gap": 70},
+        {"lang": "E", "cols": [505, 730], "erase": [[500, 205, 52, 40]], "base": 236, "gap": 12},
+        {"lang": "E", "cols": [600, 670], "erase": [[640, 195, 52, 40], [758, 80, 80, 80]], "base": 232, "gap": 12},
+        {"lang": "E", "cols": [674, 730], "flip": "xy", "gap": 14},
+        {"lang": "E", "cols": [600, 670], "erase": [[640, 195, 52, 40], [758, 80, 80, 80]], "base": 232, "gap": 12},
+        {"lang": "E", "cols": [790, 960], "erase": [[835, 190, 26, 40]], "base": 240, "gap": 16}
+      ]
+    },
+    {
+      "text": "Sobreviveu.", "sprite": 2, "rect": [1080, 2, 454, 226], "slant": 40, "rise": 6, "anchor": [1100, 130], "ink": 240, "min_fragment": 20, "glow": {"own": true, "fill": [170, 70, 100], "floor": 75, "shade": [140, 38, 64], "sigma": 40, "gain": 650, "cap": 245, "offset": [-2, 2]},
+      "pieces": [
+        {"lang": "E", "keep": [[1265, 87]]},
+        {"lang": "E", "keep": [[1168, 111]], "gap": 8},
+        {"lang": "E", "keep": [[1505, 40]], "erase": [[1440, 55, 46, 60]], "gap": 8},
+        {"lang": "E", "keep": [[1168, 111]], "gap": -12},
+        {"lang": "E", "keep": [[1333, 83]], "gap": 10},
+        {"lang": "E", "keep": [[1441, 90]], "gap": 10},
+        {"lang": "E", "keep": [[1360, 95]], "gap": 8},
+        {"lang": "E", "keep": [[1384, 94]], "gap": 6},
+        {"lang": "E", "keep": [[1412, 90]], "gap": 6},
+        {"lang": "E", "keep": [[1441, 90]], "gap": 8},
+        {"lang": "E", "keep": [[1215, 108]], "gap": 8},
+        {"lang": "E", "keep": [[1513, 99]], "gap": 10}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname1_1sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname1_1sp2.spd", "size": 1048944, "crc": "6991169c"},
+    "F": {"entry": "puzzle/stagename_F/sname1_1sp2.spd", "size": 1048944, "crc": "ea1d8195"},
+    "G": {"entry": "puzzle/stagename_G/sname1_1sp2.spd", "size": 1048944, "crc": "128e512f"},
+    "I": {"entry": "puzzle/stagename_I/sname1_1sp2.spd", "size": 1048944, "crc": "fd903db8"},
+    "S": {"entry": "puzzle/stagename_S/sname1_1sp2.spd", "size": 1048944, "crc": "1a391499"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_F/sname2_1sp2.spd", "size": 1048944, "crc": "c851a4e9", "texture": 1},
+    "d2": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Cemitério Subterrâneo", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [1066, 343], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "none", "clear_rects": [[256, 302, 825, 53]],
+      "pieces": [
+        {"lang": "F", "box": [661, 313, 32, 34], "cols": [654, 692], "base": 343, "whole": true},
+        {"lang": "F", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 5},
+        {"lang": "F", "box": [697, 320, 43, 26], "cols": [692, 739], "base": 343, "whole": true, "gap": 4},
+        {"lang": "F", "box": [686, 311, 18, 35], "cols": [681, 701], "base": 343, "whole": true, "gap": 6},
+        {"lang": "F", "box": [761, 316, 23, 31], "cols": [755, 783], "base": 343, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [550, 322, 25, 36], "cols": [545, 574], "base": 354, "whole": true, "gap": 4},
+        {"lang": "F", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 4},
+        {"lang": "F", "box": [686, 311, 18, 35], "cols": [681, 701], "base": 343, "whole": true, "gap": 2},
+        {"lang": "F", "box": [881, 320, 28, 27], "cols": [876, 908], "base": 343, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"lang": "F", "box": [907, 320, 29, 27], "cols": [902, 935], "base": 343, "whole": true, "gap": 4},
+        {"lang": "S", "box": [871, 311, 27, 36], "cols": [864, 897], "base": 343, "whole": true, "gap": 6},
+        {"lang": "F", "box": [761, 316, 23, 31], "cols": [755, 783], "base": 343, "whole": true, "gap": 5},
+        {"lang": "F", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 3},
+        {"lang": "F", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 4},
+        {"lang": "F", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 2},
+        {"lang": "F", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 1},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 16, "draw": "circumflex"},
+        {"lang": "F", "box": [1040, 320, 29, 26], "cols": [1035, 1068], "base": 343, "whole": true, "gap": 5},
+        {"lang": "F", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 5},
+        {"lang": "F", "box": [881, 320, 28, 27], "cols": [876, 908], "base": 343, "whole": true, "gap": 4}
+      ]
+    }
+  ]
+}

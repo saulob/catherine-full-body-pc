@@ -7,7 +7,8 @@
 extern "C" {
 #endif
 
-void trophy_runtime_configure(const char *app0, const char *user_dir);
+/* portuguese: trophy names and details in Brazilian Portuguese (the pt-BR text language). */
+void trophy_runtime_configure(const char *app0, const char *user_dir, int portuguese);
 
 /* Grades as the notice sink receives them. */
 enum { TROPHY_NOTICE_UNKNOWN = 0, TROPHY_NOTICE_BRONZE, TROPHY_NOTICE_SILVER, TROPHY_NOTICE_GOLD, TROPHY_NOTICE_PLATINUM };

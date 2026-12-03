@@ -1,0 +1,37 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname8_1sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname8_1sp2.spd", "size": 2097856, "crc": "48ab7bb0"},
+    "F": {"entry": "puzzle/stagename_F/sname8_1sp2.spd", "size": 2097856, "crc": "2025bdf2"},
+    "G": {"entry": "puzzle/stagename_G/sname8_1sp2.spd", "size": 2097856, "crc": "760bec9a"},
+    "I": {"entry": "puzzle/stagename_I/sname8_1sp2.spd", "size": 2097856, "crc": "8ca065bc"},
+    "S": {"entry": "puzzle/stagename_S/sname8_1sp2.spd", "size": 2097856, "crc": "098d088e"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_S/sname2_1sp2.spd", "size": 1048944, "crc": "4c2a23f0", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "A Catedral", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [949, 357], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "none", "clear_rects": [[300, 316, 664, 53]],
+      "pieces": [
+        {"donor": "d1", "box": [773, 321, 30, 32], "rows": [323, 353], "cols": [767, 802], "base": 350, "whole": true},
+        {"donor": "d2", "box": [223, 324, 32, 34], "cols": [216, 254], "base": 354, "whole": true, "gap": 14},
+        {"lang": "F", "box": [706, 334, 26, 27], "cols": [701, 731], "base": 357, "whole": true, "gap": 2},
+        {"lang": "F", "box": [785, 330, 23, 31], "cols": [779, 807], "base": 357, "whole": true, "gap": 5},
+        {"lang": "F", "box": [927, 334, 25, 27], "cols": [922, 951], "base": 357, "whole": true, "gap": 3},
+        {"lang": "F", "box": [850, 325, 30, 36], "cols": [843, 879], "base": 357, "whole": true, "gap": 4},
+        {"lang": "F", "box": [874, 334, 25, 26], "cols": [869, 898], "base": 357, "whole": true, "gap": 5},
+        {"lang": "F", "box": [706, 334, 26, 27], "cols": [701, 731], "base": 357, "whole": true, "gap": 1},
+        {"lang": "F", "box": [914, 325, 17, 35], "cols": [907, 930], "base": 357, "whole": true, "gap": 5}
+      ]
+    },
+    {
+      "text": "Catherine", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[743, 282, 171, 63]],
+      "pieces": [
+        {"lang": "S", "box": [750, 289, 157, 49], "keep": [[754, 319], [810, 317], [838, 315], [859, 312], [861, 295], [867, 311], [899, 309]]}
+      ]
+    }
+  ]
+}

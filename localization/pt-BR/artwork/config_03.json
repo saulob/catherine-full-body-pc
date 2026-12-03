@@ -1,0 +1,66 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "config/config_03.spd",
+  "sources": {
+    "E": {"entry": "config/config_03.spd", "size": 1586048, "crc": "666e3e7b"},
+    "F": {"entry": "config/F_config_03.spd", "size": 1586048, "crc": "38892217"},
+    "G": {"entry": "config/G_config_03.spd", "size": 1586048, "crc": "e37bcbfb"},
+    "I": {"entry": "config/I_config_03.spd", "size": 1586048, "crc": "893c984e"},
+    "S": {"entry": "config/S_config_03.spd", "size": 1586048, "crc": "07a4b767"}
+  },
+  "labels": [
+    {
+      "text": "Configurações", "sprite": 6, "rect": [2, 622, 308, 154], "slant": 40, "rise": 15, "ink": 60, "min_fragment": 150,
+      "pieces": [
+        {"lang": "E", "cols": [-2, 258]},
+        {"lang": "S", "cols": [101, 124], "gap": 1},
+        {"lang": "S", "box": [40, 448, 394, 172], "cols": [90, 126], "gap": 1},
+        {"lang": "I", "box": [40, 412, 394, 202], "rows": [474, 525], "cols": [339, 372], "gap": 1},
+        {"lang": "E", "cols": [-2, 67], "scale": 550, "gap": 2},
+        {"draw": "cedilla", "on": 4, "size": 22, "stroke": 6, "below": true, "gap": 2},
+        {"lang": "E", "cols": [67, 121], "gap": 1},
+        {"draw": "tilde", "on": 6, "size": 34, "stroke": 7, "gap": 6},
+        {"lang": "E", "box": [40, 448, 394, 172], "cols": [285, 318], "gap": 1},
+        {"lang": "S", "cols": [213, 250], "erase": [[218, 622, 42, 42]], "gap": 3, "dy": -5}
+      ]
+    },
+    {
+      "text": "Brilho", "sprite": 7, "rect": [40, 448, 394, 172], "slant": 40, "rise": 30, "ink": 60,
+      "pieces": [
+        {"lang": "S", "cols": [19, 176]},
+        {"lang": "E", "cols": [169, 205], "gap": 2},
+        {"lang": "S", "cols": [202, 242], "gap": 7}
+      ]
+    },
+    {
+      "text": "ÁUDIO", "sprite": 24, "rect": [742, 624, 280, 78],
+      "pieces": [
+        {"lang": "E"},
+        {"lang": "S", "box": [829, 796, 20, 15], "on": 0, "at": [800, 843], "gap": 2, "dx": 4}
+      ]
+    },
+    {
+      "text": "JOGO", "sprite": 20, "rect": [742, 704, 280, 78], "anchor": [882, 768], "align": "center",
+      "pieces": [
+        {"lang": "S", "cols": [787, 821]},
+        {"lang": "S", "cols": [930, 966], "gap": 1},
+        {"lang": "S", "cols": [889, 966], "gap": 1}
+      ]
+    },
+    {
+      "text": "TELA", "sprite": 21, "rect": [742, 784, 280, 78], "min_fragment": 150, "anchor": [882, 852], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [742, 944, 280, 78], "cols": [873, 946]},
+        {"lang": "E", "cols": [900, 952], "gap": 1}
+      ]
+    },
+    {
+      "text": "CONTROLES", "sprite": 22, "rect": [742, 864, 280, 78],
+      "pieces": [{"lang": "S"}]
+    },
+    {
+      "text": "SISTEMA", "sprite": 23, "rect": [742, 944, 280, 78],
+      "pieces": [{"lang": "S"}]
+    }
+  ]
+}

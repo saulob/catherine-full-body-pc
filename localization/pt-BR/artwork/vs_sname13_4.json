@@ -1,0 +1,28 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_4.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_4.dds", "size": 262272, "crc": "013e8ddf"},
+    "F": {"entry": "vs/F/vs_sname13_4.dds", "size": 262272, "crc": "1214c4bd"},
+    "G": {"entry": "vs/G/vs_sname13_4.dds", "size": 262272, "crc": "92de8f30"},
+    "I": {"entry": "vs/I/vs_sname13_4.dds", "size": 262272, "crc": "e4d91f97"},
+    "S": {"entry": "vs/S/vs_sname13_4.dds", "size": 262272, "crc": "842e8264"}
+  },
+  "donors": {
+    "encounter": {"entry": "vs/vs_sname13_10.dds", "size": 262272, "crc": "70a0c434"},
+    "cathedral": {"entry": "vs/vs_sname13_8.dds", "size": 262272, "crc": "8dde66e2"}
+  },
+  "labels": [
+    {
+      "text": "Inquisição", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 12, "anchor": [500, 136], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [355, 60, 190, 110], "keep": [[386, 111], [416, 128], [451, 125], [489, 118], [498, 92], [505, 116], [524, 116], [537, 89]], "base": 146},
+        {"donor": "encounter", "box": [520, 100, 35, 45], "keep": [[534, 121]], "gap": 3},
+        {"draw": "cedilla", "on": 1, "below": true, "size": 14, "stroke": 5, "gap": 2},
+        {"donor": "cathedral", "box": [640, 80, 35, 45], "keep": [[659, 105]], "gap": 3},
+        {"draw": "tilde", "on": 3, "size": 18, "stroke": 5, "gap": 4},
+        {"lang": "E", "box": [575, 85, 35, 42], "keep": [[588, 103]], "gap": 3}
+      ]
+    }
+  ]
+}

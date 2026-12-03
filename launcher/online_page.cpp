@@ -12,6 +12,7 @@
 
 #include "net/online_version.h"
 #include "online_settings.h"
+#include "localization/ui_text.h"
 #include "settings.h"
 
 namespace cfb {
@@ -82,12 +83,12 @@ void FriendRow(trg::Ui& ui, const OnlinePlayer& player, const OnlineClient::Game
     const FriendStatus status = FriendStatusOf(player, game.build, game.compat);
     ui.RowLeft(player.name.c_str());
     ImGui::PushFont(nullptr, trg::layout::kTextHelp);
-    ImGui::TextColored(ui.theme().dim, "%s", status.text.c_str());
+    ImGui::TextColored(ui.theme().dim, "%s", Verbatim(status.text));
     if (status.incompatible) {
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::TextColored(ui.theme().dim, " \xC2\xB7 ");
         ImGui::SameLine(0.0f, 0.0f);
-        ImGui::TextColored(ui.theme().warn_dot, "Incompatible");
+        ImGui::TextColored(ui.theme().warn_dot, "%s", Tr("Incompatible"));
     }
     ImGui::PopFont();
     ui.RowControl();
@@ -222,7 +223,7 @@ void OnlinePage::DrawTabs(trg::Ui& ui, size_t friend_requests) {
         if (tab != kOnlineTabs[0]) ImGui::SameLine(0.0f, 0.0f);
         ImGui::PushID(static_cast<int>(tab));
         ImGui::PushStyleColor(ImGuiCol_Text, selected ? t.accent : t.dim);
-        if (ImGui::Button(label.c_str())) tab_ = tab;
+        if (ImGui::Button(Verbatim(label))) tab_ = tab;
         ImGui::PopStyleColor();
         ImGui::PopID();
         const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
@@ -255,17 +256,17 @@ void OnlinePage::DrawFriendRequests(trg::Ui& ui) {
         ImGui::PushID(("request" + sender.account).c_str());
         BeginCard(ImVec4(t.panel.x, t.panel.y, t.panel.z, 0.96f), ImVec4(t.accent.x, t.accent.y, t.accent.z, 0.55f), 1.0f);
         ImGui::PushFont(ui.fonts().semibold, 0.0f);
-        ImGui::TextUnformatted("New friend request");
+        ImGui::TextUnformatted(Tr("New friend request"));
         ImGui::PopFont();
         ImGui::PushStyleColor(ImGuiCol_Text, t.dim);
-        ImGui::TextUnformatted((sender.name + " wants to be your friend").c_str());
+        ImGui::TextUnformatted(TrValue(sender.name + " wants to be your friend").c_str());
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0, 2.0f * s));
         const float gap = ImGui::GetStyle().ItemSpacing.x;
         const float half = std::min(160.0f * s, (ImGui::GetContentRegionAvail().x - gap) * 0.5f);
         if (ui.AccentButton("Accept", ImVec2(half, 0))) client_.Accept(sender.account);
         ImGui::SameLine(0.0f, gap);
-        if (ImGui::Button("Decline", ImVec2(half, 0))) client_.Decline(sender.account);
+        if (ImGui::Button(Tr("Decline"), ImVec2(half, 0))) client_.Decline(sender.account);
         EndCard();
         ImGui::PopID();
         ui.Spacer(4);
@@ -277,14 +278,14 @@ void OnlinePage::DrawFriendCode(trg::Ui& ui) {
     ui.RowEmphasized("Your friend code", kFriendCodeHelp);
     ImGui::AlignTextToFramePadding();
     if (state.friend_code.empty()) {
-        ImGui::TextDisabled("%s", state.link == OnlineClient::Link::kUnreachable ? "Not available right now" : "Connecting...");
+        ImGui::TextDisabled("%s", Tr(state.link == OnlineClient::Link::kUnreachable ? "Not available right now" : "Connecting..."));
         return;
     }
     ImGui::PushFont(ui.fonts().semibold, trg::layout::kTextLabel);
-    ImGui::TextUnformatted(state.friend_code.c_str());
+    ImGui::TextUnformatted(Verbatim(state.friend_code));
     ImGui::PopFont();
     ImGui::SameLine();
-    if (ImGui::Button("Copy##friend_code", ImVec2(-FLT_MIN, 0))) {
+    if (ImGui::Button((std::string(Tr("Copy")) + "##friend_code").c_str(), ImVec2(-FLT_MIN, 0))) {
         ImGui::SetClipboardText(state.friend_code.c_str());
         ui.SetStatus("Friend code copied.");
     }
@@ -306,7 +307,7 @@ bool OnlinePage::DrawRequiredTestRow(trg::Ui& ui, const ConnectionTestLook& look
 void OnlinePage::DrawConnectionTest(trg::Ui& ui) {
     const bool testing = testing_;
     const ConnectionTestLook look = ConnectionTestLookOf(PlayNeedsTest(ui.settings()));
-    const char* button = testing ? "Testing..." : "Run test";
+    const char* button = Tr(testing ? "Testing..." : "Run test");
     const bool point = look.panel && pointed_;
     pointed_ = false;
     bool run = false;
@@ -356,7 +357,7 @@ void OnlinePage::DrawStatusLine(trg::Ui& ui) {
     ImGui::PopFont();
     ImGui::SameLine();
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(t.dim, "%s", status.headline.c_str());
+    ImGui::TextColored(t.dim, "%s", Verbatim(status.headline));
     ImGui::PopTextWrapPos();
     ui.Spacer(4);
 }
@@ -365,35 +366,37 @@ void OnlinePage::DrawStatusLine(trg::Ui& ui) {
 void OnlinePage::DrawStatusRows(trg::Ui& ui, const ConnectionStatus& status) {
     using Mark = net::ConnectionReport::Mark;
     const trg::Theme& t = ui.theme();
-    const std::string title = std::string("Connection status: ") + ConnectionStateText(status.state);
+    const std::string title = std::string(Tr("Connection status")) + ": " + ConnectionStateText(status.state);
     ui.Heading(title.c_str());
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextColored(StateColor(t, status.state), "%s", status.headline.c_str());
+    ImGui::TextColored(StateColor(t, status.state), "%s", Verbatim(status.headline));
     ImGui::PopTextWrapPos();
     if (status.tested) {
         ImGui::PushFont(nullptr, trg::layout::kTextHelp);
-        ImGui::TextColored(t.dim, "%s", TestedAgoText(int64_t(std::time(nullptr)) - last_test_at_).c_str());
+        ImGui::TextColored(t.dim, "%s", Verbatim(TestedAgoText(int64_t(std::time(nullptr)) - last_test_at_)));
         ImGui::PopFont();
     }
     ui.Spacer(4);
-    const float label_width = ImGui::CalcTextSize("Router").x * 1.6f;
+    float label_width = ImGui::CalcTextSize(Tr("Router")).x * 1.6f;
+    for (const ConnectionStatusRow& row : status.rows) label_width = std::max(label_width, ImGui::CalcTextSize(row.label.c_str()).x * 1.15f);
     const float status_width =
-        std::max(ImGui::CalcTextSize("Connecting").x, ImGui::CalcTextSize("Not tested").x) + ImGui::GetStyle().ItemSpacing.x * 2.0f;
+        std::max({ImGui::CalcTextSize(Tr("Connecting")).x, ImGui::CalcTextSize(Tr("Not tested")).x, ImGui::CalcTextSize(Tr("Not ready")).x}) +
+        ImGui::GetStyle().ItemSpacing.x * 2.0f;
     for (const ConnectionStatusRow& row : status.rows) {
-        const bool measured = std::string(row.status) != "Not tested";
+        const bool measured = std::string(row.status) != Tr("Not tested");
         const ImVec4 color = !measured                ? t.dim
                              : row.mark == Mark::kOk   ? t.good_dot
                              : row.mark == Mark::kNote ? t.accent
                                                        : t.warn_dot;
         const float left = ImGui::GetCursorPosX();
         ImGui::PushFont(ui.fonts().semibold, 0.0f);
-        ImGui::TextUnformatted(row.label.c_str());
+        ImGui::TextUnformatted(Verbatim(row.label));
         ImGui::PopFont();
         ImGui::SameLine(left + label_width);
         ImGui::TextColored(color, "%s", row.status);
         ImGui::SameLine(left + label_width + status_width);
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextColored(t.dim, "%s", row.text.c_str());
+        ImGui::TextColored(t.dim, "%s", Verbatim(row.text));
         ImGui::PopTextWrapPos();
     }
 }
@@ -406,7 +409,7 @@ void OnlinePage::DrawFriends(trg::Ui& ui) {
         ui.Help(state.notice.c_str());
     }
     ui.Row("Add a friend", "Their friend code, for example ABCD-EFGH.");
-    const char* send = "Send request";
+    const char* send = Tr("Send request");
     const float send_width = ImGui::CalcTextSize(send).x + ImGui::GetStyle().FramePadding.x * 2.0f;
     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - send_width - ImGui::GetStyle().ItemSpacing.x);
     ImGui::InputTextWithHint("##add_code", "XXXX-XXXX", add_code_, sizeof(add_code_), ImGuiInputTextFlags_CharsUppercase);
@@ -422,7 +425,7 @@ void OnlinePage::DrawFriends(trg::Ui& ui) {
     for (const OnlinePlayer& r : state.outgoing) {
         ui.Row(r.name.c_str(), "Not a friend yet: your request is waiting for an answer.");
         ImGui::PushID(("out" + r.account).c_str());
-        if (ImGui::Button("Cancel request", ImVec2(-FLT_MIN, 0))) client_.Decline(r.account);
+        if (ImGui::Button(Tr("Cancel request"), ImVec2(-FLT_MIN, 0))) client_.Decline(r.account);
         ImGui::PopID();
     }
     ui.EndRows();
@@ -430,7 +433,7 @@ void OnlinePage::DrawFriends(trg::Ui& ui) {
     for (const OnlinePlayer& f : state.friends) {
         FriendRow(ui, f, game_);
         ImGui::PushID(("f" + f.account).c_str());
-        if (ImGui::Button("Remove", ImVec2(-FLT_MIN, 0))) client_.Remove(f.account);
+        if (ImGui::Button(Tr("Remove"), ImVec2(-FLT_MIN, 0))) client_.Remove(f.account);
         ImGui::PopID();
     }
     if (state.fetched && state.friends.empty()) {
@@ -453,13 +456,13 @@ void OnlinePage::DrawLobbyPlayer(trg::Ui& ui, const LobbyPlayer& player) {
     const LobbyStatus status = LobbyStatusOf(player, game_.compat, net::port_version());
     ui.RowLeft(player.name.c_str());
     ImGui::PushFont(nullptr, trg::layout::kTextHelp);
-    ImGui::TextColored(ui.theme().dim, "%s", status.text.c_str());
+    ImGui::TextColored(ui.theme().dim, "%s", Verbatim(status.text));
     if (status.incompatible || status.other_version) {
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::TextColored(ui.theme().dim, " \xC2\xB7 ");
         ImGui::SameLine(0.0f, 0.0f);
         ImGui::TextColored(status.incompatible ? ui.theme().warn_dot : ui.theme().accent, "%s",
-                           status.incompatible ? "Incompatible" : "Other version");
+                           Tr(status.incompatible ? "Incompatible" : "Other version"));
     }
     ImGui::PopFont();
     ui.RowControl();
@@ -473,7 +476,7 @@ void OnlinePage::DrawLobbyPlayer(trg::Ui& ui, const LobbyPlayer& player) {
         const float half = (ImGui::GetContentRegionAvail().x - gap) * 0.5f;
         if (ui.AccentButton(action.text, ImVec2(half, 0))) client_.RequestFromLobby(player.player);
         ImGui::SameLine(0.0f, gap);
-        if (ImGui::Button("Decline", ImVec2(half, 0))) client_.DeclineFromLobby(player.player);
+        if (ImGui::Button(Tr("Decline"), ImVec2(half, 0))) client_.DeclineFromLobby(player.player);
     } else if (ImGui::Button(action.text, ImVec2(-FLT_MIN, 0))) {
         client_.RequestFromLobby(player.player);
     }
@@ -486,8 +489,8 @@ void OnlinePage::DrawLobbyHeader(trg::Ui& ui, const OnlineClient::State& state) 
     const float title_height = ImGui::GetItemRectSize().y;
     const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
     const ImGuiStyle& style = ImGui::GetStyle();
-    const char* idle = "Refresh lobby";
-    const char* busy = "Refreshing...";
+    const char* idle = Tr("Refresh lobby");
+    const char* busy = Tr("Refreshing...");
     const float button_width = std::max(ImGui::CalcTextSize(idle).x, ImGui::CalcTextSize(busy).x) + style.FramePadding.x * 2.0f;
     float left = right - button_width;
     ImGui::SameLine();
@@ -503,14 +506,14 @@ void OnlinePage::DrawLobbyHeader(trg::Ui& ui, const OnlineClient::State& state) 
         left -= text.x + style.ItemSpacing.x;
         ImGui::SameLine(left);
         ImGui::SetCursorPosY(line + (title_height - text.y) * 0.5f);
-        ImGui::TextColored(ui.theme().dim, "%s", updated_text_.c_str());
+        ImGui::TextColored(ui.theme().dim, "%s", Verbatim(updated_text_));
         ImGui::PopFont();
     }
     const bool refreshing = client_.LobbyRefreshing();
     ImGui::SameLine(right - button_width);
     ImGui::SetCursorPosY(line + (title_height - ImGui::GetFrameHeight()) * 0.5f);
     ImGui::BeginDisabled(refreshing || state.link != OnlineClient::Link::kUp);
-    if (ImGui::Button((std::string(refreshing ? busy : idle) + "###refresh_lobby").c_str(), ImVec2(button_width, 0))) {
+    if (ImGui::Button(Verbatim(std::string(refreshing ? busy : idle) + "###refresh_lobby"), ImVec2(button_width, 0))) {
         client_.RefreshLobby(ImGui::GetTime());
     }
     ImGui::EndDisabled();

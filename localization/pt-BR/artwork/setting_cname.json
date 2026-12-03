@@ -1,0 +1,56 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "title/setting.APK",
+  "member": "title/cname.dds",
+  "sources": {
+    "E": {"entry": "title/setting.APK", "size": 14581040, "crc": "67873773"},
+    "F": {"entry": "title/F_setting.APK", "size": 14599824, "crc": "dae6132f"},
+    "G": {"entry": "title/G_setting.APK", "size": 14565056, "crc": "4e5b9cd5"},
+    "I": {"entry": "title/I_setting.APK", "size": 14562640, "crc": "da6c52f5"},
+    "S": {"entry": "title/S_setting.APK", "size": 14565744, "crc": "573d04a8"}
+  },
+  "labels": [
+    {
+      "text": "BONÉ AZUL", "rect": [1104, 290, 882, 180], "visible": [1208, 290, 664, 180], "clear_rects": [[1104, 300, 882, 165]],
+      "anchor": [1534, 448], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [1225, 310, 110, 150], "cols": [1230, 1326], "erase": [[1320, 352, 20, 110]]},
+        {"lang": "E", "box": [200, 1070, 105, 175], "cols": [200, 302], "gap": 2},
+        {"lang": "E", "box": [545, 820, 100, 150], "keep": [[591, 898]], "gap": 2},
+        {"lang": "E", "box": [488, 575, 70, 125], "keep": [[516, 644]], "gap": 4},
+        {"draw": "acute", "on": 3, "size": 40, "stroke": 14, "gap": 6},
+        {"lang": "S", "box": [1580, 305, 290, 140], "whole": true, "gap": 40}
+      ]
+    },
+    {
+      "text": "BONÉ VERMELHO", "rect": [1104, 545, 882, 180], "visible": [1208, 545, 664, 180], "clear_rects": [[1104, 560, 882, 160]],
+      "anchor": [1534, 690], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [1225, 310, 110, 150], "cols": [1230, 1326], "erase": [[1320, 352, 20, 110]]},
+        {"lang": "E", "box": [200, 1070, 105, 175], "cols": [200, 302], "gap": 2},
+        {"lang": "E", "box": [545, 820, 100, 150], "keep": [[591, 898]], "gap": 2},
+        {"lang": "E", "box": [488, 575, 70, 125], "keep": [[516, 644]], "gap": 4},
+        {"draw": "acute", "on": 3, "size": 40, "stroke": 14, "gap": 6},
+        {"lang": "E", "box": [185, 40, 110, 170], "cols": [190, 292], "gap": 30},
+        {"lang": "E", "box": [488, 575, 70, 125], "keep": [[516, 644]], "gap": 3},
+        {"lang": "E", "box": [1270, 570, 100, 140], "keep": [[1317, 633]], "gap": 3},
+        {"lang": "E", "box": [545, 820, 100, 150], "cols": [545, 608], "gap": 3},
+        {"lang": "E", "box": [545, 820, 100, 150], "cols": [545, 608], "flip": "x", "gap": -12},
+        {"lang": "E", "box": [488, 575, 70, 125], "keep": [[516, 644]], "gap": 4},
+        {"lang": "E", "box": [395, 1070, 75, 175], "cols": [400, 465], "gap": 3},
+        {"lang": "E", "box": [400, 300, 90, 155], "keep": [[451, 399]], "gap": 3},
+        {"lang": "E", "box": [200, 1070, 105, 175], "cols": [200, 302], "gap": 3}
+      ]
+    },
+    {
+      "text": "CHEFE", "rect": [1104, 40, 882, 180], "visible": [1208, 40, 664, 180], "clear_rects": [[1300, 50, 500, 165]], "anchor": [1540, 190], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [470, 80, 85, 110], "keep": [[480, 140]]},
+        {"lang": "E", "box": [405, 575, 85, 135], "keep": [[420, 640]], "gap": 6, "erase": [[400, 570, 17, 15]]},
+        {"lang": "E", "box": [555, 82, 75, 108], "keep": [[566, 140]], "gap": 6},
+        {"lang": "E", "box": [555, 82, 75, 108], "keep": [[566, 140]], "erase": [[578, 158, 55, 35]], "gap": 6},
+        {"lang": "E", "box": [555, 82, 75, 108], "keep": [[566, 140]], "gap": 6}
+      ]
+    }
+  ]
+}

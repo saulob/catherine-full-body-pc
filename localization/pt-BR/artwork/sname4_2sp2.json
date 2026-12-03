@@ -1,0 +1,61 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname4_2sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname4_2sp2.spd", "size": 2097856, "crc": "25537365"},
+    "F": {"entry": "puzzle/stagename_F/sname4_2sp2.spd", "size": 2097856, "crc": "48db32f1"},
+    "G": {"entry": "puzzle/stagename_G/sname4_2sp2.spd", "size": 2097856, "crc": "bb9da0d0"},
+    "I": {"entry": "puzzle/stagename_I/sname4_2sp2.spd", "size": 2097856, "crc": "103e940b"},
+    "S": {"entry": "puzzle/stagename_S/sname4_2sp2.spd", "size": 2097856, "crc": "cb4f2c2f"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_F/sname4_1sp2.spd", "size": 1048944, "crc": "044bcb84", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_I/sname2_1sp2.spd", "size": 1048944, "crc": "8e825686", "texture": 1},
+    "d3": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_S/sname7_5sp2.spd", "size": 2097856, "crc": "02d23e81", "texture": 1},
+    "b1": {"entry": "puzzle/stagename_S/sname8_1sp2.spd", "size": 2097856, "crc": "098d088e", "texture": 2},
+    "b2": {"entry": "puzzle/stagename_F/sname3_3sp2.spd", "size": 2097856, "crc": "af8824b4", "texture": 2}
+  },
+  "labels": [
+    {
+      "text": "Inquisição - Segundo Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [909, 351], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[635, 306, 290, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [393, 322, 17, 32], "cols": [387, 409], "base": 351, "whole": true},
+        {"donor": "d2", "box": [386, 331, 29, 26], "cols": [381, 414], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [432, 328, 27, 36], "cols": [425, 458], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [457, 328, 29, 27], "cols": [452, 485], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [311, 322, 18, 35], "cols": [306, 326], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d2", "box": [587, 331, 25, 27], "cols": [582, 611], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [311, 322, 18, 35], "cols": [306, 326], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [800, 331, 26, 27], "cols": [795, 825], "base": 354, "whole": true, "gap": 4},
+        {"size": 11, "stroke": 4, "gap": 0, "dx": -2, "on": 7, "draw": "cedilla", "below": true},
+        {"donor": "d2", "box": [517, 331, 26, 27], "cols": [512, 542], "base": 354, "whole": true, "gap": 2},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 9, "draw": "tilde"},
+        {"donor": "d2", "box": [361, 331, 28, 27], "cols": [356, 388], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [815, 337, 19, 10], "cols": [813, 833], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d3", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [413, 331, 25, 27], "cols": [408, 437], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [321, 331, 31, 36], "cols": [314, 351], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [457, 328, 29, 27], "cols": [452, 485], "base": 351, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [386, 331, 29, 26], "cols": [381, 414], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d2", "box": [447, 322, 30, 36], "cols": [440, 476], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [361, 331, 28, 27], "cols": [356, 388], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d4", "box": [816, 303, 30, 32], "rows": [305, 335], "cols": [810, 845], "base": 332, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [386, 331, 29, 26], "cols": [381, 414], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [447, 322, 30, 36], "cols": [440, 476], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [517, 331, 26, 27], "cols": [512, 542], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [294, 331, 25, 26], "cols": [289, 318], "base": 354, "whole": true, "gap": 5}
+      ]
+    },
+    {
+      "text": "O bebê", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[785, 253, 184, 82]], "slant": 16, "rise": 11, "anchor": [797, 317],
+      "pieces": [
+        {"donor": "b1", "box": [750, 299, 29, 39], "cols": [-100000, 762], "keep": [[754, 319]], "base": 334, "dy": -1},
+        {"donor": "b1", "box": [750, 299, 29, 39], "cols": [-100000, 762], "keep": [[754, 319]], "base": 334, "gap": 2, "dy": -1, "flip": "xy", "shift": [12, 0]},
+        {"lang": "S", "box": [829, 271, 64, 45], "keep": [[835, 297], [886, 292]], "base": 309, "gap": 10, "dy": -3},
+        {"lang": "S", "box": [888, 278, 24, 31], "keep": [[896, 292]], "base": 305, "gap": 2, "dy": -1},
+        {"donor": "b2", "box": [362, 301, 17, 11], "keep": [[373, 306]], "on": 3, "gap": 3, "dx": 2}
+      ]
+    }
+  ]
+}

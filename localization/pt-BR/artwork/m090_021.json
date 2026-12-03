@@ -1,0 +1,31 @@
+{
+  "archive": "data/Model.cpk",
+  "entry": "field/obj/m090_021.GMD",
+  "sources": {
+    "E": {"entry": "field/obj/m090_021.GMD", "size": 263898, "crc": "66e0eea3"},
+    "F": {"entry": "field/obj/F_m090_021.GMD", "size": 263898, "crc": "25bd6d59"},
+    "G": {"entry": "field/obj/G_m090_021.GMD", "size": 263898, "crc": "8f896d6e"},
+    "I": {"entry": "field/obj/I_m090_021.GMD", "size": 263898, "crc": "4bf19881"},
+    "S": {"entry": "field/obj/S_m090_021.GMD", "size": 263898, "crc": "39cf37ae"}
+  },
+  "labels": [
+    {
+      "text": "Seleção de personagem", "rect": [0, 0, 1024, 256], "visible": [24, 0, 976, 256], "anchor": [512, 192], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [600, 55, 250, 165], "cols": [613, 846]},
+        {"lang": "E", "keep": [[863, 145]], "gap": 3},
+        {"draw": "cedilla", "on": 1, "size": 30, "stroke": 9, "below": true, "gap": 3},
+        {"lang": "E", "keep": [[288, 161]], "gap": 3},
+        {"draw": "tilde", "on": 3, "size": 38, "stroke": 8, "gap": 8},
+        {"lang": "I", "box": [915, 100, 85, 95], "cols": [941, 1000], "gap": 3},
+        {"lang": "F", "keep": [[398, 127]], "gap": 30},
+        {"lang": "E", "keep": [[739, 157]], "gap": 3},
+        {"lang": "I", "box": [515, 40, 375, 200], "cols": [515, 625], "base": 186, "gap": 30},
+        {"lang": "F", "box": [590, 60, 180, 150], "cols": [601, 768], "gap": 2},
+        {"lang": "F", "box": [820, 60, 190, 170], "cols": [827, 1000], "gap": 2},
+        {"lang": "F", "box": [705, 90, 125, 110], "cols": [705, 768], "gap": 3},
+        {"lang": "F", "box": [705, 90, 125, 110], "cols": [782, 828], "gap": -3}
+      ]
+    }
+  ]
+}

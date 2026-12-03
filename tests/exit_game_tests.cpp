@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+#include <zlib.h>
+
 #include "cfb_exit_request.h"
 #include "cfb_launcher.h"
 #include "exit_game.h"
@@ -30,6 +32,7 @@
 #include "prompt_archive.h"
 #include "prompt_texture.h"
 #include "settings.h"
+#include "title_screen_art.h"
 extern "C" {
 #include "runtime.h"
 }
@@ -965,6 +968,392 @@ void TestLocalizedLabels(const Read& read, const cfb::exit_game::Label& english,
               return found == without_e.end() ? nullptr : &found->second;
           }, &error).has_value());
 }
+// ---------------------------------------------------------------------------------------------------------------------
+// The Portuguese (Brazil) piano menu as the game draws it: which pixels of the menu atlas each key shows, read from the
+// meshes of the title scene model, against the atlas the production overlay holds.
+
+constexpr int kAtlasW = 1024, kAtlasH = 4096, kRow = 150;
+
+// An RGB image as a PNG, for looking at the result.
+void WritePng(const fs::path& path, const std::vector<uint8_t>& rgb, uint32_t w, uint32_t h) {
+    std::vector<uint8_t> raw;
+    raw.reserve(size_t(w * 3 + 1) * h);
+    for (uint32_t y = 0; y < h; ++y) {
+        raw.push_back(0);
+        raw.insert(raw.end(), rgb.begin() + std::ptrdiff_t(size_t(y) * w * 3), rgb.begin() + std::ptrdiff_t(size_t(y + 1) * w * 3));
+    }
+    uLongf packed_size = compressBound(uLong(raw.size()));
+    std::vector<uint8_t> packed(packed_size);
+    compress2(packed.data(), &packed_size, raw.data(), uLong(raw.size()), 6);
+    packed.resize(packed_size);
+    std::ofstream out(path, std::ios::binary);
+    const auto be32 = [&](uint32_t v) {
+        const char b[4] = {char(v >> 24), char(v >> 16), char(v >> 8), char(v)};
+        out.write(b, 4);
+    };
+    const auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
+        be32(uint32_t(data.size()));
+        std::vector<uint8_t> typed(type, type + 4);
+        typed.insert(typed.end(), data.begin(), data.end());
+        out.write(reinterpret_cast<const char*>(typed.data()), std::streamsize(typed.size()));
+        be32(uint32_t(crc32(0, typed.data(), uInt(typed.size()))));
+    };
+    out.write("\x89PNG\r\n\x1a\n", 8);
+    chunk("IHDR", {uint8_t(w >> 24), uint8_t(w >> 16), uint8_t(w >> 8), uint8_t(w), uint8_t(h >> 24), uint8_t(h >> 16),
+                   uint8_t(h >> 8), uint8_t(h), 8, 2, 0, 0, 0});
+    chunk("IDAT", packed);
+    chunk("IEND", {});
+}
+
+// For each atlas pixel, the faces (bit k for face k) whose triangles cover its centre.
+using FaceBits = std::vector<uint64_t>;
+
+FaceBits CoverFaces(const std::vector<cfb::exit_game::MenuFace>& faces) {
+    FaceBits bits(size_t(kAtlasW) * kAtlasH, 0);
+    for (size_t f = 0; f < faces.size(); ++f) {
+        const std::vector<float>& c = faces[f].corners;
+        for (size_t t = 0; t + 6 <= c.size(); t += 6) {
+            const double ax = c[t], ay = c[t + 1], bx = c[t + 2], by = c[t + 3], cx = c[t + 4], cy = c[t + 5];
+            const double area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+            if (std::abs(area) < 1e-9) continue;
+            const int x0 = std::max(0, int(std::floor(std::min({ax, bx, cx})))), x1 = std::min(kAtlasW - 1, int(std::ceil(std::max({ax, bx, cx}))));
+            const int y0 = std::max(0, int(std::floor(std::min({ay, by, cy})))), y1 = std::min(kAtlasH - 1, int(std::ceil(std::max({ay, by, cy}))));
+            for (int y = y0; y <= y1; ++y)
+                for (int x = x0; x <= x1; ++x) {
+                    const double px = x + 0.5, py = y + 0.5;
+                    const double d0 = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / area;
+                    const double d1 = ((cx - bx) * (py - by) - (cy - by) * (px - bx)) / area;
+                    const double d2 = ((ax - cx) * (py - cy) - (ay - cy) * (px - cx)) / area;
+                    if (d0 >= 0 && d1 >= 0 && d2 >= 0) bits[size_t(y) * kAtlasW + x] |= uint64_t(1) << f;
+                }
+        }
+    }
+    return bits;
+}
+
+// Every pixel within `reach` pixels (both ways, both axes): the faces covering any of them, or all of them.
+FaceBits Spread(const FaceBits& bits, int reach, bool all) {
+    // Off the atlas no face covers anything.
+    constexpr uint64_t outside = 0;
+    FaceBits across(bits.size()), out(bits.size());
+    for (int y = 0; y < kAtlasH; ++y)
+        for (int x = 0; x < kAtlasW; ++x) {
+            uint64_t v = all ? ~uint64_t(0) : 0;
+            for (int k = -reach; k <= reach; ++k) {
+                const int nx = x + k;
+                const uint64_t b = nx < 0 || nx >= kAtlasW ? outside : bits[size_t(y) * kAtlasW + nx];
+                v = all ? v & b : v | b;
+            }
+            across[size_t(y) * kAtlasW + x] = v;
+        }
+    for (int y = 0; y < kAtlasH; ++y)
+        for (int x = 0; x < kAtlasW; ++x) {
+            uint64_t v = all ? ~uint64_t(0) : 0;
+            for (int k = -reach; k <= reach; ++k) {
+                const int ny = y + k;
+                const uint64_t b = ny < 0 || ny >= kAtlasH ? outside : across[size_t(ny) * kAtlasW + x];
+                v = all ? v & b : v | b;
+            }
+            out[size_t(y) * kAtlasW + x] = v;
+        }
+    return out;
+}
+
+bool Inked(const cfb::exit_game::Atlas& atlas, int x, int y) {
+    return atlas[(size_t(y) * kAtlasW + x) * 4 + 3] > 8;
+}
+
+// The ink of one band of the atlas against what the keys show: `own` the faces showing the band's label.
+struct BandFit {
+    size_t ink = 0, clipped = 0, foreign = 0;
+    int left = kAtlasW, right = -1, top = kAtlasH, bottom = -1;
+};
+
+BandFit CheckBand(const cfb::exit_game::Atlas& atlas, int band, uint64_t own, const FaceBits& inside, const FaceBits& near,
+                  std::vector<uint8_t>* marks) {
+    BandFit fit;
+    for (int y = band * kRow; y < std::min(band * kRow + kRow, kAtlasH); ++y)
+        for (int x = 0; x < kAtlasW; ++x) {
+            if (!Inked(atlas, x, y)) continue;
+            const size_t i = size_t(y) * kAtlasW + x;
+            ++fit.ink;
+            fit.left = std::min(fit.left, x);
+            fit.right = std::max(fit.right, x);
+            fit.top = std::min(fit.top, y);
+            fit.bottom = std::max(fit.bottom, y);
+            // Clipped: some pixel within two of it is off a face that shows the label. Foreign: a face that shows
+            // another label (or none) samples a pixel within two of it.
+            const bool clipped = own && (inside[i] & own) != own, foreign = (near[i] & ~own) != 0;
+            fit.clipped += clipped;
+            fit.foreign += foreign;
+            if (marks && (clipped || foreign)) (*marks)[i] = 1;
+        }
+    return fit;
+}
+
+void TestPortugueseMenu(const fs::path& app0, const Image& english_gmd) {
+    namespace eg = cfb::exit_game;
+    std::string error;
+    const std::optional<std::vector<eg::MenuFace>> parsed = eg::MenuFaces(english_gmd, &error);
+    CHECK(parsed.has_value());
+    if (!parsed) {
+        std::printf("  title scene meshes: %s\n", error.c_str());
+        return;
+    }
+    const std::vector<eg::MenuFace>& faces = *parsed;
+    // The six main menu keys, the sub-menus' keys (one row shared by two keys), and the two black keys' headers with
+    // their front faces, twice each.
+    std::set<std::string> materials;
+    for (const eg::MenuFace& face : faces) materials.insert(face.material);
+    CHECK(faces.size() == 33 && materials.size() == 26);
+    if (faces.size() > 64) return;
+    CHECK(!eg::MenuFaces(Image(english_gmd.begin(), english_gmd.begin() + 0x9e0000), &error).has_value());
+    CHECK(!eg::MenuFaces(Image(english_gmd.begin(), english_gmd.begin() + 0x8a6770), &error).has_value());
+
+    // Both overlays from the production code: the English one (with the Exit Game label) and the Portuguese one.
+    const auto built_atlas = [&](char language) -> std::optional<eg::Atlas> {
+        std::optional<cfb::prompts::Installation> installation = eg::BuildInstallation(app0, language, &error);
+        if (!installation) return std::nullopt;
+        for (const cfb::prompts::FilePatch& patch : installation->archives.front().overlay.patches) {
+            if (patch.label != eg::Entries().front().path) continue;
+            // The atlas has one level: the game samples nothing but these pixels.
+            const std::string_view data(reinterpret_cast<const char*>(patch.data.data()), patch.data.size());
+            const size_t name = data.find("titlemenu.dds");
+            const std::optional<cfb::prompts::DdsInfo> dds =
+                name == std::string_view::npos ? std::nullopt
+                                               : cfb::prompts::ReadDds(std::span<const uint8_t>(patch.data).subspan(name + 13 + 6), &error);
+            CHECK(dds && dds->mips <= 1 && dds->width == 1024 && dds->height == 4096);
+            return eg::DecodeMenuAtlas(patch.data, &error);
+        }
+        return std::nullopt;
+    };
+    const std::optional<eg::Atlas> english = built_atlas(0), portuguese = built_atlas('P');
+    CHECK(english.has_value() && portuguese.has_value());
+    if (!english || !portuguese) return;
+
+    const FaceBits covered = CoverFaces(faces), inside = Spread(covered, 2, true), near = Spread(covered, 2, false);
+    // A face belongs to the band of its middle; it shows the band's label when the English label lies on it.
+    const int bands = (kAtlasH + kRow - 1) / kRow;
+    std::vector<uint64_t> own(size_t(bands), 0);
+    std::vector<int> face_band(faces.size());
+    for (size_t f = 0; f < faces.size(); ++f) {
+        float top = 1e9f, bottom = -1e9f;
+        for (size_t k = 1; k < faces[f].corners.size(); k += 2) {
+            top = std::min(top, faces[f].corners[k]);
+            bottom = std::max(bottom, faces[f].corners[k]);
+        }
+        face_band[f] = int((top + bottom) / 2) / kRow;
+        CHECK(top > -8 && bottom < kAtlasH + 8 && face_band[f] >= 0 && face_band[f] < 27);
+        size_t ink = 0, on = 0, anywhere = 0;
+        for (int y = 0; y < kAtlasH; ++y)
+            for (int x = 0; x < kAtlasW; ++x) {
+                if (!Inked(*english, x, y)) continue;
+                const bool here = covered[size_t(y) * kAtlasW + x] >> f & 1;
+                anywhere += here;
+                if (y / kRow != face_band[f]) continue;
+                ++ink;
+                on += here;
+            }
+        if (ink && on * 10 >= ink * 9) own[size_t(face_band[f])] |= uint64_t(1) << f;
+        // Every other face is a black key's front face, blank in the game's own art.
+        else CHECK(anywhere == 0);
+    }
+    for (int band = 0; band < 27; ++band) CHECK(band == 23 ? own[size_t(band)] == 0 : own[size_t(band)] != 0);
+
+    std::vector<uint8_t> marks(size_t(kAtlasW) * kAtlasH, 0);
+    size_t problems = 0, english_problems = 0;
+    for (int band = 0; band < bands; ++band) {
+        const BandFit pt = CheckBand(*portuguese, band, own[size_t(band)], inside, near, &marks);
+        const BandFit en = CheckBand(*english, band, own[size_t(band)], inside, near, nullptr);
+        problems += pt.clipped + pt.foreign;
+        english_problems += en.clipped + en.foreign;
+        if (pt.ink)
+            std::printf("piano row %2d: ink %5zu columns %3d..%3d rows %4d..%4d%s%s", band, pt.ink, pt.left, pt.right,
+                        pt.top, pt.bottom, own[size_t(band)] ? "" : " (no key shows it)", pt.clipped + pt.foreign ? "" : "\n");
+        if (pt.clipped + pt.foreign) std::printf(": %zu clipped, %zu under another face\n", pt.clipped, pt.foreign);
+        CHECK(pt.clipped == 0 && pt.foreign == 0);
+        // Every key keeps a label.
+        CHECK(band == 23 || band >= 27 || pt.ink >= 500);
+    }
+    // The game's own lettering meets the same rule.
+    CHECK(english_problems == 0);
+    // No speck a key shows: every piece of ink (eight neighbours) is at least a letter's dot.
+    size_t specks = 0;
+    {
+        std::vector<uint8_t> seen(size_t(kAtlasW) * kAtlasH, 0);
+        std::vector<std::pair<int, int>> stack;
+        for (int y = 0; y < kAtlasH; ++y)
+            for (int x = 0; x < kAtlasW; ++x) {
+                if (seen[size_t(y) * kAtlasW + x] || !Inked(*portuguese, x, y)) continue;
+                size_t size = 0;
+                bool shown = false;
+                seen[size_t(y) * kAtlasW + x] = 1;
+                stack.assign(1, {x, y});
+                while (!stack.empty()) {
+                    const auto [px, py] = stack.back();
+                    stack.pop_back();
+                    ++size;
+                    shown = shown || covered[size_t(py) * kAtlasW + px] != 0;
+                    for (int dy = -1; dy <= 1; ++dy)
+                        for (int dx = -1; dx <= 1; ++dx) {
+                            const int nx = px + dx, ny = py + dy;
+                            if (nx < 0 || ny < 0 || nx >= kAtlasW || ny >= kAtlasH || seen[size_t(ny) * kAtlasW + nx] ||
+                                !Inked(*portuguese, nx, ny))
+                                continue;
+                            seen[size_t(ny) * kAtlasW + nx] = 1;
+                            stack.emplace_back(nx, ny);
+                        }
+                }
+                if (shown && size < 24) {
+                    ++specks;
+                    std::printf("piano speck of %zu pixels at %d, %d\n", size, x, y);
+                }
+            }
+    }
+    CHECK(specks == 0);
+    std::printf("the Portuguese piano menu: %zu faces, %zu pixels of ink a key clips or another face shows (English: %zu)\n",
+                faces.size(), problems, english_problems);
+
+    const char* preview = std::getenv("CFB_LOCALIZATION_PREVIEW_DIR");
+    if (!preview || !*preview) return;
+    const fs::path dir = cfb::PathFromUtf8(preview);
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    // The atlas over the menu's dark ground; then tinted by what samples each pixel (green: the label's own keys, red:
+    // another face), with the ink the rule refuses in yellow.
+    const auto pixel = [&](const eg::Atlas& atlas, int x, int y, const uint8_t ground[3], uint8_t* out) {
+        const uint8_t* p = &atlas[(size_t(y) * kAtlasW + x) * 4];
+        for (int c = 0; c < 3; ++c) out[c] = uint8_t((p[c] * p[3] + ground[c] * (255 - p[3])) / 255);
+    };
+    std::vector<uint8_t> plain(size_t(kAtlasW) * kAtlasH * 3), tinted(plain.size());
+    for (int y = 0; y < kAtlasH; ++y)
+        for (int x = 0; x < kAtlasW; ++x) {
+            const size_t i = size_t(y) * kAtlasW + x;
+            static constexpr uint8_t kGround[3] = {60, 40, 60}, kOwn[3] = {30, 80, 40}, kOther[3] = {110, 30, 30},
+                                     kNone[3] = {40, 40, 40};
+            pixel(*portuguese, x, y, kGround, &plain[i * 3]);
+            const uint64_t mine = own[size_t(y / kRow)];
+            const uint8_t* ground = covered[i] & ~mine ? kOther : covered[i] & mine ? kOwn : kNone;
+            pixel(*portuguese, x, y, ground, &tinted[i * 3]);
+            if (marks[i]) tinted[i * 3] = 255, tinted[i * 3 + 1] = 230, tinted[i * 3 + 2] = 0;
+        }
+    WritePng(dir / "piano_built_ptbr.png", plain, kAtlasW, kAtlasH);
+    WritePng(dir / "piano_built_ptbr_faces.png", tinted, kAtlasW, kAtlasH);
+
+    // One crop per key face (faces drawing the same pixels once), Portuguese left and English right; what the face does
+    // not show is dimmed.
+    std::vector<std::pair<int, size_t>> crops;
+    std::set<std::vector<int>> seen;
+    for (size_t f = 0; f < faces.size(); ++f) {
+        float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+        for (size_t k = 0; k + 1 < faces[f].corners.size(); k += 2) {
+            x0 = std::min(x0, faces[f].corners[k]);
+            x1 = std::max(x1, faces[f].corners[k]);
+            y0 = std::min(y0, faces[f].corners[k + 1]);
+            y1 = std::max(y1, faces[f].corners[k + 1]);
+        }
+        if (seen.insert({int(std::lround(x0)), int(std::lround(y0)), int(std::lround(x1)), int(std::lround(y1))}).second)
+            crops.emplace_back(int(y0), f);
+    }
+    std::sort(crops.begin(), crops.end());
+    constexpr int kSheetW = 2 * 820 + 12, kGap = 8;
+    std::vector<uint8_t> sheet;
+    int sheet_h = 0;
+    for (const auto& crop : crops) {
+        const size_t f = crop.second;
+        int x0 = kAtlasW, y0 = kAtlasH, x1 = 0, y1 = 0;
+        for (size_t k = 0; k + 1 < faces[f].corners.size(); k += 2) {
+            x0 = std::min(x0, std::max(0, int(std::floor(faces[f].corners[k])) - 4));
+            x1 = std::max(x1, std::min(kAtlasW - 1, int(std::ceil(faces[f].corners[k])) + 4));
+            y0 = std::min(y0, std::max(0, int(std::floor(faces[f].corners[k + 1])) - 4));
+            y1 = std::max(y1, std::min(kAtlasH - 1, int(std::ceil(faces[f].corners[k + 1])) + 4));
+        }
+        x1 = std::min(x1, x0 + 819);
+        const int h = y1 - y0 + 1;
+        sheet.resize(size_t(kSheetW) * (sheet_h + h + kGap) * 3, 20);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x <= x1 - x0; ++x) {
+                const size_t i = size_t(y0 + y) * kAtlasW + x0 + x;
+                const bool shown = covered[i] >> f & 1;
+                static constexpr uint8_t kShown[3] = {60, 40, 60}, kHidden[3] = {25, 25, 25};
+                for (int side = 0; side < 2; ++side) {
+                    uint8_t* out = &sheet[(size_t(sheet_h + y) * kSheetW + side * 832 + x) * 3];
+                    pixel(side ? *english : *portuguese, x0 + x, y0 + y, shown ? kShown : kHidden, out);
+                    if (!shown)
+                        for (int c = 0; c < 3; ++c) out[c] = uint8_t(out[c] / 3 + (c == 0 ? 40 : 0));
+                    if (!side && marks[i]) out[0] = 255, out[1] = 230, out[2] = 0;
+                }
+            }
+        sheet_h += h + kGap;
+    }
+    WritePng(dir / "piano_keys_ptbr.png", sheet, kSheetW, uint32_t(sheet_h));
+}
+
+// The title screen's prompt in the Portuguese overlay: every mip level the game samples is the Portuguese text, halved
+// level by level, with nothing of the English text left.
+void TestPortugueseTitle(const fs::path& app0, cfb::prompts::CpkArchive& archive) {
+    namespace ts = cfb::title_screen;
+    std::string error;
+    std::vector<std::pair<char, ts::Texture>> textures;
+    std::optional<Image> english;
+    for (const ts::Entry& entry : ts::Entries()) {
+        const cfb::prompts::CpkEntry* found = archive.Find(entry.path);
+        std::optional<Image> data = found ? archive.Read(*found, 16u << 20, &error) : std::nullopt;
+        std::optional<ts::Texture> texture = data ? ts::DecodeTexture(*data, &error) : std::nullopt;
+        CHECK(texture.has_value());
+        if (!texture) return;
+        textures.emplace_back(entry.language, std::move(*texture));
+        if (entry.language == 0) english = std::move(data);
+    }
+    const std::optional<ts::Texture> composed = ts::ComposePortuguese(
+        [&](char language) -> const ts::Texture* {
+            for (const auto& [letter, texture] : textures)
+                if (letter == language) return &texture;
+            return nullptr;
+        },
+        &error);
+    const std::optional<cfb::prompts::Installation> installation = cfb::exit_game::BuildInstallation(app0, 'P', &error);
+    CHECK(composed.has_value() && english.has_value() && installation.has_value());
+    if (!composed || !english || !installation) return;
+    const Image* built = nullptr;
+    for (const cfb::prompts::FilePatch& patch : installation->archives.front().overlay.patches)
+        if (patch.label == ts::Entries().front().path) built = &patch.data;
+    CHECK(built != nullptr);
+    if (!built) return;
+    const uint32_t levels = ts::MipLevels(*built);
+    CHECK(levels >= 2 && levels == ts::MipLevels(*english));
+    ts::Texture expected = *composed;
+    const char* preview = std::getenv("CFB_LOCALIZATION_PREVIEW_DIR");
+    for (uint32_t level = 0, w = ts::kWidth, h = ts::kHeight; level < levels; ++level, w /= 2, h /= 2) {
+        const std::optional<ts::Texture> got = ts::DecodeTexture(*built, &error, level), was = ts::DecodeTexture(*english, &error, level);
+        CHECK(got && was && got->size() == expected.size());
+        if (!got || !was || got->size() != expected.size()) return;
+        size_t stray = 0, missing = 0, english_ink = 0, kept = 0;
+        int worst = 0;
+        for (size_t i = 3; i < got->size(); i += 4) {
+            const int a = (*got)[i], e = expected[i], o = (*was)[i];
+            worst = std::max(worst, std::abs(a - e));
+            stray += a > 64 && e < 16;
+            missing += e > 192 && a < 64;
+            // English ink where the Portuguese text has none: what the English prompt would leave behind.
+            english_ink += o > 64 && e < 16;
+            kept += o > 64 && e < 16 && a > 32;
+        }
+        std::printf("title level %u (%u x %u): %zu pixels off the Portuguese text, %zu missing, largest difference %d, "
+                    "%zu of %zu English-only pixels left\n",
+                    level, w, h, stray, missing, worst, kept, english_ink);
+        CHECK(stray == 0 && missing == 0 && worst <= 64 && english_ink > 0 && kept == 0);
+        if (preview && *preview) {
+            std::vector<uint8_t> rgb(size_t(w) * h * 3);
+            for (size_t p = 0; p < size_t(w) * h; ++p)
+                for (int c = 0; c < 3; ++c)
+                    rgb[p * 3 + c] = uint8_t(((*got)[p * 4 + c] * (*got)[p * 4 + 3] + (c == 1 ? 40 : 60) * (255 - (*got)[p * 4 + 3])) / 255);
+            WritePng(cfb::PathFromUtf8(preview) / ("title_ptbr_level" + std::to_string(level) + ".png"), rgb, w, h);
+        }
+        if (level + 1 < levels) expected = ts::Halve(expected, w, h);
+    }
+}
+
 void TestRealGame(const fs::path& base) {
     using namespace cfb;
     const char* root = std::getenv("CFB_GAME_ROOT");
@@ -996,7 +1385,8 @@ void TestRealGame(const fs::path& base) {
         CHECK(letter == 0 || !exit_game::LocalizedSources(letter).empty());
         ++languages;
     }
-    CHECK(languages == 5 && exit_game::Entries().size() == languages);    const std::optional<Image> english = read(exit_game::Entries()[0]);
+    CHECK(languages == 6 && exit_game::Entries().size() == 5);
+    const std::optional<Image> english = read(exit_game::Entries()[0]);
     CHECK(english.has_value() && english->size() == 10436800 && prompts::Crc32(*english) == exit_game::Entries()[0].crc);
     if (!english) return;
     std::optional<exit_game::Label> label = exit_game::ComposeLabel(*english, &error);
@@ -1026,6 +1416,8 @@ void TestRealGame(const fs::path& base) {
     CHECK(r.y + top >= 749 && r.y + bottom < 898);
 
     TestLocalizedLabels(read, *label, error);
+    TestPortugueseMenu(app0, *english);
+    TestPortugueseTitle(app0, archive);
     for (const exit_game::Entry& entry : exit_game::Entries()) {
         const std::optional<Image> original = read(entry);
         CHECK(original.has_value() && original->size() == entry.size && prompts::Crc32(*original) == entry.crc);

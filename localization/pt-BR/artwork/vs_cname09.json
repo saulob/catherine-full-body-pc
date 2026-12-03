@@ -1,0 +1,22 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_cname09.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_cname09.dds", "size": 65664, "crc": "4e94848e"}
+  },
+  "donors": {
+    "cath": {"entry": "vs/vs_cname03.dds", "size": 65664, "crc": "856b2b46"}
+  },
+  "labels": [
+    {
+      "text": "CHEFE", "rect": [0, 0, 512, 128], "clear_rects": [[100, 5, 240, 105]], "anchor": [213, 94], "align": "center",
+      "pieces": [
+        {"donor": "cath", "box": [86, 20, 49, 70], "cols": [86, 135], "scale": 1200},
+        {"donor": "cath", "box": [200, 25, 47, 75], "keep": [[213, 57]], "gap": 4, "scale": 1200},
+        {"donor": "cath", "box": [246, 28, 40, 64], "keep": [[252, 49]], "gap": 4, "scale": 1200},
+        {"donor": "cath", "box": [246, 28, 40, 64], "keep": [[252, 49]], "gap": 4, "erase": [[255, 77, 30, 16]], "scale": 1200},
+        {"donor": "cath", "box": [246, 28, 40, 64], "keep": [[252, 49]], "gap": 4, "scale": 1200}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname4_1sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname4_1sp2.spd", "size": 1048944, "crc": "6e352656"},
+    "F": {"entry": "puzzle/stagename_F/sname4_1sp2.spd", "size": 1048944, "crc": "044bcb84"},
+    "G": {"entry": "puzzle/stagename_G/sname4_1sp2.spd", "size": 1048944, "crc": "9f74735d"},
+    "I": {"entry": "puzzle/stagename_I/sname4_1sp2.spd", "size": 1048944, "crc": "e071a2c6"},
+    "S": {"entry": "puzzle/stagename_S/sname4_1sp2.spd", "size": 1048944, "crc": "43dead4b"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_S/sname7_5sp2.spd", "size": 2097856, "crc": "02d23e81", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Inquisição - Primeiro Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [909, 350], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[694, 306, 231, 62]],
+      "pieces": [
+        {"lang": "F", "box": [393, 322, 17, 32], "cols": [387, 409], "base": 351, "whole": true},
+        {"lang": "F", "box": [405, 328, 29, 26], "cols": [400, 433], "base": 351, "whole": true, "gap": 6},
+        {"lang": "F", "box": [432, 328, 27, 36], "cols": [425, 458], "base": 351, "whole": true, "gap": 5},
+        {"lang": "F", "box": [457, 328, 29, 27], "cols": [452, 485], "base": 351, "whole": true, "gap": 5},
+        {"lang": "F", "box": [482, 319, 18, 35], "cols": [477, 497], "base": 351, "whole": true, "gap": 6},
+        {"lang": "F", "box": [491, 328, 25, 27], "cols": [486, 515], "base": 351, "whole": true, "gap": 4},
+        {"lang": "F", "box": [482, 319, 18, 35], "cols": [477, 497], "base": 351, "whole": true, "gap": 4},
+        {"lang": "G", "box": [521, 334, 26, 27], "cols": [516, 546], "base": 357, "whole": true, "gap": 4},
+        {"size": 11, "stroke": 4, "gap": 0, "dx": -2, "on": 7, "draw": "cedilla", "below": true},
+        {"lang": "F", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 2},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 9, "draw": "tilde"},
+        {"lang": "F", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 4},
+        {"lang": "I", "box": [709, 340, 19, 10], "cols": [707, 727], "base": 357, "whole": true, "gap": 14},
+        {"lang": "S", "box": [656, 328, 30, 32], "cols": [650, 685], "base": 357, "whole": true, "gap": 14},
+        {"lang": "F", "box": [652, 328, 26, 26], "cols": [647, 677], "base": 351, "whole": true, "gap": 2},
+        {"lang": "F", "box": [482, 319, 18, 35], "cols": [477, 497], "base": 351, "whole": true, "gap": 2},
+        {"lang": "F", "box": [691, 328, 43, 26], "cols": [686, 733], "base": 351, "whole": true, "gap": 6},
+        {"lang": "F", "box": [669, 328, 25, 27], "cols": [664, 693], "base": 351, "whole": true, "gap": 4},
+        {"lang": "F", "box": [482, 319, 18, 35], "cols": [477, 497], "base": 351, "whole": true, "gap": 4},
+        {"lang": "F", "box": [652, 328, 26, 26], "cols": [647, 677], "base": 351, "whole": true, "gap": 6},
+        {"lang": "F", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [816, 303, 30, 32], "rows": [305, 335], "cols": [810, 845], "base": 332, "whole": true, "gap": 14},
+        {"lang": "F", "box": [405, 328, 29, 26], "cols": [400, 433], "base": 351, "whole": true, "gap": 4},
+        {"lang": "G", "box": [299, 325, 30, 36], "cols": [292, 328], "base": 357, "whole": true, "gap": 4},
+        {"lang": "F", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 4},
+        {"lang": "F", "box": [652, 328, 26, 26], "cols": [647, 677], "base": 351, "whole": true, "gap": 5}
+      ]
+    }
+  ]
+}

@@ -27,6 +27,7 @@
 #include "trophies/trophy_key.h"
 #include "trophies/trophy_data.h"
 #include "trophies/trophy_pack.h"
+#include "trophies/trophy_pt_br.h"
 #include "trophies/trophy_service.h"
 #include "trophies/trophy_store.h"
 #include "trophies/trophy_view.h"
@@ -250,6 +251,30 @@ void TestErrorCodes() {
     CHECK(err::kNotRegistered == int32_t(0x8055160F) && err::kAlreadyRegistered == int32_t(0x80551610));
     CHECK(err::kContextAlreadyExists == int32_t(0x80551613) && err::kContextExceedsMax == int32_t(0x80551623));
     CHECK(err::kHandleExceedsMax == int32_t(0x80551624));
+}
+
+// The built-in pt-BR rows: every trophy of the game's pack, each replacing only the English text it was made from.
+void TestPortugueseTexts() {
+    const std::string_view table = PortugueseTrophyTable();
+    size_t rows = 0;
+    for (size_t at = 0; at < table.size();) {
+        const size_t end = std::min(table.find('\n', at), table.size());
+        const std::string_view line = table.substr(at, end - at);
+        if (!line.empty() && line.front() != '#') {
+            ++rows;
+            CHECK(std::count(line.begin(), line.end(), '\t') == 3);
+            CHECK(line.find("puzle") == std::string_view::npos);
+        }
+        at = end + 1;
+    }
+    CHECK(rows == 56);
+
+    TrophySet set;
+    set.trophies.push_back({0, Grade::kPlatinum, false, kNoTrophy, -1, "A Full-Bodied Wine Toast", "Earn all other trophies!"});
+    set.trophies.push_back({1, Grade::kBronze, false, 0, -1, "And So It Begins...", "Changed in another build."});
+    CHECK(ApplyPortugueseTrophyTexts(set) == 1);
+    CHECK(set.trophies[0].name == "Um brinde encorpado" && set.trophies[0].detail == "Conquiste todos os outros troféus!");
+    CHECK(set.trophies[1].name == "And So It Begins...");
 }
 
 void TestParsing() {
@@ -932,7 +957,7 @@ void TestRuntimeInterface(const fs::path& base) {
     const fs::path app0 = MakeGame(base, "runtime_game", BuildTrp(StandardEntries()));
     const fs::path user = base / "runtime_user";
     WriteAll(user / "keys.json", KeyJson(kKey));
-    trophy_runtime_configure(app0.string().c_str(), user.string().c_str());
+    trophy_runtime_configure(app0.string().c_str(), user.string().c_str(), 0);
     int32_t context = 0, handle = 0, platinum = 7;
     CHECK(trophy_runtime_create_context(&context, 1, 0, 0) == 0);
     CHECK(trophy_runtime_create_handle(&handle) == 0);
@@ -1033,7 +1058,7 @@ void TestNoticeSink(const fs::path& base) {
     const fs::path app0 = MakeGame(base, "sink_game", BuildTrp(StandardEntries()));
     const fs::path user = base / "sink_user";
     WriteAll(user / "keys.json", KeyJson(kKey));
-    trophy_runtime_configure(app0.string().c_str(), user.string().c_str());
+    trophy_runtime_configure(app0.string().c_str(), user.string().c_str(), 0);
     int32_t context = 0, handle = 0, platinum = 0;
     CHECK(trophy_runtime_create_context(&context, 1, 0, 0) == 0 && trophy_runtime_create_handle(&handle) == 0 &&
           trophy_runtime_register_context(context, handle, 0) == 0);
@@ -1057,7 +1082,7 @@ void TestNoticesOff(const fs::path& base) {
     const fs::path app0 = MakeGame(base, "off_game", BuildTrp(StandardEntries()));
     const fs::path user = base / "off_user";
     WriteAll(user / "keys.json", KeyJson(kKey));
-    trophy_runtime_configure(app0.string().c_str(), user.string().c_str());
+    trophy_runtime_configure(app0.string().c_str(), user.string().c_str(), 0);
     trophy_runtime_set_notice_sink(nullptr);
     int32_t context = 0, handle = 0, platinum = 0;
     CHECK(trophy_runtime_create_context(&context, 1, 0, 0) == 0 && trophy_runtime_create_handle(&handle) == 0 &&
@@ -1266,6 +1291,7 @@ int main() {
 
     TestErrorCodes();
     TestParsing();
+    TestPortugueseTexts();
     TestStore(base);
     TestView();
     TestKeyAndCrypto(base);

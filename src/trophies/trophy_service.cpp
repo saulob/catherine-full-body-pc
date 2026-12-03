@@ -75,7 +75,7 @@ void StoreStruct(void* guest, T& value) {
 
 } // namespace
 
-void TrophyService::Configure(const fs::path& app0, const fs::path& user_dir) {
+void TrophyService::Configure(const fs::path& app0, const fs::path& user_dir, bool portuguese) {
     std::lock_guard<std::mutex> guard(lock_);
     user_dir_ = user_dir;
     np_comm_id_.clear();
@@ -84,7 +84,7 @@ void TrophyService::Configure(const fs::path& app0, const fs::path& user_dir) {
     const PackResult pack = PrepareTrophyPack(app0, user_dir);
     np_comm_id_ = pack.np_comm_id;
     if (!np_comm_id_.empty()) {
-        set_ = LoadTrophySet(user_dir, np_comm_id_);
+        set_ = LoadTrophySet(user_dir, np_comm_id_, portuguese);
     }
     if (set_) {
         const auto toward_platinum = std::count_if(set_->trophies.begin(), set_->trophies.end(), CountsTowardPlatinum);

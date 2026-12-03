@@ -1,5 +1,6 @@
 #include "trophy_content.h"
 
+#include "localization/ui_text.h"
 #include "trophies/trophy_store.h"
 
 namespace fs = std::filesystem;
@@ -26,7 +27,8 @@ TrophyPageContent LoadTrophyPage(const fs::path& app0, const fs::path& user_dir)
     }
     trophies::TrophyStore store(trophies::TrophyDirectory(user_dir, pack.np_comm_id), pack.np_comm_id, kTrophyUser);
     store.Load();
-    if (const std::optional<trophies::TrophySet> set = trophies::LoadTrophySet(user_dir, pack.np_comm_id)) {
+    if (const std::optional<trophies::TrophySet> set =
+            trophies::LoadTrophySet(user_dir, pack.np_comm_id, localization::PortugueseBrazilSelected())) {
         content.view = trophies::BuildTrophyView(*set, store);
         content.state = TrophyPageState::kList;
     } else {

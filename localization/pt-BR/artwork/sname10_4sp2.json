@@ -1,0 +1,64 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname10_4sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname10_4sp2.spd", "size": 2097856, "crc": "100f2766"},
+    "F": {"entry": "puzzle/stagename_F/sname10_4sp2.spd", "size": 2097856, "crc": "ad1bfc12"},
+    "G": {"entry": "puzzle/stagename_G/sname10_4sp2.spd", "size": 2097856, "crc": "3f632168"},
+    "I": {"entry": "puzzle/stagename_I/sname10_4sp2.spd", "size": 2097856, "crc": "9a5570c5"},
+    "S": {"entry": "puzzle/stagename_S/sname10_4sp2.spd", "size": 2097856, "crc": "069d1473"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname9_5sp2.spd", "size": 2097856, "crc": "e71d42e6", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_F/sname4_1sp2.spd", "size": 1048944, "crc": "044bcb84", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_S/sname10_1sp2.spd", "size": 1048944, "crc": "caa2ac7a", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_G/sname4_1sp2.spd", "size": 1048944, "crc": "9f74735d", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Encontro Imediato - Quarto Escalão", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [971, 360], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[662, 316, 325, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true},
+        {"donor": "d2", "box": [405, 328, 29, 26], "cols": [400, 433], "base": 351, "whole": true, "gap": 3},
+        {"donor": "d3", "box": [389, 338, 26, 27], "cols": [384, 414], "base": 361, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [405, 328, 29, 26], "cols": [400, 433], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [524, 324, 23, 31], "cols": [518, 546], "base": 351, "whole": true, "gap": 3},
+        {"donor": "d2", "box": [652, 328, 26, 26], "cols": [647, 677], "base": 351, "whole": true, "gap": 2},
+        {"donor": "d2", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 2},
+        {"donor": "d2", "box": [393, 322, 17, 32], "cols": [387, 409], "base": 351, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [691, 328, 43, 26], "cols": [686, 733], "base": 351, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [669, 328, 25, 27], "cols": [664, 693], "base": 351, "whole": true, "gap": 4},
+        {"donor": "d4", "box": [299, 325, 30, 36], "cols": [292, 328], "base": 357, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [482, 319, 18, 35], "cols": [477, 497], "base": 351, "whole": true, "gap": 6},
+        {"donor": "d2", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [524, 324, 23, 31], "cols": [518, 546], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 3},
+        {"donor": "d1", "box": [704, 344, 19, 10], "cols": [702, 722], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [732, 331, 35, 36], "cols": [725, 766], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [457, 328, 29, 27], "cols": [452, 485], "base": 351, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 3},
+        {"donor": "d2", "box": [652, 328, 26, 26], "cols": [647, 677], "base": 351, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [524, 324, 23, 31], "cols": [518, 546], "base": 351, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 3},
+        {"donor": "d1", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [491, 328, 25, 27], "cols": [486, 515], "base": 351, "whole": true, "gap": 1},
+        {"donor": "d3", "box": [389, 338, 26, 27], "cols": [384, 414], "base": 361, "whole": true, "gap": 3},
+        {"donor": "d2", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 2},
+        {"donor": "d4", "box": [424, 325, 18, 35], "cols": [417, 441], "base": 357, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [833, 328, 26, 27], "cols": [828, 858], "base": 351, "whole": true, "gap": 4},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 28, "draw": "tilde"},
+        {"donor": "d2", "box": [552, 328, 28, 27], "cols": [547, 579], "base": 351, "whole": true, "gap": 4}
+      ]
+    },
+    {
+      "text": "Arcanjo", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [231, 117, 123], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255, "own": true, "floor": 49}, "clear": "none", "clear_rects": [[851, 251, 172, 92]], "slant": 0, "rise": 20, "anchor": [863, 325],
+      "pieces": [
+        {"lang": "I", "box": [860, 283, 91, 46], "keep": [[880, 311], [927, 305], [944, 297]], "base": 317, "dy": -9},
+        {"lang": "I", "box": [948, 279, 24, 43], "erase": [[946, 279, 18, 30]], "keep": [[964, 300]], "base": 306, "gap": 2, "dy": -2},
+        {"lang": "I", "box": [987, 263, 10, 8], "keep": [[992, 268]], "on": 1, "gap": 4, "at": [964, 970]},
+        {"lang": "I", "box": [994, 271, 25, 31], "erase": [[985, 265, 11, 45]], "keep": [[1012, 286]], "base": 297, "gap": 2, "dy": -2}
+      ]
+    }
+  ]
+}

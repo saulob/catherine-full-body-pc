@@ -1,0 +1,63 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "event/event_skiphelp02sp2.spd",
+  "sources": {
+    "E": {"entry": "event/event_skiphelp02sp2.spd", "size": 266192, "crc": "9794147f"},
+    "F": {"entry": "event_F/event_skiphelp02sp2.spd", "size": 266192, "crc": "260d9300"},
+    "G": {"entry": "event_G/event_skiphelp02sp2.spd", "size": 266192, "crc": "9794147f"},
+    "I": {"entry": "event_I/event_skiphelp02sp2.spd", "size": 266192, "crc": "b87ef4e6"},
+    "S": {"entry": "event_S/event_skiphelp02sp2.spd", "size": 266192, "crc": "54491f28"}
+  },
+  "labels": [
+    {
+      "text": "Pausa", "sprite": 5, "rect": [1, 55, 104, 38],
+      "pieces": [{"lang": "S"}]
+    },
+    {
+      "text": "PAUSA", "sprite": 12, "rect": [256, 55, 294, 122],
+      "pieces": [{"lang": "S"}]
+    },
+    {
+      "text": "Pular Capítulo", "sprite": 6, "rect": [1, 95, 234, 40], "anchor": [3, 128], "min_fragment": 10,
+      "pieces": [
+        {"lang": "S", "box": [1, 55, 104, 38], "cols": [0, 32], "erase": [[24, 72, 12, 20]]},
+        {"lang": "S", "box": [1, 137, 164, 40], "cols": [100, 127], "gap": 1},
+        {"lang": "S", "cols": [204, 236], "gap": 1},
+        {"lang": "S", "cols": [0, 140], "base": 128, "erase": [[67, 105, 8, 10]], "gap": 9},
+        {"draw": "acute", "on": 3, "at": [66, 74], "size": 9, "stroke": 3, "gap": 2, "dx": 2}
+      ]
+    },
+    {
+      "text": "Legendas", "sprite": 7, "rect": [1, 137, 164, 40], "min_fragment": 10, "anchor": [4, 168],
+      "pieces": [
+        {"lang": "E", "base": 0, "glyph": {"strokes": [{"path": [[1, -26], [3, 0]], "width": 6, "along": [[117.5, 147], [123.5, 172]], "half": 3.2}, {"path": [[2, 0], [15, -1.5]], "width": 5, "along": [[117.5, 147], [123.5, 172]], "half": 3.2}]}},
+        {"lang": "E", "box": [126, 145, 21, 30], "gap": 2},
+        {"lang": "E", "box": [47, 100, 17, 28], "gap": 2},
+        {"lang": "E", "on": 2, "below": true, "at": [56, 64], "dy": -9, "base": 0, "glyph": {"strokes": [{"path": [[0, -8], [0, 0], [-2, 4], [-7, 5]], "width": 5, "along": [[117.5, 147], [123.5, 172]], "half": 3}]}},
+        {"lang": "E", "box": [126, 145, 21, 30], "gap": 2},
+        {"lang": "E", "box": [21, 100, 26, 30], "rows": [110, 130], "gap": 2},
+        {"lang": "E", "box": [47, 100, 17, 28], "gap": 2},
+        {"lang": "E", "on": 6, "at": [56, 64], "dx": 2, "dy": 6, "base": 0, "glyph": {"strokes": [{"path": [[1, -14], [0, 0]], "width": 5, "along": [[117.5, 147], [123.5, 172]], "half": 3}]}},
+        {"lang": "E", "box": [47, 100, 17, 28], "gap": 2},
+        {"lang": "E", "box": [146, 148, 18, 27], "gap": 2}
+      ]
+    },
+    {
+      "text": "SIM", "sprite": 8, "rect": [106, 55, 54, 28], "min_fragment": 10, "anchor": [108, 80],
+      "pieces": [
+        {"lang": "E", "box": [154, 96, 25, 32], "scale": 820},
+        {"lang": "F", "box": [157, 57, 8, 25], "gap": 3},
+        {"lang": "E", "base": 0, "gap": 4, "glyph": {"strokes": [{"path": [[0, 0], [2, -20]], "width": 5, "along": [[147, 79], [156.5, 59]], "half": 2.5}, {"path": [[2, -20], [8, -6]], "width": 4, "along": [[137, 67], [146, 79]], "half": 2.5}, {"path": [[8, -6], [14, -21]], "width": 4, "along": [[147, 79], [156.5, 59]], "half": 2.5}, {"path": [[14, -21], [15, 0]], "width": 5, "along": [[137, 67], [146, 79]], "half": 2.5}]}}
+      ]
+    },
+    {
+      "text": "NÃO", "sprite": 10, "rect": [180, 55, 74, 28], "min_fragment": 10,
+      "pieces": [
+        {"lang": "E", "box": [133, 56, 26, 27]},
+        {"lang": "E", "base": 0, "gap": 2, "glyph": {"strokes": [{"path": [[0, 0], [8, -23]], "width": 5, "along": [[147, 79], [156.5, 59]], "half": 2.5}, {"path": [[8, -23], [16, 0]], "width": 5, "along": [[137, 67], [146, 79]], "half": 2.5}, {"path": [[3, -8], [14, -9]], "width": 4, "along": [[137, 67], [146, 79]], "half": 2.5}]}},
+        {"draw": "tilde", "on": 1, "size": 12, "stroke": 3, "gap": 2},
+        {"lang": "E", "box": [107, 56, 27, 27], "gap": 2}
+      ]
+    }
+  ]
+}

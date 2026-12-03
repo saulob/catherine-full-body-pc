@@ -11,6 +11,7 @@
 
 #include <imgui.h>
 
+#include "localization/ui_text.h"
 #include "utf8.h"
 
 namespace cfb {
@@ -40,7 +41,7 @@ int KeepDescriptionShort(ImGuiInputTextCallbackData* data) {
 void Colored(const ImVec4& color, const std::string& text, bool wrap = true) {
     ImGui::PushStyleColor(ImGuiCol_Text, color);
     if (wrap) ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(text.c_str());
+    ImGui::TextUnformatted(TrValue(text).c_str());
     if (wrap) ImGui::PopTextWrapPos();
     ImGui::PopStyleColor();
 }
@@ -55,30 +56,38 @@ std::string DateText(int64_t milliseconds) { return milliseconds > 0 ? LogDateTe
 
 std::string LogLine(const ReportLog& log) {
     std::string line = LogDateText(log.written) + kDot + SizeText(log.session.log.bytes);
-    if (const char* role = LogRoleText(log.role)) line += kDot + std::string(role);
-    if (log.diagnostics) line += kDot + std::string(log.partial_diagnostics ? "Unsupported build (package metadata only)" : "Unsupported build");
-    if (log.Crashed()) line += kDot + std::string("Crash detected: ") + TerminationText(log.session.diagnostics.termination);
+    if (const char* role = LogRoleText(log.role)) line += kDot + std::string(Tr(role));
+    if (log.diagnostics) line += kDot + std::string(Tr(log.partial_diagnostics ? "Unsupported build (package metadata only)" : "Unsupported build"));
+    if (log.Crashed()) line += kDot + std::string(Tr("Crash detected")) + ": " + Tr(TerminationText(log.session.diagnostics.termination));
     return line;
 }
 
 const char* CrashStateText(CrashUploadState state) {
     switch (state) {
-    case CrashUploadState::kNone: return "No crash report";
-    case CrashUploadState::kPending: return "Crash report announced, upload not finished";
-    case CrashUploadState::kUploaded: return "Crash report uploaded";
-    case CrashUploadState::kFailed: return "Crash report upload failed";
-    case CrashUploadState::kUnavailable: return "Crash report no longer available on this PC";
+    case CrashUploadState::kNone: return Tr("No crash report");
+    case CrashUploadState::kPending: return Tr("Crash report announced, upload not finished");
+    case CrashUploadState::kUploaded: return Tr("Crash report uploaded");
+    case CrashUploadState::kFailed: return Tr("Crash report upload failed");
+    case CrashUploadState::kUnavailable: return Tr("Crash report no longer available on this PC");
     }
     return "";
+}
+
+// A status, translated; one the service sent that this launcher does not know is shown as it came.
+std::string ReportStatusShown(const TrackedReport& report) {
+    if (report.status == "fixed" && !report.fixed_version.empty())
+        return TrValue("Fixed in version " + report.fixed_version);
+    const char* known = ReportStatusText(report.status);
+    return known ? std::string(Tr(known)) : report.status;
 }
 
 void Fact(const char* label, const std::string& value) {
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
-    ImGui::TextUnformatted(label);
+    ImGui::TextUnformatted(Tr(label));
     ImGui::TableSetColumnIndex(1);
     ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextUnformatted(value.empty() ? "-" : value.c_str());
+    ImGui::TextUnformatted(Verbatim(value.empty() ? std::string("-") : value));
     ImGui::PopTextWrapPos();
 }
 
@@ -676,7 +685,7 @@ void BugReportPage::DrawLogs(trg::Ui& ui, bool locked) {
         ui.Row(logs_[i].name().c_str(), details.c_str());
         ImGui::PushID(int(i));
         ImGui::BeginDisabled(locked);
-        if (ImGui::RadioButton("Send this log", selected_ == i) && selected_ != i) {
+        if (ImGui::RadioButton(Tr("Send this log"), selected_ == i) && selected_ != i) {
             selected_ = i;
             selected_name_ = logs_[i].name();
             attach_ = DefaultAttachCrashReport(logs_[i]);
@@ -696,12 +705,13 @@ void BugReportPage::DrawAttachment(trg::Ui& ui, bool locked) {
     if (!log.session.dump) return;
     const bool attachable = log.CanAttachDump();
     ImGui::BeginDisabled(locked || !attachable);
-    if (ImGui::Checkbox("Attach crash report", &attach_)) Invalidate();
+    if (ImGui::Checkbox(Tr("Attach crash report"), &attach_)) Invalidate();
     ImGui::EndDisabled();
     ImGui::SameLine();
     Colored(ui.theme().warn_dot, kDumpWarning);
-    const std::string detail = attachable ? DumpLabel(*log.session.dump) + ", sent as a separate file after the report"
-                                          : log.session.dump->name + " cannot be attached: " + DumpProblemText(log.session.dump_problem);
+    const std::string detail = attachable ? TrValue(DumpLabel(*log.session.dump) + ", sent as a separate file after the report")
+                                          : TrValue(log.session.dump->name + " cannot be attached: " +
+                                                    Tr(DumpProblemText(log.session.dump_problem)));
     ui.Help(detail.c_str());
 }
 
@@ -716,8 +726,8 @@ void BugReportPage::DrawPreview(trg::Ui& ui, bool locked) {
     if (!preview_failure_.empty()) Colored(ui.theme().warn_dot, preview_failure_ + " Choose another log and try again.");
     if (!preview_ || !preview_open_) return;
     if (preview_->attachment) {
-        Colored(ui.theme().warn_dot, "Crash report " + preview_->attachment->name + " (" + SizeText(preview_->attachment->bytes) +
-                                         ") will be attached. " + kDumpWarning);
+        Colored(ui.theme().warn_dot, TrValue("Crash report " + preview_->attachment->name + " (" + SizeText(preview_->attachment->bytes) +
+                                             ") will be attached.") + " " + Tr(kDumpWarning));
     }
     ReadOnlyText("##preview", preview_text_, kPreviewHeight * ui.scale());
 }
@@ -734,7 +744,7 @@ void BugReportPage::DrawSend(trg::Ui& ui) {
     ImGui::EndDisabled();
     ui.EndRows();
     if (clicked) StartSend();
-    if ((sending || preparing) && ImGui::Button("Cancel sending")) {
+    if ((sending || preparing) && ImGui::Button(Tr("Cancel sending"))) {
         if (preparing) send_when_prepared_ = false;
         else send_task_.Cancel();
     }
@@ -767,15 +777,15 @@ void BugReportPage::DrawPending(trg::Ui& ui) {
                             : expired ? "Too old to confirm: the service recognizes a repeat for 24 hours only, so sending "
                                         "it again makes a new report."
                                       : "Not confirmed yet. It is asked again each time the launcher starts.";
-        const std::string help = DateText(pending.created_at) + "\n" + state;
+        const std::string help = DateText(pending.created_at) + "\n" + Tr(state);
         ui.Row(ReportPreview(pending.description).c_str(), help.c_str());
         ImGui::PushID(pending.request_id.c_str());
         ImGui::BeginDisabled(working || !client_.configured());
-        if (ImGui::Button(expired ? "Send as a new report" : "Retry now")) (expired ? renew : retry) = pending.request_id;
+        if (ImGui::Button(Tr(expired ? "Send as a new report" : "Retry now"))) (expired ? renew : retry) = pending.request_id;
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(working);
-        if (ImGui::Button("Discard")) discard = pending.request_id;
+        if (ImGui::Button(Tr("Discard"))) discard = pending.request_id;
         ImGui::EndDisabled();
         ImGui::PopID();
     }
@@ -802,7 +812,7 @@ void BugReportPage::DrawResult(trg::Ui& ui) {
     if (upload_task_.running()) {
         ui.Spacer(4);
         ui.StatusCard(trg::Status::kBusy, "Uploading the crash report...", "The report itself was already sent.", upload_task_.fraction());
-        if (ImGui::Button("Cancel upload")) upload_task_.Cancel();
+        if (ImGui::Button(Tr("Cancel upload"))) upload_task_.Cancel();
         return;
     }
     if (!result_) return;
@@ -813,7 +823,7 @@ void BugReportPage::DrawResult(trg::Ui& ui) {
     }
     const std::string id = "Report ID: " + result_->ticket;
     ui.StatusCard(trg::Status::kReady, SendOutcomeTitle(SendOutcome::kSent), id.c_str());
-    if (ImGui::Button("Copy report ID")) {
+    if (ImGui::Button(Tr("Copy report ID"))) {
         ImGui::SetClipboardText(result_->ticket.c_str());
         ui.SetStatus("Report ID copied.");
     }
@@ -822,7 +832,7 @@ void BugReportPage::DrawResult(trg::Ui& ui) {
     if (!upload_error_.empty()) {
         Colored(ui.theme().warn_dot, upload_error_);
         const TrackedReport* report = history_.Find(result_->ticket);
-        if (result_->crash == CrashUpload::kFailed && report && ImGui::Button("Retry crash report upload")) StartUpload(result_->ticket);
+        if (result_->crash == CrashUpload::kFailed && report && ImGui::Button(Tr("Retry crash report upload"))) StartUpload(result_->ticket);
     }
 }
 
@@ -831,7 +841,7 @@ void BugReportPage::DrawMyReports(trg::Ui& ui) {
     const bool checking = status_task_.running();
     if (!history_.reports().empty() && client_.configured()) {
         ImGui::BeginDisabled(checking);
-        if (ImGui::Button(checking ? "Checking..." : "Refresh")) Refresh(true);
+        if (ImGui::Button(Tr(checking ? "Checking..." : "Refresh"))) Refresh(true);
         ImGui::EndDisabled();
     }
     ui.Help("Only reports sent from this PC are listed here.");
@@ -857,15 +867,15 @@ void BugReportPage::DrawMyReports(trg::Ui& ui) {
 
 void BugReportPage::DrawReport(trg::Ui& ui, const TrackedReport& report, std::string& toggled, std::string& removed) {
     const bool open = report.ticket == open_ticket_;
-    std::string status = ReportStatusLine(report);
-    if (report.unavailable) status += kDot + std::string("No longer available");
-    else if (report.unseen) status += kDot + std::string("Updated");
-    if (report.MessageUnseen() || fresh_reply_ == report.ticket) status += kDot + std::string("New reply");
+    std::string status = ReportStatusShown(report);
+    if (report.unavailable) status += kDot + std::string(Tr("No longer available"));
+    else if (report.unseen) status += kDot + std::string(Tr("Updated"));
+    if (report.MessageUnseen() || fresh_reply_ == report.ticket) status += kDot + std::string(Tr("New reply"));
     const std::string help = ReportPreview(report.description) + "\n" + status + "\n" + DateText(report.submitted_at);
     // The ID scope stays inside the row: the first row opens TRG's table, which has an ID scope of its own.
     ui.Row(report.ticket.c_str(), help.c_str());
     ImGui::PushID(report.ticket.c_str());
-    if (ImGui::Button(open ? "Close details" : "View details", ImVec2(-FLT_MIN, 0))) toggled = report.ticket;
+    if (ImGui::Button(Tr(open ? "Close details" : "View details"), ImVec2(-FLT_MIN, 0))) toggled = report.ticket;
     ImGui::PopID();
     if (!open) return;
     ui.EndRows();
@@ -877,9 +887,10 @@ void BugReportPage::DrawReport(trg::Ui& ui, const TrackedReport& report, std::st
         Colored(ui.theme().warn_dot, "This report is no longer available from the report service. The last known status is shown.");
     }
     if (!report.player_message.empty()) {
-        Colored(ui.theme().accent, fresh_reply_ == report.ticket ? "Message from developer \xC2\xB7 New reply" : "Message from developer");
+        Colored(ui.theme().accent, std::string(Tr("Message from developer")) +
+                                       (fresh_reply_ == report.ticket ? kDot + std::string(Tr("New reply")) : std::string()));
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted(report.player_message.c_str());
+        ImGui::TextUnformatted(Verbatim(report.player_message));
         ImGui::PopTextWrapPos();
         ui.Spacer(4);
     }
@@ -887,14 +898,13 @@ void BugReportPage::DrawReport(trg::Ui& ui, const TrackedReport& report, std::st
     if (ImGui::BeginTable("##facts", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("label", ImGuiTableColumnFlags_WidthFixed, 170.0f * ui.scale());
         ImGui::TableSetupColumn("value", ImGuiTableColumnFlags_WidthStretch);
-        const char* status_text = ReportStatusText(report.status);
         Fact("Report ID", report.ticket);
         Fact("Submitted", DateText(report.submitted_at));
         Fact("Description", report.description);
         Fact("Log file", report.log_file);
         Fact("Game build", report.game_build);
         Fact("Launcher version", report.launcher_version);
-        Fact("Status", status_text ? status_text : report.status);
+        Fact("Status", ReportStatusShown(report));
         Fact("Status updated", DateText(report.status_updated_at));
         if (report.status == "fixed" && !report.fixed_version.empty()) Fact("Fixed in version", report.fixed_version);
         if (report.crash != CrashUploadState::kNone) Fact("Crash report", std::string(CrashStateText(report.crash)) + " (" + report.crash_file + ")");
@@ -903,7 +913,7 @@ void BugReportPage::DrawReport(trg::Ui& ui, const TrackedReport& report, std::st
     DrawCrashUpload(ui, report);
     ImGui::BeginDisabled(read_task_.running() || !client_.configured());
     const bool shown = sent_ticket_ == report.ticket && !sent_text_.empty();
-    if (ImGui::Button(read_task_.running() ? "Loading..." : shown ? "Hide what was sent" : "What was sent")) {
+    if (ImGui::Button(Tr(read_task_.running() ? "Loading..." : shown ? "Hide what was sent" : "What was sent"))) {
         if (shown) {
             sent_ticket_.clear();
             sent_text_.clear();
@@ -934,14 +944,14 @@ void BugReportPage::DrawPlayerTest(trg::Ui& ui, const TrackedReport& report) {
         Colored(ui.theme().text, "The issue is still happening.");
         ui.Help("Please send a new bug report with your current logs, so the developer receives fresh information. This report "
                 "and your answer stay as they are.");
-        if (ImGui::Button("Send a new report")) StartNewReport();
+        if (ImGui::Button(Tr("Send a new report"))) StartNewReport();
     } else {
         Colored(ui.theme().text, "Did this fix the issue?");
         const bool sending = feedback_task_.running();
         ImGui::BeginDisabled(sending || !client_.configured());
-        if (ImGui::Button("Yes, fixed")) SendFeedback(report, kTestFixed);
+        if (ImGui::Button(Tr("Yes, fixed"))) SendFeedback(report, kTestFixed);
         ImGui::SameLine();
-        if (ImGui::Button("No, still happening")) SendFeedback(report, kTestNotFixed);
+        if (ImGui::Button(Tr("No, still happening"))) SendFeedback(report, kTestNotFixed);
         ImGui::EndDisabled();
         if (sending && feedback_ && feedback_->ticket == report.ticket) {
             Colored(ui.theme().dim, "Sending...");
@@ -962,29 +972,29 @@ void BugReportPage::DrawCrashUpload(trg::Ui& ui, const TrackedReport& report) {
         return;
     }
     ImGui::BeginDisabled(upload_task_.running() || send_task_.running() || report.unavailable || !client_.configured());
-    if (ImGui::Button("Retry crash report upload")) StartUpload(report.ticket);
+    if (ImGui::Button(Tr("Retry crash report upload"))) StartUpload(report.ticket);
     ImGui::EndDisabled();
     ui.Help("Uses this report's ID and receipt; it never sends a new report.");
 }
 
 bool BugReportPage::ConfirmRemoval(trg::Ui& ui) {
     const float scale = ui.scale();
-    if (ImGui::Button("Remove from this PC")) ImGui::OpenPopup("##remove");
+    if (ImGui::Button(Tr("Remove from this PC"))) ImGui::OpenPopup("##remove");
     bool confirmed = false;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24 * scale, 20 * scale));
     const bool open = ImGui::BeginPopupModal("##remove", nullptr,
                                              ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
     ImGui::PopStyleVar();
     if (!open) return false;
-    ImGui::TextUnformatted("Remove this report from this PC?");
-    ImGui::TextUnformatted("The report stays with the developer.");
+    ImGui::TextUnformatted(Tr("Remove this report from this PC?"));
+    ImGui::TextUnformatted(Tr("The report stays with the developer."));
     ImGui::Dummy(ImVec2(320 * scale, 6 * scale));
     if (ui.AccentButton("Remove", ImVec2(150 * scale, 0))) {
         confirmed = true;
         ImGui::CloseCurrentPopup();
     }
     ImGui::SameLine();
-    if (ImGui::Button("Cancel", ImVec2(150 * scale, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
+    if (ImGui::Button(Tr("Cancel"), ImVec2(150 * scale, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
     return confirmed;
 }

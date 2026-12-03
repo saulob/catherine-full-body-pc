@@ -9,6 +9,7 @@ extern "C" {
 #include "runtime.h"
 }
 #include "cfb_online_view.h"
+#include "cfb_ui_text.h"
 #include "exit_game.h"
 #include "game_patch.h"
 #include "native_selection_state.h"
@@ -591,21 +592,21 @@ extern "C" int runtime_online_menu_view(CfbOnlineView* view) {
     *view = CfbOnlineView{};
     const bool xbox = !cfb_controller_prompts_xbox || cfb_controller_prompts_xbox() != 0;
     const online::MenuSnapshot& snap = online::g_menu.snapshot();
-    online::Copy(view->prompt, menu::RoomPrompt(snap));
-    if (menu::InviteShortcut(snap)) std::snprintf(view->prompt_button, sizeof(view->prompt_button), "%s", xbox ? "Y" : "Triangle");
+    online::Copy(view->prompt, CfbUiTextValue(menu::RoomPrompt(snap)));
+    if (menu::InviteShortcut(snap)) std::snprintf(view->prompt_button, sizeof(view->prompt_button), "%s", xbox ? "Y" : cfb_ui_text("Triangle"));
     if (online::g_menu.Captures()) {
         view->dialog_open = 1;
         view->invitation = online::g_menu.page() == menu::Page::kIncoming;
-        online::Copy(view->dialog_title, online::g_menu.Title());
+        online::Copy(view->dialog_title, CfbUiTextValue(online::g_menu.Title()));
         for (const menu::Row& row : online::g_menu.Rows()) {
             if (view->row_count == CFB_ONLINE_VIEW_ROWS) break;
             view->row_selectable[view->row_count] = row.selectable;
-            online::Copy(view->rows[view->row_count++], row.text);
+            online::Copy(view->rows[view->row_count++], CfbUiTextValue(row.text));
         }
         view->cursor = online::g_menu.cursor();
     }
-    std::snprintf(view->confirm, sizeof(view->confirm), "%s", xbox ? "A" : "Cross");
-    std::snprintf(view->back, sizeof(view->back), "%s", xbox ? "B" : "Circle");
-    online::Copy(view->note, online::g_menu.Note());
+    std::snprintf(view->confirm, sizeof(view->confirm), "%s", xbox ? "A" : cfb_ui_text("Cross"));
+    std::snprintf(view->back, sizeof(view->back), "%s", xbox ? "B" : cfb_ui_text("Circle"));
+    online::Copy(view->note, CfbUiTextValue(online::g_menu.Note()));
     return view->prompt[0] || view->dialog_open || view->note[0];
 }

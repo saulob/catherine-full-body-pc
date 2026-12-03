@@ -1,0 +1,22 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_8.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_8.dds", "size": 262272, "crc": "8dde66e2"},
+    "F": {"entry": "vs/F/vs_sname13_8.dds", "size": 262272, "crc": "e89f3510"},
+    "G": {"entry": "vs/G/vs_sname13_8.dds", "size": 262272, "crc": "0a5da313"},
+    "I": {"entry": "vs/I/vs_sname13_8.dds", "size": 262272, "crc": "45340823"},
+    "S": {"entry": "vs/S/vs_sname13_8.dds", "size": 262272, "crc": "6c67ab88"}
+  },
+  "donors": {"altar": {"entry": "vs/vs_sname11_1.dds", "size": 262272, "crc": "16b942e2"}},
+  "labels": [
+    {
+      "text": "A Catedral", "rect": [0, 0, 1024, 256], "slant": 30, "anchor": [512, 152], "align": "center",
+      "pieces": [
+        {"donor": "altar", "box": [400, 55, 78, 125], "whole": true, "base": 152, "scale": 950},
+        {"lang": "E", "box": [445, 50, 260, 110], "cols": [450, 520], "gap": 26},
+        {"lang": "E", "box": [445, 50, 260, 110], "cols": [562, 700], "gap": 1}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,3417 @@
+{
+  "language": "pt-BR",
+  "sheet": "confessional",
+  "entries": [
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:0:MAKAIMURA_MAP_02_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:0:MAKAIMURA_MAP_02_1:p0",
+      "source_sha256": "40239f6de5f30ced69cefc69d5beecb8bd232097cf6aec0a99923346be9b2214",
+      "pt_br": "{D841}{DA61:9E35,0001}A partir daqui, vários tipos de blocos vão aparecer."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:0:MAKAIMURA_MAP_02_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:0:MAKAIMURA_MAP_02_1:p1",
+      "source_sha256": "6c4a8ef6948e1bdcac5ea6ce8d5875e684af998a84f961c0c3b72837ee020dbf",
+      "pt_br": "{D841}{DA61:9E36,0001}Blocos Rachados se desfazem quando você pisa neles. Cuidado!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:10:MAKAIMURA_MAP_05_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:10:MAKAIMURA_MAP_05_3:p0",
+      "source_sha256": "08323f8a498c703e1807c361242e6494ef613a498a47709f964f0103af12916e",
+      "pt_br": "{D841}{DA61:9E49,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:10:MAKAIMURA_MAP_05_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:10:MAKAIMURA_MAP_05_3:p1",
+      "source_sha256": "1dc13ade22c90fd2a27f49824a19610e41a94c9850ad7e1ace954de29e93c379",
+      "pt_br": "{D841}{DA61:666E,0001}Dá para evitar as avalanches do inimigo agarrando-se a um bloco."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:10:MAKAIMURA_MAP_05_3:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:10:MAKAIMURA_MAP_05_3:p2",
+      "source_sha256": "c3dece177745d0fc48882dec06184109ffddaf966d83b09b1ec9f48857494c02",
+      "pt_br": "{D841}{DA61:9E4A,0001}Use todas as técnicas que aprendeu para"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:10:MAKAIMURA_MAP_05_3:p2:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:10:MAKAIMURA_MAP_05_3:p2:l1",
+      "source_sha256": "3f8f6e222dfb5395a433d330f6517b66575bbf29746a39cd7cade05e373f3985",
+      "pt_br": "chegar ao topo desta Montanha de Gelo!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:11:MAKAIMURA_MAP_06_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:11:MAKAIMURA_MAP_06_1:p0",
+      "source_sha256": "89978a4d8a998a93c55a9259986cfb6d6f182edffcf2921789557bf31529398f",
+      "pt_br": "{D841}{DA61:9E4B,0001}A partir daqui, suas habilidades serão testadas por diversos quebra-cabeças."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:11:MAKAIMURA_MAP_06_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:11:MAKAIMURA_MAP_06_1:p1",
+      "source_sha256": "0f8df9333b4638c54c302977f76f2513835bfeb0f9b48a5e3ec122c918aba253",
+      "pt_br": "{D841}{DA61:9E4C,0001}Blocos-Bomba se acendem quando você passa por cima"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:11:MAKAIMURA_MAP_06_1:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:11:MAKAIMURA_MAP_06_1:p1:l1",
+      "source_sha256": "ad9383987287ee2a4518eb6d0d4566cee11f0b56a55b6ed0ee6c802a30290c9c",
+      "pt_br": "e danificam os blocos próximos."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:12:MAKAIMURA_MAP_06_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:12:MAKAIMURA_MAP_06_2:p0",
+      "source_sha256": "49b40719cbdfa5bc5f42ab8983c05314cf8d6f883bb7e3ae6717e1788abe3876",
+      "pt_br": "{D841}{DA61:9E4D,0001}Há dois tipos de Blocos-Bomba, com raios de explosão diferentes."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:12:MAKAIMURA_MAP_06_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:12:MAKAIMURA_MAP_06_2:p1",
+      "source_sha256": "47818fe322b99fd92ddb7da71831bf0003e960186c0f23f01c111b743e637b77",
+      "pt_br": "{D841}{DA61:9E4E,0001}O brilho de cada um ajuda a descobrir qual é qual."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:13:MAKAIMURA_MAP_06_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:13:MAKAIMURA_MAP_06_3:p0",
+      "source_sha256": "ad20d925912a302cf547baaa91557232777ede2dc7bf617cebfac86c087ea401",
+      "pt_br": "{D841}{DA61:9E4F,0001}É uma corrida contra o tempo nesta longa escadaria."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:13:MAKAIMURA_MAP_06_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:13:MAKAIMURA_MAP_06_3:p1",
+      "source_sha256": "abedf7087d27a0adbf7cf0cd2d172dc5038019f6514d264e326101bf0a902c02",
+      "pt_br": "{D841}{DA61:9E50,0001}Use os itens a seu favor e chegue "
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:13:MAKAIMURA_MAP_06_3:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:13:MAKAIMURA_MAP_06_3:p1:l1",
+      "source_sha256": "4c6c79a76cfb03bd49e8526e2d8eacda2acba8013f249f845faefd44ba8a828d",
+      "pt_br": "à porta antes de perder o equilíbrio!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:14:MAKAIMURA_MAP_06_4:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:14:MAKAIMURA_MAP_06_4:p0",
+      "source_sha256": "577fedac200c276e40d1ea1b86e0077761ae04d376ee19679d899a85eddd4062",
+      "pt_br": "{D841}{DA61:9E51,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:14:MAKAIMURA_MAP_06_4:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:14:MAKAIMURA_MAP_06_4:p1",
+      "source_sha256": "2e75bcc75355df20edfaf3c2b49b61107fa99f5a16c7433890bfbf95e39c2b81",
+      "pt_br": "{D841}{DA61:9E52,0001}Observe as armadilhas criadas pelo inimigo e mantenha a calma!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:15:MAKAIMURA_MAP_07_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:15:MAKAIMURA_MAP_07_1:p0",
+      "source_sha256": "0d662caf35479a0835e04580c670fd83b77f4c0f1b6263c069b153639b9e59ba",
+      "pt_br": "{D841}{DA61:9E53,0001}Aqui começa o caminho até a Catedral."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:15:MAKAIMURA_MAP_07_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:15:MAKAIMURA_MAP_07_1:p1",
+      "source_sha256": "4b435ce9878bf350421ff14b4f4e65367bf3922d73b047b843edf09453cece8e",
+      "pt_br": "{D841}{DA61:9E54,0001}Sua capacidade mental será posta à prova de verdade."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:15:MAKAIMURA_MAP_07_1:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:15:MAKAIMURA_MAP_07_1:p1:l1",
+      "source_sha256": "b1a1aa69ffaa5ae56b98fb6f12329e31bf81d7c9746a7e523bd6d7c3eb887f1a",
+      "pt_br": "Pense bem ao enfrentar estas áreas!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:16:MAKAIMURA_MAP_07_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:16:MAKAIMURA_MAP_07_2:p0",
+      "source_sha256": "64f8c7b572dd7d49fbe053391e851f0d869e398d50b9617ef0bc020a4616f33e",
+      "pt_br": "{D841}{DA61:9E55,0001}As próximas fases de desafio vão testar suas verdadeiras habilidades."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:16:MAKAIMURA_MAP_07_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:16:MAKAIMURA_MAP_07_2:p1",
+      "source_sha256": "acbd670935693737a44ce530706ad9fcb908a3f7fd4479e219ef388d6bb92fca",
+      "pt_br": "{D841}{DA61:9E56,0001}Se der de cara com um muro de buracos, tente \"derrubar a casa\"!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:17:MAKAIMURA_MAP_07_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:17:MAKAIMURA_MAP_07_3:p0",
+      "source_sha256": "d36e7c14f917928bcf44408f8cc9fae3ed42b5f31a5d140f7bb714cdab436424",
+      "pt_br": "{D841}{DA61:9E57,0001}As fases de provação continuam."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:17:MAKAIMURA_MAP_07_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:17:MAKAIMURA_MAP_07_3:p1",
+      "source_sha256": "9e51a53ebc98a57528b57da4a269c889ea1cf918ea02e7646476b4383f8c4127",
+      "pt_br": "{D841}{DA61:9E58,0001}Em alguns pontos você pode mudar de caminho."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:17:MAKAIMURA_MAP_07_3:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:17:MAKAIMURA_MAP_07_3:p1:l1",
+      "source_sha256": "be42308dadd8a0b0ee4e912bce5743e00d3969e029a5431399bc594d5b0784f5",
+      "pt_br": "Escolha o que tornar a subida mais fácil!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:18:MAKAIMURA_MAP_07_4:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:18:MAKAIMURA_MAP_07_4:p0",
+      "source_sha256": "43f07ae88a91cec83ec2cce1fde8b3ccd0ca0ee38997af926b2acf5b8e419a79",
+      "pt_br": "{D841}{DA61:9E59,0001}Este é o desafio final: um muro de 10 andares."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:18:MAKAIMURA_MAP_07_4:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:18:MAKAIMURA_MAP_07_4:p1",
+      "source_sha256": "ad227d7398e3b1b6933075f32e971b6bd4e1e75772d64ce9c76f33b7c5241d5d",
+      "pt_br": "{D841}{DA61:9E5A,0001}Use a cabeça para abrir um caminho até a entrada da próxima área!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:19:MAKAIMURA_MAP_07_5:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:19:MAKAIMURA_MAP_07_5:p0",
+      "source_sha256": "59e91a216a50f96f34ca3063d4919a635b7118e413b10bc51abc30d0a00b4bbd",
+      "pt_br": "{D841}{DA61:9E5B,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:19:MAKAIMURA_MAP_07_5:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:19:MAKAIMURA_MAP_07_5:p1",
+      "source_sha256": "88b0e4967afda65eb114d4caceacac1e501ff2b27716d6664d45a6af303fc35e",
+      "pt_br": "{D841}{DA61:9E5C,0001}Blocos Buraco Negro brilhantes sugam tudo que for posto sobre eles."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:19:MAKAIMURA_MAP_07_5:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:19:MAKAIMURA_MAP_07_5:p1:l1",
+      "source_sha256": "63b4a4d7310f7ee531d5c5d86941408b0f6b82050f6813ad2e6f9cd51a75e97b",
+      "pt_br": "Evite pisar neles!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:19:MAKAIMURA_MAP_07_5:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:19:MAKAIMURA_MAP_07_5:p2",
+      "source_sha256": "214d6083c4cb04a2dd3d182b3f2f865e0f233c4a7d6d6f0bcb375a9ca3de39c7",
+      "pt_br": "{D841}{DA61:9E5D,0001}Ao passar por esta área, você chegará ao destino final: "
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:19:MAKAIMURA_MAP_07_5:p2:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:19:MAKAIMURA_MAP_07_5:p2:l1",
+      "source_sha256": "9e50872d090f5d4c3bfc65c14a482bcd1f0fa1cfcb9955aaa24b715cbbff80c5",
+      "pt_br": "a Catedral!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:1:MAKAIMURA_MAP_02_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:1:MAKAIMURA_MAP_02_2:p0",
+      "source_sha256": "85ce3a2174e66404b8cb452f3e39134100fc5812e32d00dbdb11565e8d312ae8",
+      "pt_br": "{D841}{DA61:9E37,0001}Você vai encontrar itens úteis e outras ovelhas que vão bloquear seu caminho."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:1:MAKAIMURA_MAP_02_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:1:MAKAIMURA_MAP_02_2:p1",
+      "source_sha256": "72eadce4339a4fc993aae3736ef4c539c2f5f8895d6f0ec0afc7b071a49bc1f3",
+      "pt_br": "{D841}{DA61:9E38,0001}Supere esses obstáculos e continue subindo!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:20:MAKAIMURA_MAP_08_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:20:MAKAIMURA_MAP_08_1:p0",
+      "source_sha256": "50155d05fcc737a5a040c08ffa64ad73ba9afc58ffef52ca058e73925e58e6ac",
+      "pt_br": "{D841}{DA61:9E5E,0001}Bem-vindo à Catedral."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:20:MAKAIMURA_MAP_08_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:20:MAKAIMURA_MAP_08_1:p1",
+      "source_sha256": "a91d3d6455461bf834388eeb2f8c3ab2e9ae2aa2b73e4de7960ed310fb643e41",
+      "pt_br": "{D841}{DA61:9E5F,0001}Nesta fase final, você e sua amada precisam"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:20:MAKAIMURA_MAP_08_1:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:20:MAKAIMURA_MAP_08_1:p1:l1",
+      "source_sha256": "7a4a7d703a733e6002ea0fe0a377d00baa6fd9627989390203b3e3918a4cc928",
+      "pt_br": "chegar juntos ao objetivo final."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:20:MAKAIMURA_MAP_08_1:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:20:MAKAIMURA_MAP_08_1:p2",
+      "source_sha256": "cd4e907a6b24c6e94899d97b72289cfdb740e707b44dc874f492e96261d69729",
+      "pt_br": "{D841}{DA61:9E60,0001}Chame sua companheira, guie-a e escapem deste desafio!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:21:MAKAIMURA_MAP_08_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:21:MAKAIMURA_MAP_08_2:p0",
+      "source_sha256": "50155d05fcc737a5a040c08ffa64ad73ba9afc58ffef52ca058e73925e58e6ac",
+      "pt_br": "{D841}{DA61:9E5E,0001}Bem-vindo à Catedral."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:21:MAKAIMURA_MAP_08_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:21:MAKAIMURA_MAP_08_2:p1",
+      "source_sha256": "ca97a53e780a5b36cc81421dbccce05dc26bc175ef1ba2d983004625ecd25621",
+      "pt_br": "{D841}{DA61:6659,0001}Nesta fase final, você e Rin precisam chegar juntos ao objetivo."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:21:MAKAIMURA_MAP_08_2:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:21:MAKAIMURA_MAP_08_2:p2",
+      "source_sha256": "22dd11ba60baf4c374569b5b87c789961d0ce0e41236f1c0e436eae404a7b308",
+      "pt_br": "{D841}{DA61:665A,0001}Guie o caminho com cuidado para que os dois escapem deste desafio!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:22:MAKAIMURA_MAP_09_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:22:MAKAIMURA_MAP_09_1:p0",
+      "source_sha256": "f6357b2347f2165df534b8285feca97fe745cd72de738f0da20b570a9eb3504c",
+      "pt_br": "{D841}{DA61:9E61,0001}A primeira das Grandes Provações é uma estrada dividida em três caminhos."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:22:MAKAIMURA_MAP_09_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:22:MAKAIMURA_MAP_09_1:p1",
+      "source_sha256": "336f260f061446a3deecde04cbc1e93ebfeb8968b36261f8855227e8f29e43ec",
+      "pt_br": "{D841}{DA61:9E62,0001}Cuidado com os Blocos Misteriosos e encare estas escadas"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:22:MAKAIMURA_MAP_09_1:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:22:MAKAIMURA_MAP_09_1:p1:l1",
+      "source_sha256": "743086f7ede03913ed04ef9be6be86d67695cd89e34b792f71bffa75e11a1bfb",
+      "pt_br": "com toda a sua astúcia e habilidade!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:23:MAKAIMURA_MAP_09_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:23:MAKAIMURA_MAP_09_2:p0",
+      "source_sha256": "4db44b23bc167e67eaf878faab1f71e22a2e1945a47f594bfda7a6b53c42968c",
+      "pt_br": "{D841}{DA61:9E63,0001}A segunda Grande Provação é a Estrada da Ilusão."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:23:MAKAIMURA_MAP_09_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:23:MAKAIMURA_MAP_09_2:p1",
+      "source_sha256": "67ec05757c4c3948a664b763f3a7b99eb1ba7f3abe778e99200475c47a8e448d",
+      "pt_br": "{D841}{DA61:9E64,0001}Blocos Monstro se movem sozinhos e vão"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:23:MAKAIMURA_MAP_09_2:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:23:MAKAIMURA_MAP_09_2:p1:l1",
+      "source_sha256": "d2de3b435afddc1a3a9a5910b5a5552930db14fe6219b2c42708828baa0162bd",
+      "pt_br": "arremessar você se ficar pendurado neles."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:24:MAKAIMURA_MAP_09_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:24:MAKAIMURA_MAP_09_3:p0",
+      "source_sha256": "df9f6c30b90a5df112df7b934d979efe0a7f1cc23e56cd990d01fc118727c695",
+      "pt_br": "{D841}{DA61:9E65,0001}A terceira Grande Provação é o Penhasco Bifurcado."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:24:MAKAIMURA_MAP_09_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:24:MAKAIMURA_MAP_09_3:p1",
+      "source_sha256": "8f3a6447c958e7eb0faeb7a41dae11d38d7188b604653467b6305e4bf898a347",
+      "pt_br": "{D841}{DA61:9E66,0001}Não existe um único jeito de escalar este muro. Confie nos seus instintos!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:25:MAKAIMURA_MAP_09_4:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:25:MAKAIMURA_MAP_09_4:p0",
+      "source_sha256": "633d2ae7f87fc15893ac42c4cb4e88f49de4ae7cf627ee40c0e5513521359672",
+      "pt_br": "{D841}{DA61:9E67,0001}A quarta Grande Provação é a Trilha Estreita rumo à batalha final."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:25:MAKAIMURA_MAP_09_4:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:25:MAKAIMURA_MAP_09_4:p1",
+      "source_sha256": "435969f5c3ea9532821591bd5052087c15195d08328fd76a6e576709eeafe77c",
+      "pt_br": "{D841}{DA61:9E68,0001}Os pisos desmoronam rápido."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:25:MAKAIMURA_MAP_09_4:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:25:MAKAIMURA_MAP_09_4:p1:l1",
+      "source_sha256": "9d3db1ff41537bdc5376d5fa83fe5f04ee7d316882bf4f5818e7eff5c0bee222",
+      "pt_br": "Use toda a sua esperteza para correr até o topo!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:26:MAKAIMURA_MAP_09_5:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:26:MAKAIMURA_MAP_09_5:p0",
+      "source_sha256": "51c711c48e75b6494e388226ad72e39095f51f1715e2345212f1a528ccc817a2",
+      "pt_br": "{D841}{DA61:9E69,0001}Agora você enfrentará o criador das Grandes Provações."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:26:MAKAIMURA_MAP_09_5:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:26:MAKAIMURA_MAP_09_5:p1",
+      "source_sha256": "8c47a115aa237858bc90adc9dda2a12cffda5e97956361ae7a4f760099ed9273",
+      "pt_br": "{D841}{DA61:9E6A,0001}Use todas as técnicas que aprendeu para evitar seus ataques ferozes."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:26:MAKAIMURA_MAP_09_5:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:26:MAKAIMURA_MAP_09_5:p2",
+      "source_sha256": "5308ae9bdd1774b7e68ded38e85560eeedb25034729d4b9b6e002580c41aefbd",
+      "pt_br": "{D841}{DA61:9E6B,0001}Chegou a hora."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:27:MAKAIMURA_MAP_09_6:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:27:MAKAIMURA_MAP_09_6:p0",
+      "source_sha256": "39e0a78c8d552e86ebf28878e84a71e41f470aca53263845250551856bb70222",
+      "pt_br": "{D841}{DA61:9E6C,0001}A etapa final das Grandes Provações está diante de nós."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:27:MAKAIMURA_MAP_09_6:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:27:MAKAIMURA_MAP_09_6:p1",
+      "source_sha256": "3ff50b1278cc07ab646e8bce9c0f32f54907e2b533e1a888a8cfd16886a5552d",
+      "pt_br": "{D841}{DA61:9E6D,0001}Este é o teste supremo."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:27:MAKAIMURA_MAP_09_6:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:27:MAKAIMURA_MAP_09_6:p1:l1",
+      "source_sha256": "e247b896d22bfc9c8b626338c9b5261c731a72f12bfeca79beec4311801a4070",
+      "pt_br": "Enfrente todo o poder dos deuses com toda a sua força!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:27:MAKAIMURA_MAP_09_6:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:27:MAKAIMURA_MAP_09_6:p2",
+      "source_sha256": "12101d6787e7903b2d4d2881ef92436ec373558c4fe75c76d566c0b4894b2eb7",
+      "pt_br": "{D841}{DA61:9E6E,0001}Ao chegar à porta do Céu, você alcançará a verdadeira liberdade."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:28:MAKAIMURA_MAP_10_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:28:MAKAIMURA_MAP_10_1:p0",
+      "source_sha256": "fbc3b556a2c191e35f03e09d333119265c06266bf1c468ce89b16b9784b08758",
+      "pt_br": "{D841}{DA61:6663,0001}Bem-vindo ao Novo Mundo. A provação do arcanjo traz um desafio sem precedentes."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:28:MAKAIMURA_MAP_10_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:28:MAKAIMURA_MAP_10_1:p1",
+      "source_sha256": "75e8620e124ea3535d67b1f42f32384189c815fdde8747a6c5f07e2ab928374b",
+      "pt_br": "{D841}{DA61:6664,0001}Vença o manto de trevas com o apoio de Rin!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:29:MAKAIMURA_MAP_10_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:29:MAKAIMURA_MAP_10_2:p0",
+      "source_sha256": "92ddd6bb409578b3828907e7f6119608a76670ff78990794f6d96c1060e38b2f",
+      "pt_br": "{D841}{DA61:6665,0001}A fúria do arcanjo ribomba pelos céus."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:29:MAKAIMURA_MAP_10_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:29:MAKAIMURA_MAP_10_2:p1",
+      "source_sha256": "104c3670571929c45f4f3384afc299d2baa486c386060f00482a88ed976f3faf",
+      "pt_br": "{D841}{DA61:6666,0001}Acredite em suas habilidades e sobreviva ao julgamento divino lançado sobre você!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:29:MAKAIMURA_MAP_10_2:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:29:MAKAIMURA_MAP_10_2:p2",
+      "source_sha256": "a93671eb113e678d98d3891d5357a6b4812778bd2644a586511a0a1ebbff3ad8",
+      "pt_br": "{D841}{DA61:666C,0001}Dá para resistir aos redemoinhos que vêm em sua direção agarrando-se a um bloco."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:2:MAKAIMURA_MAP_02_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:2:MAKAIMURA_MAP_02_3:p0",
+      "source_sha256": "a7a9f9ede239a415d78db3200921845927cba74ba7f03019502f2fa1d3984b36",
+      "pt_br": "{D841}{DA61:9E39,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:2:MAKAIMURA_MAP_02_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:2:MAKAIMURA_MAP_02_3:p1",
+      "source_sha256": "a78f125dbe2248b6de6241051bb0de26f8fecca30b6658dd6e449c315d7e67fe",
+      "pt_br": "{D841}{DA61:9E3A,0001}Algo está se aproximando. Corra até a porta para escapar!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:30:MAKAIMURA_MAP_10_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:30:MAKAIMURA_MAP_10_3:p0",
+      "source_sha256": "2d6f48f55f6a1836f84b59edd98725919fc0c6fec04f5e28736ce7b22648849b",
+      "pt_br": "{D841}{DA61:6667,0001}Prepare-se para a próxima fase desta árdua provação."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:30:MAKAIMURA_MAP_10_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:30:MAKAIMURA_MAP_10_3:p1",
+      "source_sha256": "1b874b8595c77a51c14882e0852dd1727f9023337fbfd2118c442c59fbfeccbb",
+      "pt_br": "{D841}{DA61:6668,0001}Blocos Laser perfuram os céus. Desvie com elegância e garanta seu caminho até o desafio final!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:31:MAKAIMURA_MAP_10_4:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:31:MAKAIMURA_MAP_10_4:p0",
+      "source_sha256": "8babd5075f2b0edc98eabcd90d29eb27157e405e8f6a0895a0b11dd23423ffd0",
+      "pt_br": "{D841}{DA61:6669,0001}Conforme você sobe rumo ao desafio final, a fúria do arcanjo atinge o auge."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:31:MAKAIMURA_MAP_10_4:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:31:MAKAIMURA_MAP_10_4:p1",
+      "source_sha256": "28a708bb878ea77325ff77bd96a770a3b44e5de5095a85cb43f36e36fc89a41f",
+      "pt_br": "{D841}{DA61:666A,0001}Cuidado para não perder de vista quem você realmente é."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:31:MAKAIMURA_MAP_10_4:p2",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:31:MAKAIMURA_MAP_10_4:p2",
+      "source_sha256": "e82bc7a1b06df5414ad7c4f860b61481a182d7a288dc704ea631394ab28c3dc2",
+      "pt_br": "{D841}{DA61:666B,0001}Quando a porta final se abrir, seu romance prometido o aguarda."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:32:MAKAIMURA_000:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:32:MAKAIMURA_000:p0",
+      "source_sha256": "281f403148f62b120529da8487e2b3d63aeafafdb80688053086254dee69a889",
+      "pt_br": "{D841}{DA61:9E6F,0001}Outro pesadelo!? O que aconteceu com o Vincent!?"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:32:MAKAIMURA_000:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:32:MAKAIMURA_000:p1",
+      "source_sha256": "d2d1001723c9208fc4234df498ed8f9068b4f4f909f259801a968f130f9334f9",
+      "pt_br": "{D841}{DA61:9E70,0001}Aperte X para descobrir!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:33:MAKAIMURA_ONLINE:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:33:MAKAIMURA_ONLINE:p0",
+      "source_sha256": "f5b9136a42e21d39d8c05ca4687c418f884a020f3dd7c16f8a69d3bf3a79da6d",
+      "pt_br": "{D841}Foi assim que as outras ovelhas responderam..."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:34:MAKAIMURA_OFFLINE:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:34:MAKAIMURA_OFFLINE:p0",
+      "source_sha256": "2143a95cb83338276a6be3dea287bfed5bdfb6fac9b88cd1974635a5dafb5658",
+      "pt_br": "{D841}Foi assim que ovelhas do mundo todo responderam..."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:3:MAKAIMURA_MAP_03_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:3:MAKAIMURA_MAP_03_1:p0",
+      "source_sha256": "a544e0a08c6c48f8e603efb6453e169963920ae92b00d7b12daf02b8c0e72a39",
+      "pt_br": "{D841}{DA61:9E3B,0001}Aqui começa o prato principal da subida mortal."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:3:MAKAIMURA_MAP_03_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:3:MAKAIMURA_MAP_03_1:p1",
+      "source_sha256": "0e1630d51b17ff0fc208277448b9fceb0ea7dac61ec3b49defdf7a7ce1aa3f69",
+      "pt_br": "{D841}{DA61:9E3C,0001}Blocos de Espinhos são ativados quando você pisa neles. Não pare em cima deles!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:4:MAKAIMURA_MAP_03_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:4:MAKAIMURA_MAP_03_2:p0",
+      "source_sha256": "02c061054234be03ada010af39fc6582d4ca08ad60dbffe453e30d57080eec60",
+      "pt_br": "{D841}{DA61:9E3D,0001}Lembre-se: cada tipo de bloco segue suas próprias regras."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:4:MAKAIMURA_MAP_03_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:4:MAKAIMURA_MAP_03_2:p1",
+      "source_sha256": "2ba120a7658b5e1aacee94d9b3e6a9ae611d29b9fb37fdf03de0ea2f4d844ef5",
+      "pt_br": "{D841}{DA61:9E3E,0001}Observe bem o comportamento de cada um se quiser sobreviver."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:5:MAKAIMURA_MAP_03_3:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:5:MAKAIMURA_MAP_03_3:p0",
+      "source_sha256": "ebef5278d0c06ab2dd53a09fe3767d6f624ac490caccee046194db9eaca9ad95",
+      "pt_br": "{D841}{DA61:9E3F,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:5:MAKAIMURA_MAP_03_3:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:5:MAKAIMURA_MAP_03_3:p1",
+      "source_sha256": "daf6e9f7ea6559132a434e13a9fd4b5638981622d9e774819dc8a915c5db3403",
+      "pt_br": "{D841}{DA61:9E40,0001}Use o terreno a seu favor e evite os ataques!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:6:MAKAIMURA_MAP_04_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:6:MAKAIMURA_MAP_04_1:p0",
+      "source_sha256": "ebb8d3bc061e16bbaae9bb77b0b32372725c4dc66ad586668f99041b75466524",
+      "pt_br": "{D841}{DA61:9E41,0001}Esta fase vai desafiar sua capacidade de raciocínio."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:6:MAKAIMURA_MAP_04_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:6:MAKAIMURA_MAP_04_1:p1",
+      "source_sha256": "09f49241df2eb492a2522a4cfb7cc8fbaeb6b95a3ff0e46d044d954b42925589",
+      "pt_br": "{D841}{DA61:9E42,0001}Use as propriedades dos blocos que caem para"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:6:MAKAIMURA_MAP_04_1:p1:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:6:MAKAIMURA_MAP_04_1:p1:l1",
+      "source_sha256": "7e3e782973194b27ed8e189265f1e7c483f4d3a6de85e84d8814c22e457c97e4",
+      "pt_br": "escalar com inteligência o muro à sua frente!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:7:MAKAIMURA_MAP_04_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:7:MAKAIMURA_MAP_04_2:p0",
+      "source_sha256": "db293160ac45405edac88b3218aea50910994023de2a0d0578a9186c0d456967",
+      "pt_br": "{D841}{DA61:9E43,0001}Esta é a última área desta noite."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:7:MAKAIMURA_MAP_04_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:7:MAKAIMURA_MAP_04_2:p1",
+      "source_sha256": "b5891ac476627df72c8eb17aed40c56157ef599eac3c1293fdd6edbd61143e51",
+      "pt_br": "{D841}{DA61:9E44,0001}Uma encosta íngreme bloqueia seu caminho. Mantenha a calma e vá passo a passo!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:8:MAKAIMURA_MAP_05_1:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:8:MAKAIMURA_MAP_05_1:p0",
+      "source_sha256": "ecfcf468d03e7eac76ec242d0b5e8c6036642419c33b9a3a5ebfb86a2f9cda37",
+      "pt_br": "{D841}{DA61:9E45,0001}Pisar em um Bloco de Gelo faz você"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:8:MAKAIMURA_MAP_05_1:p0:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:8:MAKAIMURA_MAP_05_1:p0:l1",
+      "source_sha256": "20bade606d19bd2bb0b67d9844af811de421c5e229f5532cffab8d3ed5263fd9",
+      "pt_br": "deslizar até chegar à borda."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:8:MAKAIMURA_MAP_05_1:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:8:MAKAIMURA_MAP_05_1:p1",
+      "source_sha256": "4a3f2d3114d5ae9024a24f230422559daf23103dbde825b26fc44a459374d984",
+      "pt_br": "{D841}{DA61:9E46,0001}É um perigo que pode causar morte instantânea. Cuidado!"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:9:MAKAIMURA_MAP_05_2:p0",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:9:MAKAIMURA_MAP_05_2:p0",
+      "source_sha256": "dcf30fdad9910e906c5f2c635934235f15878a59ecf2acb50e4bd69c81b63b52",
+      "pt_br": "{D841}{DA61:9E47,0001}\"Empurrar agarrando\" um Bloco de Gelo ou se pendurar em uma borda"
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:9:MAKAIMURA_MAP_05_2:p0:l1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:9:MAKAIMURA_MAP_05_2:p0:l1",
+      "source_sha256": "a0c94f8c2076dc657054dd00ac745118da68caf62177ae28ad217043b2d4c7ad",
+      "pt_br": "permite atravessá-lo sem escorregar."
+    },
+    {
+      "id": "data/Base.cpk::makaimura/makaimura.bmd::msg:9:MAKAIMURA_MAP_05_2:p1",
+      "archive": "data/Base.cpk",
+      "entry": "makaimura/makaimura.bmd",
+      "member": "",
+      "slot": "msg:9:MAKAIMURA_MAP_05_2:p1",
+      "source_sha256": "9cac231c57430d449bcb76656403034d5fe0929301518c09124f4f7f4ae41bff",
+      "pt_br": "{D841}{DA61:9E48,0001}Estude o terreno e encontre uma rota segura!"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:10",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:10",
+      "source_sha256": "3132bab48cd46b0ee7cda8317ec855b287d85bd39648167b7ff91685d4212cba",
+      "pt_br": "A vida começa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:100",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:100",
+      "source_sha256": "68594064b3736c58e04232a44a5605050535cf79ea1e33dd616c977f0d7f5846",
+      "pt_br": "Eu gosto"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:101",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:101",
+      "source_sha256": "4f7165f0d42cd607c99ab2cd5b49e9f881686b8243666ae8c0bc4451c73efe2b",
+      "pt_br": "Eu detesto"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:102",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:102",
+      "source_sha256": "836c8c0aea5e6da4876ddfd76985ca83ca5b40bd2a5a85818a5310886e981858",
+      "pt_br": "E se o seu par fosse envolvido demais com um personagem fictício?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:103",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:103",
+      "source_sha256": "6dfa6daf2814ee3cda42781dd2e19ef3761d7df20317c3ac6077b197b5e114c8",
+      "pt_br": "Não me incomodaria"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:104",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:104",
+      "source_sha256": "b8eb655c72f9f8ce09caeab38acb01b4ab932275a773c395516869a25753b6ee",
+      "pt_br": "Isso é inaceitável"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:105",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:105",
+      "source_sha256": "c771096377835fd807f0d4a9c4fad1b36e5758360dc95f38f745d967f28a1e64",
+      "pt_br": "Se pudesse, você pararia de trabalhar?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:106",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:106",
+      "source_sha256": "02fa2a969117817768136c1c315c27eb75279a85dac1771a488fd965ecc30fd1",
+      "pt_br": "Claro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:107",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:107",
+      "source_sha256": "bdda42a6f6474e8786371a7e2df5aed0bfad26a17e439d143e11ed2fc3a14ae6",
+      "pt_br": "Me dá ansiedade quando não trabalho"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:108",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:108",
+      "source_sha256": "3397de747e2b6f96487c721c9ee7da4eebd7b6eb5e29fe407fedd2004e798fc1",
+      "pt_br": "O que mais pesa quando você toma uma decisão importante?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:109",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:109",
+      "source_sha256": "fd5a97085d5c38ff4d2955c3faa126a09de28b88cfc54bd7ca56003ee7500fd4",
+      "pt_br": "A opinião dos outros"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:11",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:11",
+      "source_sha256": "f615d69ff79aa4bc8a0935ed419943972e5072cee6cb86584677a3846c8dbede",
+      "pt_br": "A vida termina"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:110",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:110",
+      "source_sha256": "9e4d821311366553a475edb0f3d0e0639d919f9a1234cd74360f7a6444db349d",
+      "pt_br": "Meu coração"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:111",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:111",
+      "source_sha256": "cc52f8395a9eaf832fe0912ed16cb4a13ec3b2e9b4a1b00b6a505462060c7488",
+      "pt_br": "O que você faria se tivesse de disputar o afeto da pessoa que ama?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:112",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:112",
+      "source_sha256": "5565420ed2f90c128cfd65bde2e8f821567f7525f90d8bd9053d36f655f36f92",
+      "pt_br": "Eu tentaria me aprimorar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:113",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:113",
+      "source_sha256": "205019ea01221b93919de9bf90c14c75209eef0203e1b83caaf6154caffe859e",
+      "pt_br": "Eu sabotaria o rival"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:114",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:114",
+      "source_sha256": "4bc9ad0c3d14043f9487ec021fa89bbef8245ec1b3d2a6db3a11f0933061e64e",
+      "pt_br": "Você acha que seus amigos poderiam te trair um dia?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:115",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:115",
+      "source_sha256": "212586f346420d545d658df40d947d8d56c028913593b960fc6ed29ea7af1f74",
+      "pt_br": "Talvez..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:116",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:116",
+      "source_sha256": "6300ef800bb884295b0b4b35682b75cecd7cc550d202db56d04a0643b8fb873f",
+      "pt_br": "Nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:117",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:117",
+      "source_sha256": "dd4c1a678a2d09d329baa190e938a01ddabf2f703f69375ebae8a6565b330486",
+      "pt_br": "Tudo bem se o seu par dormir na casa de alguém, desde que não passe dos limites?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:118",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:118",
+      "source_sha256": "cb05f2d78b2302de3dbbafccddd156f6777cae7238a0dc70fe0d4309c7f0bd39",
+      "pt_br": "Sem problema"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:119",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:119",
+      "source_sha256": "ef5b2daf129310089da94149ab765715c0cf392ddd4ca976e57ab019ce7ea026",
+      "pt_br": "Isso já é praticamente traição"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:12",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:12",
+      "source_sha256": "b57dd44c51dfbc13e75f9852b9ec867f4cb84692f13263da6275cf320ac0a467",
+      "pt_br": "Como seria a sua vida se você continuasse sem compromisso?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:120",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:120",
+      "source_sha256": "ee93a6da9aaf32d1aec4f59abb66cad483663f83a193f3711d9331c3aa9f8946",
+      "pt_br": "Alguém do sexo oposto já te enganou?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:121",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:121",
+      "source_sha256": "467e6c73a32e7754e58bebdcaac80f9fca016fcdd38f2c12849e13412ea0d5e4",
+      "pt_br": "Algumas vezes"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:122",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:122",
+      "source_sha256": "a9549d7d06368d83960c3a2e8172032a860f86e3e840a467cff021759e0e1ba0",
+      "pt_br": "Ainda não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:123",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:123",
+      "source_sha256": "42313334a07ff69f31f7209919053fc8743590620d77268d6488723ba6fab22f",
+      "pt_br": "Mentiras inocentes são aceitáveis?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:124",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:124",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:125",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:125",
+      "source_sha256": "81bc57c433773a847bd31dfea4b8e122d81593abdca6de7b05b1bf1f7f886522",
+      "pt_br": "Mentir nunca é aceitável"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:126",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:126",
+      "source_sha256": "2fdba57c29c60d71a41a0c0acf0a54f5c0f47de24879a7f11ec812a7d643277b",
+      "pt_br": "Você já espiou o celular do seu par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:127",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:127",
+      "source_sha256": "1b1a61cdafacbee37d95e9ab873658f87c145cc335f36e8ebf648dfe1ec5c4cc",
+      "pt_br": "Não resisti..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:128",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:128",
+      "source_sha256": "6300ef800bb884295b0b4b35682b75cecd7cc550d202db56d04a0643b8fb873f",
+      "pt_br": "Nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:129",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:129",
+      "source_sha256": "383983322bdfd8103bbeb5c3cb2ff573a6d8d27e1764651886fda6070f712afa",
+      "pt_br": "Você já suspeitou que seu par te traía?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:13",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:13",
+      "source_sha256": "8fa4fcab617ca354a4b27f2e8a0d7a590e797389d68c9d034d3274268b51d9b8",
+      "pt_br": "Seria solitária"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:130",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:130",
+      "source_sha256": "ccab153d790ced473bf7f486de1a12b5c7d8e90bb82c902e314dfa96e9621be6",
+      "pt_br": "Pra falar a verdade, sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:131",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:131",
+      "source_sha256": "6300ef800bb884295b0b4b35682b75cecd7cc550d202db56d04a0643b8fb873f",
+      "pt_br": "Nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:132",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:132",
+      "source_sha256": "bede54a90931b6d1108f6bdcc8031e0a0ffb3bbe1d596962fbc246552211f47f",
+      "pt_br": "Você já se apaixonou por quem não devia?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:133",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:133",
+      "source_sha256": "1a23cdcafb203b3a86b8ce18cbb3c9a8c07c61e7f74799a06c14228e67768bb0",
+      "pt_br": "Em segredo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:134",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:134",
+      "source_sha256": "498816727cd6285b53cbce075b620ba73423c9bfb0ebac6e56438a74cc994507",
+      "pt_br": "Nem pensar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:135",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:135",
+      "source_sha256": "0979e113296acbad4ceb3734600580f1d37fd5f23b4fe90969d3467923c9a030",
+      "pt_br": "O que você faria se visse alguém que conhece traindo o par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:136",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:136",
+      "source_sha256": "785b5791579206d4d028f83e884429841661f81afdb62137ad58997fd2f58eef",
+      "pt_br": "Eu avisaria a pessoa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:137",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:137",
+      "source_sha256": "5fd56b7d7d21a49d3e637250f023972a4994cbe11926fefeaecd4d610bf86e53",
+      "pt_br": "Eu não diria nada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:138",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:138",
+      "source_sha256": "57c5d787ef1ad5c796369b13e6820da52ce536405918541b2052a28a2b6f3449",
+      "pt_br": "Você sempre pensa em piadas sujas?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:139",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:139",
+      "source_sha256": "b0e1dbbcab296ec188be35b23c20ce50e45100d1094d2ab599a7e3bfbfb6fabf",
+      "pt_br": "Não consigo evitar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:14",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:14",
+      "source_sha256": "8b16e67ec0bc7bf638bef5da5910fd489bafb8e9702fd6d4c25046f7b9fd00b0",
+      "pt_br": "Seria divertida e despreocupada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:140",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:140",
+      "source_sha256": "7bf1556708efd0d8af6050f592ae25a5b6fdd4f7d15ae3ed6deb43b5a26c6ff8",
+      "pt_br": "Nada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:141",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:141",
+      "source_sha256": "5528863525878f5d4e71bc657f3f3aa1634f1735486d0ed222e480c4d8e11b35",
+      "pt_br": "Se não for sério, você perdoaria seu par por trair?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:142",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:142",
+      "source_sha256": "dd4d99171f5556301dadc6c8b14be8707547f4d14038eed1be6f6ca86695cc23",
+      "pt_br": "Se for só uma brincadeira"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:143",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:143",
+      "source_sha256": "2beccc758feaa1778cc47555f57afe7787d365c184b036726b94cd7b8015a0af",
+      "pt_br": "De jeito nenhum"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:144",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:144",
+      "source_sha256": "e196b43c0bb0e88b4c15e0fa1f54aa23a7a9113031bf59ec9f1d8b85f99c9e06",
+      "pt_br": "Felicidade e casamento andam juntos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:145",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:145",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:146",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:146",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:147",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:147",
+      "source_sha256": "15a87801a43c738ecc5fd48596a506cc3774d1df74acaffcc936b394a42f0923",
+      "pt_br": "Você perde a noção do resto quando se apaixona?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:148",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:148",
+      "source_sha256": "5bca0e3da0627549815c3b0691247c3722893884bbcccde4af1f23878f6a93e5",
+      "pt_br": "Às vezes"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:149",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:149",
+      "source_sha256": "8251d45d85d3ae8378e5ca66a8c34cf66c81b193c299d8cd99f652f5583c2e6c",
+      "pt_br": "Me concentro muito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:15",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:15",
+      "source_sha256": "104d37e4e89fb48cf9f5ba5b79a0fc5d17852fef50a82288160c5ba2cc929525",
+      "pt_br": "Se você tivesse alguém, gostaria de se casar?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:150",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:150",
+      "source_sha256": "d91f600f77e0a1931cbf29f5ce29aa487dd9351bb5a3203f670b302b70ecae6d",
+      "pt_br": "Você tem um segredo que pretende levar para o túmulo?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:151",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:151",
+      "source_sha256": "7bf1556708efd0d8af6050f592ae25a5b6fdd4f7d15ae3ed6deb43b5a26c6ff8",
+      "pt_br": "Nada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:152",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:152",
+      "source_sha256": "02fa2a969117817768136c1c315c27eb75279a85dac1771a488fd965ecc30fd1",
+      "pt_br": "Claro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:153",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:153",
+      "source_sha256": "c3e0e7e9edd0cabc5446123987374c09e3cc1f1ebb015b3ac6aa49f3f55aa6e3",
+      "pt_br": "Você já mentiu por mensagem porque a pessoa não te vê?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:154",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:154",
+      "source_sha256": "6f6f6b4ab1bd157aa91c23a7431ca3fba2fd776bd21ea5889cb499f2be455d10",
+      "pt_br": "Muitas vezes"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:155",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:155",
+      "source_sha256": "1b9687c7885756dfa6c12ab4d04db2926992e2c34231e891636cd10a073980a0",
+      "pt_br": "Quase nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:156",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:156",
+      "source_sha256": "aef1ee6ef0a19fa00c396bb9de231839141768704b0d33d3edee145d9a61feba",
+      "pt_br": "Você acredita em amor incondicional?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:157",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:157",
+      "source_sha256": "bc873a8d1ad756740339b6fabc56bede7016dcf3f0186c3832eaa977f6ab18bc",
+      "pt_br": "Isso não existe"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:158",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:158",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:159",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:159",
+      "source_sha256": "8baa1929af083d700d2db8801334a158a4f117e728c4cd5c4e3e1319869fa84b",
+      "pt_br": "É importante manter contato com o seu par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:16",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:16",
+      "source_sha256": "9e6d7bf39a44e8bcd6e102c80e066cee1b9c9249952b56c9b36550cf062a56ce",
+      "pt_br": "Queria experimentar pelo menos uma vez"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:160",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:160",
+      "source_sha256": "02fa2a969117817768136c1c315c27eb75279a85dac1771a488fd965ecc30fd1",
+      "pt_br": "Claro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:161",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:161",
+      "source_sha256": "e734a54203b86d224ffcf30e32684f352b5b8f6e981152a5964dd795da687bdc",
+      "pt_br": "Costumo esquecer"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:162",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:162",
+      "source_sha256": "c13ddc305fc19923311536fed6c6c65cd73b0303bb5b52e98914ddf93d667cfc",
+      "pt_br": "Você economiza algum dinheiro todo mês?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:163",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:163",
+      "source_sha256": "d1c3af12e56039432e95c0190b7457968b7682586a7093bb77db0e616a535b87",
+      "pt_br": "Economizo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:164",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:164",
+      "source_sha256": "20410ce6826bfb8dbb29828f40b418a8188e6f22a5239e40163a910beafb2ab9",
+      "pt_br": "Não faz meu estilo..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:165",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:165",
+      "source_sha256": "7c53f571a8a255a007706f8d56f15a592be99446887245f3e3a53c629833e4cb",
+      "pt_br": "Você venderia a alma ao diabo pelo seu par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:166",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:166",
+      "source_sha256": "34a3af00dc6e2eda9bcb5f136d05264e0d6b8dfbe2aba76984060675ee50f87b",
+      "pt_br": "Faria qualquer coisa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:167",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:167",
+      "source_sha256": "820ee9f237accf76b85f48efe7a5efd5f8e0b9606cf04cbe131abf6902a542e7",
+      "pt_br": "Não sei, não..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:168",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:168",
+      "source_sha256": "8e6e4d646bb9f4c5fd18dad055362ee5012e493f6b0a64c5ce6dc66f47956eba",
+      "pt_br": "Qual é o fator mais importante para se casar com alguém?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:169",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:169",
+      "source_sha256": "7e7c27900dc7f62c4d740dc25f8dc75bb755f6fa45d1f9210297e3d0fbe6ef9c",
+      "pt_br": "Sinceridade "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:17",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:17",
+      "source_sha256": "873f0739f1724d8b50b48907f7a43862ee4d506c370ff64ffa662e79b0276c26",
+      "pt_br": "Não ligo muito pra casamento"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:170",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:170",
+      "source_sha256": "d90b3457a0066dc1835732d485e74d33cc16db3afca8e02c9c0b308ee3584ba4",
+      "pt_br": "Emoção"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:171",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:171",
+      "source_sha256": "99c5bf6308352a4d19691faa2f1163414cf7f06b124b5bed4c23357e4c94c1ed",
+      "pt_br": "Você contaria tudo sobre o seu passado ao seu par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:172",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:172",
+      "source_sha256": "5c4ad50e21da17602e907663c670fdb38e654d9dbd297671fe99cedfe94a1afb",
+      "pt_br": "Todo mundo tem um segredo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:173",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:173",
+      "source_sha256": "61014426b914705f4ee2e7c6ead6608962de827e41986eed87a114c153693f3d",
+      "pt_br": "Não tenho nada a esconder"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:174",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:174",
+      "source_sha256": "2f7ef10808e11734f7f190a64b3619232aec28aff1bced9554b31b3849713f40",
+      "pt_br": "Você gostaria de correr sem roupa por aí ao menos uma vez na vida?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:175",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:175",
+      "source_sha256": "10300fa860a781ffcccfd149ce1bf6dbdfa23835e55c710b4ee4a4d5435b01ff",
+      "pt_br": "Se não houvesse consequências"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:176",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:176",
+      "source_sha256": "49780701dc2d7cc65cb60e61a79e282a7f062cadaf32890796c36723f277f236",
+      "pt_br": "Não, valeu"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:177",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:177",
+      "source_sha256": "8e9c65b5f0e7224bb5d0d3b7f01ef5f074cf26d45e5fd22b3099ee59a95b45f9",
+      "pt_br": "Traição já causou problemas nos seus relacionamentos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:178",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:178",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:179",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:179",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:18",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:18",
+      "source_sha256": "6c49b6ede9447b6dc6a7c613b06c364a9bb9893e11898294af04b56a59c1e0d9",
+      "pt_br": "Você acredita na instituição do casamento?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:180",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:180",
+      "source_sha256": "039984afcedd30a1b616363aebf1d5430df6ac55a5dc633992a68594e06a0eb8",
+      "pt_br": "Você arriscaria tudo para reconquistar seu amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:181",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:181",
+      "source_sha256": "06d0172a3a485d11f22fd3d548e66c59e06185d653f5a8350afcdb5d766f0cc6",
+      "pt_br": "Claro que sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:182",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:182",
+      "source_sha256": "46202a3fa24bf10cddc04b80e6c65f810cb51746483ad22b1908e526ae35b92e",
+      "pt_br": "Minha vida eu não arrisco..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:183",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:183",
+      "source_sha256": "13154bc4dd804b210ded730397e4081e0845f5909a55f1417e999a1918fa6581",
+      "pt_br": "Você deseja uma vida tranquila?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:184",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:184",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:185",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:185",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:186",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:186",
+      "source_sha256": "06ea0ea4d28d0fae9b5979b4f9b71a69cf49ba6ff1a011de9377a46eba77ef4f",
+      "pt_br": "Você deseja a emoção do caos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:187",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:187",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:188",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:188",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:189",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:189",
+      "source_sha256": "2775e9e684f28c3a360901c39b93febb44ca4fce4c140013262fb93201ca2140",
+      "pt_br": "Você viveria em paz para sempre?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:19",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:19",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:190",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:190",
+      "source_sha256": "afa497455f37b1c5502215a120fb275f10a6029b528bbab73a2e12f81bc53a1b",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:191",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:191",
+      "source_sha256": "d9c2353e84a018cbed52d160b6354824f1665ce32adcdfd8c04005ef92517899",
+      "pt_br": "Na verdade, não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:192",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:192",
+      "source_sha256": "c15119a45061abdb16374e05f1f703650e73d77d7b4e638cd596cac826f0e4d8",
+      "pt_br": "Ainda sobra algum desejo por emoção e caos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:193",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:193",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:194",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:194",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:195",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:195",
+      "source_sha256": "7dafa593e8b0ebe7a66577a6604428c7f9025be2987b5c6ee7c0a67bc1f0fa4a",
+      "pt_br": "Você ainda buscará \"a verdade\", mesmo que termine completamente só?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:196",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:196",
+      "source_sha256": "9fa5578b7d95e1612c02e45688690e90117850fb767e46567f312261b3b54e90",
+      "pt_br": "Continuarei buscando"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:197",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:197",
+      "source_sha256": "f30a2ffd590ef6d0c3dfd45cb45dd410a0539e04057f712ec2c58476ccc2bc3b",
+      "pt_br": "Seria solitário demais"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:198",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:198",
+      "source_sha256": "5e4a6fa8de20ceea9d5598c8624b1e9b1193d7f49c71e01721a7cb27c3b37043",
+      "pt_br": "Você aguentaria viver uma vida emocionante para sempre?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:199",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:199",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:20",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:20",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:200",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:200",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:201",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:201",
+      "source_sha256": "98e843c6f88357627c1e3d80b9acc15278d927e01da29113a599c1bc80f4df7f",
+      "pt_br": "Você ainda anseia por paz?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:202",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:202",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:203",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:203",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:204",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:204",
+      "source_sha256": "439d8ec3b4266184832205d2d2563a55ef022148e7a0a817dbf9da5f4c1f4df1",
+      "pt_br": "Qual destes você realmente deseja?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:205",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:205",
+      "source_sha256": "7376551aab7addd1ed95ca7ea7ea9ebd626a16ee3f3eb7a16df37a6f51e811ec",
+      "pt_br": "Uma vida tranquila"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:206",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:206",
+      "source_sha256": "01d6b0fbe245243144589f3e8ef0a288ddc3fbeb49b2363406e16069d34ac00b",
+      "pt_br": "A emoção do caos"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:207",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:207",
+      "source_sha256": "439d8ec3b4266184832205d2d2563a55ef022148e7a0a817dbf9da5f4c1f4df1",
+      "pt_br": "Qual destes você realmente deseja?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:208",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:208",
+      "source_sha256": "7376551aab7addd1ed95ca7ea7ea9ebd626a16ee3f3eb7a16df37a6f51e811ec",
+      "pt_br": "Uma vida tranquila"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:209",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:209",
+      "source_sha256": "01d6b0fbe245243144589f3e8ef0a288ddc3fbeb49b2363406e16069d34ac00b",
+      "pt_br": "A emoção do caos"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:21",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:21",
+      "source_sha256": "e2b093ee587b12dd3f1aa7d1994ab0200ec528a36ee55e1b15c43679d3ca8cec",
+      "pt_br": "Você vai querer um tempo só seu depois de casar?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:210",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:210",
+      "source_sha256": "c59c4641a0ba2d193c31f33325cdb30302885695cb9bb28cab92add043168760",
+      "pt_br": "Você gostaria de se transformar?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:211",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:211",
+      "source_sha256": "4ee443cb39b63d384861ea2c53317e9c4b9f0445e27bdc7998046ce7f69e76cd",
+      "pt_br": "Talvez uma vez"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:212",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:212",
+      "source_sha256": "f84a572b06729461209e252f04cbf99e8c8f4ae8d86098f21294b115dd3722e9",
+      "pt_br": "Estou bem como sou"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:213",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:213",
+      "source_sha256": "50445430e66e69619cce2ade3e8e7485217583633452ea50a2201af1517ddd85",
+      "pt_br": "Como você agiria em um mundo novo?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:214",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:214",
+      "source_sha256": "6e8c57a717efe1f10482fcaf3b9923e91943ae0034f47a111a120da341f09516",
+      "pt_br": "Dar um passo à frente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:215",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:215",
+      "source_sha256": "24d59de155cf2ea2784cc9aaec7ac8d97420918abcaf470e6444a471628bd11f",
+      "pt_br": "Voltar na hora"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:216",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:216",
+      "source_sha256": "8762609127f7074a56d825919d6ea02e42a3058e6d6d998eb60238f0e7ab4683",
+      "pt_br": "Se o ponto de vista do seu par fosse diferente do seu, como você reagiria?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:217",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:217",
+      "source_sha256": "79d4ffddc269a6f33fa27a522596a1146378ec3fd72aaf7560af3877c511766e",
+      "pt_br": "Mudar a pessoa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:218",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:218",
+      "source_sha256": "ff76d178e5c4173d0dc983229a6b4efc226ef16c43d5ea6d2d7a812eec792d7e",
+      "pt_br": "Aceitar as diferenças"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:219",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:219",
+      "source_sha256": "6b0cbeeca7431d4380b189440bcc8d8b08bea4d620f169bf969fd19700d158e2",
+      "pt_br": "Pra onde você preferiria ir nas férias?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:22",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:22",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:220",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:220",
+      "source_sha256": "35ab7203cff4d6774bf0d1ba437a77fa2880c40733d34281d62f69b01a2bb9c1",
+      "pt_br": "Um lugar que nunca visitei"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:221",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:221",
+      "source_sha256": "eeca3c7f21afc885af62dad0cabdd6b6d7eab30337a3c630f6d94f3e3e5c8566",
+      "pt_br": "Um ponto turístico famoso"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:222",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:222",
+      "source_sha256": "b3e0e0aff395c3a8edcf1c85d802014b7c88936f12d93456d6673af378b813a4",
+      "pt_br": "O que você pediria num restaurante onde nunca esteve?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:223",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:223",
+      "source_sha256": "4209021a764483f08416bcce23ce0baac3ef803052ed10d2ab81752a4be7f7c1",
+      "pt_br": "Algo que já conheço"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:224",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:224",
+      "source_sha256": "f415db256dd33e49ebc15b5187f0d2ee40cdca8f89f793e8b32583f9acf03a43",
+      "pt_br": "Algo que nunca provei"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:225",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:225",
+      "source_sha256": "8d413d30c981430260114828589012083b37018de36615daea93ed956794a448",
+      "pt_br": "Que tipo de filme você prefere assistir?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:226",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:226",
+      "source_sha256": "669546dd6ecfd72fe959b2598c22896c2832286a50137c68b6ac208587fe3c19",
+      "pt_br": "Filmes indie novos"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:227",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:227",
+      "source_sha256": "2fc02570899a9f589c8a1c4021464b4e28b750a8f5fef2a66898388dd6102e08",
+      "pt_br": "Blockbusters em alta"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:228",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:228",
+      "source_sha256": "34866028d8861afda3fd227be8f2624d108c413b29e67573b8635d576f93c7df",
+      "pt_br": "Que tipo de final você curte ao ler romances?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:229",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:229",
+      "source_sha256": "175cf200121560bce522f4b7b68f903d3ebc045630d7030f9d7f7516d1b7a3b9",
+      "pt_br": "Um final clichê"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:23",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:23",
+      "source_sha256": "c1a1b345791bd590d6c555f052b4e149889e700464bebc78d61c55eb23f7e6aa",
+      "pt_br": "Família vem primeiro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:230",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:230",
+      "source_sha256": "f0e724e9b8de0f339f2cdcaf9b6c473c4093b7dc32aee6a56381f8838ea2b46d",
+      "pt_br": "Uma virada chocante"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:231",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:231",
+      "source_sha256": "656f3c2ae2f63e3cf9114b6135635f60aa1910c359e80aa1b802860f9b1b99de",
+      "pt_br": "Você acha que conhecer alguém pode mudar uma pessoa?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:232",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:232",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:233",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:233",
+      "source_sha256": "f47793850ddcba2dd712a1601ca8b0d824ceb2aaca8588042142953f096399f1",
+      "pt_br": "Pode ser"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:234",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:234",
+      "source_sha256": "fca69ab5efe00d624553c7a91ad1220e10f3c5980b2249a6c8fb5974035a5e09",
+      "pt_br": "Você acha empolgante ter novas opções?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:235",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:235",
+      "source_sha256": "92e77dc2a35905a8667e62291d40c68d0f19c0fd0d3bb1d1333e9819bd7cc8ae",
+      "pt_br": "Me empolga muito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:236",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:236",
+      "source_sha256": "aa01fe61cd38cd4f7dfda6cae6366ceb996f8bef0d145f2b52f756031f7608a4",
+      "pt_br": "Nem muito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:237",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:237",
+      "source_sha256": "dc919bd4394e7661eb1451bb881e5d034e135d925d5ddb207d4fe875678e65dd",
+      "pt_br": "Popularidade é sinônimo de qualidade?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:238",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:238",
+      "source_sha256": "8754e2c43456878bfe978a7f4d467faa16a34d76f60a1673a8f152518522ee0b",
+      "pt_br": "Tem que ser bom"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:239",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:239",
+      "source_sha256": "5a3145ce20e68e0a9b98b1306dfa91e4e05b469088f6cfe38beaa958c6b8782f",
+      "pt_br": "Cada pessoa é diferente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:24",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:24",
+      "source_sha256": "b1880bc1d69a63f640b0b518ba549b2c8b9fa4526acbab0b7fbbe9b40eda5f0d",
+      "pt_br": "Se alguém perguntasse o que é mais importante, seu trabalho ou seu relacionamento, o que você responderia?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:240",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:240",
+      "source_sha256": "e07d26ffd2122fd9f78d37c7c60456a2bd4af2805348d4dd327c71b405223a99",
+      "pt_br": "Como você escolhe seu estilo de roupa?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:241",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:241",
+      "source_sha256": "9dcb07f2eb93cafb44f047bc0d1a8153ca0bcbda3456f31524009972f1da4e7e",
+      "pt_br": "Se eu quero usar ou não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:242",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:242",
+      "source_sha256": "e372212abf6589011e5d59b92d59513780645885cf4299d4312c82179df94f89",
+      "pt_br": "Se está na moda ou não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:243",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:243",
+      "source_sha256": "55d0fcb949bc94749ac84287895ab6c70f058747c753f18d973d3e5ecb934cb1",
+      "pt_br": "Você mudaria suas regras por amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:244",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:244",
+      "source_sha256": "72aff910ba78af95e1280e35a864ecca1f7204ad08c3f21be7454d519bfe3e8a",
+      "pt_br": "Não conseguiria"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:245",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:245",
+      "source_sha256": "9f41d1613fcd8390861f94056b7377adbb021b2ec2322abd6d1548b48bc856ef",
+      "pt_br": "Eu tentaria"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:246",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:246",
+      "source_sha256": "4a46097b59825f2ec97053e77c0e89fbe930fe1e120225291b7f8e0ff5235806",
+      "pt_br": "Você se importa com a opinião dos outros ao tentar algo novo?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:247",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:247",
+      "source_sha256": "e6b634d6d1431d4ca1c526c54b901e53b68eb0acd6e1f3d3f57120e9adcb219a",
+      "pt_br": "Me dá ansiedade"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:248",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:248",
+      "source_sha256": "d9c2353e84a018cbed52d160b6354824f1665ce32adcdfd8c04005ef92517899",
+      "pt_br": "Na verdade, não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:249",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:249",
+      "source_sha256": "ea031b18348df03078bf78a0e57c263afa984e7a7a32cd2d68facec6b829225a",
+      "pt_br": "Você seguiria o caminho em que acredita, mesmo com todos contra?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:25",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:25",
+      "source_sha256": "b4b9c68509b915b9ecf9f6f0b2f8f93c891baac2511186a99ee01b1fb8dd0144",
+      "pt_br": "Meu trabalho"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:250",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:250",
+      "source_sha256": "4f7d3ef9bda07c47172f0785577c90d76ead3fdaaf06ac62a5c29fcb14e98916",
+      "pt_br": "Custe o que custar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:251",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:251",
+      "source_sha256": "81d6738c441c71ed843fb3fafd0a7b992a4a91c6ae7e7fd2af8f2162b74b8d4a",
+      "pt_br": "Talvez não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:252",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:252",
+      "source_sha256": "0317014b336dc99f401cfc029144b6b069918eba6b0c24b9586fff0cf09a21fb",
+      "pt_br": "O que você acha de viver pelo amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:253",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:253",
+      "source_sha256": "f2ccd81e289b1f8b3b2ae21ad2d6769d82aac6799f5da4981e611ac6c52fc3d2",
+      "pt_br": "É uma tolice"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:254",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:254",
+      "source_sha256": "4254fbfecda60cbbc2f0e5753fd5aeee8969782dd872abdb76f4348889e0b664",
+      "pt_br": "É maravilhoso"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:255",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:255",
+      "source_sha256": "1894a13bfffa04936dc39a4c74b2e544d7448962286d4452a50ea3d62b5a9ca6",
+      "pt_br": "Você vive uma vida fiel a quem você é?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:256",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:256",
+      "source_sha256": "dcc2c0653fdcc6d7e03eee0c72ab7eef9bb29f509e50e8a666c28e99ede6841f",
+      "pt_br": "Acho que sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:257",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:257",
+      "source_sha256": "6630293365bb3e57553e4f6a637a01ad1794b3781815e5a83d86f76be4176122",
+      "pt_br": "Às vezes finjo demais"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:258",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:258",
+      "source_sha256": "afc9e4bd0aeb3693168d4b10624d6aee66d7cf9cddb33ed61738a9bbb9731e8a",
+      "pt_br": "Você hesita em se arriscar em novas oportunidades?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:259",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:259",
+      "source_sha256": "856abc32f893abde20b46cdd503d9d15539793aa0e68aa20100360b28dccbebb",
+      "pt_br": "Não mais"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:26",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:26",
+      "source_sha256": "981959c64d628269af7c6549c5fa910d92e4340a648812601a3f9e622b9b5431",
+      "pt_br": "Meu relacionamento"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:260",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:260",
+      "source_sha256": "739ef53a50ff528e24d4facb2c0c640eba19e82975e164fdcb9365b147ec5cea",
+      "pt_br": "Sim, fico com muito medo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:261",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:261",
+      "source_sha256": "6f0ad837ea796873ddd2b6d14733559532271be12be38de658bf0ba9e20ac458",
+      "pt_br": "Você entraria numa loja que não conhece?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:262",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:262",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:263",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:263",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:264",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:264",
+      "source_sha256": "a83cee0666830787de7d6a38ba5cd0c5c474a7a505247ef5f0b538f1900621df",
+      "pt_br": "Você faria qualquer coisa pelo seu amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:265",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:265",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:266",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:266",
+      "source_sha256": "5af35db6f8fe39ad7419a02803f002172cf4eb9530b21188e2c81497136783d2",
+      "pt_br": "Bem..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:267",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:267",
+      "source_sha256": "a4999b2c05d72294d21177629c13251cb83d2d77c68f66ce51f6194d17bb606e",
+      "pt_br": "O que você procura em novos amigos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:268",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:268",
+      "source_sha256": "99e18e1d0c7b25ff347682c4a4a291355a6fa2d29ac813717319807f8642961f",
+      "pt_br": "Se são populares"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:269",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:269",
+      "source_sha256": "1f330504ac8c3a45dd75eac2f8f852ef5562350fe385b463d8262f6cc532cf61",
+      "pt_br": "Se a gente se dá bem"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:27",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:27",
+      "source_sha256": "1795ed224177170608ae503589a6372075a76375e46e93db903bb7072415afc0",
+      "pt_br": "Que tipo de romance você gostaria de ter?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:270",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:270",
+      "source_sha256": "cf016280ecf714cef506963d7ca6b7d00dc7e0f457d616d2c2a9774d588cda18",
+      "pt_br": "O que você faz quando seu ponto de vista é diferente do de outra pessoa?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:271",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:271",
+      "source_sha256": "c777624654d01928449e4966d6fe7d76c61f8b7a9e89f8a55a57bc9838469120",
+      "pt_br": "Rejeito essa pessoa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:272",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:272",
+      "source_sha256": "5c73ac5488b003eaac635b954525daa59886e357508c17847264d33755259762",
+      "pt_br": "Aceito nossas diferenças"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:273",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:273",
+      "source_sha256": "3f37094a5e94de52a6a14b69adcbe401c05476d759979eb965d27e217179d278",
+      "pt_br": "O passado ou a identidade do seu par importam?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:274",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:274",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:275",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:275",
+      "source_sha256": "b90420c455fc45332d2df8124218e448aa42e660bc71fae6946da6fc3ff783f1",
+      "pt_br": "Tenho curiosidade"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:276",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:276",
+      "source_sha256": "b631a9f44128c89fcc3238745497858b9a2dd1d938c15dda19fecdd1c032996f",
+      "pt_br": "O que você sente ao pensar em começar uma nova vida?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:277",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:277",
+      "source_sha256": "012b86d623f39ed9a1abb6c99d5f5696a30fe62af74a5c493a296c1f4aa28f2e",
+      "pt_br": "Preocupação"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:278",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:278",
+      "source_sha256": "e8dbecf216f6e1a907c45237f964b722c4a0f00d6ba4ed63e40db6daa5311446",
+      "pt_br": "Empolgação"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:279",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:279",
+      "source_sha256": "b6b7e1896e0a41c3a78b9f987f40a71ae9b250e9d4b97752cdf2416870ff0385",
+      "pt_br": "Para onde você gostaria de se mudar?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:28",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:28",
+      "source_sha256": "2abf51292442ac9365e7beb126d0713193d5c1e4f8e30068a57316920c7a4dab",
+      "pt_br": "Um romance emocionante"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:280",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:280",
+      "source_sha256": "042e5abbf506bfe4a1d1c39d347a1119df3b3c7cd89eb240f3b29e6ca11c7e8d",
+      "pt_br": "Um bairro conhecido"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:281",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:281",
+      "source_sha256": "059e6ed89c0e996410297810c77d17a7a50a1b08cfd8d24ce845e83a22ab8061",
+      "pt_br": "Uma cidade desconhecida"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:282",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:282",
+      "source_sha256": "92f217b1520d68e54653b4cb7a54b9019e578804e0e0adbd5e77ab86755bc7e4",
+      "pt_br": "Que tipo de pessoa você costuma achar atraente?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:283",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:283",
+      "source_sha256": "f17d6f303dfa59293be30ca1e651c4ee6d4c70d1265cd88fad924dac3ef93066",
+      "pt_br": "Alguém por quem me apaixono"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:284",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:284",
+      "source_sha256": "d0ac104b947527fd23928de9ac4bbb4b0371f0f07680835169dcc2fec04701c3",
+      "pt_br": "Alguém que todos invejariam"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:285",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:285",
+      "source_sha256": "b5802da47c9ac40d33453419dae54fab9fe56c6aec37f379e51db3928a2b8591",
+      "pt_br": "Do que os humanos são realmente capazes?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:286",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:286",
+      "source_sha256": "19acafddaae1df32469014e4a230db575c2cb300aeca9572710de6a044de206d",
+      "pt_br": "Destruição sem sentido"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:287",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:287",
+      "source_sha256": "0a2b03cb2e8f280260ca06e71a20dc88fde8016e1bcd452f08c705271159e3ec",
+      "pt_br": "Criação sem limites"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:288",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:288",
+      "source_sha256": "c1a8bc5dc74c738594edde36905e0a464f56cd11761e389b35f5f4ce92075812",
+      "pt_br": "O que te levou tão longe?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:289",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:289",
+      "source_sha256": "a8f3193b920d30973acd2d26762194f446d893d36478df93426211726e513eaa",
+      "pt_br": "Amor por quem eu prezo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:29",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:29",
+      "source_sha256": "84f67ffe7259e8adbe38f5e566ead00bd281ef8bd49d6277fe74115c090d306a",
+      "pt_br": "Um romance tranquilo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:290",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:290",
+      "source_sha256": "409347fe2a0b4bf62486365c903448c5d851a4b3d62c29a4591d5dee8cfc9c04",
+      "pt_br": "Não posso parar agora"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:291",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:291",
+      "source_sha256": "586e4b4318c53378e0047e14ad14c1a3fa74711d694df9ba5ae98bca1e64dbc0",
+      "pt_br": "Qual é a verdadeira natureza do amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:292",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:292",
+      "source_sha256": "782773c1244b95f3c2aba133065bfed4e7e9c53f369d40e909bbffadf1ba9d0d",
+      "pt_br": "Ganância arrogante "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:293",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:293",
+      "source_sha256": "17a13c61721ae572d6403bc28ee81140fcec4c6264cfd9d0f22f232ed80ef30b",
+      "pt_br": "Uma possibilidade infinita"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:30",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:30",
+      "source_sha256": "781f708c4d60471f4a02c0c96c23d435de714e07410cef68cce435eb4ec891fc",
+      "pt_br": "Só se vive uma vez. Como você quer viver?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:31",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:31",
+      "source_sha256": "5ffee4304aea21a6867280d376075452fd22dc397da66db37a7cf2e9b2ea620f",
+      "pt_br": "Com cautela"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:32",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:32",
+      "source_sha256": "cc8654977244bc41dc91083214d7e02f64b4fb57db1bf8d140654d92d043cf11",
+      "pt_br": "Sem preocupações"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:33",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:33",
+      "source_sha256": "12d7edf7a7046e46f527b2bd05333074b3dff719cdad4c56082bf03e868d3aac",
+      "pt_br": "Você já cometeu um erro terrível de porre?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:34",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:34",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:35",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:35",
+      "source_sha256": "a9549d7d06368d83960c3a2e8172032a860f86e3e840a467cff021759e0e1ba0",
+      "pt_br": "Ainda não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:36",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:36",
+      "source_sha256": "e57cc4df9b05d5ce7d15bd5021528bef98425e9a1f086becc0b8364b23d00bbf",
+      "pt_br": "Você sentiria culpa se traísse?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:37",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:37",
+      "source_sha256": "dcba6c5e7b3b8bbab97e69c5b79545f3835641f88827b6042fb05be00c5512ca",
+      "pt_br": "Sim, eu me arrependeria "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:38",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:38",
+      "source_sha256": "5731d5f6a2a211194055ba955595ebe5a95a9c557f2bd6770519452e30803b02",
+      "pt_br": "Não, nem um pouco"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:39",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:39",
+      "source_sha256": "35a36c2c6b470f6f42fe67957afca079034cdfb181bed66badfbfbd05197d374",
+      "pt_br": "Humanos são apenas animais?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:40",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:40",
+      "source_sha256": "506cb98221a0f80e5c85abb3b9bb7901307365ff2afb591fbbd825661062b6f2",
+      "pt_br": "Pessoas são pessoas"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:41",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:41",
+      "source_sha256": "ee1064feca35d57e19023f719215353da4e3b1d075947137daa0366bc6eb2311",
+      "pt_br": "São macho e fêmea"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:42",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:42",
+      "source_sha256": "748a342970c0b9ea4b81080c6ee95fdbe3f4137978c627b90b168b81692c6cc4",
+      "pt_br": "Você gostaria que o seu par contasse todos os seus segredos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:43",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:43",
+      "source_sha256": "85a39ab345d672ff8ca9b9c6876f3adcacf45ee7c1e2dbd2408fd338bd55e07e",
+      "pt_br": "Sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:44",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:44",
+      "source_sha256": "1759a2d7db02fb35996f53406fcd149968041b8e01c7aba1d6edc5a232cc373f",
+      "pt_br": "Nada muito grave..."
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:45",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:45",
+      "source_sha256": "6a6d1316330b34cd4f4fe4456abedb56226eda084aae4daad987adfb00f18826",
+      "pt_br": "Você se deixa levar por elogios?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:46",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:46",
+      "source_sha256": "89f52a0dc3d757c1ea09b2800c6894bed33fd9d582fb91573aa409aa6997e01a",
+      "pt_br": "Aham"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:47",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:47",
+      "source_sha256": "7bf1556708efd0d8af6050f592ae25a5b6fdd4f7d15ae3ed6deb43b5a26c6ff8",
+      "pt_br": "Nada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:48",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:48",
+      "source_sha256": "c07d99f294fb57ddf0dd98a296f961c02df6690a8803c7435b39a904dc1c65f1",
+      "pt_br": "Você se interessa por práticas sexuais desviantes?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:49",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:49",
+      "source_sha256": "1ea442a134b2a184bd5d40104401f2a37fbc09ccf3f4bc9da161c6099be3691d",
+      "pt_br": "Não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:50",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:50",
+      "source_sha256": "165286e61f3d02f31e9b3533bb92e67855afdabaaeee1291e46ae4c982877901",
+      "pt_br": "Um pouco"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:51",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:51",
+      "source_sha256": "37dca86bcf917dd57ec8ad3a34eb026e8ba9fbd9fce2ef80287e5af5c5e888ba",
+      "pt_br": "Seu coração já vacilou quando você estava num relacionamento?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:52",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:52",
+      "source_sha256": "ccab153d790ced473bf7f486de1a12b5c7d8e90bb82c902e314dfa96e9621be6",
+      "pt_br": "Pra falar a verdade, sim"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:53",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:53",
+      "source_sha256": "6300ef800bb884295b0b4b35682b75cecd7cc550d202db56d04a0643b8fb873f",
+      "pt_br": "Nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:54",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:54",
+      "source_sha256": "47d9bd842c3324edfeaf71e09fed0c4bb23fa3fa9ea9734fa37453e32e040492",
+      "pt_br": "Você trairia se soubesse que ficaria impune?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:55",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:55",
+      "source_sha256": "9247e87b1d331635578853425847b2ec5aef17426ed7dfdb8d4fdda4a1252df3",
+      "pt_br": "Gostaria de tentar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:56",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:56",
+      "source_sha256": "5b432abe80b0878ffd57d742ccf001a1e2aa5c6706570bbfa809b5da8234acff",
+      "pt_br": "Jamais faria isso"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:57",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:57",
+      "source_sha256": "2054f3d5911fed7972e51e0c546ae6f45f346b17bc53955245f42040e28c63e4",
+      "pt_br": "Você acredita que existe uma \"alma gêmea\" pra você por aí?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:58",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:58",
+      "source_sha256": "bc3448694ff4e49e5fe72ca6b197b13081772b54376628404bd626e2ea4be26c",
+      "pt_br": "Sim, em algum lugar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:59",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:59",
+      "source_sha256": "11185410631a703e5bcae69a48ae75ca60f63635e7ae7154f7737d7b9ea74fe7",
+      "pt_br": "Sim, atrás da tela"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:6",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:6",
+      "source_sha256": "d6c5d695ba87de40a3a7c044e97bcf61a766fd0a7e896dd64093198df589fd90",
+      "pt_br": "O que você espera do seu par?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:60",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:60",
+      "source_sha256": "3d2e47ef34590bd3d46d30a1c32682376ef75d43aa4f2c24e6f3eb6114a59231",
+      "pt_br": "O que você sentiria se uma celebridade que você admira anunciasse que vai se casar?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:61",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:61",
+      "source_sha256": "64f3a788fc096eea1ad94899e59e6b1bb803d986aa46eabc4d8cfdbd9aa2d0a6",
+      "pt_br": "Eu odiaria o cônjuge"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:62",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:62",
+      "source_sha256": "84b93d615a80232c67cb1594ee67a12477c89ffe56322708353dc1e53e358e0e",
+      "pt_br": "Eu desejaria felicidades"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:63",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:63",
+      "source_sha256": "82af56f42ac76255c59a13b3b0bfcb3368db178a04085b4dc5b5c4f520e47784",
+      "pt_br": "Se pudesse passar a noite com alguém, que tipo de pessoa você escolheria?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:64",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:64",
+      "source_sha256": "5982a91b69b0ce9f1609a9e95573f6fc420c819ee2fe9571af047174224ce5e7",
+      "pt_br": "Alguém inocente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:65",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:65",
+      "source_sha256": "05f45b0b43d05e5dda7960f279a29a5dcafc8f52e9ff2562b412dbb604f23c4b",
+      "pt_br": "Alguém experiente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:66",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:66",
+      "source_sha256": "32da77fe0314a8939e6b260449b8bb4e1486ae70bbb555cbd889997f996d05d5",
+      "pt_br": "O que você faria se acabasse num quarto pequeno com uma pessoa desconhecida que fosse bem o seu tipo?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:67",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:67",
+      "source_sha256": "61549adc897bff82d1683eea4a13c03208dc8380d99b0e6a1728fc4ad261204b",
+      "pt_br": "Acidentes acontecem"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:68",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:68",
+      "source_sha256": "67e1bca0889ba21ce995cb2e05f0a0f19aad003a39ddcd8a336eaadb9c8a1b4f",
+      "pt_br": "Nada"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:69",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:69",
+      "source_sha256": "766772e390a8aa9466f64adfd523fc6632c698083400ca8896155709787efd0f",
+      "pt_br": "Você se importa com o que os outros pensam de você?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:7",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:7",
+      "source_sha256": "0efad8d02ae8a07e322eb2800a896e4a7829cddf62956555d18c6d064f1235c4",
+      "pt_br": "Boa aparência"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:70",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:70",
+      "source_sha256": "02fa2a969117817768136c1c315c27eb75279a85dac1771a488fd965ecc30fd1",
+      "pt_br": "Claro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:71",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:71",
+      "source_sha256": "a464d48e927aa8c04fe2f93b2de5363d8b765cd2d683a8c16f7a87bd3b7df54c",
+      "pt_br": "Não me importa"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:72",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:72",
+      "source_sha256": "e4bcc5f1154ebc09bf09ef2d87c38a1aee292f907629746fb39bc400bd7e6d3a",
+      "pt_br": "Você conseguiria aceitar qualquer segredo do seu amor?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:73",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:73",
+      "source_sha256": "4ee646d0d87e7dfd5442ee986e68a63db50b50c5fa6cdc9b0f90c7463005bbe0",
+      "pt_br": "Sem problemas"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:74",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:74",
+      "source_sha256": "1a08ba9dde9b9312c420a555f936053d3d46635df2c0793b6691c983becd41bb",
+      "pt_br": "Depende do segredo"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:75",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:75",
+      "source_sha256": "733d9d10837266af20efe865e722a0a4acd105b7b1652bb0e4d009f62a71f923",
+      "pt_br": "Você sente inveja ao ver um casal com filhos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:76",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:76",
+      "source_sha256": "aa01fe61cd38cd4f7dfda6cae6366ceb996f8bef0d145f2b52f756031f7608a4",
+      "pt_br": "Nem muito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:77",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:77",
+      "source_sha256": "5bca0e3da0627549815c3b0691247c3722893884bbcccde4af1f23878f6a93e5",
+      "pt_br": "Às vezes"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:78",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:78",
+      "source_sha256": "5fc0258fb1c2a6eff2b53041412538ed631c31d5d81c405b91a74043fcafdcd4",
+      "pt_br": "Como você se sente quando há um bebê chorando por perto?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:79",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:79",
+      "source_sha256": "83a500b158e14cddace34351e65446d8bb09d1e156fbb04c845abdc08f80ef19",
+      "pt_br": "Me irrito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:8",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:8",
+      "source_sha256": "eebc172c638a8bff835ab4480bc7466e7ecc5884df8110848a0bf3b899aba8fb",
+      "pt_br": "Boa personalidade"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:80",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:80",
+      "source_sha256": "782ff56f297deb4742e24c45f3cf2dfc5cc5ae2024a92876dc733eb691fe2042",
+      "pt_br": "Admiro a energia deles"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:81",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:81",
+      "source_sha256": "21808c9b6c99cdf0683c695730312833e6cfca1b67561eda86d77fac9a86dc2c",
+      "pt_br": "Você é outra pessoa por mensagem?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:82",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:82",
+      "source_sha256": "f647261c7d0b4c9a3e41a0c60d7fcd8aea4be1bc15eee6b798cbba7ae420164c",
+      "pt_br": "Sim, completamente"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:83",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:83",
+      "source_sha256": "b30e06a74581e0f5300e66e6d78a42db1a4f5d49ac8d80bc8cbe8f84ab6871c8",
+      "pt_br": "Não, nem tanto"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:84",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:84",
+      "source_sha256": "0503bc4440d6459bc34007df22f10c6d53b76c6d73c0f23cb642851e090194a4",
+      "pt_br": "Um homem e uma mulher podem ser só amigos?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:85",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:85",
+      "source_sha256": "c54cbee211a25e1433eb71998057181fa2c44273dc20445a35263c86a0ca041d",
+      "pt_br": "Claro"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:86",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:86",
+      "source_sha256": "cb82f5c1f4f70f68c92466ef2ec5fe7fa921dc97328ae97a1f96a3fe676cffa0",
+      "pt_br": "Não acredito"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:87",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:87",
+      "source_sha256": "00e70cebfa1a68ca8d9001ecd5d6dad57d069e855f0697dc3b7efa3888d2ef9b",
+      "pt_br": "Existe prazo de prescrição para traição?  "
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:88",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:88",
+      "source_sha256": "6300ef800bb884295b0b4b35682b75cecd7cc550d202db56d04a0643b8fb873f",
+      "pt_br": "Nunca"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:89",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:89",
+      "source_sha256": "95bb19447624c79e35e793cc93e83759018c9fcb41b43269b6aaf84aa1371067",
+      "pt_br": "Quando os ânimos esfriarem"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:9",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:9",
+      "source_sha256": "2b090aecf6b244ebc54cfb6440d85ca37a3c183383dba927d54e4fddebec1906",
+      "pt_br": "A vida começa ou termina com o casamento?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:90",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:90",
+      "source_sha256": "2525e74af95d6fd0431c52701be7870263160495bb3181adf96ba077273aacda",
+      "pt_br": "O que você faria se o seu par aparecesse quando você estivesse morrendo de cansaço?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:91",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:91",
+      "source_sha256": "dbf7ecc1cf4b0c309b763bcd060b99cbbb8ea28079ce4c3b339cd487690bfe07",
+      "pt_br": "Pedir pra ir embora"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:92",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:92",
+      "source_sha256": "0f892b70e8745fb55b69ce680df25af33855f4479c4e4dbcf7dc628e83c522c6",
+      "pt_br": "Deixar entrar"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:93",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:93",
+      "source_sha256": "6ef1d36c9b1b2df65ea551dcdd9f51cd98bb072d57e8db52478e3c4701b7da91",
+      "pt_br": "Você se lembra de todos os relacionamentos que já teve?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:94",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:94",
+      "source_sha256": "450c8e5acf12ceed5aec845d95aac223c71050eb4417dcc31091274f808e2ef8",
+      "pt_br": "Lembro de todos eles"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:95",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:95",
+      "source_sha256": "d9c2353e84a018cbed52d160b6354824f1665ce32adcdfd8c04005ef92517899",
+      "pt_br": "Na verdade, não"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:96",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:96",
+      "source_sha256": "8424918d945a3cce1ea4e6d7e0b450c89427a3563ed15d882faf1f824722e7cd",
+      "pt_br": "Você sente prazer com o sofrimento amoroso alheio?"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:97",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:97",
+      "source_sha256": "e4c15c5b6c8ced079a9c1c3f19f7069fb8e4a5bbd339ff69c35c73cb6fe1b181",
+      "pt_br": "Me deleito com isso"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:98",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:98",
+      "source_sha256": "1c7856da7d0eec1bc8b8bb0167bbf6305ce6508da3801b469f8daf6cfb510db2",
+      "pt_br": "Não me interesso por isso"
+    },
+    {
+      "id": "data/keyfree.cpk::keyfree/database/database.pac::MF/dbMfZangeQA.ex2b::ex2b:99",
+      "archive": "data/keyfree.cpk",
+      "entry": "keyfree/database/database.pac",
+      "member": "MF/dbMfZangeQA.ex2b",
+      "slot": "ex2b:99",
+      "source_sha256": "c2f9f7d5192893310be14b82413e560b88d4891b4efcaa7ed94a8c8be5740751",
+      "pt_br": "Você ama ou odeia trabalho duro?"
+    }
+  ]
+}

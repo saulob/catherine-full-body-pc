@@ -1,0 +1,48 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname9_5sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname9_5sp2.spd", "size": 2097856, "crc": "5a364426"},
+    "F": {"entry": "puzzle/stagename_F/sname9_5sp2.spd", "size": 2097856, "crc": "cce6be97"},
+    "G": {"entry": "puzzle/stagename_G/sname9_5sp2.spd", "size": 2097856, "crc": "2cb8c330"},
+    "I": {"entry": "puzzle/stagename_I/sname9_5sp2.spd", "size": 2097856, "crc": "e71d42e6"},
+    "S": {"entry": "puzzle/stagename_S/sname9_5sp2.spd", "size": 2097856, "crc": "9570e104"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_G/sname6_4sp2.spd", "size": 2097856, "crc": "e9654132", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "O Empíreo - Quinta Esfera", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [971, 360], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[721, 316, 266, 68]],
+      "pieces": [
+        {"donor": "d1", "box": [683, 320, 35, 34], "cols": [676, 717], "base": 350, "whole": true},
+        {"lang": "I", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"lang": "I", "box": [548, 338, 43, 26], "cols": [543, 590], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [586, 338, 31, 36], "cols": [579, 616], "base": 361, "whole": true, "gap": 6},
+        {"lang": "S", "box": [642, 329, 19, 35], "cols": [637, 657], "base": 360, "whole": true, "gap": 5},
+        {"lang": "I", "box": [625, 338, 26, 26], "cols": [620, 650], "base": 361, "whole": true, "gap": 6},
+        {"lang": "I", "box": [643, 338, 25, 27], "cols": [638, 667], "base": 361, "whole": true, "gap": 1},
+        {"lang": "I", "box": [666, 338, 28, 27], "cols": [661, 693], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [704, 344, 19, 10], "cols": [702, 722], "base": 361, "whole": true, "gap": 14},
+        {"lang": "I", "box": [732, 331, 35, 36], "cols": [725, 766], "base": 361, "whole": true, "gap": 14},
+        {"lang": "I", "box": [763, 338, 29, 27], "cols": [758, 791], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [614, 329, 18, 35], "cols": [609, 629], "base": 361, "whole": true, "gap": 6},
+        {"lang": "I", "box": [800, 338, 29, 26], "cols": [795, 828], "base": 361, "whole": true, "gap": 6},
+        {"lang": "I", "box": [826, 334, 23, 31], "cols": [820, 848], "base": 361, "whole": true, "gap": 3},
+        {"lang": "I", "box": [841, 338, 26, 27], "cols": [836, 866], "base": 361, "whole": true, "gap": 2},
+        {"lang": "I", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"lang": "I", "box": [874, 338, 25, 27], "cols": [869, 898], "base": 361, "whole": true, "gap": 1},
+        {"lang": "I", "box": [894, 329, 26, 35], "cols": [887, 919], "base": 361, "whole": true, "gap": 2},
+        {"lang": "I", "box": [643, 338, 25, 27], "cols": [638, 667], "base": 361, "whole": true, "gap": 2},
+        {"lang": "I", "box": [625, 338, 26, 26], "cols": [620, 650], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [841, 338, 26, 27], "cols": [836, 866], "base": 361, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Thomas Mutton", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[783, 289, 268, 73]],
+      "pieces": [
+        {"lang": "G", "box": [790, 296, 254, 59], "keep": [[800, 332], [834, 334], [858, 329], [893, 329], [910, 326], [941, 319], [972, 317], [1005, 314], [1027, 309]]}
+      ]
+    }
+  ]
+}

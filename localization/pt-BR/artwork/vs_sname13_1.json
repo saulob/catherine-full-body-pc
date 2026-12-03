@@ -1,0 +1,42 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_1.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_1.dds", "size": 262272, "crc": "e9703122"},
+    "F": {"entry": "vs/F/vs_sname13_1.dds", "size": 262272, "crc": "887b29ca"},
+    "G": {"entry": "vs/G/vs_sname13_1.dds", "size": 262272, "crc": "468e5e59"},
+    "I": {"entry": "vs/I/vs_sname13_1.dds", "size": 262272, "crc": "1dfddce1"},
+    "S": {"entry": "vs/S/vs_sname13_1.dds", "size": 262272, "crc": "6e554ca9"}
+  },
+  "donors": {
+    "torture": {"entry": "vs/vs_sname13_3.dds", "size": 262272, "crc": "4a06ed39"},
+    "inquisition": {"entry": "vs/vs_sname13_4.dds", "size": 262272, "crc": "013e8ddf"},
+    "quadrangle": {"entry": "vs/vs_sname13_5.dds", "size": 262272, "crc": "8a0399e4"},
+    "spiral": {"entry": "vs/vs_sname13_7.dds", "size": 262272, "crc": "fd4b5bf6"},
+    "encounter": {"entry": "vs/vs_sname13_10.dds", "size": 262272, "crc": "70a0c434"}
+  },
+  "labels": [
+    {
+      "text": "Cemitério Subterrâneo", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 10, "anchor": [512, 138], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [553, 50, 222, 100], "cols": [500, 640]},
+        {"donor": "inquisition", "box": [512, 60, 58, 75], "keep": [[524, 116], [537, 89], [547, 101]], "gap": 2},
+        {"lang": "E", "box": [553, 50, 222, 100], "cols": [640, 650], "gap": 2},
+        {"draw": "acute", "on": 2, "size": 16, "stroke": 6, "gap": 4},
+        {"donor": "torture", "box": [440, 108, 24, 38], "keep": [[450, 126]], "gap": 2},
+        {"donor": "inquisition", "box": [560, 75, 50, 52], "keep": [[571, 111], [584, 85], [588, 103]], "gap": 2},
+        {"donor": "spiral", "box": [318, 80, 100, 100], "erase": [[384, 103, 34, 82], [376, 108, 8, 77], [366, 122, 10, 63]], "gap": 26, "base": 155},
+        {"lang": "E", "box": [436, 100, 50, 52], "cols": [446, 481], "keep": [[465, 128]], "gap": 2},
+        {"donor": "torture", "box": [600, 65, 105, 85], "cols": [612, 642], "keep": [[639, 111]], "gap": 2},
+        {"donor": "encounter", "box": [630, 70, 70, 65], "keep": [[646, 107], [684, 107]], "gap": 2},
+        {"donor": "torture", "box": [440, 108, 24, 38], "keep": [[450, 126]], "gap": 2},
+        {"donor": "torture", "box": [440, 108, 24, 38], "keep": [[450, 126]], "gap": 2},
+        {"donor": "quadrangle", "box": [530, 88, 38, 46], "keep": [[549, 113]], "gap": 2},
+        {"draw": "circumflex", "on": 12, "size": 14, "stroke": 5, "gap": 4},
+        {"donor": "quadrangle", "box": [555, 92, 32, 40], "keep": [[573, 112]], "gap": 2},
+        {"donor": "torture", "box": [456, 100, 30, 46], "keep": [[473, 125]], "gap": 2},
+        {"donor": "encounter", "box": [546, 100, 28, 42], "keep": [[556, 117]], "gap": 2}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname2_2sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca"},
+    "F": {"entry": "puzzle/stagename_F/sname2_2sp2.spd", "size": 1048944, "crc": "dff8108f"},
+    "G": {"entry": "puzzle/stagename_G/sname2_2sp2.spd", "size": 1048944, "crc": "c5374e10"},
+    "I": {"entry": "puzzle/stagename_I/sname2_2sp2.spd", "size": 1048944, "crc": "9237007d"},
+    "S": {"entry": "puzzle/stagename_S/sname2_2sp2.spd", "size": 1048944, "crc": "6825f880"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname2_1sp2.spd", "size": 1048944, "crc": "8e825686", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_G/sname5_1sp2.spd", "size": 1048944, "crc": "02f66afc", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_F/sname2_1sp2.spd", "size": 1048944, "crc": "c851a4e9", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_S/sname7_5sp2.spd", "size": 2097856, "crc": "02d23e81", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Prisão do Desespero - Segundo Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [1015, 354], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[741, 315, 290, 56], [840, 309, 191, 6]],
+      "pieces": [
+        {"donor": "d1", "box": [273, 325, 29, 32], "cols": [267, 301], "base": 354, "whole": true},
+        {"lang": "E", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [311, 322, 18, 35], "cols": [306, 326], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [587, 331, 25, 27], "cols": [582, 611], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [517, 331, 26, 27], "cols": [512, 542], "base": 354, "whole": true, "gap": 4},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 4, "draw": "tilde"},
+        {"lang": "E", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 14},
+        {"lang": "E", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [462, 329, 32, 32], "cols": [456, 493], "base": 358, "whole": true, "gap": 14},
+        {"lang": "E", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [587, 331, 25, 27], "cols": [582, 611], "base": 354, "whole": true, "gap": 3},
+        {"lang": "E", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [587, 331, 25, 27], "cols": [582, 611], "base": 354, "whole": true, "gap": 3},
+        {"donor": "d1", "box": [605, 331, 31, 36], "cols": [598, 635], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [815, 337, 19, 10], "cols": [813, 833], "base": 354, "whole": true, "gap": 14},
+        {"lang": "E", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"lang": "E", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [321, 331, 31, 36], "cols": [314, 351], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [488, 331, 29, 27], "cols": [483, 516], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [847, 331, 29, 26], "cols": [842, 875], "base": 354, "whole": true, "gap": 6},
+        {"lang": "E", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d4", "box": [816, 303, 30, 32], "rows": [305, 335], "cols": [810, 845], "base": 332, "whole": true, "gap": 14},
+        {"lang": "E", "box": [847, 331, 29, 26], "cols": [842, 875], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [517, 331, 26, 27], "cols": [512, 542], "base": 354, "whole": true, "gap": 4},
+        {"lang": "E", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 5}
+      ]
+    }
+  ]
+}

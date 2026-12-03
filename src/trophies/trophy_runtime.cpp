@@ -44,8 +44,9 @@ void DeliverNotices() {
 
 extern "C" {
 
-void trophy_runtime_configure(const char *app0, const char *user_dir) {
-    Service().Configure(cfb::PathFromUtf8(app0 ? app0 : ""), cfb::PathFromUtf8(user_dir ? user_dir : "user"));
+void trophy_runtime_configure(const char *app0, const char *user_dir, int portuguese) {
+    Service().Configure(cfb::PathFromUtf8(app0 ? app0 : ""), cfb::PathFromUtf8(user_dir ? user_dir : "user"),
+                        portuguese != 0);
 }
 
 int32_t trophy_runtime_create_context(int32_t *context, int32_t user, uint32_t label, uint64_t options) {

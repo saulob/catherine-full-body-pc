@@ -1,0 +1,240 @@
+{
+  "language": "pt-BR",
+  "total_batches": 23,
+  "total_strings": 27014,
+  "total_unique_strings": 14619,
+  "total_words": 141245,
+  "total_translated": 3631,
+  "batches": [
+    {
+      "batch_id": "01_system_generic_text",
+      "sheet": "system_ui",
+      "resources": 1,
+      "strings": 667,
+      "unique_strings": 311,
+      "words": 2902,
+      "translated": 543,
+      "remaining": 124
+    },
+    {
+      "batch_id": "02_system_network_messages",
+      "sheet": "system_ui",
+      "resources": 1,
+      "strings": 50,
+      "unique_strings": 32,
+      "words": 212,
+      "translated": 31,
+      "remaining": 19
+    },
+    {
+      "batch_id": "03_system_time_and_quotes",
+      "sheet": "system_ui",
+      "resources": 1,
+      "strings": 315,
+      "unique_strings": 281,
+      "words": 2083,
+      "translated": 166,
+      "remaining": 149
+    },
+    {
+      "batch_id": "04_confessional_map_bmd",
+      "sheet": "confessional",
+      "resources": 1,
+      "strings": 91,
+      "unique_strings": 90,
+      "words": 822,
+      "translated": 0,
+      "remaining": 91
+    },
+    {
+      "batch_id": "05_confessional_qa_ex2b",
+      "sheet": "confessional",
+      "resources": 1,
+      "strings": 294,
+      "unique_strings": 246,
+      "words": 1452,
+      "translated": 0,
+      "remaining": 294
+    },
+    {
+      "batch_id": "06_keyfree_database_ui",
+      "sheet": "system_ui",
+      "resources": 4,
+      "strings": 259,
+      "unique_strings": 219,
+      "words": 1195,
+      "translated": 83,
+      "remaining": 176
+    },
+    {
+      "batch_id": "07_puzzle_techniques_memo",
+      "sheet": "tutorials",
+      "resources": 3,
+      "strings": 153,
+      "unique_strings": 153,
+      "words": 921,
+      "translated": 151,
+      "remaining": 2
+    },
+    {
+      "batch_id": "08_game_sequence",
+      "sheet": "system_ui",
+      "resources": 7,
+      "strings": 41,
+      "unique_strings": 37,
+      "words": 296,
+      "translated": 35,
+      "remaining": 6
+    },
+    {
+      "batch_id": "09_rapunzel",
+      "sheet": "rapunzel",
+      "resources": 4,
+      "strings": 1212,
+      "unique_strings": 582,
+      "words": 3259,
+      "translated": 0,
+      "remaining": 1212
+    },
+    {
+      "batch_id": "10_cellphone_mail_rin",
+      "sheet": "cellphone",
+      "resources": 1,
+      "strings": 633,
+      "unique_strings": 498,
+      "words": 5055,
+      "translated": 0,
+      "remaining": 633
+    },
+    {
+      "batch_id": "11_cellphone_mail_classic",
+      "sheet": "cellphone",
+      "resources": 1,
+      "strings": 642,
+      "unique_strings": 502,
+      "words": 5186,
+      "translated": 0,
+      "remaining": 642
+    },
+    {
+      "batch_id": "12_story_events_days_1_3",
+      "sheet": "story_events",
+      "resources": 18,
+      "strings": 885,
+      "unique_strings": 875,
+      "words": 5071,
+      "translated": 44,
+      "remaining": 841
+    },
+    {
+      "batch_id": "13_story_events_days_4_6",
+      "sheet": "story_events",
+      "resources": 17,
+      "strings": 1433,
+      "unique_strings": 1298,
+      "words": 8226,
+      "translated": 0,
+      "remaining": 1433
+    },
+    {
+      "batch_id": "14_story_events_days_7_endings",
+      "sheet": "story_events",
+      "resources": 19,
+      "strings": 731,
+      "unique_strings": 602,
+      "words": 6214,
+      "translated": 0,
+      "remaining": 731
+    },
+    {
+      "batch_id": "15_story_events_full_body_a",
+      "sheet": "story_events",
+      "resources": 15,
+      "strings": 292,
+      "unique_strings": 292,
+      "words": 2489,
+      "translated": 93,
+      "remaining": 199
+    },
+    {
+      "batch_id": "16_story_events_full_body_b",
+      "sheet": "story_events",
+      "resources": 22,
+      "strings": 883,
+      "unique_strings": 809,
+      "words": 5634,
+      "translated": 36,
+      "remaining": 847
+    },
+    {
+      "batch_id": "17_puzzle_stages_1_3",
+      "sheet": "puzzle_scripts",
+      "resources": 9,
+      "strings": 207,
+      "unique_strings": 179,
+      "words": 1279,
+      "translated": 32,
+      "remaining": 175
+    },
+    {
+      "batch_id": "18_puzzle_stages_4_6",
+      "sheet": "puzzle_scripts",
+      "resources": 9,
+      "strings": 139,
+      "unique_strings": 94,
+      "words": 302,
+      "translated": 0,
+      "remaining": 139
+    },
+    {
+      "batch_id": "19_puzzle_stages_7_10",
+      "sheet": "puzzle_scripts",
+      "resources": 17,
+      "strings": 291,
+      "unique_strings": 183,
+      "words": 965,
+      "translated": 0,
+      "remaining": 291
+    },
+    {
+      "batch_id": "20_puzzle_babel_colosseum_extra",
+      "sheet": "puzzle_scripts",
+      "resources": 47,
+      "strings": 2418,
+      "unique_strings": 506,
+      "words": 13400,
+      "translated": 2417,
+      "remaining": 1
+    },
+    {
+      "batch_id": "21_stray_sheep_dialogue",
+      "sheet": "stray_sheep",
+      "resources": 1,
+      "strings": 9626,
+      "unique_strings": 4462,
+      "words": 42214,
+      "translated": 0,
+      "remaining": 9626
+    },
+    {
+      "batch_id": "22_nightmare_landing_dialogue",
+      "sheet": "nightmare_landing",
+      "resources": 1,
+      "strings": 5633,
+      "unique_strings": 2785,
+      "words": 31399,
+      "translated": 0,
+      "remaining": 5633
+    },
+    {
+      "batch_id": "23_nightmare_landing_scripts",
+      "sheet": "nightmare_landing",
+      "resources": 4,
+      "strings": 119,
+      "unique_strings": 118,
+      "words": 669,
+      "translated": 0,
+      "remaining": 119
+    }
+  ]
+}

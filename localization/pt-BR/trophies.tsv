@@ -1,0 +1,59 @@
+# id	source_sha256	name_pt	detail_pt
+# Brazilian Portuguese trophy translations keyed by trophy ID and SHA-256 of "name\ndetail".
+# Untranslated trophies safely fall back to the player's own trophy00.trp text.
+000	b59465a8a57787f8d30c99cb06514056e6b814afa3c2c125a3c5285c164f3d13	Um brinde encorpado	Conquiste todos os outros troféus!
+001	3368cd2d7db875e3eff413634054f8c8d26e3f7ecd3a401aace092c37059ab1e	E assim começa...	Sobreviva ao primeiro pesadelo.
+002	b02ab27051b5bb20804d409d16582257f7da1a65682436fe310b091931d0c2e7	Rumo ao próximo	Sobreviva a um pesadelo aterrorizante.
+003	87efb5677888bd0bfe95dbf72aa71499055095a26467c4aed7cf1aaa37c76a0a	Liberdade!	Desvende o mistério dos pesadelos.
+004	7a1d43fd14828b7521de07454f680ed2d173ea1e766af24b32215eca84f7fc9b	Anjo do amor	Supere as provações e conquiste o amor verdadeiro.
+005	562ed20d3cc7dc8f486cb58fb74e1e4578fba8ff80be58a45940354c82142c84	Te vejo nos meus sonhos...	Leve um fora de Katherine no final.
+006	7f7d50270fa6b391a2d6c5849df5be43ce0ba8a71a0f9a33b775bf437ba373fc	Boas lembranças	Reate com Katherine no final.
+007	370712dc4654cd8d7fb076246fa00fe20c4ca133241642a6bb147e7715aa32d5	Juntos para sempre	Case-se com Katherine no final.
+008	edcfd72a55e12bdd9d96607c75f4ce72ee5030b817e63cb5fea99c9feb6ab412	O rugido de uma mulher	Alcance um novo final com Katherine.
+009	f1fff5a0006445ec5acfd9ad998ccbb11983d962dbe77cd6f897a0de4fe8abde	Adeus, meu amor	Leve um fora de Catherine no final.
+010	f7fd18116416704d0ee9c180a2f2c47f5ac10444f9402824bb65d9ec12bdba6d	Não me canso de você	Reate com Catherine no final.
+011	40101dcd9fe26d6bab544c50909d6fb7df39286111a655da6d0b8afd0a052e1c	Uma dupla perigosa	Fique com Catherine para sempre no final.
+012	f73859b458235ce4f7aff46438803094c372e45ed49ef99d09e0cc531510cb99	A noiva que viaja no tempo	Alcance um novo final com Catherine.
+013	0e4eda84286ba8b565085461a22a1402d521d65a16b38875ee168430b95ef6c3	Até nos encontrarmos de novo...	Veja Rin partir em uma nova jornada no final.
+014	e42722db55b1012f85edba8babe48c07adf1150ad5973a33392c224c2de3727c	Do meu jeito	Reate com Rin no final.
+015	83ce8aa306d80de9564cd46cf17166d59d9a38dd211b5334abf8b2be09db8e62	Um mundo para dois	Alcance o final verdadeiro com Rin.
+016	ed9a8c00ae1741d228aadb28c93f87162aa81b10f30a1f8565539025fb9418f4	Sempre existe o amanhã	Decida ficar solteiro no final.
+017	b319511912fed5bff919b456eab6c8fe2ed215c7a7a2953bbce360eb0a93bc05	O caminho que trilhamos	Escolha a vida de solteiro no final e siga para onde a vida levar.
+018	b609a96f38cf85223dd75074096c54ba05a8588ddcbed2a16d77d1c57c78c991	Já vi de tudo	Veja todos os finais.
+019	0acd62ed8a8400172049299e62dc68a3532215803ed69cda6d2b54a31ef5df76	Flores para um jornalista	Tire Justin do sufoco.
+020	9712a12018776a169a2f2e773741657b2721b0a2dd5fe34b60cf884cf59fe810	Homem superior	Ajude Todd a sair da enrascada.
+021	32bc0459e4a2b246abd00b853cad7e8771199148c9d5e8bd6ee8033949027758	Tudo para um jovem	Ajude Archie em seu dilema.
+022	05fb91e7d16895702457de18f1e5a238345a65934d3f22737fa1625e638b4136	História de amor	Resolva o dilema de Daniel.
+023	95b2be5d4809f420d269f7e075539d538afc1fc7b4e3d49d79abd0681f0eb9e5	Bebida e lágrimas	Ajude Morgan a consertar a bagunça que fez.
+024	e621dc512740d4defa27a76c73940fcf417733a54b6fa03d54a7fc1527077ef0	O retorno do astro do rock	Ajude Roderick a recuperar o seu sonho.
+025	9f65ca8a0ae2e99018d1a0e0a6c59dd4914436bd42c367014b2e4cdfd1101974	A jornada de um magnata do petróleo	Ajude Abul a expandir o seu mundo.
+026	73994f3c63fc3b1b854beca803428ef72ac7d52ccbcdd5b44a8589ad15efd231	O cordeiro atrevido	Espie o confessionário pelo lado de fora.
+027	9a092707db5e9a7b363df53d18c7b7514a8f35f41af2fc862536fa2a23619d8b	Comprador de primeira viagem	Compre um item pela primeira vez.
+028	3f8ca8bf94a324d931e19fba7fdb5f3edf2d728e7d5e299e672823cb0a0c0aa5	A música de hoje é...	Toque uma música na jukebox do bar.
+029	9cd03115637bca2951385650146c5ac6e0e1d03b755473e8ffa757ab46c2f6f8	Use ou perca	Use um item pela primeira vez. (Somente no Teatro Dourado)
+030	e3091177dc64e40aa5e1f4e824196829668dd68328e6be41237ba1ad6ae92ee6	Passos animados	Alcance um combo de 100 enquanto escala. (Somente no Teatro Dourado)
+031	4e85a084f96a1552dba4c3452333086a59deec2e542e58c8e33d8ca66d37cdf3	Salvo pelo piano	Ouça a música de Rin durante um quebra-cabeça. (Somente no Teatro Dourado)
+032	9dc5aabd540bddd8c8f88e19b230af0906da5e44246a87dd0211ba887fcd5563	Escorregando e deslizando	Deslize por cinco ou mais blocos de gelo, sem contar aquele em que começou. (Somente no Teatro Dourado)
+033	c6269c73514f60e6f80d9ffd01e53ac23083534032d8ee41745bf566e5a1265b	Devagar e sempre	Mova um bloco pesado dez vezes seguidas. (Somente no Teatro Dourado)
+034	b1b18898a892498d86371281635c1424f284a2026441d2065b11bdd1e323d0a7	Vontade indomável	Tente mover um bloco imóvel duas vezes seguidas. (Somente no Teatro Dourado)
+035	796922dfdc3871a98a92c504146349a39128eb48e9c98398d6b6bff20f790b63	Vamos tentar de novo	Use o DESFAZER. (Somente no Teatro Dourado)
+036	d0b744b077691f3141c7b71ae804e3c7c9a309721a9ded4217fa48635894cc51	A última resistência	Conclua uma fase sem passar por um ponto de controle. (Somente no Teatro Dourado)
+037	94f22fdb9b5ad0a7b5a76ac044aaf2a373e1e0bfee521f0d4324f1d446bbcdca	Sem tempo para morrer	Escolha Tentar novamente após um Fim de jogo. (Somente no Teatro Dourado)
+038	78b9c904c743146f17965181f1f578e5c8c5b4a66035522dea13598f244750ec	Conhecedor de saquê	Ouça todas as curiosidades sobre saquê.
+039	6b9f84a47cbe673f0108cc29888579608aa96cfa6d4e87260ff01d679d078d8b	Cicerone de cerveja	Ouça todas as curiosidades sobre cerveja.
+040	d10d61bc1c90f371adaf25e2da153954ff57c1c8eb4692f607e0fb2fe64daa84	Mestre dos coquetéis	Ouça todas as curiosidades sobre coquetéis.
+041	dc5d9c870d83725ed9dafdb1f1ce7a9043450cacc68a6d03674ca21b9a9d7777	Sommelier de vinhos	Ouça todas as curiosidades sobre vinho.
+042	63a417785ba82095ecab5fdaa30d8b9b268ebbe3eb49ebe6a84809d588be4af7	Não beba demais, tá?	Peça mais uma dose de bebida.
+043	f23815446323b6725db128ce62d8a897830d6fe262aeb0925af7894826ac5c78	Limpinho	Lave o rosto no banheiro do bar.
+044	c55218fd41d7476aa6ce04d71f0ca51c83fc4b0a8d0299354de4e30c8bda84d4	A alma da festa	Mude de ideia depois de seguir para a saída do bar.
+045	83560588a5cea1101bedae89c784cbe1da5d6723b6a967f23818588d3cf843fd	Escalador iniciante	Conclua a primeira fase de Babel, o Altar.
+046	f6fd4182675d5bd5d9b9e1c3a27b2788322604a2d2529693aef0ea94ed264bf3	Grande escalador	Conclua a segunda fase de Babel, o Menir.
+047	ec7e9444608567657cf7f26b8c5700431d38d318fd1436aa487fc1c2905be8bd	Escalador experiente	Conclua a terceira fase de Babel, o Obelisco.
+048	f4170439e52dea989e4db4828b837d03e235004cb8fda4a3a10544b343fcd601	Escalador lendário	Conclua a fase final de Babel, Axis Mundi.
+049	6387fdbf30b2dd3efe54eafd127539aa146e8eb48b3483ea5dd966b6458b2a2e	Um pequeno passo para o homem...	Ganhe seu primeiro prêmio de ouro na dificuldade Normal ou superior.
+050	a1d7c294dcbf7c92c5b0108d99f364b72bb43627cdd8bfdd279e0ef49d49c1cd	Corrida do ouro	Ganhe todos os prêmios de ouro na dificuldade Normal ou superior. (Clássico ou Remix)
+051	b718fd948b11a79524ef6c1e185e32328bd3a39fba130f75cdb126c0ac500b6d	Isto é o Eldorado!	Ganhe todos os prêmios de ouro.
+052	702a246b27ec5afa8be83910492bea7d8edc4144a88e0eeb050ca1f47c3936dd	64 noites de inferno	Vença a fase 64 de Rapunzel.
+053	1efb8c9bf4ff391bad662c954a854a3b25c9d8c83f4205d89c2bb48eef70ca1e	De um mistério a outro	Descubra a verdade por trás de Rapunzel.
+054	4b9c092943c80c2492f10534422911c16deba6930ed5578fab79e2d6d56364a6	Príncipe mítico	Ouça a canção triste de Rapunzel.
+055	a70551bb44d1775b5af19d67314cb95867a3612e23e24a943fad9f14ab4744d1	A persistência tudo vence	Ouça as reflexões do narrador.

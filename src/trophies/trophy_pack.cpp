@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "trophies/trophy_key.h"
+#include "trophies/trophy_pt_br.h"
 #include "trophies/trophy_store.h"
 
 namespace fs = std::filesystem;
@@ -192,7 +193,7 @@ PackResult PrepareTrophyPack(const fs::path& app0, const fs::path& user_dir) {
     return result;
 }
 
-std::optional<TrophySet> LoadTrophySet(const fs::path& user_dir, const std::string& np_comm_id) {
+std::optional<TrophySet> LoadTrophySet(const fs::path& user_dir, const std::string& np_comm_id, bool portuguese) {
     if (!IsNpCommId(np_comm_id)) {
         return std::nullopt;
     }
@@ -225,6 +226,7 @@ std::optional<TrophySet> LoadTrophySet(const fs::path& user_dir, const std::stri
             break;
         }
     }
+    if (portuguese) ApplyPortugueseTrophyTexts(*set);
     return set;
 }
 

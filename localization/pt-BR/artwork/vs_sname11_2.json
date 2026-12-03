@@ -1,0 +1,16 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname11_2.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname11_2.dds", "size": 262272, "crc": "802c82ef"}
+  },
+  "labels": [
+    {
+      "text": "Menir", "rect": [0, 0, 1024, 256], "clear_rects": [[360, 60, 290, 120]],
+      "pieces": [
+        {"box": [370, 70, 156, 105], "base": 139},
+        {"box": [568, 72, 62, 100], "keep": [[587, 115], [576, 87], [577, 125]], "base": 138}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,698 @@
+rva	enc	en	pt_br	cap	refs
+585e94	l	Checking storage location...	Verificando local de salvamento...	58	p844070
+585ece	l	Checking save data...	Verificando dados salvos...	44	p844078
+585efa	l	Checking 	Verificando 	20	p844080,p844090
+585f0e	l	storage location...	local de salvamento...	40	p844088
+585f36	l	save data...	dados salvos...	26	p844098
+585f50	l	Saving...	Salvando...	20	p8440a0
+585f64	l	Loading...	Carregando...	22	p8440a8
+585f7a	l	Storage location not found.	Local de salvamento não encontrado.	56	p8440b0
+585fb2	l	Storage location 	Local de salvamento 	36	p8440b8
+585fd6	l	not found.	não encontrado.	22	p8440c0
+585fec	l	Save data not found.	Dados salvos não encontrados.	42	p8440c8
+586016	l	Continue without saving?	Continuar sem salvar?	50	p8440d0
+586048	l	Cancel?	Cancelar?	16	p8440d8
+586058	l	Select save location.	Selecione o local para salvar.	44	p8440e0
+586084	l	Create save data in this location?	Criar dados salvos neste local?	70	p8440e8
+5860ca	l	Overwrite existing data?	Sobrescrever dados existentes?	50	p8440f0
+5860fc	l	Load this save data?	Carregar estes dados salvos?	42	p8440f8
+586126	l	Load 	Carregar 	12	p844100,p844148
+586132	l	this save data?	estes dados salvos?	32	p844108
+586152	l	Cannot load this data.	Não dá para carregar os dados.	46	p844110
+586180	l	Cannot load 	Não dá para 	26	p844118
+58619a	l	this data.	carregar.	22	p844120
+5861b0	l	Save successful.	Salvo com sucesso.	34	p844128
+5861d2	l	Save failed.	Falha ao salvar.	26	p844130
+5861ec	l	Save interrupted.	Salvamento interrompido.	36	p844138
+586210	l	Load successful.	Carregado com sucesso.	34	p844140
+586232	l	successful.	com sucesso.	24	p844150
+58624a	l	Load failed.	Falha ao carregar.	26	p844158
+586264	l	Load interrupted.	Carga interrompida.	36	p844160
+586288	l	Please choose save data to load.	Escolha os dados salvos para carregar.	66	p844168
+5862ca	l	Please choose 	Escolha os 	30	p844170,p844188
+5862e8	l	save data to load.	dados salvos para carregar.	38	p844178
+58630e	l	Not signed in.	Sessão não iniciada.	30	p844180
+58632c	l	save data to upload.	dados salvos para enviar.	42	p844190
+586356	l	Download this save	Baixar estes dados salvos	38	p844198
+58637c	l	data from the cloud?	da nuvem?	42	p8441a0
+5863a6	l	Cancel upload?	Cancelar envio?	30	p8441a8
+5863c4	l	Select save data 	Selecione dados salvos 	36	p8441b0
+5863e8	l	to download.	para baixar.	26	p8441b8
+586402	l	If you load this data, the system data 	Ao carregar estes dados, os dados do 	80	p8441c0
+586452	l	will be overwritten. Is that okay?	sistema serão sobrescritos. Tudo bem?	70	p8441c8
+586498	l	Cancel download?	Cancelar o download?	34	p8441d0
+5864ba	l	Save Data on the server 	Dados salvos no servidor 	50	p8441d8
+5864f2	l	Yes	Sim	8	p8441e8
+5864fa	l	No	Não	6	p8441f0,p845160,p8460d0
+586500	l	Play this movie?	Reproduzir este filme?	34	p8441f8
+586522	l	Select View Mode.	Selecione a exibição.	36	p844200
+586546	l	Default	Padrão	16	p844208
+586556	l	Horn-Rimmed Glasses	Óculos de aro grosso	40	p844210
+58657e	l	What would you like to do?	O que deseja fazer?	54	p844218
+5865b4	l	Save	Salvar	10	p844220
+5865be	l	Load	Carregar	10	p844228
+5865c8	l	You have no sent messages.	Você não tem mensagens enviadas.	54	p844230
+5865fe	l	There are no results to view.	Não há resultados para exibir.	60	p844238
+58663a	l	Send this message?	Enviar esta mensagem?	38	p844240
+58667c	l	: Night 1	: Noite 1	20	p844250
+586690	l	: Night 2	: Noite 2	20	p844258
+5866a4	l	: Night 3	: Noite 3	20	p844260
+5866b8	l	: Night 4	: Noite 4	20	p844268
+5866cc	l	: Night 5	: Noite 5	20	p844270
+5866e0	l	: Night 6	: Noite 6	20	p844278
+5866f4	l	: Night 7	: Noite 7	20	p844280
+586708	l	: Night 8	: Noite 8	20	p844288
+58671c	l	: Night 9	: Noite 9	20	p844290
+586730	l	: CLEAR	: Concluído	16	p844298
+586766	l	: Prison of Despair, 1	: Prisão do Desespero, 1	46	p8442a8
+586794	l	: Prison of Despair, 2	: Prisão do Desespero, 2	46	p8442b0
+5867c2	l	: Torture Chamber, 1	: Câmara de Tortura, 1	42	p8442b8
+5867ec	l	: Torture Chamber, 2	: Câmara de Tortura, 2	42	p8442c0
+586816	l	: Inquisition, 1	: Inquisição, 1	34	p8442c8,p8459f0
+586838	l	: Quadrangle, 1	: Pátio, 1	32	p8442d0
+586858	l	: Quadrangle, 2	: Pátio, 2	32	p8442d8
+586878	l	: Clock Tower, 1	: Torre do Relógio, 1	34	p8442e0
+58689a	l	: Clock Tower, 2	: Torre do Relógio, 2	34	p8442e8
+5868bc	l	: Clock Tower, 3	: Torre do Relógio, 3	34	p8442f0
+5868de	l	: Clock Tower, 4	: Torre do Relógio, 4	34	p8442f8
+586900	l	: Spiral Corridor, 1	: Corredor Espiral, 1	42	p844300
+58692a	l	: Spiral Corridor, 2	: Corredor Espiral, 2	42	p844308
+586954	l	: Spiral Corridor, 3	: Corredor Espiral, 3	42	p844310
+58697e	l	: Spiral Corridor, 4	: Corredor Espiral, 4	42	p844318
+5869a8	l	: Spiral Corridor, 5	: Corredor Espiral, 5	42	p844320
+5869d2	l	: The Empireo, 1	: O Empíreo, 1	34	p844328
+5869f4	l	: The Empireo, 2	: O Empíreo, 2	34	p844330
+586a16	l	: The Empireo, 3	: O Empíreo, 3	34	p844338
+586a38	l	: The Empireo, 4	: O Empíreo, 4	34	p844340
+586a5a	l	: The Empireo, 5	: O Empíreo, 5	34	p844348
+586a7c	l	: Close Encounter, 1	: Encontro Imediato, 1	42	p844350
+586aa6	l	: Close Encounter, 2	: Encontro Imediato, 2	42	p844358
+586ad0	l	: Close Encounter, 3	: Encontro Imediato, 3	42	p844360
+586afa	l	: Close Encounter, 4	: Encontro Imediato, 4	42	p844368
+586b24	l	: Close Encounter, 5	: Encontro Imediato, 5	42	p844370
+586b4e	l	: Vincent's Room	: Quarto do Vincent	34	p844378
+586b70	l	: Apartment Hallway	: Corredor do apartamento	40	p844380
+586b98	l	Congrats! Stage complete!	Parabéns! Fase concluída!	52	p844388
+586bcc	l	You can still move up!	Você ainda pode subir!	46	p844390
+586bfa	l	Congrats! You won the Silver prize! 	Parabéns! Você ganhou o prêmio de prata! 	74	p844398
+586c44	l	Congrats! You won the Gold prize! 	Parabéns! Você ganhou o prêmio de ouro! 	70	p8443a0
+586c8a	l	Congrats! Record broken!	Parabéns! Recorde batido!	50	p8443a8
+586cbc	l	New Bronze Record!	Novo recorde de bronze!	38	p8443b0
+586ce2	l	New Silver Record!	Novo recorde de prata!	38	p8443b8
+586d08	l	New Gold Record!	Novo recorde de ouro!	34	p8443c0
+586d40	l	Fantastic News!	Boas notícias!	32	
+586d62	l	Score　　　　　　　　　　　　	Pontos　　　　　　　　　　　	36	
+586d8a	l	Congratulations!	Parabéns!	34	p8443f0,p844410
+586dac	l	If you want to attempt this stage	Se quiser tentar esta fase	68	p8443f8
+586df0	l	again, press the Retry button.	de novo, aperte Tentar novamente.	62	p844400
+586e2e	l	Well done! You beat the stage.	Muito bem! Você venceu a fase.	62	p844408
+586e6e	l	Prize      【Bronze】	Prêmio     【Bronze】	40	
+586e98	l	Prize      【Silver】	Prêmio     【Prata】	40	
+586ec2	l	Prize      【Gold】	Prêmio     【Ouro】	36	
+586ee6	l	New Bronze picture!	Nova imagem de bronze!	40	p844430
+586f0e	l	New Silver picture!	Nova imagem de prata!	40	p844438
+586f36	l	New Gold picture!	Nova imagem de ouro!	36	p844440
+586f5a	l	Your high score for Stage 1 is...	Sua pontuação máxima na Fase 1 é...	68	p844448,p844450,p844458
+586f9e	l	Your high score for Stage 2 is...	Sua pontuação máxima na Fase 2 é...	68	p844460,p844468,p844470
+586fe2	l	Your high score for Stage 3 is...	Sua pontuação máxima na Fase 3 é...	68	p844478,p844480,p844488
+587026	l	Your high score for Stage 4 is...	Sua pontuação máxima na Fase 4 é...	68	p844490,p844498,p8444a0
+58706a	l	Your high score for Stage 5 is...	Sua pontuação máxima na Fase 5 é...	68	p8444a8,p8444b0,p8444b8
+5870ae	l	Your high score for Stage 6 is...	Sua pontuação máxima na Fase 6 é...	68	p8444c0,p8444c8,p8444d0
+5870f2	l	Your high score for Stage 7 is...	Sua pontuação máxima na Fase 7 é...	68	p8444d8,p8444e0,p8444e8
+587136	l	Your high score for Stage 8 is...	Sua pontuação máxima na Fase 8 é...	68	p8444f0,p8444f8,p844500
+58717a	l	Your high score for Stage 9 is...	Sua pontuação máxima na Fase 9 é...	68	p844508,p844510,p844518
+5871be	l	Your high score for Stage 10 is...	Sua pontuação máxima na Fase 10 é...	70	p844520,p844528,p844530
+587204	l	Stage 1 complete, and 	Fase 1 concluída, e 	46	p844538
+587232	l	Stage 2 complete, and 	Fase 2 concluída, e 	46	p844540
+587260	l	Stage 3 complete, and 	Fase 3 concluída, e 	46	p844548
+58728e	l	Stage 4 complete, and 	Fase 4 concluída, e 	46	p844550
+5872bc	l	Stage 5 complete, and 	Fase 5 concluída, e 	46	p844558
+5872ea	l	Stage 6 complete, and 	Fase 6 concluída, e 	46	p844560
+587318	l	Stage 7 complete, and 	Fase 7 concluída, e 	46	p844568
+587346	l	Stage 8 complete, and 	Fase 8 concluída, e 	46	p844570
+587374	l	Stage 9 complete, and 	Fase 9 concluída, e 	46	p844578
+5873a2	l	Stage 10 complete!	Fase 10 concluída!	38	p844580,p844620
+5873c8	l	Stage 1 has a new high score, and 	Fase 1: nova pontuação máxima, e 	70	p844588
+58740e	l	Stage 2 has a new high score, and 	Fase 2: nova pontuação máxima, e 	70	p844590
+587454	l	Stage 3 has a new high score, and 	Fase 3: nova pontuação máxima, e 	70	p844598
+58749a	l	Stage 4 has a new high score, and 	Fase 4: nova pontuação máxima, e 	70	p8445a0
+5874e0	l	Stage 5 has a new high score, and 	Fase 5: nova pontuação máxima, e 	70	p8445a8
+587526	l	Stage 6 has a new high score, and 	Fase 6: nova pontuação máxima, e 	70	p8445b0
+58756c	l	Stage 7 has a new high score, and 	Fase 7: nova pontuação máxima, e 	70	p8445b8
+5875b2	l	Stage 8 has a new high score, and 	Fase 8: nova pontuação máxima, e 	70	p8445c0
+5875f8	l	Stage 9 has a new high score, and 	Fase 9: nova pontuação máxima, e 	70	p8445c8
+58763e	l	Stage 10 has a new high score, and 	Fase 10: nova pontuação máxima, e 	72	p8445d0
+587686	l	Stage 1 complete!	Fase 1 concluída!	36	p8445d8
+5876aa	l	Stage 2 complete!	Fase 2 concluída!	36	p8445e0
+5876ce	l	Stage 3 complete!	Fase 3 concluída!	36	p8445e8
+5876f2	l	Stage 4 complete!	Fase 4 concluída!	36	p8445f0
+587716	l	Stage 5 complete!	Fase 5 concluída!	36	p8445f8
+58773a	l	Stage 6 complete!	Fase 6 concluída!	36	p844600
+58775e	l	Stage 7 complete!	Fase 7 concluída!	36	p844608
+587782	l	Stage 8 complete!	Fase 8 concluída!	36	p844610
+5877a6	l	Stage 9 complete!	Fase 9 concluída!	36	p844618
+5877ca	l	Stage 1 has a new high score!	Fase 1: nova pontuação máxima!	60	p844628
+587806	l	Stage 2 has a new high score!	Fase 2: nova pontuação máxima!	60	p844630
+587842	l	Stage 3 has a new high score!	Fase 3: nova pontuação máxima!	60	p844638
+58787e	l	Stage 4 has a new high score!	Fase 4: nova pontuação máxima!	60	p844640
+5878ba	l	Stage 5 has a new high score!	Fase 5: nova pontuação máxima!	60	p844648
+5878f6	l	Stage 6 has a new high score!	Fase 6: nova pontuação máxima!	60	p844650
+587932	l	Stage 7 has a new high score!	Fase 7: nova pontuação máxima!	60	p844658
+58796e	l	Stage 8 has a new high score!	Fase 8: nova pontuação máxima!	60	p844660
+5879aa	l	Stage 9 has a new high score!	Fase 9: nova pontuação máxima!	60	p844668
+5879e6	l	Stage 10 has a new high score!	Fase 10: nova pontuação máxima!	62	p844670
+587a24	l	Stage 1 [Underground Cemetery]	Fase 1 [Cemitério Subterrâneo]	62	p844678
+587a62	l	Stage 2 [Prison of Despair]	Fase 2 [Prisão do Desespero]	56	p844680
+587a9a	l	Stage 3 [Torture Chamber]	Fase 3 [Câmara de Tortura]	52	p844688
+587ace	l	Stage 4 [Inquisition]	Fase 4 [Inquisição]	44	p844690
+587afa	l	Stage 5 [Quadrangle]	Fase 5 [Pátio]	42	p844698
+587b24	l	Stage 6 [Clock Tower]	Fase 6 [Torre do Relógio]	44	p8446a0
+587b50	l	Stage 7 [Spiral Corridor]	Fase 7 [Corredor Espiral]	52	p8446a8
+587b84	l	Stage 8 [The Cathedral]	Fase 8 [A Catedral]	48	p8446b0
+587bb4	l	Stage 9 [The Empireo]	Fase 9 [O Empíreo]	44	p8446b8
+587be0	l	Stage 10 [Close Encounter]	Fase 10 [Encontro Imediato]	54	p8446c0
+587c16	l	[Underground Cemetery] 　    	[Cemitério Subterrâneo] 　    	58	p8446c8
+587c50	l	[Prison of Despair] 　    	[Prisão do Desespero] 　    	52	p8446d0
+587c84	l	[Torture Chamber] 　    	[Câmara de Tortura] 　    	48	p8446d8
+587cb4	l	[Inquisition] 　    	[Inquisição] 　    	40	p8446e0,p844e98,p845e08
+587cdc	l	[Quadrangle]     	[Pátio]     	36	p8446e8
+587d00	l	[Clock Tower] 　　    	[Torre do Relógio] 　　    	42	p8446f0
+587d2a	l	[Spiral Corridor]     	[Corredor Espiral]     	46	p8446f8
+587d58	l	[The Cathedral] 　　    	[A Catedral] 　　    	46	p844700
+587d86	l	[The Empireo] 　　　    	[O Empíreo] 　　　    	44	p844708
+587db2	l	[Close Encounter] 　　　	[Encontro Imediato] 　　　	44	p844710
+587dde	l	Easy　　　　　　　　　　	Fácil　　　　　　　　　　	30	p844718
+587e1a	l	Hard　　　　　　　　　　	Difícil　　　　　　　　　　	30	p844728
+587e38	l	[Other / Gallery]	[Outros / Galeria]	36	p844730
+587e5c	l	[1st Day: Story]	[1º dia: história]	34	p844738
+587e7e	l	[2nd Day: Story]	[2º dia: história]	34	p844740
+587ea0	l	[3rd Day: Story]	[3º dia: história]	34	p844748
+587ec2	l	[4th Day: Story]	[4º dia: história]	34	p844750
+587ee4	l	[5th Day: Story]	[5º dia: história]	34	p844758
+587f06	l	[6th Day: Story]	[6º dia: história]	34	p844760
+587f28	l	[7th Day: Story]	[7º dia: história]	34	p844768
+587f4a	l	[8th Day: Story]	[8º dia: história]	34	p844770
+587f6c	l	[Final Day: Story]	[Último dia: história]	38	p844778
+587f92	l	[Endings]	[Finais]	20	p844780
+587fb2	l	Other	Outros	12	p844790
+587fbe	l	Morning	Manhã	16	p844798
+587fce	l	Daytime	Dia	16	p8447a0
+587fde	l	Noon	Meio-dia	10	p8447a8
+587fe8	l	Afternoon	Tarde	20	p8447b0
+587ffc	l	Night	Noite	12	p8447b8
+588008	l	Midnight	Meia-noite	18	p8447c0
+58801a	l	Asleep	Dormindo	14	p8447c8
+5880fe	l	Midnight Venus	Vênus da Meia-Noite	30	p8447f8,p845f20
+5967ff	b	Resume	Continuar	16	c7f33c
+596883	b	Skip	Pular	10	c7f390
+5c5a68	l	question	pergunta	18	c142861
+5c5a7a	l	answer a	resposta a	18	c142884
+5c5a8c	l	answer b	resposta b	22	c1428b1
+62a4cc	b	Katherine, c'mon!	Katherine, vamos!	36	p97c7f0
+62a4f1	b	Katherine, wait!	Katherine, espere!	34	p97c7f8
+62a514	b	Rin, c’mon!	Rin, vamos!	24	p97c800
+62a52d	b	Rin, wait!	Rin, espere!	22	p97c808
+62bfc3	b	My Best	Meu recorde	16	p97c898
+62bfd4	b	Leaderboard	Ranking	24	p97c8a0
+62bffe	b	Time	Tempo	10	p97c8b0
+62c009	b	Rank	Posição	10	p97c8b8
+62c02d	b	GOAL	META	10	p97c8e8
+62c954	b	Rematch under same conditions.	Revanche nas mesmas condições.	62	p97cd10
+62c993	b	Try again.	Tente de novo.	22	p97cd18
+62c9aa	b	You will be returned to the Title Screen.	Você voltará à Tela de título.	84	p97cd20
+62c9ff	b	View replay.	Ver replay.	26	p97cd28
+62ca1a	b	Return to Stage Select.	Voltar à seleção de fase.	48	p97cd30
+62ca4b	b	View Leaderboards.	Ver rankings.	38	p97cd38
+62ca72	b	Return to the Bar.	Voltar ao bar.	38	p97cd40
+62ca9e	b	View Personal Records.	Ver recordes pessoais.	46	p97cd50
+62cacd	b	Change play conditions of the room.	Alterar condições da sala.	72	p97cd60
+62cb16	b	Exit the room.	Sair da sala.	30	p97cd68
+62cb35	b	Find a new challenger.	Buscar novo desafiante.	46	p97cd70
+62cb64	b	Change the battle mode.	Alterar o modo de batalha.	48	p97cd78
+62cb95	b	Play again under same conditions.	Jogar de novo, mesmas condições.	68	p97cd80
+62cbda	b	Are you sure?	Tem certeza?	28	p97cd88
+62cbf7	b	Yes	Sim	8	p97cd90
+62cc00	b	No	Não	6	p97cd98,p97cf38,p97d0d8
+62cc07	b	Retry the stage.	Tentar a fase de novo.	34	p97cda0
+62cc2f	b	Where will you restart from?	De onde você quer recomeçar?	58	p97cdb0
+62cc6a	b	From beginning	Do início	30	p97cdc0
+62cc89	b	From checkpoint	Do checkpoint	32	p97cdc8
+62ccb0	b	Are you sure?	Tem certeza?	28	
+62dcb9	b	Create a 3x3 White Platform	Criar plataforma branca 3x3	56	p97d1f8
+62dcf2	b	Create a Dark Block	Criar Bloco Sombrio	40	p97d200
+62dd32	b	Remove Enemies	Remover inimigos	30	p97d210
+62dd51	b	Climb 2 Steps	Suba 2 degraus	28	p97d218
+62dd6e	b	Climb 3 Steps	Suba 3 degraus	28	p97d220
+62dd8b	b	Change Surrounding Blocks to White	Blocos ao redor ficam brancos	74	p97d228
+62ddd5	b	Stop Time	Parar o tempo	20	p97d298
+62ddea	b	Turn Self & Opponent Invisible	Torna ambos invisíveis	62	p97d2b8
+62de29	b	Null Attacks	Anular ataques	26	p97d2c0
+6376cd	b	Start Game	Iniciar jogo	22	p983ab8
+6376ef	b	Title Screen	Tela de título	26	p983ac8
+63770a	b	End Game	Sair do jogo	18	p983ad0
+6471c0	l	'Sup?	E aí?	96	c2f39a2,c2f430c,c2f4424,c2f44ac,c2f4506,c2f455d,c2f46be,c2f471e,c2f477e
+647224	l	Get hype!	Bora agitar!	96	
+647288	l	You think I'm a nobody!?	Acha que eu sou um zé-ninguém?!	96	
+6472ec	l	God has arrived!	Deus chegou!	96	
+647350	l	Paaaar-tay!	Fesssta!	96	
+6473b4	l	Go easy on me... baaaaa!	Pega leve comigo... béééé!	96	
+647418	l	I won't lose!	Eu não vou perder!	96	
+64747c	l	Waaaah!	Aaaaah!	96	
+6474e0	l	Let's do it...	Vamos nessa...	96	
+647544	l	Take it easy, all right?	Pega leve, tá bom?	96	
+6475a8	l	Guess I gotta do it.	Acho que vou ter que fazer isso.	96	
+64760c	l	Yo, Erica! I got an order!	Ei, Erica! Tenho um pedido!	96	
+647670	l	Let's go.	Vamos lá.	96	
+6476d4	l	This is a nightmare for the both of us.	Isso é um pesadelo pra nós dois.	96	
+647738	l	I'm not gonna die!	Eu não vou morrer!	96	
+647800	l	Here we go.	Lá vamos nós.	96	
+647864	l	Let's fight fair and square.	Vamos lutar limpo.	96	
+6478c8	l	No need to go easy on me.	Não precisa pegar leve comigo.	96	
+64792c	l	...I could go for some cake.	...Eu comeria um bolo agora.	96	
+647990	l	Let's do it.	Vamos nessa.	96	
+6479f4	l	I'm so excited!	Estou tão animada!	96	
+647abc	l	*giggle* Be gentle, okay?	*risinho* Seja gentil, tá?	96	
+647b20	l	I'll give it everything I've got!	Vou dar tudo de mim!	96	
+647b84	l	This is exciting!	Que emocionante!	96	
+647be8	l	I'll show you my power!	Vou te mostrar meu poder!	96	
+647c4c	l	This is nerve-racking...	Que frio na barriga...	96	
+647cb0	l	Let's do this thing.	Vamos botar pra quebrar.	96	
+647d14	l	Let's have some fun.	Vamos nos divertir.	96	
+647d78	l	Let's go, buddyyy!	Bora, amigãããão!	96	
+647ddc	l	If I win, sushi's on you.	Se eu ganhar, o sushi é por sua conta.	96	
+647e40	l	Let's get started.	Vamos começar.	96	
+647ea4	l	Let's have a good fight.	Vamos ter uma boa luta.	96	
+647f08	l	I suppose this was fate.	Acho que era o destino.	96	
+647f6c	l	Nothin' better than dry sake.	Nada melhor que saquê seco.	96	
+648034	l	Aw man, now I really can't lose!	Pô, agora eu não posso mesmo perder!	96	
+648098	l	I'm gettin' pumped!	Tô ficando empolgado!	96	
+648160	l	Let's throw down!	Bora brigar!	96	
+6481c4	l	I won't lose.	Eu não vou perder.	96	
+648228	l	Need someone to play with?	Precisa de alguém pra brincar?	96	
+64828c	l	Don't drink too much, okay?	Não beba demais, tá?	96	
+6482f0	l	You have my regards.	Meus respeitos.	96	
+648354	l	Have some decorum.	Tenha um pouco de decoro.	96	
+6483b8	l	I won't go easy on you.	Não vou pegar leve com você.	96	
+64841c	l	How do you like these shades?	Que tal esses óculos escuros?	96	
+648480	l	It's showtime!	É hora do show!	96	
+6484e4	l	Let's put our plan in action.	Vamos colocar nosso plano em ação.	96	
+648548	l	This world is ours for the taking!	Este mundo é nosso!	96	
+6485ac	l	Stay sharp!	Fique esperto!	96	
+648610	l	Feels good, man!	Que sensação boa, cara!	96	
+648674	l	Dude, that's cheating!	Cara, isso é trapaça!	96	
+6486d8	l	You just got lucky.	Você só teve sorte.	96	
+64873c	l	This isn't even my final form!	Essa nem é minha forma final!	96	
+6487a0	l	Baa-hahaaa!	Bé-rárárá!	96	
+648804	l	Behold the power of BAA!	Contemple o poder do BÉÉ!	96	
+648868	l	Wh-Whaaat!?	O-O quêêê?!	96	
+6488cc	l	I'm gonna be a lambchop...	Vou virar costeleta de cordeiro...	96	
+648930	l	I did it!	Consegui!	96	
+648994	l	Everything's comin' up Vincent!	Tudo dando certo pro Vincent!	96	
+6489f8	l	You gotta be kidding me.	Só pode ser brincadeira.	96	
+648a5c	l	Don't mock me!	Não zombe de mim!	96	
+648ac0	l	All RIGHT!	ISSO AÍ!	96	
+648b24	l	I'm gettin' the hang of this!	Tô pegando o jeito!	96	
+648b88	l	There's no time to be dead.	Não há tempo pra morrer.	96	
+648bec	l	I can't afford to lose...	Não posso me dar ao luxo de perder...	96	
+648c50	l	Heh... I'm so happy.	Hehe... Estou tão feliz.	96	
+648cb4	l	Next match, it's over.	Na próxima partida, acabou.	96	
+648d18	l	How annoying...	Que irritante...	96	
+648d7c	l	The real fight starts now!	A luta de verdade começa agora!	96	
+648de0	l	I win, I win!	Eu venci, eu venci!	96	
+648e44	l	This is getting fun.	Isso tá ficando divertido.	96	
+648ea8	l	Whaaat, no way...	Quêêê, não pode ser...	96	
+648f0c	l	Hrgh, you're so mean.	Hmpf, você é tão malvado.	96	
+648f70	l	Wow... I won!	Uau... eu venci!	96	
+64909c	l	I won't lose.	Eu não vou perder.	96	
+649100	l	I'm on a roll today!	Hoje eu tô arrasando!	96	
+649164	l	Next one's mine.	A próxima é minha.	96	
+6491c8	l	You're kidding me, right?	Tá brincando, né?	96	
+64922c	l	Today's not my day.	Hoje não é meu dia.	96	
+649290	l	Early bird gets the worm.	Deus ajuda quem cedo madruga.	96	
+6492f4	l	Let's finish this.	Vamos acabar com isso.	96	
+649358	l	What happened?	O que aconteceu?	96	
+6493bc	l	I'll ensure my own victory.	Garantirei minha própria vitória.	96	
+649420	l	Yeah, keep it comin'!	É, manda mais!	96	
+649484	l	Feels good, man.	Que sensação boa, cara.	96	
+6494e8	l	I'm just gettin' started.	Estou só começando.	96	
+64954c	l	Wait, hold on!	Espera, calma aí!	96	
+6495b0	l	Yes, I did it!	Sim, consegui!	96	
+649614	l	You're the lowest of the low...	Você é o mais baixo dos baixos...	96	
+649678	l	Ohhh, not this again.	Ohhh, de novo isso não.	96	
+6496dc	l	I'll win the next one!	Eu venço a próxima!	96	
+649740	l	Watch who you're meddling with.	Cuidado com quem você provoca.	96	
+6497a4	l	Oopsie, I won.	Ops, eu venci.	96	
+649808	l	What's the meaning of this?	Que significa isso?	96	
+64986c	l	Th-This can't be...	I-Isso não pode ser...	96	
+6498d0	l	All right. Next!	Certo. Próximo!	96	
+649934	l	My tactics are sound.	Minhas táticas são sólidas.	96	
+649998	l	Over already, huh...	Já acabou, hein...	96	
+6499fc	l	I'm not done here.	Ainda não terminei.	96	
+649ac4	l	Nice.	Boa.	96	
+649b28	l	I don't even play this game.	Eu nem jogo isso.	96	
+649b8c	l	You think I'm a nobody!?	Acha que eu sou um zé-ninguém?!	96	
+649bf0	l	Good gaaame!	Bom joooogo!	96	
+649c54	l	See yaaa!	Até maaais!	96	
+649cb8	l	Didn't break a sweaaat.	Nem suei a camiiisa.	96	
+649d1c	l	I'm hungry...	Tô com fome...	96	
+649d80	l	Thank you.	Obrigada.	96	
+649de4	l	G'night.	Boa noite.	96	
+649e48	l	All I gotta do is try!	Só preciso tentar!	96	
+649eac	l	I can finally get outta here...	Finalmente posso sair daqui...	96	
+649f10	l	Good one.	Boa.	96	
+649f74	l	See ya!	Até mais!	96	
+649fd8	l	Yeah! Suck it!	É! Toma essa!	96	
+64a03c	l	How's that for ya?	Que tal, hein?	96	
+64a0a0	l	Thank you.	Obrigado.	96	
+64a104	l	Good work.	Bom trabalho.	96	
+64a168	l	You messed with the wrong woman.	Mexeu com a mulher errada.	96	
+64a1cc	l	Ahh, that was nice.	Ahh, foi bom.	96	
+64a230	l	Thanks!	Valeu!	96	
+64a294	l	Let's play again!	Vamos jogar de novo!	96	
+64a2f8	l	I'm his number one... Right?	Sou a número um dele... né?	96	
+64a35c	l	That was a workout.	Foi um exercício e tanto.	96	
+64a3c0	l	You did great.	Você foi muito bem.	96	
+64a424	l	Let's play again!	Vamos jogar de novo!	96	
+64a488	l	I'm sleepy...	Tô com sono...	96	
+64a4ec	l	That was fun!	Foi divertido!	96	
+64a550	l	Whew, nice one.	Ufa, boa.	96	
+64a5b4	l	Well, see ya.	Bom, até mais.	96	
+64a618	l	Heh. Easy as pie.	Heh. Moleza.	96	
+64a67c	l	That was a toughie...	Essa foi difícil...	96	
+64a6e0	l	You did well.	Você se saiu bem.	96	
+64a744	l	Sweet dreams.	Bons sonhos.	96	
+64a7a8	l	Hey, you all right?	Ei, você tá bem?	96	
+64a80c	l	Time for a smoke.	Hora de fumar um cigarro.	96	
+64a870	l	Thanks!	Valeu!	96	
+64a8d4	l	Have a good one!	Tenha um ótimo dia!	96	
+64a938	l	Sorry about that.	Foi mal.	96	
+64a99c	l	Let's call it a day.	Vamos encerrar por hoje.	96	
+64aa00	l	Thanks!	Valeu!	96	
+64aa64	l	Good job.	Bom trabalho.	96	
+64aac8	l	Kneel before me!	Ajoelhe-se diante de mim!	96	
+64ab2c	l	That'll hurt in the morning.	Isso vai doer amanhã.	96	
+64ab90	l	Joyous day!	Dia de alegria!	96	
+64abf4	l	May we meet again.	Que possamos nos reencontrar.	96	
+64ac58	l	Oh dear, this'll be easy.	Ai, ai, isso vai ser fácil.	96	
+64acbc	l	I'm so out of shape...	Estou tão fora de forma...	96	
+64ad20	l	Much appreciated.	Muito agradecido.	96	
+64ad84	l	We'll meet again.	Nos encontraremos de novo.	96	
+64ade8	l	Victory is mine!	A vitória é minha!	96	
+64ae4c	l	Piece of cake.	Moleza.	96	
+64afd2	b	Help!	Ajuda!	14	c2f51c3
+64b031	b	Good!	Bom!	12	c2f5213
+64b074	b	Name	Nome	10	c2f5833
+64b1d0	b	Autoplay	Jogo Automático	32	c2f7204
+64b270	b	Autoplaying...	Jogo Auto...	32	c2f720d
+64b47d	b	Skip	Pular	10	c2f7d6b
+64b4d2	b	Next	Próximo	14	c2f7fc7,c2f8715
+846774	l	Golden Playhouse	Teatro Dourado	96	
+846804	l	Enter Trisha	Entra Trisha	96	
+846894	l	Chance Encounter	Encontro Casual	96	
+846924	l	Catherine OP	Abertura Catherine	96	
+8469b4	l	Catherine FB OP	Abertura Catherine FB	96	
+846a44	l	Happier Times	Tempos Mais Felizes	96	
+846ad4	l	Was it Simple, Once?	Já Foi Simples?	96	
+846b64	l	The First Night	A Primeira Noite	96	
+846bf4	l	Honeymoon Phase	Lua de Mel	96	
+846c84	l	Blossoming Love	Amor em Flor	96	
+846da4	l	Colosseum	Coliseu	96	
+846e34	l	One More Trial	Mais Uma Prova	96	
+846ec4	l	A Goddess and a Player	Uma Deusa e um Jogador	96	
+846f54	l	The Phantom Thieves	Os Ladrões Fantasmas	96	
+846fe4	l	An End to the Chaos	O Fim do Caos	96	
+847074	l	Hey, where'd you go?	Ei, aonde você foi?	96	
+847104	l	Rude Awakening	Despertar Brusco	96	
+847194	l	Easy's Best?	O Melhor do Fácil?	98	
+8472b4	l	Paul's Dead?	Paul Morreu?	98	
+847344	l	Mysterious Stranger	Estranho Misterioso	100	
+8473d4	l	The Morning After	A Manhã Seguinte	96	
+847464	l	Murky Memories	Memórias Turvas	96	
+8474f4	l	Communication Issues	Problemas de Comunicação	100	
+847614	l	Hot Streaks	Sequência Quente	98	
+8476a4	l	No More Cheating!	Chega de Traição!	98	
+847734	l	Chance Encounter - 2	Encontro Casual - 2	96	
+8477c4	l	The Adorable Pianist	A Adorável Pianista	98	
+847854	l	Lust and Logic	Luxúria e Lógica	96	
+8478e4	l	Hesitation	Hesitação	100	
+847974	l	Music on the Landing	Música no Patamar	96	
+847a04	l	Second Tryst	Segundo Encontro Secreto	100	
+847a94	l	Squeaking By	Por um Triz	100	
+847b24	l	Rin's Perspective	O Ponto de Vista de Rin	98	
+847bb4	l	Ordinary Days	Dias Comuns	98	
+847c44	l	Secret Desires?	Desejos Secretos?	96	
+847cd4	l	Nowhere to Run	Sem Saída	98	
+847d64	l	Strike Three	Três Erros	100	
+847df4	l	Encounter	Encontro	96	
+847e84	l	Royally Flushing	Sequência Real	98	
+847f14	l	Lectures over Sushi	Sermões com Sushi	98	
+847fa4	l	Pianist's Pride	O Orgulho da Pianista	98	
+848034	l	Frustration	Frustração	100	
+8480c4	l	Savior's Troubles	Os Problemas do Salvador	96	
+848154	l	Her Real Boyfriend	Seu Verdadeiro Namorado	98	
+8481e4	l	Unexpected Confession	Confissão Inesperada	96	
+848274	l	The Other Woman?	A Outra Mulher?	100	
+848304	l	Pot, Meet Kettle	Falando do Roto e do Rasgado	98	
+848394	l	Talent and Jealousy	Talento e Ciúme	98	
+848424	l	Suspicion	Suspeita	98	
+8484b4	l	Dangers of Cake	Perigos do Bolo	96	
+848544	l	The Other Other Woman?	A Outra Outra Mulher?	98	
+8485d4	l	Going Crazy!	Enlouquecendo!	98	
+848664	l	Revelations	Revelações	96	
+8486f4	l	Screwed Up	Tudo Errado	98	
+848784	l	Regret on the Phone	Arrependimento ao Telefone	98	
+848814	l	Case Closed?	Caso Encerrado?	98	
+8488a4	l	Moments of Weakness	Momentos de Fraqueza	96	
+848934	l	Fork in the Road	Encruzilhada	100	
+8489c4	l	Restless Dreams	Sonhos Inquietos	98	
+848a54	l	Death of a Sheep	Morte de uma Ovelha	96	
+848ae4	l	Awakening	Despertar	98	
+848b74	l	Dream and Reality	Sonho e Realidade	98	
+848c04	l	Atonement	Expiação	100	
+848c94	l	An Overdue Rest	Um Descanso Merecido	98	
+848d24	l	Encroaching Dream	Sonho Invasor	98	
+848db4	l	Amicable Breakup	Término Amigável	100	
+848e44	l	Good Morning...?	Bom Dia...?	98	
+848ed4	l	Hell on Earth	Inferno na Terra	96	
+848f64	l	I Can't Lose You	Não Posso Te Perder	96	
+848ff4	l	Clouded Future	Futuro Nublado	98	
+849084	l	Alone	Sozinho	96	
+849114	l	Without a Trace	Sem Deixar Rastros	98	
+8491a4	l	Dreams and Illusions	Sonhos e Ilusões	98	
+849234	l	Realization	Percepção	100	
+8492c4	l	The Culprit	O Culpado	98	
+849354	l	A Peaceful Morning?	Uma Manhã Tranquila?	98	
+8493e4	l	True Hell on Earth	O Verdadeiro Inferno na Terra	96	
+849474	l	Pulled Away	Arrastado	96	
+849504	l	Where Love Ends	Onde o Amor Termina	98	
+849594	l	A Clue	Uma Pista	98	
+849624	l	Stranger Than Fiction	Mais Estranho que a Ficção	98	
+8496b4	l	A Legendary Feat	Um Feito Lendário	96	
+849744	l	A Beautiful Morning	Uma Linda Manhã	98	
+8497d4	l	Love Conquers All	O Amor Vence Tudo	96	
+849864	l	Their Love Conquers All	O Amor Deles Vence Tudo	96	
+8498f4	l	The Road Chosen	O Caminho Escolhido	96	
+849984	l	The Finale...?	O Final...?	98	
+849a14	l	An Angel(?) Rises!	Um Anjo(?) Se Levanta!	96	
+849aa4	l	The Final Threat	A Ameaça Final	98	
+849b34	l	A Surprise Inside	Uma Surpresa Dentro	96	
+849bc4	l	We Can Do Anything	Podemos Tudo	98	
+849c54	l	One More Chance	Mais Uma Chance	98	
+849ce4	l	Ending with a Smile	Terminando com um Sorriso	96	
+849d74	l	Happily Henpecked	Feliz Sob o Comando	96	
+849e04	l	The Wedding	O Casamento	96	
+849e94	l	Vows	Votos	96	
+849f24	l	Unfixable	Sem Conserto	98	
+849fb4	l	A Good Ending (sort of)	Um Bom Final (mais ou menos)	96	
+84a044	l	Irreversible	Irreversível	98	
+84a0d4	l	Invitation	Convite	96	
+84a164	l	Oncoming Storm?	Tempestade a Caminho?	96	
+84a1f4	l	A Rose with Thorns	Uma Rosa com Espinhos	96	
+84a284	l	Unexpected Reunion	Reencontro Inesperado	100	
+84a314	l	Proposal!?	Pedido!?	96	
+84a3a4	l	Endless Freedom	Liberdade Sem Fim	96	
+84a434	l	(Personal) Boundaries of Hell	Limites (Pessoais) do Inferno	96	
+84a4c4	l	A New Lord	Um Novo Senhor	96	
+84a554	l	Worlds Apart	Mundos Distantes	100	
+84a5e4	l	A Bold Ending	Um Final Ousado	96	
+84a674	l	Nothing is Impossible	Nada é Impossível	100	
+84a704	l	Starting Over	Recomeçando	96	
+84a794	l	Before and After	Antes e Depois	96	
+84a824	l	Eternal Bliss?	Felicidade Eterna?	96	
+84a8b4	l	Choosing not to Choose	Escolhendo Não Escolher	98	
+84a944	l	Burnt Out	Esgotado	96	
+84a9d4	l	High Stakes	Apostas Altas	98	
+84aa64	l	Nice Day for a Trip	Um Bom Dia para uma Viagem	96	
+84aaf4	l	Goodbye for Now	Adeus por Enquanto	96	
+84ab84	l	Some Time and Space	Um Pouco de Tempo e Espaço	96	
+84ac14	l	Life-changing	Transformador	96	
+84aca4	l	Limitless Possibility	Possibilidades Ilimitadas	96	
+84ad34	l	Together Forever	Juntos para Sempre	96	
+84adc4	l	Fond Memories	Boas Lembranças	96	
+84ae54	l	Lady in Red	Dama de Vermelho	96	
+84aee4	l	A Dangerous Duo	Uma Dupla Perigosa	96	
+84af74	l	Can't Get Enough	Nunca é Demais	96	
+84b004	l	Time-Traveler Bride	Noiva Viajante do Tempo	96	
+84b094	l	A Journey Begins	Uma Jornada Começa	96	
+84b124	l	There's Always Tomorrow	Sempre Há o Amanhã	96	
+84b1b4	l	A World for Two	Um Mundo para Dois	96	
+84b244	l	Until We Meet Again	Até Nos Encontrarmos de Novo	96	
+84b2d4	l	Golden Playhouse	Teatro Dourado	96	
+85ea80	b	Confirm	Confirmar	64	p7dd6a0
+85eac0	b	Return	Voltar	64	p7dd6c0
+85eb00	b	Default Settings	Restaurar padrões	64	p7dd6e0
+85eb40	b	Classic	Clássico	64	p7dd700
+85ebc0	b	Safety	Seguro	64	p7dd740
+85ec00	b	Easy	Fácil	64	p7dd760
+85ec80	b	Hard	Difícil	64	p7dd7a0
+85ecc0	b	On	Ligado	64	p7dd7c0
+85ed00	b	Off	Desligado	64	p7dd7e0
+85ed80	b	Reverse	Invertido	64	p7dd820
+85edc0	b	English	Inglês	64	p7dd840
+85ee00	b	Japanese	Japonês	64	p7dd860
+85fd40	b	Choose your ideal voice.	Escolha sua voz ideal.	64	c45661
+85fe70	b	Confirm	Confirmar	64	p7dd8a0
+85feb0	b	Return	Voltar	64	
+85fef0	b	Sample Voice	Voz de amostra	64	
+860230	b	Cute Devil	Diabinha Fofa	64	p7dd8c0
+860270	b	Elegant Yandere	Yandere Elegante	64	
+8602b0	b	Faithful Sweetheart	Amada Fiel	64	
+8602f0	b	Dreamy Mistress	Amante Sonhadora	64	
+860330	b	Queen of the Night	Rainha da Noite	64	
+860370	b	Trendy Gal	Garota Moderna	64	
+8603b0	b	Tsundere Girlfriend	Namorada Tsundere	64	
+8603f0	b	Motherly Love	Amor Maternal	64	
+860430	b	Selfish Nun 	Freira Egoísta 	64	
+860470	b	Fun-Loving Girl	Garota Divertida	64	
+8604b0	b	Whimsical Kitten	Gatinha Caprichosa	64	
+861db0	b	Don't want to think too hard about it?	Não quer pensar muito nisso?	128	c45d14,c45d9a,c45e2a,c46dd2,c46e92,c46f4c
+861e30	b	This is the classic type.	Este é o tipo clássico.	128	
+861f30	b	For those who want to feel needed... at any cost.	Para quem quer se sentir necessário... a qualquer custo.	128	
+861fb0	b	She only wants your love. Is that so much to ask?	Ela só quer o seu amor. É pedir demais?	128	
+862030	b	You might feel a chill go down your spine...	Você pode sentir um calafrio na espinha...	128	
+8620b0	b	For those with a soft spot for innocent souls.	Para quem tem fraquezas por almas inocentes.	128	
+862130	b	Loyal and devoted, her love knows no limits.	Leal e dedicada, seu amor não tem limites.	128	
+862230	b	For those who wish to be pampered!	Para quem quer ser mimado!	128	
+8622b0	b	She'll whisper sweet nothings in your 	Ela sussurra palavras doces ao seu 	128	
+862330	b	ear and take good care of you.	ouvido e cuida muito bem de você.	128	
+8623b0	b	For those who want to be dominated!	Para quem quer ser dominado!	128	
+862430	b	She'll grant your secret fantasies 	Ela realiza suas fantasias secretas 	128	
+8624b0	b	under the glare of judging eyes.	sob o olhar de olhos que julgam.	128	
+862530	b	For those looking for a fashionable companion.	Para quem busca uma companheira estilosa.	128	
+8625b0	b	While she may be a gossip, now and then you'll 	Ela pode ser fofoqueira, mas de vez em quando 	128	
+862630	b	catch a glimpse of her pure-hearted feelings.	você vê de relance seus sentimentos puros.	128	
+8626b0	b	For those who enjoy another side of love!	Para quem curte outro lado do amor!	128	
+862730	b	She may seem prickly, but those fleeting moments 	Pode parecer espinhosa, mas esses breves momentos 	128	
+8627b0	b	of honesty are sure to steal your heart.	de sinceridade com certeza roubam seu coração.	128	
+862830	b	For those who long for a warm embrace.	Para quem anseia por um abraço caloroso.	128	
+8628b0	b	She'll accept your flaws and love you 	Ela aceita seus defeitos e ama você 	128	
+862930	b	unconditionally.	incondicionalmente.	128	
+8629b0	b	For those who could use a gentle scolding!	Para quem merece uma bronca carinhosa!	128	
+862a30	b	Were you taking a peek at another girl?	Estava dando uma espiada em outra garota?	128	
+862ab0	b	You must be quite naughty.	Você é bem safado, hein.	128	
+862b30	b	For those who fall for sunny smiles!	Para quem se derrete por sorrisos radiantes!	128	
+862bb0	b	A perky and playful girl like this won't 	Uma garota animada e brincalhona assim não 	128	
+862c30	b	shy away from making the first move.	tem medo de dar o primeiro passo.	128	
+862cb0	b	For those who love laid-back personalities!	Para quem adora personalidades descontraídas!	128	
+862d30	b	Quirky and free-spirited, she'll toy with 	Excêntrica e de espírito livre, ela brinca com 	128	
+862db0	b	your heart like a cat with a string.	seu coração como um gato com um barbante.	128	
+8f8e60	b	This is how other sheep answered...	Veja como outras ovelhas responderam...	128	
+8f8ee0	b	Other people answered...	Outras pessoas responderam...	128	
+8f8f60	b	Tonight's death tally is...　	Mortes desta noite...　	128	
+8f8fe0	b	Death by falling: 	Quedas fatais: 	128	c12a9be
+8f9060	b	Crushed to death: 	Esmagados: 	128	c12a9b7
+8f90e0	b	Unnatural causes: 	Causas anormais: 	128	c12a9b0
+8f9160	b	 people	 pessoas	126	c12a9a9
+8f9200	b	This is how other sheep answered...	Veja como outras ovelhas responderam...	128	c142b6a
+8f9280	b	Other people answered...	Outras pessoas responderam...	128	c142b63
+8f9300	b	Tonight's death tally is...　	Mortes desta noite...　	128	
+8f9380	b	Death by falling: 	Quedas fatais: 	128	
+8f9400	b	Crushed to death: 	Esmagados: 	128	
+8f9480	b	Unnatural causes: 	Causas anormais: 	128	
+8f9500	b	 people	 pessoas	128	
+8f9780	b	Switch Info	Alternar info	64	c142bf6
+8f97c0	b	Confirm	Confirmar	70	c142bef
+970950	b	Waiting for opponent...	Aguardando oponente...	96	c16ddfd,c16df82
+9709b0	b	Canceling match.	Cancelando partida.	96	c16e738,c16ed72
+970a10	b	Waiting for friend to select...	Aguardando seleção do amigo...	96	c16ddf2,c16df77
+970a70	b	Leave Room	Sair da sala	96	c16dde4,c16df69
+970ad0	b	Find Room	Buscar sala	32	
+970af0	b	Confirm	Confirmar	32	
+970b10	b	Return	Voltar	32	c16ddeb,c16df70
+970b30	b	Confirm	Confirmar	32	p832bf0,c17615f
+970b50	b	Return	Voltar	32	
+970b70	b	Items	Itens	32	
+970b90	b	No Items	Sem itens	32	
+970db0	b	Colosseum and Babel	Coliseu e Babel	128	p832bd0,c176275,c17939f,c17952b,c179602
+970e30	b	Choose which mode to play.	Escolha o modo de jogo.	126	
+970fb0	b	Select a character to play as.	Escolha um personagem.	126	
+971130	b	Select a stage.	Selecione uma fase.	126	
+971230	b	Finish setting up.	Conclua a configuração.	128	
+9712b0	b	The game will begin when 	A partida começará quando 	128	
+971330	b	your opponent is done preparing.	seu oponente terminar os preparativos.	128	
+977fb0	b	This setting can only be changed from	Esta opção só pode ser alterada em	128	c179398,c17944b,c17959f
+978030	b	Friend Match in the Online Arena.	Partida entre Amigos na Arena Online.	126	
+9781b0	b	Select a character to play as.	Escolha um personagem.	126	
+978330	b	Select a stage.	Selecione uma fase.	126	
+978430	b	Finish setting up.	Conclua a configuração.	128	
+9784b0	b	The game will begin when 	A partida começará quando 	128	
+978530	b	your opponent is done preparing.	seu oponente terminar os preparativos.	128	
+9785b0	b	This setting can only be changed from	Esta opção só pode ser alterada em	128	c1794c2,c1796b3,c17977b
+978630	b	Friend Match in the Online Arena.	Partida entre Amigos na Arena Online.	126	
+9787b0	b	Select a character to play as.	Escolha um personagem.	126	
+978930	b	This setting can only be used by player one.	Esta opção só pode ser usada pelo jogador 1.	126	
+978a30	b	Finish setting up.	Conclua a configuração.	128	
+978ab0	b	The game will begin when 	A partida começará quando 	128	
+978b30	b	your opponent is done preparing.	seu oponente terminar os preparativos.	126	
+978c30	b	This setting can only be used by player one.	Esta opção só pode ser usada pelo jogador 1.	126	
+978db0	b	Select a character to play as.	Escolha um personagem.	126	
+978f30	b	This setting can only be used by player one.	Esta opção só pode ser usada pelo jogador 1.	126	
+979030	b	Finish setting up.	Conclua a configuração.	128	
+9790b0	b	The game will begin when 	A partida começará quando 	128	
+979130	b	your opponent is done preparing.	seu oponente terminar os preparativos.	128	
+9791b0	b	Waiting for player 1 to join.	Aguardando o jogador 1 entrar.	64	c1798da
+9791f0	b	Waiting for player 2 to join.	Aguardando o jogador 2 entrar.	64	c1799ea
+97a950	b	Make a room.	Criar uma sala.	64	c179e4d
+97a990	b	Search for a room.	Procurar uma sala.	64	c179e46
+97a9d0	b	Find Room	Buscar sala	32	c179e3f
+97a9f0	b	Confirm	Confirmar	32	c179e38
+97aa10	b	Return	Voltar	32	c179e31
+97aa30	b	Room not found.	Sala não encontrada.	32	c179e2a
+97d6fa	l	You need more credits to play.	Você precisa de mais créditos.	62	
+987b80	b	You must be signed in to use the leaderboards.	É preciso fazer login para usar o ranking.	128	c30fb02
+987c00	b	Sign in now?	Fazer login agora?	128	c30fb15
+987c80	b	Yes	Sim	64	c30fcbf
+987cc0	b	No	Não	64	c30fcd8
+987d00	b	Sign-in failed.	Falha no login.	64	c30fc91
+987d40	b	Try again?	Tentar de novo?	64	c30fca8
+987d80	b	The current parental control settings 	As configurações de controle parental atuais 	128	c30fcea
+987e00	b	prohibit the use of online features.	proíbem o uso de recursos online.	128	c30fd01
+987e80	b	Unable to load leaderboards.	Falha ao carregar o ranking.	64	c30faef
+987ec0	b	Unable to access leaderboards.	Falha ao acessar o ranking.	62	c30fd13
+987eff	b	Return	Voltar	14	c315581,c31565b
+987f60	b	Single/Pair	Solo/Dupla	32	c3155d2,c3156ac
+988005	b	GOAL	META	10	c31a113,c31ab1c
+988060	b	No record.	Sem recorde.	32	c318074,c31ac95
+988100	b	No record.	Sem recorde.	32	c31d224,c31e915
+9881a0	b	No record.	Sem recorde.	32	c31fe06
+9882e0	b	You must be signed in to use the leaderboards.	É preciso fazer login para usar o ranking.	128	p839e20
+988360	b	Sign in now?	Fazer login agora?	128	p839e40
+9887e0	b	Sign-in failed.	Falha no login.	64	p839e60
+988820	b	Try again?	Tentar de novo?	64	p839e80
+988a60	b	Unable to load leaderboards.	Falha ao carregar o ranking.	64	p839ea0
+988bd0	b	The current parental control settings 	As configurações de controle parental atuais 	128	p839ec0
+988c50	b	prohibit the use of online features.	proíbem o uso de recursos online.	128	p839ee0
+9890d0	b	Unable to access leaderboards.	Falha ao acessar o ranking.	64	p839f00
+989240	b	Yes	Sim	64	c3231a9
+989280	b	No	Não	64	c32320d
+9894c0	b	H Rank	Rank H	32	p839fc0
+9894e0	b	G Rank	Rank G	32	p839fe0
+989500	b	F Rank	Rank F	32	p83a000
+989520	b	E Rank	Rank E	32	p83a020
+989540	b	D Rank	Rank D	32	p83a040
+989560	b	C Rank	Rank C	32	p83a060
+989580	b	B Rank	Rank B	32	p83a080
+9895a0	b	A Rank	Rank A	32	p83a0a0
+9895c0	b	S Rank	Rank S	32	p83a0c0
+9895e0	b	SS Rank	Rank SS	32	p83a0e0
+989600	b	Total Rank	Rank Total	32	p83a100

@@ -2196,7 +2196,7 @@ void TestUtf8Text() {
     CHECK(DecodeUtf8("Ready to play \xC3\x82\xC2\xB7 x") && HasMojibake(*DecodeUtf8("Ready to play \xC3\x82\xC2\xB7 x")));
     CHECK(!HasMojibake(*DecodeUtf8("1920 \xC3\x97 1080")) && !DecodeUtf8("\xC2"));
     const std::string app = ReadSource("launcher/launcher.cpp");
-    CHECK(Contains(app, "JoinWithDot(StatusTitle(files_), build_->label)"));
+    CHECK(Contains(app, "JoinWithDot(Tr(StatusTitle(files_)), build_->label)"));
     CHECK(Contains(app, "\"SDL %d.%d.%d  " + DotEscape() + "  Dear ImGui %s  " + DotEscape() + "  TRG Launcher %s\""));
 
     // Every launcher, runtime and documentation text is valid UTF-8 without double-encoded characters.
@@ -2517,7 +2517,7 @@ void TestSettingsPages() {
         for (const std::string& key : walk.changed) {
             CHECK(gameplay.count(key) == 1);
         }
-        CHECK(ui.settings().Get(kTextLanguageKey, "") == "french" && ui.settings().GetBool(kAllowOverlayProgramsKey, false));
+        CHECK(ui.settings().Get(kTextLanguageKey, "") == "pt-BR" && ui.settings().GetBool(kAllowOverlayProgramsKey, false));
         // The first row is Frame rate: its next choice after 30 FPS (Original) is 60 FPS (Experimental).
         CHECK(ui.settings().Get(kFrameRateKey, "") == "60");
 
@@ -2544,7 +2544,8 @@ void TestSettingsPages() {
         CHECK(core.anisotropy == reloaded.GetInt(kAnisotropyKey, 0) && core.anisotropy == 2);
         CHECK(core.show_fps && core.show_fps_title && core.show_resolution_title);
         CHECK(reloaded.Get(kControllerPromptsKey, "") == "xbox");
-        CHECK(cfb_text_language(Utf8(file).c_str()) == 2 && SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 2);
+        CHECK(cfb_text_language(Utf8(file).c_str()) == 1 && cfb_text_language_is_pt_br(Utf8(file).c_str()) == 1 &&
+              SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 1);
         CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
         CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
         CHECK(core.trophy_notifications == reloaded.GetBool(kTrophyNotificationsKey, false) && core.trophy_notifications);

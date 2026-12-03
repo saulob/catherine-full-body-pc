@@ -1,0 +1,30 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "config/voice_01.spd",
+  "sources": {
+    "E": {"entry": "config/voice_01.spd", "size": 6301440, "crc": "d299d15d"},
+    "F": {"entry": "config/F_voice_01.spd", "size": 6301440, "crc": "98b212fa"},
+    "G": {"entry": "config/G_voice_01.spd", "size": 6301440, "crc": "e1ac8224"},
+    "I": {"entry": "config/I_voice_01.spd", "size": 6301440, "crc": "dfc4bdfd"},
+    "S": {"entry": "config/S_voice_01.spd", "size": 6301440, "crc": "cb884aff"}
+  },
+  "labels": [
+    {
+      "text": "VOZ DE", "rect": [1596, 771, 206, 54],
+      "clear": "letters", "clear_rects": [[1608, 940, 210, 82]], "anchor": [1598, 822], "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [1610, 945, 140, 78], "whole": true},
+        {"lang": "E", "box": [1697, 944, 31, 70], "erase": [[1696, 955, 7, 42]], "gap": 18},
+        {"lang": "E", "box": [1684, 958, 22, 60], "erase": [[1698, 944, 10, 18], [1698, 996, 10, 24]], "gap": -3, "scale": 1180},
+        {"lang": "E", "box": [1608, 940, 210, 82], "cols": [1768, 1812], "gap": 3}
+      ]
+    },
+    {
+      "text": "Nova", "sprite": 33, "rect": [1828, 688, 108, 78], "slant": 30, "anchor": [1882, 752], "align": "center",
+      "pieces": [
+        {"lang": "I", "cols": [1815, 1860]},
+        {"lang": "I", "cols": [1871, 1945], "gap": -10}
+      ]
+    }
+  ]
+}

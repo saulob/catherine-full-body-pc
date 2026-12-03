@@ -6,6 +6,8 @@
 
 #include <imgui.h>
 
+#include "localization/ui_text.h"
+
 namespace cfb {
 namespace {
 
@@ -46,11 +48,11 @@ void ProblemDialog::Draw(const trg::Fonts& fonts, const trg::Theme& theme) {
                                         ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
     if (ImGui::BeginPopupModal(kTitle, nullptr, kFlags)) {
         ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextUnformatted("Catherine: Full Body PC could not start the graphics system.");
+        ImGui::TextUnformatted(Tr("Catherine: Full Body PC could not start the graphics system."));
         ImGui::Spacing();
-        ImGui::TextUnformatted(cause_.c_str());
+        ImGui::TextUnformatted(TrValue(cause_).c_str());
         ImGui::Spacing();
-        ImGui::TextUnformatted(advice_.c_str());
+        ImGui::TextUnformatted(TrValue(advice_).c_str());
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0.0f, fonts.size * 0.5f));
         const bool key = ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
@@ -58,7 +60,7 @@ void ProblemDialog::Draw(const trg::Fonts& fonts, const trg::Theme& theme) {
                          ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false);
         ImGui::SetCursorPosX(std::max(0.0f, (ImGui::GetWindowWidth() - fonts.size * 6.0f) * 0.5f));
         ImGui::PushStyleColor(ImGuiCol_Text, theme.on_accent);
-        const bool clicked = ImGui::Button("OK", ImVec2(fonts.size * 6.0f, 0.0f));
+        const bool clicked = ImGui::Button(Tr("OK"), ImVec2(fonts.size * 6.0f, 0.0f));
         ImGui::PopStyleColor();
         if (clicked || key) {
             ImGui::CloseCurrentPopup();

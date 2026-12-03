@@ -44,6 +44,7 @@
 #include "launcher_pages.h"
 #include "launcher_quit.h"
 #include "launcher_theme.h"
+#include "localization/ui_text.h"
 #include "net/online_version.h"
 #include "online_page.h"
 #include "online_settings.h"
@@ -344,6 +345,8 @@ private:
         sponsor_icon_ = LoadSponsorIcon(host);
         host.StartupReached(LauncherStage::kTextures, sponsor_icon_ != ImTextureID{} ? "sponsor=1" : "sponsor=0");
         trophy_page_ = std::make_unique<TrophyPage>(host, UserDir());
+        localization::SetActiveLanguage(settings_.Get(kTextLanguageKey, kDefaultTextLanguage));
+        trg::SetTranslator(&localization::TranslateLauncherText);
         launcher_ = std::make_unique<trg::Launcher>(MakeConfig());
         launcher_->GoToPage(page_);
         host.StartupReached(LauncherStage::kPages, "pages=" + std::to_string(std::size(kPageOrder)));
@@ -402,6 +405,7 @@ private:
             io.ClearInputMouse();
         }
         ImGui::BeginDisabled(play_.starting());
+        localization::SetActiveLanguage(settings_.Get(kTextLanguageKey, kDefaultTextLanguage));
         const trg::Result result = launcher_->Frame();
         ImGui::EndDisabled();
         if (const std::optional<std::filesystem::path> picked = browser_.Draw(fonts_.regular, fonts_.size, LauncherTheme())) {
@@ -449,7 +453,7 @@ private:
             Log("settings saved, starting the game");
             break;
         case PlayRequest::kFilesNotReady:
-            launcher_->SetStatus(std::string(StatusTitle(files_)) + ". Install the game files first.", 6.0);
+            launcher_->SetStatus(std::string(Tr(StatusTitle(files_))) + ". Install the game files first.", 6.0);
             break;
         case PlayRequest::kBusy:
             launcher_->SetStatus("Wait for the game file changes to finish.", 6.0);
@@ -695,7 +699,7 @@ private:
     void PagePlay(trg::Ui& ui) {
         PlayPageView view;
         view.ready = files_ == GameFileState::kValid;
-        view.title = view.ready && build_ ? JoinWithDot(StatusTitle(files_), build_->label) : StatusTitle(files_);
+        view.title = view.ready && build_ ? JoinWithDot(Tr(StatusTitle(files_)), build_->label) : StatusTitle(files_);
         view.detail = view.ready && build_ ? BuildMetadataText(*build_) : StatusDetail(files_);
         if (view.ready && build_) {
             if (const GameBuild* update = UpdateBuildOf(*build_)) {
@@ -899,7 +903,7 @@ private:
                 if (!selected && display && !WindowSizeFits(size, *display)) {
                     continue;
                 }
-                if (ImGui::Selectable(WindowSizeLabel(size).c_str(), selected) && !selected) {
+                if (ImGui::Selectable(Verbatim(WindowSizeLabel(size)), selected) && !selected) {
                     settings_.SetInt(kWindowWidthKey, size.width);
                     settings_.SetInt(kWindowHeightKey, size.height);
                 }
@@ -920,9 +924,9 @@ private:
         const std::string current = settings_.Get(kGraphicsCardKey);
         const GraphicsCardRow row = DescribeGraphicsCardRow(cards_, current, ImGui::GetTime());
         ImGui::BeginDisabled(!row.enabled);
-        if (ImGui::BeginCombo("##graphics_card", row.preview.c_str())) {
+        if (ImGui::BeginCombo("##graphics_card", TrValue(row.preview).c_str())) {
             for (const std::string& name : cards_.names()) {
-                if (ImGui::Selectable(name.c_str(), name == current) && name != current) {
+                if (ImGui::Selectable(Verbatim(name), name == current) && name != current) {
                     settings_.Set(kGraphicsCardKey, name);
                 }
             }
@@ -938,7 +942,7 @@ private:
         const int current = settings_.GetInt(kMonitorKey, 1);
         if (ImGui::BeginCombo("##monitor", MonitorLabel(current, displays_).c_str())) {
             for (int i = 1; i <= static_cast<int>(displays_.size()); ++i) {
-                if (ImGui::Selectable(MonitorLabel(i, displays_).c_str(), i == current) && i != current) {
+                if (ImGui::Selectable(Verbatim(MonitorLabel(i, displays_)), i == current) && i != current) {
                     settings_.SetInt(kMonitorKey, i);
                 }
             }

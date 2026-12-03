@@ -1,0 +1,26 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "saveload/autosave_iconsp2.spd",
+  "sources": {
+    "E": {"entry": "saveload/autosave_iconsp2.spd", "size": 263312, "crc": "b964d7db"},
+    "F": {"entry": "saveload/F_autosave_iconsp2.spd", "size": 263312, "crc": "66cfa674"},
+    "G": {"entry": "saveload/G_autosave_iconsp2.spd", "size": 263312, "crc": "41df9358"},
+    "I": {"entry": "saveload/I_autosave_iconsp2.spd", "size": 263312, "crc": "4ea90b8e"},
+    "S": {"entry": "saveload/S_autosave_iconsp2.spd", "size": 263312, "crc": "b076380a"}
+  },
+  "labels": [
+    {
+      "text": "Salvando...", "sprite": 1, "rect": [1, 1, 288, 194], "clear": "shade", "clear_rects": [[108, 40, 165, 40]], "anchor": [111, 68], "align": "left", "ink": 60, "min_fragment": 20, "glow": {"fill": [252, 0, 89], "shade": [0, 0, 0], "sigma": 10, "gain": 0, "full": 255},
+      "pieces": [
+        {"lang": "I", "box": [108, 39, 70, 34], "cols": [110, 173], "base": 68},
+        {"lang": "S", "box": [200, 39, 73, 34], "cols": [200, 272], "base": 69, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Conectando...", "sprite": 3, "rect": [1, 196, 510, 64], "clear": "shade", "clear_rects": [[9, 208, 220, 42]], "anchor": [14, 239], "align": "left", "ink": 60, "min_fragment": 20, "glow": {"fill": [252, 0, 89], "shade": [0, 0, 0], "sigma": 10, "gain": 0, "full": 255},
+      "pieces": [
+        {"lang": "S", "box": [11, 209, 177, 34], "cols": [11, 187], "base": 239, "whole": true}
+      ]
+    }
+  ]
+}

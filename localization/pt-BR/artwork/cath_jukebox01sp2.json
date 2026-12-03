@@ -1,0 +1,41 @@
+{
+  "archive": "data/keyfree.cpk",
+  "entry": "keyfree/kfsprite/cath_jukebox01sp2.spd",
+  "sources": {
+    "E": {"entry": "keyfree/kfsprite/cath_jukebox01sp2.spd", "size": 2098640, "crc": "f21bc6e6"},
+    "F": {"entry": "keyfree/kfsprite/F/cath_jukebox01sp2.spd", "size": 2098640, "crc": "e0af58e3"},
+    "G": {"entry": "keyfree/kfsprite/G/cath_jukebox01sp2.spd", "size": 2098640, "crc": "c1645e23"},
+    "I": {"entry": "keyfree/kfsprite/I/cath_jukebox01sp2.spd", "size": 2098640, "crc": "9058d4de"},
+    "S": {"entry": "keyfree/kfsprite/S/cath_jukebox01sp2.spd", "size": 2098640, "crc": "c5279929"}
+  },
+  "labels": [
+    {
+      "text": "TÍTULO", "sprite": 1, "rect": [2, 2, 1440, 468], "clear_rects": [[196, 121, 112, 40]], "ink": 0, "min_fragment": 0, "margin": 0,
+      "pieces": [
+        {"lang": "S", "box": [196, 121, 112, 40], "cols": [196, 308], "base": 154}
+      ]
+    },
+    {
+      "text": "JOGO ORIGINAL", "sprite": 1, "rect": [2, 2, 1440, 468], "clear_rects": [[760, 124, 322, 37]], "anchor": [1081, 154], "align": "right", "ink": 60, "min_fragment": 0, "margin": 0,
+      "pieces": [
+        {"lang": "S", "box": [797, 124, 19, 37], "cols": [797, 816], "base": 154},
+        {"lang": "S", "box": [884, 124, 28, 37], "cols": [884, 912], "base": 154, "gap": 4},
+        {"lang": "S", "box": [859, 124, 222, 37], "cols": [859, 1081], "base": 154, "gap": 4}
+      ]
+    },
+    {
+      "text": "TÍTULO", "sprite": 5, "rect": [2, 472, 1440, 468], "clear_rects": [[196, 591, 112, 40]], "ink": 0, "min_fragment": 0, "margin": 0,
+      "pieces": [
+        {"lang": "S", "box": [196, 591, 112, 40], "cols": [196, 308], "base": 624}
+      ]
+    },
+    {
+      "text": "JOGO ORIGINAL", "sprite": 5, "rect": [2, 472, 1440, 468], "clear_rects": [[748, 597, 333, 44]], "anchor": [1081, 624], "align": "right", "ink": 0, "min_fragment": 0, "margin": 0,
+      "pieces": [
+        {"lang": "S", "box": [728, 597, 88, 44], "cols": [728, 816], "base": 624},
+        {"lang": "S", "box": [884, 597, 28, 44], "cols": [884, 912], "base": 624, "gap": 0},
+        {"lang": "S", "box": [859, 597, 222, 44], "cols": [859, 1081], "base": 624, "gap": 0}
+      ]
+    }
+  ]
+}

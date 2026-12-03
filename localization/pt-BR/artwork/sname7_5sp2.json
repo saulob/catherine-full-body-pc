@@ -1,0 +1,63 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname7_5sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname7_5sp2.spd", "size": 2097856, "crc": "57418c74"},
+    "F": {"entry": "puzzle/stagename_F/sname7_5sp2.spd", "size": 2097856, "crc": "efbbae82"},
+    "G": {"entry": "puzzle/stagename_G/sname7_5sp2.spd", "size": 2097856, "crc": "5a7a5a4b"},
+    "I": {"entry": "puzzle/stagename_I/sname7_5sp2.spd", "size": 2097856, "crc": "e566ce56"},
+    "S": {"entry": "puzzle/stagename_S/sname7_5sp2.spd", "size": 2097856, "crc": "02d23e81"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname7_4sp2.spd", "size": 1048944, "crc": "99a33611", "texture": 1},
+    "d2": {"entry": "puzzle/stagename/sname6_4sp2.spd", "size": 2097856, "crc": "b7dbd32f", "texture": 1},
+    "b1": {"entry": "puzzle/stagename_S/sname5_3sp2.spd", "size": 2097856, "crc": "033b8e2f", "texture": 2},
+    "b2": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c", "texture": 2}
+  },
+  "labels": [
+    {
+      "text": "Corredor Espiral - Andar Final", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [1005, 331], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[783, 287, 238, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [464, 302, 32, 34], "cols": [457, 495], "base": 332, "whole": true},
+        {"lang": "S", "box": [759, 309, 28, 27], "cols": [754, 786], "base": 332, "whole": true, "gap": 5},
+        {"lang": "S", "box": [544, 309, 26, 26], "cols": [539, 569], "base": 332, "whole": true, "gap": 5},
+        {"lang": "S", "box": [544, 309, 26, 26], "cols": [539, 569], "base": 332, "whole": true, "gap": 2},
+        {"lang": "S", "box": [522, 309, 25, 27], "cols": [517, 546], "base": 332, "whole": true, "gap": 1},
+        {"lang": "S", "box": [596, 300, 30, 36], "cols": [589, 625], "base": 332, "whole": true, "gap": 4},
+        {"lang": "S", "box": [759, 309, 28, 27], "cols": [754, 786], "base": 332, "whole": true, "gap": 5},
+        {"lang": "S", "box": [544, 309, 26, 26], "cols": [539, 569], "base": 332, "whole": true, "gap": 5},
+        {"lang": "S", "box": [427, 303, 28, 32], "cols": [421, 454], "base": 332, "whole": true, "gap": 14},
+        {"lang": "S", "box": [446, 309, 25, 27], "cols": [441, 470], "base": 332, "whole": true, "gap": 1},
+        {"donor": "d1", "box": [678, 309, 31, 36], "cols": [671, 708], "base": 332, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [773, 318, 18, 35], "cols": [768, 788], "base": 349, "whole": true, "gap": 4},
+        {"lang": "S", "box": [544, 309, 26, 26], "cols": [539, 569], "base": 332, "whole": true, "gap": 6},
+        {"lang": "S", "box": [486, 309, 26, 27], "cols": [481, 511], "base": 332, "whole": true, "gap": 1},
+        {"lang": "S", "box": [509, 300, 18, 35], "cols": [502, 526], "base": 332, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [805, 315, 19, 10], "cols": [803, 823], "base": 332, "whole": true, "gap": 14},
+        {"lang": "S", "box": [816, 303, 30, 32], "rows": [305, 335], "cols": [810, 845], "base": 332, "whole": true, "gap": 14},
+        {"lang": "S", "box": [941, 309, 29, 26], "cols": [936, 969], "base": 332, "whole": true, "gap": 4},
+        {"lang": "S", "box": [596, 300, 30, 36], "cols": [589, 625], "base": 332, "whole": true, "gap": 4},
+        {"lang": "S", "box": [486, 309, 26, 27], "cols": [481, 511], "base": 332, "whole": true, "gap": 4},
+        {"lang": "S", "box": [544, 309, 26, 26], "cols": [539, 569], "base": 332, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [753, 321, 28, 32], "cols": [747, 780], "base": 349, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [773, 318, 18, 35], "cols": [768, 788], "base": 349, "whole": true, "gap": 3},
+        {"lang": "S", "box": [941, 309, 29, 26], "cols": [936, 969], "base": 332, "whole": true, "gap": 6},
+        {"lang": "S", "box": [486, 309, 26, 27], "cols": [481, 511], "base": 332, "whole": true, "gap": 4},
+        {"lang": "S", "box": [509, 300, 18, 35], "cols": [502, 526], "base": 332, "whole": true, "gap": 5}
+      ]
+    },
+    {
+      "text": "Sombra de Vincent", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[592, 277, 369, 105]], "slant": 16, "rise": 12, "anchor": [604, 364],
+      "pieces": [
+        {"lang": "G", "box": [829, 301, 26, 39], "keep": [[845, 320]], "base": 336, "dy": -1},
+        {"donor": "b1", "box": [790, 309, 26, 30], "keep": [[795, 324]], "base": 335, "gap": 2, "dy": -1},
+        {"donor": "b1", "box": [944, 293, 39, 32], "keep": [[977, 306]], "base": 320, "gap": 2, "dy": -2},
+        {"donor": "b2", "box": [744, 107, 25, 40], "keep": [[761, 128]], "base": 143, "gap": 2, "dy": -1},
+        {"donor": "b2", "box": [986, 100, 21, 32], "cols": [-100000, 1000], "keep": [[993, 115]], "base": 128, "gap": 2, "dy": -1},
+        {"donor": "b1", "box": [917, 297, 24, 30], "keep": [[923, 313]], "base": 323, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [772, 306, 45, 42], "keep": [[790, 329], [801, 328]], "base": 341, "gap": 10, "dy": -2},
+        {"lang": "S", "box": [821, 294, 125, 47], "keep": [[828, 319], [843, 324], [856, 320], [871, 321], [893, 317], [911, 314], [933, 309]], "base": 331, "gap": 10, "dy": -7}
+      ]
+    }
+  ]
+}

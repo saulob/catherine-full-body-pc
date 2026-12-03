@@ -1,0 +1,19 @@
+{
+  "archive": "data/keyfree.cpk",
+  "entry": "keyfree/kfsprite/skillmemo_01.spd",
+  "sources": {
+    "E": {"entry": "keyfree/kfsprite/skillmemo_01.spd", "size": 1317504, "crc": "3b4dd59d"},
+    "F": {"entry": "keyfree/kfsprite/F/skillmemo_01.spd", "size": 1317504, "crc": "3b4dd59d"},
+    "G": {"entry": "keyfree/kfsprite/G/skillmemo_01.spd", "size": 1317504, "crc": "dc29cf95"},
+    "I": {"entry": "keyfree/kfsprite/I/skillmemo_01.spd", "size": 1317504, "crc": "f4ba55ec"},
+    "S": {"entry": "keyfree/kfsprite/S/skillmemo_01.spd", "size": 1317504, "crc": "fa933a5d"}
+  },
+  "labels": [
+    {
+      "text": "Técnicas", "sprite": 3, "rect": [24, 348, 484, 160], "ink": 0, "min_fragment": 0, "margin": 0,
+      "pieces": [
+        {"lang": "S", "box": [24, 348, 484, 160]}
+      ]
+    }
+  ]
+}

@@ -55,10 +55,13 @@ extern "C" const unsigned char cfb_font_ttf[];
 extern "C" const unsigned char cfb_font_ttf_end[];
 // Weak: the video core is also linked into tests without the online runtime.
 extern "C" __attribute__((weak)) int runtime_online_menu_view(CfbOnlineView* view);
+extern "C" __attribute__((weak)) const char* cfb_ui_text(const char* english);
 
 namespace CfbOverlay {
 
 namespace {
+
+const char* ui_text(const char* english) { return cfb_ui_text ? cfb_ui_text(english) : english; }
 
 CfbOnlineView online_view{}; // present thread
 bool online_shown = false;
@@ -174,8 +177,8 @@ void TextEntryBox() {
     ImGui::Text("%s_", text_entry_text.c_str());
     ImGui::SetWindowFontScale(1.0f);
     ImGui::Separator();
-    ImGui::TextDisabled("Keyboard: type, Backspace to erase, Enter = OK, Esc = cancel");
-    ImGui::TextDisabled("Controller: Cross (A) = OK, Circle (B) = cancel");
+    ImGui::TextDisabled("%s", ui_text("Keyboard: type, Backspace to erase, Enter = OK, Esc = cancel"));
+    ImGui::TextDisabled("%s", ui_text("Controller: Cross (A) = OK, Circle (B) = cancel"));
     ImGui::End();
 }
 
@@ -228,7 +231,7 @@ void ChoiceBox() {
         }
     }
     ImGui::Separator();
-    ImGui::TextDisabled("Up/Down or D-pad: choose   Enter or Cross (A): OK   Esc or Circle (B): cancel");
+    ImGui::TextDisabled("%s", ui_text("Up/Down or D-pad: choose   Enter or Cross (A): OK   Esc or Circle (B): cancel"));
     ImGui::End();
 }
 
@@ -244,7 +247,7 @@ void LoadingScreen() {
                      ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
     const u32 done = loading_done, total = loading_total;
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextUnformatted(total ? "Loading shader cache..." : "Preparing graphics...");
+    ImGui::TextUnformatted(ui_text(total ? "Loading shader cache..." : "Preparing graphics..."));
     ImGui::SetWindowFontScale(1.0f);
     if (total) {
         char count[64];
@@ -252,7 +255,7 @@ void LoadingScreen() {
                       u32(u64(done) * 100 / total));
         ImGui::ProgressBar(float(done) / float(total), ImVec2(-1.0f, 0.0f), count);
     }
-    ImGui::TextDisabled("The first start after an update takes longer.");
+    ImGui::TextDisabled("%s", ui_text("The first start after an update takes longer."));
     ImGui::End();
 }
 
@@ -496,8 +499,8 @@ void OnlineDialog(const CfbOnlineView& view, float unit) {
         ImGui::SetCursorScreenPos(ImVec2(at.x, std::max(at.y + row, ImGui::GetCursorScreenPos().y)));
     }
     ImGui::Separator();
-    ImGui::TextDisabled(view.invitation ? "%s  Accept       %s  Decline" : "%s  Select       %s  Back",
-                        view.confirm, view.back);
+    const char* footer = view.invitation ? "%s  Accept       %s  Decline" : "%s  Select       %s  Back";
+    ImGui::TextDisabled(ui_text(footer), view.confirm, view.back);
     ImGui::PopFont();
     ImGui::End();
     ImGui::PopStyleVar(4);
@@ -539,7 +542,7 @@ void BackgroundLoading() {
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
                      ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoNav |
                      ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::TextDisabled("Loading shader cache %u%%", u32(u64(done) * 100 / total));
+    ImGui::TextDisabled(ui_text("Loading shader cache %u%%"), u32(u64(done) * 100 / total));
     ImGui::End();
 }
 

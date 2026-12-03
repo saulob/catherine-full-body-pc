@@ -33,7 +33,9 @@ std::optional<TrophyKey> LoadTrophyKey(const std::filesystem::path& user_dir);
 
 PackResult PrepareTrophyPack(const std::filesystem::path& app0, const std::filesystem::path& user_dir);
 
-std::optional<TrophySet> LoadTrophySet(const std::filesystem::path& user_dir, const std::string& np_comm_id);
+// `portuguese`: the Brazilian Portuguese names and details, where the pack's English text is the one translated.
+std::optional<TrophySet> LoadTrophySet(const std::filesystem::path& user_dir, const std::string& np_comm_id,
+                                       bool portuguese = false);
 
 std::filesystem::path TrophyIconPath(const std::filesystem::path& user_dir, const std::string& np_comm_id, int id);
 

@@ -1,0 +1,26 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/vs_sname13_5.dds",
+  "sources": {
+    "E": {"entry": "vs/vs_sname13_5.dds", "size": 262272, "crc": "8a0399e4"},
+    "F": {"entry": "vs/F/vs_sname13_5.dds", "size": 262272, "crc": "ed1a425b"},
+    "G": {"entry": "vs/G/vs_sname13_5.dds", "size": 262272, "crc": "c60db037"},
+    "I": {"entry": "vs/I/vs_sname13_5.dds", "size": 262272, "crc": "4889d148"},
+    "S": {"entry": "vs/S/vs_sname13_5.dds", "size": 262272, "crc": "99c94a98"}
+  },
+  "donors": {
+    "prison": {"entry": "vs/vs_sname13_2.dds", "size": 262272, "crc": "16038c61"},
+    "inquisition": {"entry": "vs/vs_sname13_4.dds", "size": 262272, "crc": "013e8ddf"}
+  },
+  "labels": [
+    {
+      "text": "Pátio", "rect": [0, 0, 1024, 256], "slant": 30, "rise": 7, "anchor": [506, 134], "align": "center",
+      "pieces": [
+        {"donor": "prison", "box": [300, 80, 80, 100], "keep": [[330, 122]], "base": 150},
+        {"lang": "E", "box": [530, 88, 38, 46], "keep": [[549, 113]], "gap": 2, "dx": 21},
+        {"draw": "acute", "on": 1, "size": 16, "stroke": 6, "gap": 3, "dx": 2},
+        {"donor": "inquisition", "box": [530, 60, 80, 75], "keep": [[547, 101], [571, 111], [584, 85], [588, 103]], "gap": 3}
+      ]
+    }
+  ]
+}

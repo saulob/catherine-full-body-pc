@@ -1,0 +1,51 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname10_1sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname10_1sp2.spd", "size": 1048944, "crc": "36995688"},
+    "F": {"entry": "puzzle/stagename_F/sname10_1sp2.spd", "size": 1048944, "crc": "92b29321"},
+    "G": {"entry": "puzzle/stagename_G/sname10_1sp2.spd", "size": 1048944, "crc": "92b16104"},
+    "I": {"entry": "puzzle/stagename_I/sname10_1sp2.spd", "size": 1048944, "crc": "f8b755e1"},
+    "S": {"entry": "puzzle/stagename_S/sname10_1sp2.spd", "size": 1048944, "crc": "caa2ac7a"}
+  },
+  "labels": [
+    {
+      "text": "Encontro Imediato - Primeiro Escalão", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [971, 360], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[708, 316, 279, 62]],
+      "pieces": [
+        {"lang": "S", "box": [342, 332, 28, 32], "cols": [336, 369], "base": 361, "whole": true},
+        {"lang": "F", "box": [478, 338, 29, 26], "cols": [473, 506], "base": 361, "whole": true, "gap": 3},
+        {"lang": "F", "box": [542, 338, 26, 27], "cols": [537, 567], "base": 361, "whole": true, "gap": 4},
+        {"lang": "F", "box": [453, 338, 28, 27], "cols": [448, 480], "base": 361, "whole": true, "gap": 5},
+        {"lang": "F", "box": [478, 338, 29, 26], "cols": [473, 506], "base": 361, "whole": true, "gap": 5},
+        {"lang": "F", "box": [504, 334, 23, 31], "cols": [498, 526], "base": 361, "whole": true, "gap": 3},
+        {"lang": "I", "box": [498, 338, 25, 26], "cols": [493, 522], "base": 360, "whole": true, "gap": 2},
+        {"lang": "F", "box": [453, 338, 28, 27], "cols": [448, 480], "base": 361, "whole": true, "gap": 2},
+        {"lang": "I", "box": [373, 332, 16, 32], "cols": [367, 388], "base": 360, "whole": true, "gap": 14},
+        {"lang": "S", "box": [785, 338, 43, 26], "cols": [780, 827], "base": 361, "whole": true, "gap": 4},
+        {"lang": "F", "box": [745, 338, 25, 27], "cols": [740, 769], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [932, 329, 30, 36], "cols": [925, 961], "base": 360, "whole": true, "gap": 4},
+        {"lang": "F", "box": [681, 329, 18, 35], "cols": [676, 696], "base": 361, "whole": true, "gap": 6},
+        {"lang": "F", "box": [519, 338, 26, 27], "cols": [514, 544], "base": 361, "whole": true, "gap": 4},
+        {"lang": "F", "box": [504, 334, 23, 31], "cols": [498, 526], "base": 361, "whole": true, "gap": 5},
+        {"lang": "F", "box": [453, 338, 28, 27], "cols": [448, 480], "base": 361, "whole": true, "gap": 3},
+        {"lang": "I", "box": [782, 344, 19, 10], "cols": [780, 800], "base": 360, "whole": true, "gap": 14},
+        {"lang": "S", "box": [734, 332, 30, 32], "cols": [728, 763], "base": 361, "whole": true, "gap": 14},
+        {"lang": "I", "box": [498, 338, 25, 26], "cols": [493, 522], "base": 360, "whole": true, "gap": 2},
+        {"lang": "F", "box": [681, 329, 18, 35], "cols": [676, 696], "base": 361, "whole": true, "gap": 2},
+        {"lang": "S", "box": [785, 338, 43, 26], "cols": [780, 827], "base": 361, "whole": true, "gap": 6},
+        {"lang": "F", "box": [745, 338, 25, 27], "cols": [740, 769], "base": 361, "whole": true, "gap": 4},
+        {"lang": "F", "box": [681, 329, 18, 35], "cols": [676, 696], "base": 361, "whole": true, "gap": 4},
+        {"lang": "I", "box": [498, 338, 25, 26], "cols": [493, 522], "base": 360, "whole": true, "gap": 6},
+        {"lang": "F", "box": [453, 338, 28, 27], "cols": [448, 480], "base": 361, "whole": true, "gap": 2},
+        {"lang": "S", "box": [342, 332, 28, 32], "cols": [336, 369], "base": 361, "whole": true, "gap": 14},
+        {"lang": "F", "box": [661, 338, 25, 27], "cols": [656, 685], "base": 361, "whole": true, "gap": 1},
+        {"lang": "F", "box": [542, 338, 26, 27], "cols": [537, 567], "base": 361, "whole": true, "gap": 3},
+        {"lang": "F", "box": [519, 338, 26, 27], "cols": [514, 544], "base": 361, "whole": true, "gap": 2},
+        {"lang": "F", "box": [882, 329, 17, 35], "cols": [875, 898], "base": 361, "whole": true, "gap": 5},
+        {"lang": "F", "box": [519, 338, 26, 27], "cols": [514, 544], "base": 361, "whole": true, "gap": 4},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 30, "draw": "tilde"},
+        {"lang": "F", "box": [453, 338, 28, 27], "cols": [448, 480], "base": 361, "whole": true, "gap": 4}
+      ]
+    }
+  ]
+}

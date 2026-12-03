@@ -1,0 +1,67 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname6_4sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname6_4sp2.spd", "size": 2097856, "crc": "b7dbd32f"},
+    "F": {"entry": "puzzle/stagename_F/sname6_4sp2.spd", "size": 2097856, "crc": "ac861e62"},
+    "G": {"entry": "puzzle/stagename_G/sname6_4sp2.spd", "size": 2097856, "crc": "e9654132"},
+    "I": {"entry": "puzzle/stagename_I/sname6_4sp2.spd", "size": 2097856, "crc": "5f011d3f"},
+    "S": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_G/sname10_1sp2.spd", "size": 1048944, "crc": "92b16104", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_S/sname2_1sp2.spd", "size": 1048944, "crc": "4c2a23f0", "texture": 1},
+    "b1": {"entry": "puzzle/stagename_F/sname3_3sp2.spd", "size": 2097856, "crc": "af8824b4", "texture": 2}
+  },
+  "labels": [
+    {
+      "text": "Torre do Relógio - Andar Final", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [962, 349], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[740, 305, 238, 62]],
+      "pieces": [
+        {"lang": "I", "box": [298, 321, 27, 32], "cols": [292, 324], "base": 350, "whole": true},
+        {"lang": "I", "box": [314, 327, 28, 27], "cols": [309, 341], "base": 350, "whole": true, "gap": 4},
+        {"lang": "G", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 5},
+        {"lang": "G", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 2},
+        {"lang": "G", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 1},
+        {"lang": "I", "box": [408, 318, 30, 36], "cols": [401, 437], "base": 350, "whole": true, "gap": 14},
+        {"lang": "I", "box": [314, 327, 28, 27], "cols": [309, 341], "base": 350, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [884, 332, 30, 32], "cols": [878, 913], "base": 360, "whole": true, "gap": 14},
+        {"lang": "G", "box": [488, 327, 25, 27], "cols": [483, 512], "base": 350, "whole": true, "gap": 4},
+        {"lang": "I", "box": [456, 318, 18, 35], "cols": [449, 473], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [688, 322, 28, 36], "cols": [683, 715], "base": 354, "whole": true, "gap": 4},
+        {"lang": "G", "box": [907, 327, 31, 36], "cols": [900, 937], "base": 350, "whole": true, "gap": 4},
+        {"lang": "I", "box": [621, 318, 18, 35], "cols": [616, 636], "base": 350, "whole": true, "gap": 5},
+        {"lang": "I", "box": [314, 327, 28, 27], "cols": [309, 341], "base": 350, "whole": true, "gap": 5},
+        {"lang": "I", "box": [672, 333, 19, 10], "cols": [670, 690], "base": 350, "whole": true, "gap": 14},
+        {"lang": "S", "box": [773, 321, 30, 32], "rows": [323, 353], "cols": [767, 802], "base": 350, "whole": true, "gap": 14},
+        {"lang": "G", "box": [510, 327, 29, 26], "cols": [505, 538], "base": 350, "whole": true, "gap": 4},
+        {"lang": "I", "box": [408, 318, 30, 36], "cols": [401, 437], "base": 350, "whole": true, "gap": 4},
+        {"lang": "G", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 4},
+        {"lang": "G", "box": [471, 327, 26, 26], "cols": [466, 496], "base": 350, "whole": true, "gap": 5},
+        {"lang": "E", "box": [753, 321, 28, 32], "cols": [747, 780], "base": 349, "whole": true, "gap": 14},
+        {"lang": "I", "box": [621, 318, 18, 35], "cols": [616, 636], "base": 350, "whole": true, "gap": 3},
+        {"lang": "G", "box": [510, 327, 29, 26], "cols": [505, 538], "base": 350, "whole": true, "gap": 6},
+        {"lang": "G", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 4},
+        {"lang": "I", "box": [456, 318, 18, 35], "cols": [449, 473], "base": 350, "whole": true, "gap": 5}
+      ]
+    },
+    {
+      "text": "Bebê com motosserra", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[695, 74, 439, 90]], "slant": 17, "rise": 6, "anchor": [707, 146],
+      "pieces": [
+        {"lang": "S", "box": [704, 113, 27, 37], "keep": [[714, 131]], "base": 145, "dy": -1},
+        {"lang": "S", "box": [724, 118, 24, 30], "keep": [[730, 132]], "base": 144, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [744, 107, 25, 40], "keep": [[761, 128]], "base": 143, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [764, 116, 24, 30], "keep": [[769, 130]], "base": 142, "gap": 2, "dy": -1},
+        {"donor": "b1", "box": [362, 301, 17, 11], "keep": [[373, 306]], "on": 3, "gap": 3, "dx": 2},
+        {"lang": "S", "box": [790, 114, 24, 30], "keep": [[797, 129]], "base": 140, "gap": 10, "dy": -1},
+        {"lang": "S", "box": [807, 113, 26, 30], "keep": [[814, 128]], "base": 139, "gap": 2, "dy": -1},
+        {"lang": "I", "box": [896, 103, 39, 31], "keep": [[906, 116]], "base": 130, "gap": 2, "dy": -1},
+        {"lang": "I", "box": [896, 96, 109, 38], "keep": [[906, 116], [935, 117], [957, 114], [992, 114]], "base": 128, "gap": 10, "dy": -3},
+        {"lang": "I", "box": [982, 99, 23, 31], "keep": [[992, 114]], "base": 125, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [967, 103, 24, 30], "keep": [[973, 117]], "base": 129, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [986, 100, 21, 32], "cols": [-100000, 1000], "keep": [[993, 115]], "base": 128, "gap": 2},
+        {"lang": "S", "box": [986, 100, 21, 32], "cols": [-100000, 1000], "keep": [[993, 115]], "base": 128, "gap": 2},
+        {"lang": "I", "box": [750, 114, 24, 30], "keep": [[758, 130]], "base": 140, "gap": 2, "dy": -1}
+      ]
+    }
+  ]
+}

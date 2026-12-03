@@ -1,0 +1,64 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname3_3sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname3_3sp2.spd", "size": 2097856, "crc": "c918c686"},
+    "F": {"entry": "puzzle/stagename_F/sname3_3sp2.spd", "size": 2097856, "crc": "af8824b4"},
+    "G": {"entry": "puzzle/stagename_G/sname3_3sp2.spd", "size": 2097856, "crc": "f0de86ca"},
+    "I": {"entry": "puzzle/stagename_I/sname3_3sp2.spd", "size": 2097856, "crc": "52480fd7"},
+    "S": {"entry": "puzzle/stagename_S/sname3_3sp2.spd", "size": 2097856, "crc": "5b3572bb"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_F/sname1_1sp2.spd", "size": 1048944, "crc": "ea1d8195", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_G/sname4_1sp2.spd", "size": 1048944, "crc": "9f74735d", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_I/sname6_4sp2.spd", "size": 2097856, "crc": "5f011d3f", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Câmara de Tortura - Terceiro Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [1000, 346], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[772, 302, 244, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [661, 313, 32, 34], "cols": [654, 692], "base": 343, "whole": true},
+        {"donor": "d1", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 2},
+        {"size": 11, "stroke": 4, "gap": 4, "dx": 1, "on": 1, "draw": "circumflex"},
+        {"donor": "d1", "box": [697, 320, 43, 26], "cols": [692, 739], "base": 343, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [299, 325, 30, 36], "cols": [292, 328], "base": 357, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 5},
+        {"donor": "d3", "box": [298, 321, 27, 32], "cols": [292, 324], "base": 350, "whole": true, "gap": 21},
+        {"donor": "d1", "box": [881, 320, 28, 27], "cols": [876, 908], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [761, 316, 23, 31], "cols": [755, 783], "base": 343, "whole": true, "gap": 1},
+        {"donor": "d1", "box": [907, 320, 29, 27], "cols": [902, 935], "base": 343, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 1},
+        {"donor": "d3", "box": [672, 333, 19, 10], "cols": [670, 690], "base": 350, "whole": true, "gap": 14},
+        {"donor": "d3", "box": [298, 321, 27, 32], "cols": [292, 324], "base": 350, "whole": true, "gap": 21},
+        {"donor": "d1", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [521, 334, 26, 27], "cols": [516, 546], "base": 357, "whole": true, "gap": 2},
+        {"donor": "d1", "box": [738, 320, 25, 27], "cols": [733, 762], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [686, 311, 18, 35], "cols": [681, 701], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 6},
+        {"donor": "d1", "box": [881, 320, 28, 27], "cols": [876, 908], "base": 343, "whole": true, "gap": 2},
+        {"donor": "d4", "box": [773, 321, 30, 32], "rows": [323, 353], "cols": [767, 802], "base": 350, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [1040, 320, 29, 26], "cols": [1035, 1068], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [299, 325, 30, 36], "cols": [292, 328], "base": 357, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [1005, 320, 26, 27], "cols": [1000, 1030], "base": 343, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [811, 320, 25, 26], "cols": [806, 835], "base": 343, "whole": true, "gap": 5}
+      ]
+    },
+    {
+      "text": "Besta imoral", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[323, 271, 262, 93]], "slant": 16, "rise": 12, "anchor": [335, 346],
+      "pieces": [
+        {"lang": "S", "box": [332, 312, 26, 38], "keep": [[344, 330]], "base": 345, "dy": -1},
+        {"lang": "S", "box": [353, 309, 59, 38], "cols": [-100000, 398], "keep": [[370, 329]], "base": 341, "gap": 2, "dy": -3},
+        {"lang": "S", "box": [405, 310, 24, 31], "keep": [[421, 326]], "base": 336, "gap": 2, "dy": -1},
+        {"lang": "S", "box": [432, 297, 16, 41], "keep": [[441, 322], [443, 303]], "base": 333, "gap": 10, "dy": -1},
+        {"lang": "S", "box": [462, 282, 101, 52], "keep": [[471, 315], [502, 314], [539, 310], [555, 302]], "base": 324, "gap": 2, "dy": -6}
+      ]
+    }
+  ]
+}

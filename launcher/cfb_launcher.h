@@ -54,6 +54,8 @@ int cfb_detailed_logging(const char *settings_file);
 
 /* The PS4 system language for the saved Text language (text_language): 1 (English US) by default. */
 int cfb_text_language(const char *settings_file);
+/* 1 when the saved Text language is Portuguese (Brazil) (pt-BR). */
+int cfb_text_language_is_pt_br(const char *settings_file);
 
 /* The cfb_resolutions index of the saved Render resolution (render_resolution): 0 (Native) by default. */
 int cfb_render_resolution(const char *settings_file);

@@ -82,6 +82,8 @@ void runtime_file_unmount(const char *guest) {
     }
     pthread_mutex_unlock(&lock);
 }
+static void (*open_observer)(const char *guest,const char *host);
+void runtime_file_set_open_observer(void (*observer)(const char *guest,const char *host)) { open_observer=observer; }
 static char user_root[512]="user";
 const char *runtime_file_user_dir(void) { return user_root; }
 void runtime_file_configure(const char *app0,const char *user) {
@@ -340,6 +342,7 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     snprintf(files[fd].path,sizeof(files[fd].path),"%s",guest);
     ++opens;
     pthread_mutex_unlock(&lock);
+    if (open_observer && !dir && !(memory && memory->in_memory)) open_observer(guest,path);
     return fd;
 }
 static int64_t do_close(int fd) {

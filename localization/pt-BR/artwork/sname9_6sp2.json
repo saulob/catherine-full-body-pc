@@ -1,0 +1,50 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname9_6sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname9_6sp2.spd", "size": 2097856, "crc": "1695d3eb"},
+    "F": {"entry": "puzzle/stagename_F/sname9_6sp2.spd", "size": 2097856, "crc": "a1011619"},
+    "G": {"entry": "puzzle/stagename_G/sname9_6sp2.spd", "size": 2097856, "crc": "b7899b90"},
+    "I": {"entry": "puzzle/stagename_I/sname9_6sp2.spd", "size": 2097856, "crc": "e65e243b"},
+    "S": {"entry": "puzzle/stagename_S/sname9_6sp2.spd", "size": 2097856, "crc": "c57e897c"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_G/sname6_4sp2.spd", "size": 2097856, "crc": "e9654132", "texture": 1},
+    "d2": {"entry": "puzzle/stagename_I/sname9_5sp2.spd", "size": 2097856, "crc": "e71d42e6", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_S/sname9_5sp2.spd", "size": 2097856, "crc": "9570e104", "texture": 1},
+    "d4": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "O Empíreo - Sexta Esfera", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [971, 361], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[713, 316, 274, 68]],
+      "pieces": [
+        {"donor": "d1", "box": [683, 320, 35, 34], "cols": [676, 717], "base": 350, "whole": true},
+        {"donor": "d2", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [595, 327, 43, 26], "cols": [590, 637], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [586, 338, 31, 36], "cols": [579, 616], "base": 361, "whole": true, "gap": 6},
+        {"donor": "d3", "box": [642, 329, 19, 35], "cols": [637, 657], "base": 360, "whole": true, "gap": 5},
+        {"donor": "d4", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d4", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 1},
+        {"donor": "d4", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [704, 344, 19, 10], "cols": [702, 722], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d4", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d4", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"lang": "S", "box": [817, 334, 26, 30], "cols": [812, 835], "base": 361, "gap": 4},
+        {"donor": "d1", "box": [537, 323, 23, 31], "cols": [531, 559], "base": 350, "whole": true, "gap": 0},
+        {"donor": "d1", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 2},
+        {"donor": "d2", "box": [527, 332, 28, 32], "cols": [521, 554], "base": 361, "whole": true, "gap": 14},
+        {"donor": "d1", "box": [778, 327, 25, 27], "cols": [773, 802], "base": 350, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [894, 329, 26, 35], "cols": [887, 919], "base": 361, "whole": true, "gap": 2},
+        {"donor": "d4", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d4", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [886, 327, 26, 27], "cols": [881, 911], "base": 350, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Dumuzid", "texture": 2, "sprite": 2, "rect": [0, 0, 1200, 384], "ink": 60, "min_fragment": 6, "halo": 1, "glow": {"fill": [255, 255, 255], "shade": [160, 1, 8], "sigma": 42, "gain": 575, "cap": 210, "full": 255}, "clear": "none", "clear_rects": [[568, 292, 164, 61]],
+      "pieces": [
+        {"lang": "G", "box": [575, 299, 150, 47], "keep": [[582, 327], [603, 332], [642, 326], [656, 329], [685, 326], [696, 326], [698, 307], [715, 322]]}
+      ]
+    }
+  ]
+}

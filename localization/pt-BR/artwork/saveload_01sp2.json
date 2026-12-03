@@ -1,0 +1,119 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "saveload/saveload_01sp2.spd",
+  "sources": {
+    "E": {"entry": "saveload/saveload_01sp2.spd", "size": 2107600, "crc": "67a68bac"},
+    "F": {"entry": "saveload/F_saveload_01sp2.spd", "size": 2107600, "crc": "d2a3fb3e"},
+    "G": {"entry": "saveload/G_saveload_01sp2.spd", "size": 2107600, "crc": "0130929b"},
+    "I": {"entry": "saveload/I_saveload_01sp2.spd", "size": 2107600, "crc": "85f41b62"},
+    "S": {"entry": "saveload/S_saveload_01sp2.spd", "size": 2107600, "crc": "8131509f"}
+  },
+  "labels": [
+    {
+      "text": "Salvar", "sprite": 5, "rect": [1, 640, 134, 56], "anchor": [2, 692], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "I", "box": [0, 636, 135, 62], "cols": [0, 128]},
+        {"lang": "S", "box": [140, 636, 135, 62], "cols": [209, 229], "gap": -3}
+      ]
+    },
+    {
+      "text": "Carregar", "sprite": 6, "rect": [137, 640, 134, 56], "anchor": [146, 691], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [140, 636, 135, 62], "cols": [160, 229]},
+        {"lang": "S", "box": [140, 636, 135, 62], "cols": [209, 229], "gap": -3},
+        {"lang": "E", "box": [102, 659, 35, 37], "cols": [102, 137], "gap": -2},
+        {"lang": "S", "box": [140, 636, 135, 62], "cols": [224, 272], "erase": [[205, 650, 25, 20]], "gap": -2},
+        {"lang": "S", "box": [140, 636, 135, 62], "cols": [209, 229], "gap": -3}
+      ]
+    },
+    {
+      "text": "Confirmar", "sprite": 11, "rect": [427, 640, 110, 34], "anchor": [429, 665], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [426, 641, 133, 29], "cols": [426, 558], "base": 665, "whole": true}
+      ]
+    },
+    {
+      "text": "Voltar", "sprite": 12, "rect": [545, 640, 65, 34], "anchor": [547, 666], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "F", "box": [425, 644, 20, 25], "cols": [427, 442], "base": 666},
+        {"lang": "E", "box": [328, 731, 22, 22], "cols": [328, 349], "base": 749, "whole": true, "gap": 1},
+        {"lang": "E", "box": [399, 725, 10, 27], "cols": [399, 408], "base": 749, "whole": true, "gap": 1},
+        {"lang": "E", "box": [154, 757, 30, 25], "cols": [157, 181], "base": 778, "gap": 1},
+        {"lang": "E", "box": [346, 731, 17, 21], "cols": [346, 362], "base": 749, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Seguro", "sprite": 13, "rect": [2, 726, 146, 30], "anchor": [17, 749], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [13, 724, 67, 34], "cols": [15, 77], "base": 748},
+        {"lang": "E", "box": [328, 731, 22, 22], "cols": [328, 349], "base": 749, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Fácil", "sprite": 14, "rect": [150, 726, 146, 30], "anchor": [166, 749], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [161, 725, 57, 28], "cols": [161, 217], "base": 748, "whole": true}
+      ]
+    },
+    {
+      "text": "Difícil", "sprite": 16, "rect": [446, 726, 146, 30], "anchor": [460, 748], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [441, 724, 73, 29], "cols": [441, 513], "base": 748, "whole": true}
+      ]
+    },
+    {
+      "text": "Noite", "sprite": 21, "rect": [606, 726, 78, 34], "anchor": [608, 749], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "E", "box": [309, 727, 41, 26], "cols": [309, 349], "base": 749, "whole": true},
+        {"lang": "F", "box": [596, 727, 25, 27], "cols": [596, 620], "base": 749, "whole": true, "gap": 1},
+        {"lang": "F", "box": [143, 731, 21, 22], "cols": [143, 163], "base": 749, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Nº", "sprite": 18, "rect": [577, 760, 42, 22], "anchor": [580, 777], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "E", "box": [309, 727, 24, 25], "cols": [309, 332], "base": 749, "whole": true},
+        {"lang": "S", "box": [595, 759, 15, 16], "cols": [595, 609], "base": 782, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Tempo de jogo", "sprite": 19, "rect": [445, 758, 128, 34], "anchor": [448, 781], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "I", "box": [365, 761, 94, 32], "cols": [365, 458], "base": 780, "whole": true},
+        {"lang": "S", "box": [461, 759, 35, 28], "cols": [461, 495], "base": 782, "whole": true, "gap": 9},
+        {"lang": "S", "box": [491, 759, 16, 35], "cols": [491, 506], "base": 782, "whole": true, "gap": 9},
+        {"lang": "E", "box": [328, 731, 22, 22], "cols": [328, 349], "base": 749, "whole": true, "gap": 1},
+        {"lang": "S", "box": [532, 765, 36, 29], "cols": [532, 567], "base": 782, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Dados corrompidos", "sprite": 43, "rect": [1, 758, 218, 28], "anchor": [15, 778], "align": "left", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "G", "box": [13, 756, 37, 26], "cols": [15, 47], "base": 778},
+        {"lang": "S", "box": [156, 758, 50, 28], "cols": [156, 205], "base": 782, "whole": true, "gap": 1},
+        {"lang": "I", "box": [535, 765, 36, 22], "cols": [535, 570], "base": 780, "whole": true, "gap": 9},
+        {"lang": "E", "box": [47, 760, 28, 21], "cols": [49, 72], "base": 778, "gap": 1},
+        {"lang": "E", "box": [328, 731, 22, 22], "cols": [328, 349], "base": 749, "whole": true, "gap": 1},
+        {"lang": "I", "box": [393, 765, 49, 28], "cols": [393, 441], "base": 780, "whole": true, "gap": 1},
+        {"lang": "F", "box": [463, 643, 28, 27], "cols": [463, 490], "base": 666, "whole": true, "gap": 1},
+        {"lang": "S", "box": [56, 764, 34, 22], "cols": [56, 89], "base": 782, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Sem dados", "sprite": 44, "rect": [223, 758, 218, 28], "anchor": [325, 782], "align": "center", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [13, 724, 30, 27], "cols": [13, 42], "base": 748, "whole": true},
+        {"lang": "E", "box": [358, 731, 31, 21], "cols": [358, 388], "base": 749, "whole": true, "gap": 1},
+        {"lang": "S", "box": [82, 723, 46, 28], "cols": [82, 127], "base": 748, "whole": true, "gap": 9},
+        {"lang": "S", "box": [56, 764, 34, 22], "cols": [56, 89], "base": 782, "whole": true, "gap": 1}
+      ]
+    },
+    {
+      "text": "Rede", "sprite": 59, "rect": [294, 1222, 92, 92], "clear": "fill", "fill": [255, 255, 255, 255], "clear_rects": [[301, 1252, 80, 36]], "knockout": true, "anchor": [340, 1276], "align": "center", "ink": 60, "min_fragment": 20, "margin": 1,
+      "pieces": [
+        {"lang": "S", "box": [315, 1254, 48, 26], "cols": [318, 360], "base": 1276},
+        {"lang": "S", "box": [331, 1254, 18, 26], "cols": [334, 346], "base": 1276, "gap": 2}
+      ]
+    }
+  ]
+}

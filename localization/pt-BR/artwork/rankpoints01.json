@@ -1,0 +1,124 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/rankpoints01.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/rankpoints01.spd", "size": 537296, "crc": "f540cf99"},
+    "F": {"entry": "puzzle/panel/F_rankpoints01.spd", "size": 537296, "crc": "f3b80c44"},
+    "G": {"entry": "puzzle/panel/G_rankpoints01.spd", "size": 537296, "crc": "89ec1b61"},
+    "I": {"entry": "puzzle/panel/I_rankpoints01.spd", "size": 537296, "crc": "7f869e27"},
+    "S": {"entry": "puzzle/panel/S_rankpoints01.spd", "size": 537296, "crc": "d408de03"}
+  },
+  "labels": [
+    {
+      "text": "Pontos ganhos :", "sprite": 7, "rect": [2, 48, 332, 44], "anchor": [7, 81], "ink": 40, "min_fragment": 12, "shadow": [3, 3],
+      "pieces": [
+        {"lang": "E", "box": [5, 53, 33, 34], "base": 81},
+        {"lang": "E", "box": [193, 50, 25, 38], "base": 81, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "E", "box": [113, 192, 22, 34], "base": 219, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [258, 108, 22, 26], "base": 127, "gap": 4},
+        {"lang": "S", "box": [119, 155, 28, 32], "base": 172, "gap": 16},
+        {"lang": "E", "box": [110, 108, 27, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "G", "box": [112, 189, 21, 35], "base": 218, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [258, 108, 22, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [152, 153, 17, 26], "base": 172, "gap": 16}
+      ]
+    },
+    {
+      "text": "Total de pontos :", "sprite": 8, "rect": [2, 94, 300, 44], "anchor": [7, 127], "ink": 40, "min_fragment": 12, "shadow": [3, 3],
+      "pieces": [
+        {"lang": "E", "box": [5, 53, 33, 34], "base": 81},
+        {"lang": "E", "box": [46, 97, 26, 37], "base": 127, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [113, 192, 22, 34], "base": 219, "gap": 4},
+        {"lang": "E", "box": [110, 108, 27, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [136, 97, 17, 37], "base": 127, "gap": 4},
+        {"lang": "E", "box": [152, 54, 29, 34], "base": 81, "gap": 16},
+        {"lang": "E", "box": [73, 199, 21, 27], "base": 219, "gap": 4},
+        {"lang": "F", "box": [188, 108, 25, 35], "base": 127, "gap": 16},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "E", "box": [113, 192, 22, 34], "base": 219, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [258, 108, 22, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [152, 153, 17, 26], "base": 172, "gap": 16}
+      ]
+    },
+    {
+      "text": "Ranking :", "sprite": 9, "rect": [2, 140, 300, 44], "anchor": [7, 172], "ink": 40, "min_fragment": 12, "shadow": [3, 3],
+      "pieces": [
+        {"lang": "E", "box": [5, 53, 33, 34], "base": 81},
+        {"lang": "E", "box": [144, 188, 26, 38], "base": 219, "gap": 4},
+        {"lang": "E", "box": [110, 108, 27, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "E", "box": [118, 143, 27, 37], "base": 172, "gap": 4},
+        {"lang": "E", "box": [240, 51, 13, 37], "base": 81, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "S", "box": [119, 155, 28, 32], "base": 172, "gap": 4},
+        {"lang": "E", "box": [152, 153, 17, 26], "base": 172, "gap": 16}
+      ]
+    },
+    {
+      "text": "Próximo ranking :", "sprite": 10, "rect": [2, 186, 300, 44], "anchor": [7, 219], "ink": 40, "min_fragment": 12, "shadow": [3, 3],
+      "pieces": [
+        {"lang": "E", "box": [5, 53, 33, 34], "base": 81},
+        {"lang": "E", "box": [193, 50, 25, 38], "base": 81, "gap": 4},
+        {"lang": "E", "box": [93, 63, 17, 26], "base": 81, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"draw": "acute", "on": 3, "size": 10, "stroke": 3, "gap": 3},
+        {"lang": "E", "box": [92, 199, 23, 27], "base": 219, "gap": 4},
+        {"lang": "E", "box": [240, 51, 13, 37], "base": 81, "gap": 4},
+        {"lang": "G", "box": [266, 107, 26, 25], "base": 126, "gap": 4},
+        {"lang": "E", "box": [73, 107, 23, 27], "base": 127, "gap": 4},
+        {"lang": "E", "box": [93, 63, 17, 26], "base": 81, "gap": 16},
+        {"lang": "E", "box": [110, 108, 27, 26], "base": 127, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "E", "box": [118, 143, 27, 37], "base": 172, "gap": 4},
+        {"lang": "E", "box": [240, 51, 13, 37], "base": 81, "gap": 4},
+        {"lang": "E", "box": [109, 63, 24, 26], "base": 81, "gap": 4},
+        {"lang": "S", "box": [119, 155, 28, 32], "base": 172, "gap": 4},
+        {"lang": "E", "box": [152, 153, 17, 26], "base": 172, "gap": 16}
+      ]
+    },
+    {
+      "text": "SUBIU NO RANKING!", "sprite": 50, "rect": [2, 234, 286, 52], "anchor": [143, 276], "ink": 40, "min_fragment": 12, "shadow": [3, 3], "align": "center",
+      "pieces": [
+        {"lang": "I", "box": [20, 241, 24, 42], "base": 276},
+        {"lang": "G", "box": [156, 241, 33, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [152, 296, 28, 41], "base": 331, "gap": 2},
+        {"lang": "I", "box": [148, 296, 20, 41], "base": 331, "gap": 2},
+        {"lang": "G", "box": [156, 241, 33, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 12},
+        {"lang": "I", "box": [292, 241, 39, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [10, 296, 54, 41], "base": 331, "gap": 12},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 2},
+        {"lang": "E", "box": [101, 295, 39, 41], "base": 330, "gap": 2},
+        {"lang": "I", "box": [148, 296, 20, 41], "base": 331, "gap": 2},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [97, 296, 26, 41], "base": 331, "gap": 2},
+        {"lang": "G", "box": [322, 238, 20, 44], "base": 276, "gap": 2}
+      ]
+    },
+    {
+      "text": "CAIU NO RANKING", "sprite": 52, "rect": [2, 288, 286, 52], "anchor": [144, 330], "ink": 40, "min_fragment": 12, "shadow": [3, 3], "align": "center",
+      "pieces": [
+        {"lang": "I", "box": [37, 296, 26, 41], "base": 331},
+        {"lang": "G", "box": [127, 296, 27, 41], "base": 331, "gap": 2},
+        {"lang": "I", "box": [148, 296, 20, 41], "base": 331, "gap": 2},
+        {"lang": "G", "box": [156, 241, 33, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 12},
+        {"lang": "I", "box": [292, 241, 39, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [10, 296, 54, 41], "base": 331, "gap": 12},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 2},
+        {"lang": "E", "box": [101, 295, 39, 41], "base": 330, "gap": 2},
+        {"lang": "I", "box": [148, 296, 20, 41], "base": 331, "gap": 2},
+        {"lang": "G", "box": [65, 241, 35, 41], "base": 276, "gap": 2},
+        {"lang": "G", "box": [97, 296, 26, 41], "base": 331, "gap": 2}
+      ]
+    }
+  ]
+}

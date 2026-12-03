@@ -3,6 +3,8 @@
 #include <SDL3/SDL_gamepad.h>
 #include <SDL3/SDL_keyboard.h>
 
+#include "localization/ui_text.h"
+
 namespace cfb {
 namespace {
 
@@ -41,7 +43,7 @@ bool WindowSizeFits(WindowSize size, const Display& display) {
 std::string WindowSizeLabel(WindowSize size) {
     std::string label = Dimensions(size.width, size.height);
     if (size == kGamePictureSize) {
-        label += "   (the game's own size)";
+        label += std::string("   ") + Tr("(the game's own size)");
     }
     return label;
 }
@@ -49,10 +51,10 @@ std::string WindowSizeLabel(WindowSize size) {
 std::string MonitorLabel(int monitor, const std::vector<Display>& displays) {
     const std::string number = std::to_string(monitor);
     if (monitor < 1 || monitor > static_cast<int>(displays.size())) {
-        return "Display " + number + " (not connected)";
+        return TrValue("Display " + number + " (not connected)");
     }
     const Display& display = displays[static_cast<size_t>(monitor - 1)];
-    std::string label = "Display " + number + (display.primary ? " (primary)" : "") + "   " +
+    std::string label = TrValue("Display " + number + (display.primary ? " (primary)" : "")) + "   " +
                         Dimensions(display.bounds.w, display.bounds.h);
     if (!display.name.empty() && display.name != "Generic PnP Monitor") {
         label += "   " + display.name;
@@ -148,17 +150,17 @@ std::string PadSourceLabel(int source) {
 
 std::string PadBindingLabel(const CfbPadBindings& bindings, CfbPadAction action) {
     const int source = bindings.source[action];
-    std::string label = PadSourceLabel(source);
+    std::string label = TrValue(PadSourceLabel(source));
     if ((action == CFB_PAD_L2 || action == CFB_PAD_R2) && source != cfb_pad_actions[action].default_source) {
-        label += action == CFB_PAD_L2 ? " (and LT)" : " (and RT)";
+        label += std::string(" (") + Tr(action == CFB_PAD_L2 ? "and LT" : "and RT") + ")";
     }
     std::string shared;
     for (int other = 0; other < CFB_PAD_COUNT; ++other) {
         if (other != action && bindings.source[other] == source) {
-            shared += (shared.empty() ? "" : ", ") + std::string(cfb_pad_actions[other].label);
+            shared += (shared.empty() ? "" : ", ") + std::string(Tr(cfb_pad_actions[other].label));
         }
     }
-    return shared.empty() ? label : label + "   (also " + shared + ")";
+    return shared.empty() ? label : label + "   (" + Tr("also") + " " + shared + ")";
 }
 
 std::vector<PadLayoutRow> DefaultPadLayout() {

@@ -1,0 +1,17 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/GoodEscape_01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/GoodEscape_01sp2.spd", "size": 1048944, "crc": "b340bf43"}
+  },
+  "labels": [
+    {
+      "text": "Escapou!!", "sprite": 1, "rect": [1, 1, 1140, 346], "slant": 60, "anchor": [571, 228], "align": "center", "ink": 120, "min_fragment": 200, "glow": {"own": true, "fill": [255, 110, 140], "floor": 75, "shade": [140, 38, 64], "sigma": 70, "gain": 650, "cap": 245, "offset": [-3, 3]},
+      "pieces": [
+        {"lang": "E", "cols": [306, 631], "base": 230},
+        {"lang": "E", "rows": [126, 240], "cols": [86, 255], "base": 229, "gap": 14},
+        {"lang": "E", "cols": [797, 930], "base": 236, "gap": 16}
+      ]
+    }
+  ]
+}

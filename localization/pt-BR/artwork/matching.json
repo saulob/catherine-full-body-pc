@@ -1,0 +1,31 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "vs/matching.spd",
+  "sources": {
+    "E": {"entry": "vs/matching.spd", "size": 131920, "crc": "8358bedf"},
+    "F": {"entry": "vs/F/matching.spd", "size": 131920, "crc": "90e5f3e2"},
+    "G": {"entry": "vs/G/matching.spd", "size": 131920, "crc": "dc7ef0dc"},
+    "I": {"entry": "vs/I/matching.spd", "size": 131920, "crc": "181da4f9"},
+    "S": {"entry": "vs/S/matching.spd", "size": 131920, "crc": "1e935fba"}
+  },
+  "donors": {
+    "altar": {"entry": "vs/vs_sname11_1.dds", "size": 262272, "crc": "16b942e2"}
+  },
+  "labels": [
+    {
+      "text": "Aguardando", "sprite": 0, "rect": [124, 6, 296, 122],
+      "clear": "rect", "clear_rects": [[120, 10, 301, 120]],
+      "slant": 45, "rise": 20, "anchor": [128, 124],
+      "pieces": [
+        {"donor": "altar", "box": [400, 60, 78, 118], "whole": true, "scale": 750, "base": 152},
+        {"lang": "E", "box": [329, 38, 70, 72], "whole": true, "gap": 2, "dx": -10, "base": 86},
+        {"lang": "E", "box": [312, 40, 42, 50], "whole": true, "flip": "xy", "gap": 1},
+        {"lang": "E", "box": [190, 65, 44, 50], "whole": true, "gap": 1},
+        {"lang": "S", "box": [140, 10, 260, 120], "cols": [240, 266], "keep": [[291, 55], [262, 100]]},
+        {"lang": "S", "box": [140, 10, 260, 120], "cols": [312, 339], "keep": [[376, 36], [332, 89]], "gap": 4},
+        {"lang": "S", "box": [140, 10, 260, 120], "cols": [253, 400], "whole": true}
+      ]
+    }
+  ]
+}
+

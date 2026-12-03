@@ -1,0 +1,150 @@
+{
+  "archive": "data/keyfree.cpk",
+  "entry": "keyfree/kfsprite/cath_main02sp2.spd",
+  "sources": {
+    "E": {"entry": "keyfree/kfsprite/cath_main02sp2.spd", "size": 2105200, "crc": "2ac5424a"},
+    "F": {"entry": "keyfree/kfsprite/F/cath_main02sp2.spd", "size": 2105200, "crc": "ad7e4034"},
+    "G": {"entry": "keyfree/kfsprite/G/cath_main02sp2.spd", "size": 2105200, "crc": "f371f1a3"},
+    "I": {"entry": "keyfree/kfsprite/I/cath_main02sp2.spd", "size": 2105200, "crc": "e096b327"},
+    "S": {"entry": "keyfree/kfsprite/S/cath_main02sp2.spd", "size": 2105200, "crc": "2e92436e"}
+  },
+  "labels": [
+    {
+      "text": "Fechar menu", "sprite": 1, "rect": [957, 1, 212, 50], "anchor": [960, 40], "align": "left", "ink": 60, "min_fragment": 150, "margin": 2,
+      "pieces": [
+        {"lang": "F", "box": [951, 0, 58, 52], "cols": [959, 1001], "base": 38},
+        {"lang": "G", "box": [1324, 0, 34, 52], "cols": [1332, 1350], "base": 39, "gap": 1},
+        {"lang": "G", "box": [1090, 0, 34, 52], "cols": [1098, 1116], "base": 39, "gap": 1},
+        {"lang": "S", "box": [1385, 0, 33, 52], "cols": [1393, 1410], "base": 37, "gap": 1},
+        {"lang": "S", "box": [1038, 0, 32, 52], "cols": [1046, 1062], "base": 37, "gap": 1},
+        {"lang": "E", "box": [1064, 0, 106, 52], "cols": [1072, 1162], "base": 37, "gap": 9}
+      ]
+    },
+    {
+      "text": "Ajuda", "sprite": 2, "rect": [1171, 1, 92, 56], "anchor": [1176, 46], "align": "left", "ink": 60, "min_fragment": 60, "margin": 2,
+      "pieces": [
+        {"lang": "S", "box": [1512, 54, 51, 58], "cols": [1520, 1555], "base": 91},
+        {"lang": "S", "box": [1214, 0, 64, 52], "cols": [1222, 1270], "base": 37, "gap": 1}
+      ]
+    },
+    {
+      "text": "Voltar ao título", "sprite": 3, "rect": [1265, 1, 260, 50], "anchor": [1269, 40], "align": "left", "ink": 60, "min_fragment": 60, "margin": 2,
+      "pieces": [
+        {"lang": "S", "box": [1280, 0, 64, 52], "cols": [1288, 1336], "base": 37},
+        {"lang": "S", "box": [1449, 0, 34, 52], "cols": [1457, 1475], "base": 37, "gap": 1},
+        {"lang": "S", "box": [1385, 0, 33, 52], "cols": [1393, 1410], "base": 37, "gap": 1},
+        {"lang": "S", "box": [1038, 0, 32, 52], "cols": [1046, 1062], "base": 37, "gap": 1},
+        {"lang": "S", "box": [1385, 0, 33, 52], "cols": [1393, 1410], "base": 37, "gap": 9},
+        {"lang": "S", "box": [1489, 0, 32, 52], "cols": [1497, 1513], "base": 37, "gap": 1},
+        {"lang": "S", "box": [1420, 0, 101, 52], "cols": [1428, 1513], "base": 37, "gap": 9}
+      ]
+    },
+    {
+      "text": "Config.", "sprite": 10, "rect": [957, 54, 120, 50], "anchor": [961, 90], "align": "left", "ink": 60, "min_fragment": 60, "margin": 2,
+      "pieces": [
+        {"lang": "I", "box": [1511, 54, 133, 51], "cols": [1519, 1636], "base": 89}
+      ]
+    },
+    {
+      "text": "Voltando à tela de título. Todo progresso", "sprite": 0, "rect": [3, 487, 744, 35], "anchor": [21, 520], "align": "left", "ink": 60, "min_fragment": 30, "margin": 1, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "sigma": 5, "gain": 700, "cap": 125, "offset": [2, 2]},
+      "pieces": [
+        {"lang": "S", "box": [16, 489, 37, 28], "cols": [19, 49], "base": 513},
+        {"lang": "I", "box": [29, 492, 25, 25], "cols": [33, 50], "base": 513, "gap": 1},
+        {"lang": "S", "box": [75, 489, 48, 28], "cols": [79, 119], "base": 513, "gap": 1},
+        {"lang": "F", "box": [101, 489, 18, 28], "cols": [102, 117], "base": 513, "gap": 6},
+        {"lang": "S", "box": [288, 526, 27, 25], "cols": [292, 311], "base": 547, "gap": 6},
+        {"lang": "F", "box": [18, 523, 23, 28], "cols": [19, 39], "base": 547, "gap": 1},
+        {"lang": "I", "box": [316, 489, 31, 28], "cols": [317, 345], "base": 513, "gap": 6},
+        {"lang": "S", "box": [281, 489, 66, 28], "cols": [282, 345], "base": 513, "gap": 6},
+        {"lang": "G", "box": [140, 486, 20, 34], "cols": [143, 157], "base": 512, "gap": 12},
+        {"lang": "F", "box": [307, 495, 19, 22], "cols": [308, 324], "base": 513, "gap": 1},
+        {"lang": "S", "box": [90, 489, 33, 28], "cols": [91, 121], "base": 513, "gap": 1},
+        {"lang": "F", "box": [44, 529, 103, 29], "cols": [45, 145], "base": 547, "gap": 6},
+        {"lang": "F", "box": [307, 495, 19, 22], "cols": [308, 324], "base": 513, "gap": 1}
+      ]
+    },
+    {
+      "text": "não salvo será perdido. Continuar?", "sprite": 0, "rect": [3, 522, 744, 41], "anchor": [21, 554], "align": "left", "ink": 60, "min_fragment": 30, "margin": 1, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "sigma": 5, "gain": 700, "cap": 125, "offset": [2, 2]},
+      "pieces": [
+        {"lang": "F", "box": [184, 495, 18, 21], "cols": [185, 200], "base": 513},
+        {"lang": "F", "box": [169, 495, 18, 22], "cols": [170, 185], "base": 513, "gap": 1},
+        {"lang": "E", "on": 1, "at": [170, 185], "draw": "tilde", "size": 7, "stroke": 2, "gap": 2},
+        {"lang": "F", "box": [307, 495, 19, 22], "cols": [308, 324], "base": 513, "gap": 1},
+        {"lang": "I", "box": [525, 489, 42, 28], "cols": [528, 563], "base": 513, "gap": 6},
+        {"lang": "F", "box": [307, 495, 19, 22], "cols": [308, 324], "base": 513, "gap": 1},
+        {"lang": "F", "box": [373, 529, 39, 22], "cols": [376, 408], "base": 547, "gap": 6},
+        {"lang": "S", "box": [618, 489, 18, 28], "cols": [622, 632], "base": 513, "gap": 1},
+        {"lang": "F", "box": [427, 523, 56, 34], "cols": [428, 481], "base": 547, "gap": 6},
+        {"lang": "F", "box": [283, 489, 9, 27], "cols": [284, 290], "base": 513, "gap": 1},
+        {"lang": "S", "box": [90, 489, 33, 28], "cols": [91, 121], "base": 513, "gap": 1},
+        {"lang": "F", "box": [257, 506, 10, 10], "cols": [258, 265], "base": 513, "gap": 1},
+        {"lang": "S", "box": [398, 522, 120, 29], "cols": [399, 516], "base": 547, "gap": 12}
+      ]
+    },
+    {
+      "text": "Sim", "sprite": 37, "rect": [750, 487, 108, 36], "anchor": [801, 511], "align": "center", "ink": 60, "min_fragment": 30, "margin": 1, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "sigma": 5, "gain": 700, "cap": 125, "offset": [2, 2]},
+      "pieces": [
+        {"lang": "F", "box": [269, 489, 23, 28], "cols": [270, 290], "base": 513},
+        {"lang": "E", "box": [47, 522, 26, 34], "cols": [49, 71], "base": 546, "gap": 1}
+      ]
+    },
+    {
+      "text": "Não", "sprite": 38, "rect": [750, 525, 108, 36], "anchor": [800, 551], "align": "center", "ink": 60, "min_fragment": 30, "margin": 1, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "sigma": 5, "gain": 700, "cap": 125, "offset": [2, 2]},
+      "pieces": [
+        {"lang": "F", "box": [774, 529, 21, 25], "cols": [775, 793], "base": 550},
+        {"lang": "F", "box": [169, 495, 18, 22], "cols": [170, 185], "base": 513, "gap": 1},
+        {"lang": "E", "on": 1, "at": [170, 185], "draw": "tilde", "size": 7, "stroke": 2, "gap": 2},
+        {"lang": "F", "box": [307, 495, 19, 22], "cols": [308, 324], "base": 513, "gap": 1}
+      ]
+    },
+    {
+      "text": "Ajuda", "sprite": 30, "rect": [957, 264, 376, 186], "ink": 60, "clear": "rect", "margin": 1, "min_fragment": 40, "halo": 2,
+      "pieces": [
+        {"lang": "S", "box": [960, 296, 116, 150], "keep": [[1002, 383]]},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[1135, 361], [1115, 378], [1072, 442]], "along": [[1135, 361], [1115, 378], [1072, 442]], "half": 4.5}]}, "shift": [1058, 347], "erase": [[1090, 381, 15, 9], [1090, 390, 12, 4]]},
+        {"lang": "S", "box": [1136, 266, 186, 180], "cols": [1138, 1330], "keep": [[1140, 390], [1258, 340]], "shift": [0, 0]},
+        {"lang": "F", "box": [1112, 306, 36, 32], "keep": [[1130, 322]], "scale": 600, "shift": [23, 17]}
+      ]
+    },
+    {
+      "text": "VINHO", "sprite": 13, "rect": [1335, 54, 166, 56], "ink": 60, "clear": "rect", "margin": 1, "min_fragment": 20, "halo": 2, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "floor": 100, "sigma": 16, "gain": 200, "cap": 110, "offset": [3, 3]},
+      "pieces": [
+        {"lang": "S", "box": [1336, 58, 98, 46], "base": 91, "cols": [1330, 1434]},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[2, -28.5], [1.5, 0]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}, {"path": [[19, -29], [18.5, 0]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}, {"path": [[3, -14.5], [18, -15.5]], "width": 4.6}], "rough": 8}, "base": 0, "gap": 3},
+        {"lang": "S", "box": [1430, 60, 26, 34], "base": 91, "cols": [1432, 1460], "gap": 2}
+      ]
+    },
+    {
+      "text": "COQUETEL", "sprite": 15, "rect": [1335, 112, 176, 58], "ink": 60, "clear": "rect", "margin": 1, "min_fragment": 20, "halo": 2, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "floor": 100, "sigma": 16, "gain": 200, "cap": 110, "offset": [3, 3]},
+      "pieces": [
+        {"lang": "E", "box": [1336, 115, 73, 50], "base": 152, "cols": [1330, 1408]},
+        {"lang": "E", "box": [1391, 124, 19, 32], "base": 152, "cols": [1393, 1408], "gap": 2, "keep": [[1395, 140]]},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[0, -9], [4, -4], [10, 1]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}]}, "base": 0, "gap": -9, "dy": 3},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[1, -29], [1.5, -12], [3, -5], [7, -1], [11, 0], [15, -2], [18, -7], [19, -15], [19.5, -29]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}]}, "base": 0, "gap": 1},
+        {"lang": "S", "box": [1442, 126, 18, 36], "base": 158, "cols": [1444, 1460], "gap": 2},
+        {"lang": "S", "box": [1424, 126, 54, 38], "base": 158, "cols": [1426, 1478], "gap": 2}
+      ]
+    },
+    {
+      "text": "CERVEJA", "sprite": 17, "rect": [1335, 171, 134, 48], "ink": 60, "clear": "rect", "margin": 1, "min_fragment": 20, "halo": 2, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "floor": 100, "sigma": 16, "gain": 200, "cap": 110, "offset": [3, 3]},
+      "pieces": [
+        {"lang": "S", "box": [1336, 174, 110, 40], "base": 206, "cols": [1330, 1445]},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[12, -29], [12.5, -12], [11, -4], [7, 0], [2, -1], [0, -5]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}]}, "base": 0, "gap": 2},
+        {"lang": "E", "box": [1355, 224, 20, 37], "base": 257, "gap": 2, "scale": 920}
+      ]
+    },
+    {
+      "text": "SAQUÊ", "sprite": 19, "rect": [1335, 220, 124, 50], "ink": 60, "clear": "rect", "margin": 1, "min_fragment": 20, "halo": 2, "glow": {"fill": [255, 255, 255], "shade": [0, 0, 0], "floor": 100, "sigma": 16, "gain": 200, "cap": 110, "offset": [3, 3]},
+      "pieces": [
+        {"lang": "E", "box": [1337, 222, 38, 40], "base": 257, "cols": [1330, 1374]},
+        {"lang": "S", "box": [1430, 60, 26, 34], "base": 90, "cols": [1432, 1460], "gap": 2, "scale": 1180},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[0, -9], [4, -4], [10, 1]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}]}, "base": 0, "gap": -9, "dy": 2},
+        {"lang": "S", "glyph": {"strokes": [{"path": [[1, -29], [1.5, -12], [3, -5], [7, -1], [11, 0], [15, -2], [18, -7], [19, -15], [19.5, -29]], "along": [[1403.5, 65], [1403, 91]], "half": 2.0}]}, "base": 0, "gap": -2, "scale": 1100},
+        {"lang": "E", "box": [1391, 224, 24, 37], "base": 257, "cols": [1392, 1413], "gap": 3},
+        {"lang": "S", "box": [1399, 117, 10, 13], "on": 4, "at": [1392, 1413], "gap": 1, "dx": -3},
+        {"lang": "S", "box": [1399, 117, 10, 13], "on": 4, "at": [1392, 1413], "gap": 1, "dx": 3, "flip": "x"},
+        {"lang": "E", "box": [1412, 221, 40, 42], "base": 257, "cols": [1413, 1452], "gap": 3}
+      ]
+    }
+  ]
+}

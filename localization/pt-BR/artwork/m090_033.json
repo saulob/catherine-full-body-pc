@@ -1,0 +1,40 @@
+{
+  "archive": "data/Model.cpk",
+  "entry": "field/obj/m090_033.GMD",
+  "sources": {
+    "E": {"entry": "field/obj/m090_033.GMD", "size": 264393, "crc": "f0e33a8a"},
+    "F": {"entry": "field/obj/F_m090_033.GMD", "size": 264393, "crc": "7dc89581"},
+    "G": {"entry": "field/obj/G_m090_033.GMD", "size": 264393, "crc": "c21cb37c"},
+    "I": {"entry": "field/obj/I_m090_033.GMD", "size": 264393, "crc": "17998469"},
+    "S": {"entry": "field/obj/S_m090_033.GMD", "size": 264393, "crc": "0a86a078"}
+  },
+  "labels": [
+    {
+      "text": "Seleção de quebra-cabeça", "rect": [0, 0, 1024, 256], "visible": [24, 0, 976, 256], "anchor": [512, 200], "align": "center",
+      "pieces": [
+        {"lang": "E", "box": [555, 50, 275, 170], "cols": [555, 826]},
+        {"lang": "E", "keep": [[846, 145]], "gap": 3},
+        {"draw": "cedilla", "on": 1, "size": 30, "stroke": 9, "below": true, "gap": 3},
+        {"lang": "F", "keep": [[593, 159]], "gap": 3},
+        {"draw": "tilde", "on": 3, "size": 38, "stroke": 8, "gap": 8},
+        {"lang": "F", "keep": [[213, 171]], "gap": 3},
+        {"lang": "F", "keep": [[396, 149]], "gap": 28},
+        {"lang": "E", "keep": [[797, 155]], "gap": 3},
+        {"lang": "S", "keep": [[606, 163]], "flip": "x", "base": 201, "gap": 28},
+        {"lang": "F", "keep": [[468, 171]], "gap": 3},
+        {"lang": "E", "keep": [[797, 155]], "gap": 3},
+        {"lang": "F", "keep": [[396, 149]], "flip": "x", "gap": 3},
+        {"lang": "S", "keep": [[481, 148]], "gap": 3},
+        {"lang": "F", "keep": [[593, 159]], "gap": 3},
+        {"lang": "F", "keep": [[783, 160]], "dy": -26, "gap": 8},
+        {"lang": "F", "keep": [[526, 159]], "gap": 8},
+        {"lang": "F", "keep": [[593, 159]], "gap": 3},
+        {"lang": "F", "keep": [[396, 149]], "flip": "x", "gap": 3},
+        {"lang": "E", "keep": [[797, 155]], "gap": 3},
+        {"lang": "F", "keep": [[526, 159]], "gap": 3},
+        {"draw": "cedilla", "on": 19, "size": 30, "stroke": 9, "below": true, "gap": 3},
+        {"lang": "F", "keep": [[593, 159]], "gap": 3}
+      ]
+    }
+  ]
+}

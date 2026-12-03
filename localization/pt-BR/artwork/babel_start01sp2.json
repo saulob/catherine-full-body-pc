@@ -1,0 +1,29 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/panel/babel_start01sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/panel/babel_start01sp2.spd", "size": 1050224, "crc": "b69861c5"}
+  },
+  "donors": {
+    "clear": {"entry": "puzzle/panel/babel_clear01sp2.spd", "size": 1049264, "crc": "610d6990", "texture": 1},
+    "conpe": {"entry": "puzzle/panel/conpe_1p2pwin01sp2.spd", "size": 2098480, "crc": "1c06f761", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Começar!!", "sprite": 7, "rect": [549, 1, 976, 372], "clear": "rect", "slant": 65, "anchor": [1034, 300], "align": "center", "ink": 200, "min_fragment": 60, "halo": 2, "glow": {"own": true, "fill": [255, 255, 255], "shade": [255, 255, 255], "sigma": 60, "gain": 150, "cap": 255}, "max_scale": 1200,
+      "pieces": [
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [318, 420], "gap": 0},
+        {"donor": "conpe", "box": [1, 1, 1020, 390], "cols": [765, 815], "tint": [255, 255, 255], "keep": [[897, 231]], "scale": 1250, "gap": 12},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [632, 708], "keep": [[818, 127]], "gap": 6, "scale": 750},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [632, 708], "keep": [[818, 127]], "gap": -18, "scale": 750},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [420, 475], "keep": [[556, 141]], "gap": -18, "scale": 500},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [250, 310], "gap": 4},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [318, 420], "gap": 2, "scale": 600},
+        {"on": 6, "draw": "cedilla", "below": true, "size": 40, "stroke": 12, "gap": 14},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [560, 632], "keep": [[679, 184]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [632, 708], "keep": [[818, 127]], "gap": 2},
+        {"donor": "clear", "box": [1, 1, 1044, 296], "cols": [708, 900], "gap": 0}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "archive": "data/Puzzle.cpk",
+  "entry": "puzzle/stagename/sname6_2sp2.spd",
+  "sources": {
+    "E": {"entry": "puzzle/stagename/sname6_2sp2.spd", "size": 1048944, "crc": "4e6265dd"},
+    "F": {"entry": "puzzle/stagename_F/sname6_2sp2.spd", "size": 1048944, "crc": "e2204393"},
+    "G": {"entry": "puzzle/stagename_G/sname6_2sp2.spd", "size": 1048944, "crc": "385472bc"},
+    "I": {"entry": "puzzle/stagename_I/sname6_2sp2.spd", "size": 1048944, "crc": "7482dbe8"},
+    "S": {"entry": "puzzle/stagename_S/sname6_2sp2.spd", "size": 1048944, "crc": "bb849b8a"}
+  },
+  "donors": {
+    "d1": {"entry": "puzzle/stagename_I/sname6_4sp2.spd", "size": 2097856, "crc": "5f011d3f", "texture": 1},
+    "d2": {"entry": "puzzle/stagename/sname2_2sp2.spd", "size": 1048944, "crc": "de1fe2ca", "texture": 1},
+    "d3": {"entry": "puzzle/stagename_G/sname10_1sp2.spd", "size": 1048944, "crc": "92b16104", "texture": 1},
+    "d4": {"entry": "puzzle/stagename_S/sname2_1sp2.spd", "size": 1048944, "crc": "4c2a23f0", "texture": 1},
+    "d5": {"entry": "puzzle/stagename_S/sname6_4sp2.spd", "size": 2097856, "crc": "655b4d8c", "texture": 1}
+  },
+  "labels": [
+    {
+      "text": "Torre do Relógio - Segundo Andar", "sprite": 1, "rect": [0, 0, 1200, 384], "slant": 20, "ink": 60, "min_fragment": 6, "anchor": [962, 350], "align": "right", "glow": {"fill": [252, 252, 252], "shade": [0, 0, 0], "sigma": 50, "gain": 490, "cap": 235, "full": 153}, "clear": "rect", "clear_rects": [[688, 305, 290, 62]],
+      "pieces": [
+        {"donor": "d1", "box": [298, 321, 27, 32], "cols": [292, 324], "base": 350, "whole": true},
+        {"donor": "d2", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 2},
+        {"donor": "d2", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 1},
+        {"donor": "d2", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d3", "box": [884, 332, 30, 32], "cols": [878, 913], "base": 360, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [930, 322, 17, 35], "cols": [923, 946], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d4", "box": [688, 322, 28, 36], "cols": [683, 715], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [594, 327, 31, 36], "cols": [587, 624], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [621, 318, 18, 35], "cols": [616, 636], "base": 350, "whole": true, "gap": 5},
+        {"donor": "d2", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d1", "box": [672, 333, 19, 10], "cols": [670, 690], "base": 350, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [754, 324, 29, 34], "cols": [747, 782], "base": 354, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [778, 331, 25, 27], "cols": [773, 802], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [594, 327, 31, 36], "cols": [587, 624], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d3", "box": [712, 338, 29, 27], "cols": [707, 740], "base": 360, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [847, 331, 29, 26], "cols": [842, 875], "base": 354, "whole": true, "gap": 6},
+        {"donor": "d2", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [822, 331, 28, 27], "cols": [817, 849], "base": 354, "whole": true, "gap": 5},
+        {"donor": "d5", "box": [773, 321, 30, 32], "rows": [323, 353], "cols": [767, 802], "base": 350, "whole": true, "gap": 14},
+        {"donor": "d2", "box": [847, 331, 29, 26], "cols": [842, 875], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [873, 322, 30, 36], "cols": [866, 902], "base": 354, "whole": true, "gap": 4},
+        {"donor": "d1", "box": [883, 327, 26, 27], "cols": [878, 908], "base": 350, "whole": true, "gap": 4},
+        {"donor": "d2", "box": [993, 331, 25, 26], "cols": [988, 1017], "base": 354, "whole": true, "gap": 5}
+      ]
+    }
+  ]
+}

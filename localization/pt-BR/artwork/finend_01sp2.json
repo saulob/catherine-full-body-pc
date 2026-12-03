@@ -1,0 +1,19 @@
+{
+  "archive": "data/Base.cpk",
+  "entry": "title/finend_01sp2.spd",
+  "sources": {
+    "E": {"entry": "title/finend_01sp2.spd", "size": 262992, "crc": "c22d41ec"}
+  },
+  "labels": [
+    {
+      "text": "Fim", "sprite": 4, "rect": [1, 1, 342, 184], "slant": 35, "ink": 60, "min_fragment": 30,
+      "pieces": [
+        {"lang": "E", "box": [1, 1, 342, 184], "keep": [[26, 76]]},
+        {"lang": "E", "box": [1, 1, 342, 184], "keep": [[134, 115], [163, 65]], "gap": 10},
+        {"lang": "E", "box": [1, 1, 342, 184], "keep": [[188, 87]], "erase": [[232, 44, 32, 20]], "gap": 8},
+        {"lang": "E", "box": [1, 1, 342, 184], "cols": [168, 225], "keep": [[248, 62]], "gap": -3},
+        {"lang": "E", "box": [1, 1, 342, 184], "keep": [[278, 82], [278, 128]], "gap": 8}
+      ]
+    }
+  ]
+}
