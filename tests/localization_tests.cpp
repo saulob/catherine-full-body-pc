@@ -239,6 +239,21 @@ void TestUiTextTable() {
     CHECK(std::string(Tr("Play")) == "Play");
     CHECK(std::string(cfb_ui_text("Friends")) == "Friends");
 
+    const std::pair<std::string_view, std::string_view> invite_translations[] = {
+        {"english", "Invite Friend"},
+        {"french", "Inviter un ami"},
+        {"italian", "Invita un amico"},
+        {"german", "Freund einladen"},
+        {"spanish", "Invitar a un amigo"},
+        {"pt-BR", "Convidar amigo"},
+        {"unknown", "Invite Friend"},
+    };
+    for (const auto& [language, label] : invite_translations) {
+        localization::SetActiveLanguage(language);
+        CHECK(CfbUiTextValue("Invite Friend") == label);
+        CHECK(std::string_view(cfb_ui_text("Invite Friend")) == label);
+    }
+
     localization::SetActiveLanguage("pt-BR");
     CHECK(std::string(Tr("Play")) == "Jogar");
     CHECK(std::string(Tr("Graphics")) == "Gr\xC3\xA1" "ficos");

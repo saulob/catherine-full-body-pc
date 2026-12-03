@@ -4,9 +4,11 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 
 #include "cfb_ui_text.h"
 #include "settings.h"
@@ -19,7 +21,9 @@ extern const char kPtBrUiTextTsv[];
 
 namespace {
 
-std::atomic<bool> g_portuguese_brazil{false};
+std::atomic<const TextLanguage*> g_active_language{std::begin(kTextLanguages)};
+
+std::string_view ActiveLanguage() { return g_active_language.load()->key; }
 
 bool DecodeUi(std::string_view escaped, std::string& out) {
     out.clear();
@@ -43,9 +47,13 @@ bool DecodeUi(std::string_view escaped, std::string& out) {
 
 } // namespace
 
-void SetActiveLanguage(std::string_view key) { g_portuguese_brazil = key == kPortugueseBrazilKey; }
+void SetActiveLanguage(std::string_view key) {
+    const auto language = std::find_if(std::begin(kTextLanguages), std::end(kTextLanguages),
+                                       [key](const TextLanguage& item) { return item.key == key; });
+    g_active_language = language == std::end(kTextLanguages) ? std::begin(kTextLanguages) : language;
+}
 
-bool PortugueseBrazilSelected() { return g_portuguese_brazil; }
+bool PortugueseBrazilSelected() { return ActiveLanguage() == kPortugueseBrazilKey; }
 
 UiTextTable ParseUiTextTable(std::string_view tsv) {
     UiTextTable table;
@@ -100,6 +108,26 @@ const std::unordered_map<std::string_view, const std::string*>& PortugueseBrazil
         return map;
     }();
     return index;
+}
+
+const char* FindExactText(std::string_view english, std::string_view language) {
+    if (language == kPortugueseBrazilKey) {
+        const auto& index = PortugueseBrazilIndex();
+        const auto found = index.find(english);
+        return found == index.end() ? nullptr : found->second->c_str();
+    }
+    static constexpr std::pair<std::string_view, const char*> invite_friend[] = {
+        {"french", "Inviter un ami"},
+        {"italian", "Invita un amico"},
+        {"german", "Freund einladen"},
+        {"spanish", "Invitar a un amigo"},
+    };
+    if (english == "Invite Friend") {
+        for (const auto& [key, label] : invite_friend) {
+            if (language == key) return label;
+        }
+    }
+    return nullptr;
 }
 
 std::vector<std::string_view> SplitAtValues(std::string_view text, std::string* marks = nullptr) {
@@ -185,32 +213,29 @@ std::string TranslateValues(const std::string& english, int depth = 0) {
 } // namespace
 
 const char* Tr(const char* english) {
-    if (english == nullptr || !localization::PortugueseBrazilSelected()) return english;
-    const auto& index = PortugueseBrazilIndex();
-    const auto found = index.find(english);
-    return found == index.end() ? english : found->second->c_str();
+    if (english == nullptr) return nullptr;
+    if (const char* exact = FindExactText(english, localization::ActiveLanguage())) return exact;
+    return english;
 }
 
 std::string Tr(const std::string& english) {
-    if (!localization::PortugueseBrazilSelected()) return english;
-    const auto& index = PortugueseBrazilIndex();
-    const auto found = index.find(english);
-    return found == index.end() ? english : *found->second;
+    if (const char* exact = FindExactText(english, localization::ActiveLanguage())) return exact;
+    return english;
 }
 
 std::string TrValue(const std::string& english) {
-    if (!localization::PortugueseBrazilSelected()) return english;
-    const auto& index = PortugueseBrazilIndex();
-    if (const auto found = index.find(english); found != index.end()) return *found->second;
-    return TranslateValues(english);
+    const auto language = localization::ActiveLanguage();
+    if (const char* exact = FindExactText(english, language)) return exact;
+    return language == kPortugueseBrazilKey ? TranslateValues(english) : english;
 }
 
 namespace localization {
 
 const char* TranslateLauncherText(const char* english) {
-    if (english == nullptr || !PortugueseBrazilSelected()) return english;
-    const char* exact = Tr(english);
-    if (exact != english) return exact;
+    if (english == nullptr) return nullptr;
+    const auto language = ActiveLanguage();
+    if (const char* exact = FindExactText(english, language)) return exact;
+    if (language != kPortugueseBrazilKey) return english;
     static std::mutex mutex;
     static std::unordered_map<std::string, std::unique_ptr<const std::string>> composed;
     const std::lock_guard<std::mutex> lock(mutex);

@@ -286,6 +286,7 @@ extern "C" int runtime_online_native_menu_state(int* state, int* cursor, int* mo
     __attribute__((weak));
 extern "C" const char* runtime_online_native_activity() __attribute__((weak));
 extern "C" int runtime_online_native_prematch() __attribute__((weak));
+extern "C" int runtime_online_native_friend_room() __attribute__((weak));
 extern "C" int runtime_online_native_committed_mode() __attribute__((weak));
 
 constexpr uint64_t kResultRetentionMs = 60000;
@@ -326,8 +327,8 @@ bool PresenceBusy() {
     return g.inv.answering_accept || g.inv.joining || (g.room && (g.me != g.owner || g.members.size() >= 2));
 }
 
-// The native Friend Match room screen: the host is alone in its own mode 2 room.
-bool FriendRoomInvitable() {
+// A friend can still join an invitation already sent while the host changes the room setup.
+bool FriendRoomJoinable() {
     if (!g.room || g.mode != 2 || g.me != g.owner || g.members.size() != 1 || g.match ||
         (g.flags & kFlagClosed))
         return false;
@@ -336,9 +337,13 @@ bool FriendRoomInvitable() {
            activity == "waiting" || activity == "unknown";
 }
 
+bool FriendRoomScreen() {
+    return g.room && g.mode == 2 && !g.match && runtime_online_native_friend_room && runtime_online_native_friend_room();
+}
+
 int InviteModeNow() {
     if (InviteOccupied()) return -1;
-    if (FriendRoomInvitable()) return 2;
+    if (g.room && g.mode == 2) return FriendRoomScreen() && FriendRoomJoinable() ? 2 : -1;
     const auto activity = ActivityNow();
     // A Ranked/Casual matchmaking gap (temporary room created, left or searched) keeps the mode alive.
     const bool gap = (activity == "waiting" || activity == "loading" || activity == "unknown") &&
@@ -656,7 +661,7 @@ void Internal(const std::string& op, Json body, Kind kind = Kind::kInternal) {
 void PublishActivity(uint64_t now) {
     if (!g.up || !LinkUsable() || g.lost) return;
     std::string activity = PresenceBusy() && !g.match ? std::string("preparing") : std::string(ActivityNow());
-    if (FriendRoomInvitable()) activity = "waiting";
+    if (FriendRoomJoinable()) activity = "waiting";
     const bool changed = activity != g.activity_sent;
     if (!changed && now - g.activity_sent_ms < 5000) return;
     const bool became_invitable = Invitable(activity) && !Invitable(g.activity_sent);
@@ -2624,7 +2629,7 @@ void pump() {
         PublishActivity(now);
         PumpMatches(now);
         ExpireRequests(now);
-        if (g.up && (Invitable(ActivityNow()) || FriendRoomInvitable()) &&
+        if (g.up && (Invitable(ActivityNow()) || FriendRoomJoinable()) &&
             (!g.inv.friends_at || now - g.inv.friends_at >= 5000)) RequestFriends(now);
         if (g.inv.joining && now > g.inv.joining->until_ms) {
             Note("The invitation from " + g.inv.joining->name + " expired");
@@ -2673,9 +2678,7 @@ MenuSnapshot menu_snapshot() {
     s.in_match = s.in_room && (g.match || g.members.size() >= 2);
     const auto activity = ActivityNow();
     s.online_menu = activity == "online_menu" || activity == "waiting" || prematch;
-    s.room_screen = s.in_room && g.mode == 2 && !g.match &&
-                    (activity == "babel" || activity == "preparing" || activity == "versus_private" ||
-                     activity == "waiting" || activity == "unknown");
+    s.room_screen = FriendRoomScreen();
     s.can_receive_invitation = !g.lost && !InviteOccupied() && Invitable(activity);
     s.invite_mode = InviteModeNow();
     s.members = int(g.members.size());
@@ -2725,7 +2728,7 @@ bool menu_invite(const std::string& account, const std::string& name) {
     if (g.inv.intent) return false;
     PublishActivity(net::now_ms());
     if (mode == 2) {
-        if (!FriendRoomInvitable()) return false;
+        if (!FriendRoomScreen()) return false;
         SendInviteForRoom(account, name, mode);
         return true;
     }

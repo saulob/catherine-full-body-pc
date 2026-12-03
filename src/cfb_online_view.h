@@ -1,5 +1,3 @@
-/* What the runtime UI draws of the in-game Online overlay (runtime_online_menu.cpp fills it, the video core draws it):
- * plain text only, never an address, a room or a key. */
 #ifndef CFB_ONLINE_VIEW_H
 #define CFB_ONLINE_VIEW_H
 
@@ -8,9 +6,15 @@
 #define CFB_ONLINE_VIEW_ROWS 202
 #define CFB_ONLINE_VIEW_TEXT 128
 
+typedef enum {
+    CFB_PROMPT_NO_BUTTON,
+    CFB_PROMPT_XBOX_Y,
+    CFB_PROMPT_PS_TRIANGLE,
+} CfbPromptButton;
+
 typedef struct {
     char prompt[CFB_ONLINE_VIEW_TEXT]; /* beside the game's own Confirm and Return: "Invite Friend", "SauloB invited" */
-    char prompt_button[16];            /* "Y"/"Triangle" when the prompt is the shortcut, else empty */
+    CfbPromptButton prompt_button;
     int dialog_open;
     int invitation;
     char dialog_title[CFB_ONLINE_VIEW_TEXT];
@@ -22,6 +26,13 @@ typedef struct {
     char note[CFB_ONLINE_VIEW_TEXT];
 } CfbOnlineView;
 
+typedef struct {
+    const uint8_t *rgba;
+    int width, height;
+    const uint8_t *font;
+    int font_size;
+} CfbHudPromptArtwork;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -31,6 +42,8 @@ uint32_t runtime_online_menu_buttons(uint32_t buttons);
 int runtime_online_menu_captures(void);
 /* Any thread: 1 when there is anything to draw. */
 int runtime_online_menu_view(CfbOnlineView *view);
+/* Artwork loaded before the video core starts and borrowed for the game session. */
+const CfbHudPromptArtwork *cfb_hud_prompt_artwork(void);
 #ifdef __cplusplus
 }
 #endif

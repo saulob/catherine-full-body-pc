@@ -26,11 +26,11 @@ public:
 };
 
 // Only while Ranked or Casual matchmaking is running and the local player is the room's owner alone, or the host alone
-// on the native Friend Match room setup screen. Never while joining an accepted invitation, for a guest joined to
+// on the final native Friend Match room screen. Never while joining an accepted invitation, for a guest joined to
 // another host, a host with a guest, a full room, a match or results.
 inline bool InviteShortcut(const online::MenuSnapshot& s) {
     if (s.service != online::MenuService::kOnline || s.in_match || s.invite_mode < 0 || s.joining) return false;
-    if (!s.matchmaking && s.invite_mode != 2) return false;
+    if (s.invite_mode == 2 ? !(s.in_room && s.room_screen) : !s.matchmaking) return false;
     if (s.in_room && (!s.owner || s.members >= 2)) return false;
     return s.sent == online::SentState::kNone;
 }

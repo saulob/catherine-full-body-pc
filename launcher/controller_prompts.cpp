@@ -65,6 +65,13 @@ constexpr size_t kMaxImagePixels = 2048u * 2048u;
 constexpr uint64_t kMaxPackPixels = 64u << 20;
 constexpr uint32_t kMaxCount = 1u << 16;
 
+constexpr char kHudArchive[] = "data/Base.cpk";
+constexpr char kHudSheet[] = "vs/roomsearch.spd";
+constexpr char kHudFont[] = "font/catherine.ttf";
+constexpr uint32_t kHudSheetCrc = 0xd3600d9b;
+constexpr uint32_t kHudFontCrc = 0x750f9121;
+constexpr uint32_t kHudTexture = 1, kHudX = 57, kHudY = 14, kHudSize = 40;
+
 bool Fail(std::string* error, std::string why) {
     if (error) *error = std::move(why);
     return false;
@@ -298,6 +305,62 @@ char LanguageLetter(int system_language) {
     case 5: return 'I';
     default: return 0;
     }
+}
+
+std::optional<HudPromptArtwork> LoadHudPromptArtwork(const std::filesystem::path& app0, const Pack* xbox,
+                                                     std::string* error) {
+    CpkArchive archive;
+    if (!archive.Open(app0 / kHudArchive, error)) return std::nullopt;
+    const CpkEntry* font_entry = archive.Find(kHudFont);
+    if (!font_entry) {
+        Fail(error, "the HUD font is missing");
+        return std::nullopt;
+    }
+    auto font = archive.Read(*font_entry, 31468, error);
+    if (!font) return std::nullopt;
+    if (Crc32(*font) != kHudFontCrc) {
+        Fail(error, "the HUD font differs from the supported game");
+        return std::nullopt;
+    }
+
+    const CpkEntry* sheet_entry = archive.Find(kHudSheet);
+    if (!sheet_entry) {
+        Fail(error, "the online HUD sprite sheet is missing");
+        return std::nullopt;
+    }
+    auto sheet = archive.Read(*sheet_entry, 1053744, error);
+    if (!sheet) return std::nullopt;
+    if (Crc32(*sheet) != kHudSheetCrc) {
+        Fail(error, "the online HUD sprite sheet differs from the supported game");
+        return std::nullopt;
+    }
+    if (xbox) {
+        const auto target = std::find_if(xbox->targets.begin(), xbox->targets.end(), [](const Target& t) {
+            return t.archive == kHudArchive && t.entry == kHudSheet && t.crc == kHudSheetCrc;
+        });
+        if (target == xbox->targets.end() ||
+            std::none_of(target->regions.begin(), target->regions.end(), [](const RegionEdit& edit) {
+                return edit.member.empty() && edit.texture == kHudTexture && edit.x == kHudX && edit.y == kHudY &&
+                       edit.w == kHudSize && edit.h == kHudSize;
+            })) {
+            Fail(error, "the Xbox Y sprite is missing from the controller prompt set");
+            return std::nullopt;
+        }
+        sheet = ApplyTarget(*xbox, *target, std::move(*sheet), error);
+        if (!sheet) return std::nullopt;
+    }
+    const auto texture = SpdTexture(*sheet, kHudTexture, error);
+    if (!texture) return std::nullopt;
+    const auto dds = std::span(*sheet).subspan(texture->first, texture->second);
+    const auto info = ReadDds(dds, error);
+    if (!info) return std::nullopt;
+    if (std::memcmp(info->fourcc, "DXT5", 4) == 0) {
+        Bytes rgba = DecodeBc3Region(dds.subspan(info->data_offset), info->width, info->height,
+                                    kHudX, kHudY, kHudSize, kHudSize);
+        if (!rgba.empty()) return HudPromptArtwork{{kHudSize, kHudSize, std::move(rgba)}, std::move(*font)};
+    }
+    Fail(error, "the online HUD button sprite could not be decoded");
+    return std::nullopt;
 }
 
 std::optional<Installation> BuildInstallation(const Pack& pack, const std::filesystem::path& app0, char language,

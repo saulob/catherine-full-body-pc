@@ -108,7 +108,7 @@ struct MenuSnapshot {
     bool matchmaking = false; // Ranked or Casual matchmaking is running, including its temporary-room gaps
     int native_state = -1, native_cursor = -1; // the verified native Online-menu screen and list cursor
     bool native_menu = false, native_waiting = false;
-    bool room_screen = false; // the native Friend Match room setup (Puzzle / Character / Stage Select, OK)
+    bool room_screen = false; // the final Friend Match room screen
     bool ranked_matchmaking = false; // retained for diagnostics: Ranked matchmaking is running
     int members = 0;
     bool invite_room = false; // our room is the hidden session of an invitation

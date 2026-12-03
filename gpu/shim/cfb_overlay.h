@@ -31,7 +31,7 @@ void SetLoading(bool active, u32 done, u32 total);
 /// Background cache warm-up: a small corner note while the game runs; `total` 0 hides it.
 void SetBackgroundLoading(u32 done, u32 total);
 
-/// Whether anything is drawn this frame (a dialog, the loading screen or the frame counter).
+/// Present thread: samples the online UI and reports whether the frame needs an overlay pass.
 bool Visible();
 
 /// Counts a present to the window; `repeat` for a frame already shown (a Frame rate repeat, a redraw while the game
@@ -40,7 +40,7 @@ void LogPresent(bool repeat);
 void LogGuestFlip();
 CfbFrameReport::Counters FrameCounters();
 
-/// Present thread: draws into `view` (layout ColorAttachmentOptimal). `cmdbuf` belongs to `scheduler`, which frees a
+/// Present thread, after Visible(): draws into `view` (layout ColorAttachmentOptimal). `cmdbuf` belongs to `scheduler`, which frees a
 /// notice's icon once the GPU is done with it.
 void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, Vulkan::Scheduler& scheduler);
 

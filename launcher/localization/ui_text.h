@@ -1,4 +1,4 @@
-// Launcher and port UI text in Portuguese (Brazil), keyed by the English source string.
+// Launcher and port UI translations keyed by the English source string.
 #pragma once
 
 #include <string>

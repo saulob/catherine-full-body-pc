@@ -51,6 +51,10 @@ const char* g_native_activity = "main_menu";
 extern "C" const char* runtime_online_native_activity() { return g_native_activity; }
 online::NativeSelectionState g_native_selection;
 extern "C" int runtime_online_native_prematch() { return g_native_selection.prematch_eligible() ? 1 : 0; }
+extern "C" int runtime_online_native_friend_room() {
+    return g_native_selection.active &&
+           online::NativeFriendRoomScreen(g_native_selection.raw_state, g_native_selection.raw_mode);
+}
 extern "C" int runtime_online_native_committed_mode() {
     return g_native_selection.active ? g_native_selection.committed_mode : -1;
 }
@@ -82,6 +86,7 @@ void NativeSelection(int state, int mode, bool ranked_or_casual) {
     g_native_activity = g_native_selection.invite_eligible() ? "waiting"
                       : g_native_selection.screen == online::SelectionScreen::kLocalColosseum ? "colosseum"
                       : g_native_selection.screen == online::SelectionScreen::kFriendMatch    ? "preparing"
+                      : g_native_selection.screen == online::SelectionScreen::kBabel          ? "babel"
                                                                                               : "loading";
 }
 void NativeWaiting() {
@@ -1188,13 +1193,15 @@ int main() {
         const Seen::Request* friend_room = RequestById(CreateRoomAsGame(ctx, opt, 2, 0, host_member));
         CHECK(friend_room && friend_room->error == 0 && online::menu_snapshot().mode == 2);
         const uint64_t friend_id = friend_room ? friend_room->room : 0;
-        g_native_activity = "babel";
+        NativeSelection(7, 3, false);
+        CHECK(online::menu_snapshot().invite_mode < 0 && !online::menu_snapshot().room_screen);
+        NativeSelection(9, 3, false);
         CHECK(online::menu_snapshot().invite_mode == 2 && online::menu_snapshot().room_screen);
         CHECK(menu::InviteShortcut(online::menu_snapshot()) &&
               menu::RoomPrompt(online::menu_snapshot()) == "Invite Friend");
         const std::string friend_account = net::u64_text(guest.id.account);
         CHECK(!online::menu_invite(friend_account, "LeftBehind")); // not a friend
-        g_native_activity = "online_menu";
+        NativeMenu(6);
         LeaveAsGame(ctx, opt, friend_id);
         CHECK(g_native_faults == 0);
     }
@@ -1388,10 +1395,20 @@ int main() {
         const Seen::Request* friend_room = RequestById(CreateRoomAsGame(ctx, opt, 2, 0, host_member));
         CHECK(friend_room && friend_room->error == 0 && online::menu_snapshot().mode == 2);
         const uint64_t friend_id = friend_room ? friend_room->room : 0;
-        g_native_activity = "babel";
+        for (const int state : {4, 6, 7, 8, 10, 11, 15}) {
+            NativeSelection(state, 3, false);
+            const auto loading = online::menu_snapshot();
+            CHECK(loading.in_room && loading.owner && loading.invite_mode < 0 && !loading.room_screen);
+            CHECK(menu::RoomPrompt(loading).empty() && !online::menu_invite(charlie_account, "Charlie"));
+        }
+        NativeSelection(9, 3, false);
         CHECK(PumpUntil([&] { return online::menu_snapshot().invite_mode == 2; }));
         CHECK(online::menu_snapshot().room_screen && menu::InviteShortcut(online::menu_snapshot()) &&
               menu::RoomPrompt(online::menu_snapshot()) == "Invite Friend");
+        g_native_selection.Reset();
+        g_native_activity = "unknown";
+        CHECK(!menu::InviteShortcut(online::menu_snapshot()) && !online::menu_invite(charlie_account, "Charlie"));
+        NativeSelection(9, 3, false);
         CHECK(online::menu_invite(charlie_account, "Charlie"));
         auto friend_invite = charlie.Event("invite.received");
         CHECK(friend_invite && friend_invite->body["room"].as_u64() == friend_id &&
@@ -1646,12 +1663,12 @@ int main() {
                         (unsigned long long)(net::now_ms() - join_started_ms), creates, leaves, searches, joins);
             CHECK(online::menu_snapshot().in_room && online::menu_snapshot().mode == 2 &&
                   online::menu_snapshot().members == 2 && !menu::InviteShortcut(online::menu_snapshot()));
-            g_native_activity = "babel";
+            NativeSelection(9, 3, false);
             CHECK(online::menu_snapshot().room_screen && !menu::InviteShortcut(online::menu_snapshot()));
             LeaveAsGame(ctx, opt, friend_room);
             charlie.Leave();
             PumpUntil([] { return !online::menu_snapshot().in_room; });
-            g_native_activity = "online_menu";
+            NativeMenu(6);
         }
 
         // The invitee finishes setup before the inviter has a room: its native Make waits for the destination and then

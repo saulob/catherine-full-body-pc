@@ -65,6 +65,14 @@ struct Pack {
     std::vector<Target> targets;
 };
 
+struct HudPromptArtwork {
+    Image button;
+    Bytes font;
+};
+
+std::optional<HudPromptArtwork> LoadHudPromptArtwork(const std::filesystem::path& app0, const Pack* xbox,
+                                                     std::string* error);
+
 std::optional<Pack> ParsePack(std::span<const uint8_t> bytes, std::string* error);
 // The entry with the target's edits, after checking it is the entry they were made for.
 std::optional<Bytes> ApplyTarget(const Pack& pack, const Target& target, Bytes entry, std::string* error);

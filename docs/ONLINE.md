@@ -128,11 +128,13 @@ pick. The port answers that native flow with your launcher friends (`sceNpFriend
 2. The other player chooses **Search**: a **Join a Friend's Room** list shows your friends; those waiting in a room you
    can join are selectable. A joins, B goes back (nothing is requested). The game then joins that room itself.
 
-Inviting a friend: **Y Invite Friend** (Triangle with PlayStation prompts, or the keyboard key bound to Triangle) shows at
-the bottom right, left of the game's own Confirm and Return. It is offered while Ranked Match or Casual Match is
+The **Invite Friend** shortcut follows the launcher's **Text Language** setting. It appears to the left of Confirm and Return,
+with the yellow Xbox **Y** sprite or the original PlayStation Triangle sprite before the label. On a keyboard, use the
+key bound to Triangle. It is offered while Ranked Match or Casual Match is
 highlighted in the Online menu, throughout that mode's **Waiting for opponent** screen, including the switches between
-its temporary host and search rooms, and while the host is alone on the native Friend Match room screen (Puzzle /
-Character / Stage Select, OK). It is not shown during gameplay, during results, for a guest, or when the room is full.
+its temporary host and search rooms, and while the host is alone on the final Friend Match room screen (Puzzle /
+Character / Stage Select, OK). In Friend Match the shortcut is hidden during room creation, loading and the individual
+selection screens. It is also hidden during gameplay, during results, for a guest, or when the room is full.
 The native Online-menu screen and its highlighted entry are read through a verified hook; without that hook the shortcut
 appears once matchmaking has started.
 
@@ -303,6 +305,8 @@ launcher and the game refuse those addresses too.
 - The native hooks (Online menu, matching, title/mode selection, scene transition, puzzle, battle, options, ranking and
   the Ranked result site) are installed only after their exact bytes match CUSA14836 1.00. Other builds get the
   compatibility fallbacks described above; no USA offset is used unverified.
+- CUSA15036 1.00 and 1.01 verify the `puzzleSettingTask` room state before enabling the Friend Match shortcut. If the
+  verification fails, Make and Search remain available.
 - Automatic joining from Options and Ranking uses the game's own save/exit and ranking branches; if a future build
   changes those objects, acceptance falls back to the previous manual flow instead of forcing a scene change.
 - Offline gameplay is advertised as a generic busy state unless the native mode is verified; it is never advertised as

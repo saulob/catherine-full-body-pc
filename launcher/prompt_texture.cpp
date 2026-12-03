@@ -207,6 +207,27 @@ void EncodeBc3Block(const uint8_t rgba[64], uint8_t* block) {
     EncodeColor(rgba, block + 8);
 }
 
+std::vector<uint8_t> DecodeBc3Region(std::span<const uint8_t> surface, uint32_t width, uint32_t height, uint32_t x,
+                                     uint32_t y, uint32_t w, uint32_t h) {
+    if (width % 4 || height % 4 || w == 0 || h == 0 || x > width || w > width - x || y > height || h > height - y ||
+        surface.size() < uint64_t(width) * height || uint64_t(w) * h > SIZE_MAX / 4) {
+        return {};
+    }
+    std::vector<uint8_t> rgba(size_t(w) * h * 4);
+    for (uint32_t by = y / 4; by <= (y + h - 1) / 4; ++by) {
+        for (uint32_t bx = x / 4; bx <= (x + w - 1) / 4; ++bx) {
+            uint8_t pixels[64];
+            DecodeBc3Block(surface.data() + (size_t(by) * (width / 4) + bx) * 16, pixels);
+            const uint32_t left = std::max(x, bx * 4), right = std::min(x + w, bx * 4 + 4);
+            for (uint32_t row = std::max(y, by * 4); row < std::min(y + h, by * 4 + 4); ++row) {
+                std::memcpy(rgba.data() + (size_t(row - y) * w + left - x) * 4,
+                            pixels + ((row - by * 4) * 4 + left - bx * 4) * 4, (right - left) * 4);
+            }
+        }
+    }
+    return rgba;
+}
+
 bool ReplaceBc3Region(std::span<uint8_t> surface, uint32_t width, uint32_t height, uint32_t x, uint32_t y, uint32_t w,
                       uint32_t h, std::span<const uint8_t> rgba) {
     if (width % 4 || height % 4 || w == 0 || h == 0 || x > width || w > width - x || y > height || h > height - y ||

@@ -545,7 +545,9 @@ void Presenter::PresentLoadingFrame() {
     barrier(vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eColorAttachmentOptimal,
             vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eColorAttachmentWrite);
     CfbOverlay::ClearGameViewport();
-    CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
+    if (CfbOverlay::Visible()) {
+        CfbOverlay::Render(cmdbuf, swapchain.ImageView(), extent, present_scheduler);
+    }
     barrier(vk::ImageLayout::eColorAttachmentOptimal, vk::ImageLayout::ePresentSrcKHR,
             vk::AccessFlagBits::eColorAttachmentWrite, {});
     SubmitInfo info{};

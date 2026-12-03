@@ -21,6 +21,7 @@
 #include "prompt_archive.h"
 #include "prompt_texture.h"
 #include "cfb_launcher.h"
+#include "cfb_online_view.h"
 #include "settings.h"
 extern "C" {
 #include "runtime.h"
@@ -464,6 +465,18 @@ void TestBc3() {
     const auto inside = Pixel(surface.data(), 16, 4, 4), outside = Pixel(surface.data(), 16, 1, 1);
     CHECK(std::abs(inside[1] - 200) < 8 && inside[3] == 255);
     CHECK(std::abs(outside[0] - before[0]) < 8 && std::abs(outside[2] - before[2]) < 8);
+    const Bytes crop = DecodeBc3Region(surface, 16, 16, 3, 5, 7, 5);
+    CHECK(crop.size() == 7 * 5 * 4);
+    if (crop.size() == 7 * 5 * 4) {
+        for (int y = 0; y < 5; ++y) {
+            for (int x = 0; x < 7; ++x) {
+                const auto pixel = Pixel(surface.data(), 16, x + 3, y + 5);
+                CHECK(std::equal(pixel.begin(), pixel.end(), crop.begin() + (y * 7 + x) * 4));
+            }
+        }
+    }
+    CHECK(DecodeBc3Region(surface, 16, 16, 15, 0, 2, 1).empty());
+    CHECK(DecodeBc3Region(surface.first(255), 16, 16, 0, 0, 4, 4).empty());
     CHECK(Pixel(surface.data(), 16, 12, 12) == Pixel(MakeDds(16, 16, 0).data() + 128, 16, 12, 12)); // untouched block
     CHECK(ReplaceBc3Region(surface, 16, 16, 0, 0, 16, 16, Image(16, 16, 0, 0, 0, 0)));
     CHECK(Pixel(surface.data(), 16, 9, 9)[3] == 0);
@@ -661,16 +674,84 @@ void TestInstallEntry(const fs::path& folder) {
         return cfb_controller_prompts_install(ini.string().c_str(), empty_game.string().c_str(), build);
     };
     CHECK(install("playstation", "CUSA14836 1.00") == 0);
+    CHECK(cfb_hud_prompt_artwork() == nullptr && cfb_controller_prompts_xbox() == 0);
     CHECK(runtime_file_overlay_count() == 0);
     CHECK(install("xbox", nullptr) == 0); // unsupported build
     CHECK(runtime_file_overlay_count() == 0);
     CHECK(install("xbox", "CUSA14836 1.00") == 0); // no archives to verify
+    CHECK(cfb_hud_prompt_artwork() == nullptr && cfb_controller_prompts_xbox() == 0);
     CHECK(runtime_file_overlay_count() == 0);
     static const uint8_t data[4] = {1, 2, 3, 4};
     const RuntimeFilePatch patch = {0, sizeof(data), data, nullptr};
     CHECK(runtime_file_overlay("/app0/data/Link.cpk", 4, &patch, 1) == 0 && runtime_file_overlay_count() == 1);
     runtime_file_overlay_truncate(0);
     CHECK(runtime_file_overlay_count() == 0);
+}
+
+void TestHudArtwork(const Pack& pack, const fs::path& app0) {
+    std::string error;
+    const auto xbox = LoadHudPromptArtwork(app0, &pack, &error);
+    const auto ps = LoadHudPromptArtwork(app0, nullptr, &error);
+    CHECK(xbox && ps);
+    if (!xbox || !ps) {
+        std::fprintf(stderr, "online HUD artwork: %s\n", error.c_str());
+        return;
+    }
+    CHECK(xbox->font == ps->font && xbox->font.size() == 31468);
+    CHECK(xbox->button.width == 40 && xbox->button.height == 40);
+    CHECK(ps->button.width == 40 && ps->button.height == 40);
+    CHECK(xbox->button.rgba != ps->button.rgba);
+    size_t yellow = 0;
+    for (size_t i = 0; i < xbox->button.rgba.size(); i += 4) {
+        const auto* pixel = xbox->button.rgba.data() + i;
+        yellow += pixel[0] > 180 && pixel[1] > 125 && pixel[2] < 80 && pixel[3] > 200;
+    }
+    CHECK(yellow > 20);
+
+    const prompts::Target* english = nullptr;
+    std::optional<uint32_t> raw_image;
+    for (const std::string folder : {"vs/", "vs/F/", "vs/G/", "vs/I/", "vs/S/"}) {
+        const auto target = std::find_if(pack.targets.begin(), pack.targets.end(), [&](const prompts::Target& t) {
+            return t.archive == "data/Base.cpk" && t.entry == folder + "roomsearch.spd";
+        });
+        CHECK(target != pack.targets.end());
+        if (target == pack.targets.end()) continue;
+        const auto region = std::find_if(target->regions.begin(), target->regions.end(), [](const RegionEdit& r) {
+            return r.member.empty() && r.texture == 1 && r.x == 57 && r.y == 14 && r.w == 40 && r.h == 40;
+        });
+        CHECK(region != target->regions.end());
+        if (region == target->regions.end()) continue;
+        if (folder == "vs/") {
+            english = &*target;
+            raw_image = region->image;
+        }
+        CHECK(raw_image && pack.images[*raw_image].rgba == pack.images[region->image].rgba);
+    }
+
+    const Pack empty;
+    CHECK(!LoadHudPromptArtwork(app0, &empty, &error));
+    if (!english) return;
+    CpkArchive cpk;
+    CHECK(cpk.Open(app0 / english->archive, &error));
+    const auto* entry = cpk.Find(english->entry);
+    CHECK(entry);
+    if (!entry) return;
+    auto sheet = cpk.Read(*entry, english->size, &error);
+    CHECK(sheet);
+    if (!sheet) return;
+    sheet = ApplyTarget(pack, *english, std::move(*sheet), &error);
+    CHECK(sheet);
+    if (!sheet) return;
+    const auto texture = SpdTexture(*sheet, 1, &error);
+    CHECK(texture);
+    if (!texture) return;
+    const auto dds = std::span(*sheet).subspan(texture->first, texture->second);
+    const auto info = ReadDds(dds, &error);
+    CHECK(info);
+    if (!info) return;
+    const Bytes cropped = DecodeBc3Region(dds.subspan(info->data_offset), info->width, info->height, 57, 14, 40, 40);
+    CHECK(xbox->button.rgba == cropped);
+    CHECK(xbox->button.rgba != pack.images[*raw_image].rgba);
 }
 
 // The embedded set on the player's prepared game, when there is one: every target verifies and the archives stay as they
@@ -735,6 +816,7 @@ void TestRealGame() {
         return;
     }
     const fs::path app0(root);
+    TestHudArtwork(*pack, app0);
     std::vector<std::pair<fs::path, uintmax_t>> sizes;
     for (const char* name : {"data/Base.cpk", "data/Puzzle.cpk", "data/keyfree.cpk"}) {
         sizes.emplace_back(app0 / name, fs::file_size(app0 / name));

@@ -41,11 +41,13 @@ struct NativeMenuState {
     int state = -1, cursor = -1, mode = -1;
     uint64_t seen_ms = 0;
     uint64_t source_seen[kSourceCount] = {};
+    uint64_t friend_room_seen_ms = 0;
     cfb::online::NativeSelectionState selection;
 };
 
 NativeMenuState g_native_menu;
 uint64_t g_image_base = 0;
+bool g_friend_room_only = false;
 
 using TitleSelect = int(CFB_GUEST_ABI *)(void*, int16_t*, const void*, int, int);
 using MatchingUpdate = void(CFB_GUEST_ABI *)(void*);
@@ -223,9 +225,9 @@ CFB_GUEST_ABI void MatchingUpdateHook(void* screen) {
 }
 
 CFB_GUEST_ABI bool PuzzleSettingUpdateHook(void* setting) {
+    const int state = setting ? ReadNative<int>(setting, 0x62c) : -1;
     int committed_mode = -1;
-    if (setting) {
-        const int state = ReadNative<int>(setting, 0x62c);
+    if (setting && !g_friend_room_only) {
         const int mode = ReadNative<int>(setting, 0x630);
         const bool ranked_or_casual = ReadNative<uint8_t>(setting, 0x63d) != 0;
         cfb::online::SelectionScreen prev_screen = cfb::online::SelectionScreen::kNone;
@@ -285,9 +287,12 @@ CFB_GUEST_ABI bool PuzzleSettingUpdateHook(void* setting) {
         }
     }
     const bool keep = g_puzzle_setting_update(setting);
-    if (!keep) {
+    const bool friend_room = keep && setting && state == ReadNative<int>(setting, 0x62c) &&
+                             cfb::online::NativeFriendRoomScreen(state, ReadNative<int>(setting, 0x630));
+    {
         std::lock_guard<std::mutex> lock(g_native_menu.mutex);
-        g_native_menu.selection.Reset();
+        g_native_menu.friend_room_seen_ms = friend_room ? NowMs() : 0;
+        if (!keep) g_native_menu.selection.Reset();
     }
     return keep;
 }
@@ -296,6 +301,7 @@ CFB_GUEST_ABI void SceneTransitionHook(int scene, const void* params, int length
     {
         std::lock_guard<std::mutex> lock(g_native_menu.mutex);
         g_native_menu.selection.Reset();
+        g_native_menu.friend_room_seen_ms = 0;
     }
     ObserveFrom(Source::kScene, Activity::Loading);
     g_scene = scene;
@@ -473,6 +479,15 @@ extern "C" int runtime_online_native_prematch(void) {
     return FreshActivity() && g_native_menu.selection.prematch_eligible() ? 1 : 0;
 }
 
+extern "C" int runtime_online_native_friend_room(void) {
+    std::lock_guard<std::mutex> lock(g_native_menu.mutex);
+    const uint64_t now = NowMs();
+    return g_native_menu.friend_room_seen_ms &&
+           now - g_native_menu.friend_room_seen_ms <= cfb::online::kActivitySourceFreshMs &&
+           (g_friend_room_only || cfb::online::EffectiveActivitySource(g_native_menu.source_seen, now) ==
+                                      int(Source::kSelection));
+}
+
 extern "C" int runtime_online_native_committed_mode(void) {
     std::lock_guard<std::mutex> lock(g_native_menu.mutex);
     if (FreshActivity() && g_native_menu.selection.active) return g_native_menu.selection.committed_mode;
@@ -481,7 +496,8 @@ extern "C" int runtime_online_native_committed_mode(void) {
 
 extern "C" void runtime_online_native_menu_init(void) {
     const auto& build = cfb::online::settings().build;
-    if (build != "CUSA14836-1.00") {
+    const bool full = build == "CUSA14836-1.00";
+    if (!full && build != "CUSA15036-1.00" && build != "CUSA15036-1.01") {
         std::printf("DEBUG_SAULO Online menu: native activity and automatic join unavailable for %s\n", build.c_str());
         return;
     }
@@ -501,7 +517,10 @@ extern "C" void runtime_online_native_menu_init(void) {
                                                       0x41, 0x54, 0x53, 0x48, 0x81, 0xec, 0xa8, 0x05, 0x00, 0x00};
     static const uint8_t puzzle_setting_switch[] = {0x41, 0x8b, 0x87, 0x2c, 0x06, 0x00,
                                                     0x00, 0xff, 0xc8, 0x83, 0xf8, 0x10};
-    if (std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x41076, save_branch, sizeof(save_branch)) != 0) {
+    static const uint8_t friend_room_case[] = {0x41, 0x80, 0xbf, 0x28, 0x06, 0x00, 0x00, 0x00, 0x75, 0x63,
+                                                0x49, 0x8d, 0xbf, 0x10, 0x01, 0x00, 0x00, 0xbe, 0x05, 0x00, 0x00, 0x00};
+    static const uint8_t friend_room_dispatch[] = {0xc7, 0x02, 0xb5, 0xff};
+    if (full && std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x41076, save_branch, sizeof(save_branch)) != 0) {
         std::printf("DEBUG_SAULO Online menu: options save branch not verified\n");
         FreePage(page);
         return;
@@ -510,34 +529,48 @@ extern "C" void runtime_online_native_menu_init(void) {
         std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x1720c0, puzzle_setting_prologue,
                     sizeof(puzzle_setting_prologue)) == 0 &&
         std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x1720fc, puzzle_setting_switch,
-                    sizeof(puzzle_setting_switch)) == 0;
+                    sizeof(puzzle_setting_switch)) == 0 &&
+        std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x6220dc, friend_room_dispatch,
+                    sizeof(friend_room_dispatch)) == 0 &&
+        std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x172383, friend_room_case,
+                    sizeof(friend_room_case)) == 0;
     if (!puzzle_setting_ok) {
         std::printf("DEBUG_SAULO Online menu: puzzleSettingTask RVA 0x1720c0 fingerprint mismatch\n");
         FreePage(page);
         return;
     }
-    // Use the game's save-and-exit branch with the options routine's original frame and object register.
-    std::memcpy(page + 448, config, sizeof(config));
-    AbsoluteJump(page + 448 + sizeof(config), g_image_base + 0x41076);
-    g_options_save = reinterpret_cast<MenuUpdate>(page + 448);
+    if (full) {
+        // Use the game's save-and-exit branch with the options routine's original frame and object register.
+        std::memcpy(page + 448, config, sizeof(config));
+        AbsoluteJump(page + 448 + sizeof(config), g_image_base + 0x41076);
+        g_options_save = reinterpret_cast<MenuUpdate>(page + 448);
+    }
     CfbPatchSet set{};
     char error[256]{};
-    if (!AddHook(set, page, 0x38c9f0, "title menu", dispatcher, &TitleSelectHook, g_title_select, error, sizeof(error)) ||
-        !AddHook(set, page + 64, 0x16a3f0, "matching task", matching, &MatchingUpdateHook, g_matching_update, error, sizeof(error)) ||
-        !AddHook(set, page + 128, 0x0df170, "scene transition", dispatcher, &SceneTransitionHook, g_scene_transition, error, sizeof(error)) ||
-        !AddHook(set, page + 192, 0x2c5150, "puzzle task", puzzle, &PuzzleUpdateHook, g_puzzle_update, error, sizeof(error)) ||
-        !AddHook(set, page + 256, 0x2d6b40, "live battle", dispatcher, &BattleUpdateHook, g_battle_update, error, sizeof(error)) ||
-        !AddHook(set, page + 320, 0x406b0, "options task", config, &OptionsUpdateHook, g_options_update, error, sizeof(error)) ||
-        !AddHook(set, page + 384, 0x30f3e0, "coliseum ranking", dispatcher, &RankingUpdateHook, g_ranking_update, error, sizeof(error)) ||
-        !AddHook(set, page + 512, 0x1720c0, "puzzle setting", dispatcher, &PuzzleSettingUpdateHook, g_puzzle_setting_update, error, sizeof(error)) ||
+    const bool selection_hook = AddHook(set, page + 512, 0x1720c0, "puzzle setting", dispatcher,
+                                        &PuzzleSettingUpdateHook, g_puzzle_setting_update, error, sizeof(error));
+    const bool full_hooks = !full || (selection_hook &&
+        AddHook(set, page, 0x38c9f0, "title menu", dispatcher, &TitleSelectHook, g_title_select, error, sizeof(error)) &&
+        AddHook(set, page + 64, 0x16a3f0, "matching task", matching, &MatchingUpdateHook, g_matching_update, error, sizeof(error)) &&
+        AddHook(set, page + 128, 0x0df170, "scene transition", dispatcher, &SceneTransitionHook, g_scene_transition, error, sizeof(error)) &&
+        AddHook(set, page + 192, 0x2c5150, "puzzle task", puzzle, &PuzzleUpdateHook, g_puzzle_update, error, sizeof(error)) &&
+        AddHook(set, page + 256, 0x2d6b40, "live battle", dispatcher, &BattleUpdateHook, g_battle_update, error, sizeof(error)) &&
+        AddHook(set, page + 320, 0x406b0, "options task", config, &OptionsUpdateHook, g_options_update, error, sizeof(error)) &&
+        AddHook(set, page + 384, 0x30f3e0, "coliseum ranking", dispatcher, &RankingUpdateHook, g_ranking_update, error, sizeof(error)));
+    if (!selection_hook || !full_hooks ||
         !cfb_patch_apply(reinterpret_cast<uint8_t*>(g_image_base), size, &set, error, sizeof(error))) {
         std::printf("DEBUG_SAULO Online menu: native hooks refused (%s)\n", error);
         FreePage(page);
         return;
     }
+    g_friend_room_only = !full;
 #ifdef _WIN32
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<const void*>(page), 576);
 #endif
+    if (!full) {
+        std::printf("Online menu: Friend Match room observer active for %s\n", build.c_str());
+        return;
+    }
     std::printf("DEBUG_SAULO Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
                 "battle hooks active [rev E19C7A42 %s %s]\n",
                 __DATE__, __TIME__);
@@ -589,12 +622,16 @@ extern "C" int runtime_online_menu_captures(void) {
 extern "C" int runtime_online_menu_view(CfbOnlineView* view) {
     if (!view || !runtime_online_active()) return 0;
     std::lock_guard<std::mutex> lock(online::g_mutex);
+    const online::MenuSnapshot& snap = online::g_menu.snapshot();
+    const std::string prompt = menu::RoomPrompt(snap);
+    const std::string note = online::g_menu.Note();
+    const bool dialog_open = online::g_menu.Captures();
+    if (prompt.empty() && note.empty() && !dialog_open) return 0;
     *view = CfbOnlineView{};
     const bool xbox = !cfb_controller_prompts_xbox || cfb_controller_prompts_xbox() != 0;
-    const online::MenuSnapshot& snap = online::g_menu.snapshot();
-    online::Copy(view->prompt, CfbUiTextValue(menu::RoomPrompt(snap)));
-    if (menu::InviteShortcut(snap)) std::snprintf(view->prompt_button, sizeof(view->prompt_button), "%s", xbox ? "Y" : cfb_ui_text("Triangle"));
-    if (online::g_menu.Captures()) {
+    online::Copy(view->prompt, CfbUiTextValue(prompt));
+    if (menu::InviteShortcut(snap)) view->prompt_button = xbox ? CFB_PROMPT_XBOX_Y : CFB_PROMPT_PS_TRIANGLE;
+    if (dialog_open) {
         view->dialog_open = 1;
         view->invitation = online::g_menu.page() == menu::Page::kIncoming;
         online::Copy(view->dialog_title, CfbUiTextValue(online::g_menu.Title()));
@@ -607,6 +644,6 @@ extern "C" int runtime_online_menu_view(CfbOnlineView* view) {
     }
     std::snprintf(view->confirm, sizeof(view->confirm), "%s", xbox ? "A" : cfb_ui_text("Cross"));
     std::snprintf(view->back, sizeof(view->back), "%s", xbox ? "B" : cfb_ui_text("Circle"));
-    online::Copy(view->note, CfbUiTextValue(online::g_menu.Note()));
-    return view->prompt[0] || view->dialog_open || view->note[0];
+    online::Copy(view->note, CfbUiTextValue(note));
+    return 1;
 }

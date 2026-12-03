@@ -124,8 +124,19 @@ void Shortcut() {
     friend_mode.mode = 2;
     friend_mode.invite_mode = 2;
     friend_mode.matchmaking = false;
+    CHECK(!menu::InviteShortcut(friend_mode) && menu::RoomPrompt(friend_mode).empty());
+    Script friend_api;
+    friend_api.snap = friend_mode;
+    menu::OnlineMenu friend_menu(friend_api);
+    CHECK(friend_menu.Feed(menu::kTriangle, 1.0) == menu::kTriangle && !friend_menu.Captures());
     friend_mode.room_screen = true;
     CHECK(menu::InviteShortcut(friend_mode) && menu::RoomPrompt(friend_mode) == "Invite Friend");
+    friend_api.snap = friend_mode;
+    friend_menu.Feed(0, 1.1);
+    CHECK(friend_menu.Feed(menu::kTriangle, 1.2) == 0 && friend_menu.page() == menu::Page::kPicker);
+    friend_api.snap.room_screen = false;
+    friend_menu.Feed(0, 1.3);
+    CHECK(!friend_menu.Captures() && friend_api.invited.empty());
     friend_mode.owner = false;
     CHECK(!menu::InviteShortcut(friend_mode));
     friend_mode.owner = true;
@@ -326,6 +337,8 @@ void RoomPicker() {
 }
 
 void NativeSelectionFlow() {
+    for (int state = 1; state <= 17; ++state) CHECK(online::NativeFriendRoomScreen(state, 3) == (state == 9));
+    CHECK(!online::NativeFriendRoomScreen(9, 4) && !online::NativeFriendRoomScreen(9, 6));
     online::NativeSelectionState sel;
     CHECK(!sel.active && !sel.prematch_eligible() && !sel.invite_eligible() && sel.committed_mode == -1);
     // Ranked: loading -> Character Select -> Stage Select -> back to Character Select -> Stage Select -> Waiting -> Match.

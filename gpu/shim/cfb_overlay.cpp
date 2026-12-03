@@ -16,6 +16,7 @@
 
 #include <SDL3/SDL.h>
 #include "cfb_accent.h"
+#include "cfb_online_prompt_layout.h"
 #include "cfb_online_view.h"
 #include "cfb_settings.h"
 #include "cfb_trophy_toast.h"
@@ -55,6 +56,7 @@ extern "C" const unsigned char cfb_font_ttf[];
 extern "C" const unsigned char cfb_font_ttf_end[];
 // Weak: the video core is also linked into tests without the online runtime.
 extern "C" __attribute__((weak)) int runtime_online_menu_view(CfbOnlineView* view);
+extern "C" __attribute__((weak)) const CfbHudPromptArtwork* cfb_hud_prompt_artwork(void);
 extern "C" __attribute__((weak)) const char* cfb_ui_text(const char* english);
 
 namespace CfbOverlay {
@@ -65,6 +67,8 @@ const char* ui_text(const char* english) { return cfb_ui_text ? cfb_ui_text(engl
 
 CfbOnlineView online_view{}; // present thread
 bool online_shown = false;
+ImFont* hud_prompt_font = nullptr;
+ImFontAtlasRectId hud_prompt_icon = ImFontAtlasRectId_Invalid;
 
 ImVec4 AccentColor() {
     return ImVec4(cfb::kAccentRed / 255.0f, cfb::kAccentGreen / 255.0f, cfb::kAccentBlue / 255.0f, 1.0f);
@@ -392,8 +396,9 @@ void TrophyNotice(const CfbTrophyToast::Toast& toast, float opacity) {
 // The in-game Online overlay: the Invite Friend prompt beside the game's own Confirm and Return on its room screen,
 // the friend pickers and the invitation prompt in the middle, and a short notice. Sizes follow the game's viewport
 // height (1080 = 1), so the text keeps its proportion at any window size.
-void ControllerGlyph(ImDrawList* draw, ImFont* font, ImVec2 center, float radius, float font_px, const char* button) {
-    if (std::strcmp(button, "Y") == 0) {
+void FallbackControllerGlyph(ImDrawList* draw, ImFont* font, ImVec2 center, float radius, float font_px,
+                             CfbPromptButton button) {
+    if (button == CFB_PROMPT_XBOX_Y) {
         draw->AddCircleFilled(center, radius, IM_COL32(236, 191, 37, 255));
         draw->AddCircle(center, radius, IM_COL32(20, 20, 20, 180), 0, std::max(1.0f, radius * 0.1f));
         const float glyph_px = font_px * 0.85f;
@@ -416,26 +421,61 @@ struct GameViewportRect {
 };
 GameViewportRect g_game_viewport;
 
+void DrawOnlinePromptLabel(ImDrawList* draw, ImFont* font, float font_px, ImVec2 at, float baseline, float unit,
+                           const char* text) {
+    const auto draw_layer = [&](ImVec2 offset, ImU32 color) {
+        const int first = draw->VtxBuffer.Size;
+        draw->AddText(font, font_px, at, color, text);
+        for (int i = first; i < draw->VtxBuffer.Size; ++i) {
+            ImVec2& p = draw->VtxBuffer[i].pos;
+            p.x += OnlinePromptItalicOffset(baseline, p.y) + offset.x * unit;
+            p.y += offset.y * unit;
+        }
+    };
+    constexpr float shadow_x = 1.1f, shadow_y = 2.0f, spread = 1.2f;
+    constexpr ImU32 edge = IM_COL32(0, 0, 0, 28);
+    draw_layer(ImVec2(shadow_x - spread, shadow_y), edge);
+    draw_layer(ImVec2(shadow_x + spread, shadow_y), edge);
+    draw_layer(ImVec2(shadow_x, shadow_y - spread), edge);
+    draw_layer(ImVec2(shadow_x, shadow_y + spread), edge);
+    draw_layer(ImVec2(shadow_x, shadow_y), IM_COL32(0, 0, 0, 86));
+    draw_layer(ImVec2(0, 0), IM_COL32(255, 255, 255, 255));
+}
+
 void OnlinePrompt(const CfbOnlineView& view) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     ImDrawList* draw = ImGui::GetForegroundDrawList();
-    ImFont* font = ImGui::GetFont();
     const float vx = g_game_viewport.valid ? g_game_viewport.x : viewport->WorkPos.x;
     const float vy = g_game_viewport.valid ? g_game_viewport.y : viewport->WorkPos.y;
     const float vw = g_game_viewport.valid ? g_game_viewport.width : viewport->WorkSize.x;
     const float vh = g_game_viewport.valid ? g_game_viewport.height : viewport->WorkSize.y;
     // Scale strictly by the rendered 1920x1080 game viewport height; explicit pixel size avoids FontScaleMain doubling.
     const float game_unit = std::max(vh / 1080.0f, 0.25f);
+    const bool shortcut = view.prompt_button != CFB_PROMPT_NO_BUTTON;
+    const auto [right, baseline] = CfbOverlay::PlaceOnlinePrompt(vx, vy, vw, vh, shortcut);
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    ImFontAtlasRect icon;
+    if (shortcut && hud_prompt_font && atlas->GetCustomRect(hud_prompt_icon, &icon)) {
+        const float font_px = 28.0f * game_unit;
+        const ImVec2 text = hud_prompt_font->CalcTextSizeA(font_px, FLT_MAX, 0.0f, view.prompt);
+        const ImFontBaked* baked = hud_prompt_font->GetFontBaked(font_px);
+        const float ascent = baked->Ascent * (font_px / baked->Size);
+        const ImVec2 at(right - text.x, baseline - ascent);
+        const float width = icon.w * game_unit, height = icon.h * game_unit;
+        const ImVec2 left(at.x - (icon.w + 9.0f) * game_unit, baseline - ascent * 0.44f - height * 0.5f);
+        atlas->GetCustomRect(hud_prompt_icon, &icon); // Measuring new glyphs can move the icon in the atlas.
+        draw->AddImage(atlas->TexRef, left, ImVec2(left.x + width, left.y + height), icon.uv0, icon.uv1);
+        DrawOnlinePromptLabel(draw, hud_prompt_font, font_px, at, baseline, game_unit, view.prompt);
+        return;
+    }
+
+    ImFont* font = ImGui::GetFont();
     const float font_px = 22.0f * game_unit;
     const ImVec2 text = font->CalcTextSizeA(font_px, FLT_MAX, 0.0f, view.prompt);
-    const float glyph = view.prompt_button[0] ? font_px * 1.18f : 0.0f;
-    const float gap = 8.0f * game_unit;
-    const float right = vx + vw * 0.695f;
-    const float baseline = vy + vh * 0.935f;
-    const float x = right - text.x - (glyph > 0.0f ? glyph + gap : 0.0f);
-    if (glyph > 0.0f) {
-        ControllerGlyph(draw, font, ImVec2(x + glyph * 0.5f, baseline - text.y * 0.48f), glyph * 0.5f, font_px,
-                        view.prompt_button);
+    if (shortcut) {
+        const float radius = font_px * 0.59f;
+        FallbackControllerGlyph(draw, font, ImVec2(right - text.x - 8.0f * game_unit - radius,
+                                                  baseline - text.y * 0.48f), radius, font_px, view.prompt_button);
     }
     const float shadow = std::max(1.0f, 1.5f * game_unit);
     const ImVec2 text_pos(right - text.x, baseline - text.y);
@@ -591,6 +631,20 @@ void Init(const Vulkan::Instance& instance, vk::Format format, u32 image_count) 
     font_config.FontDataOwnedByAtlas = false;
     io.Fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(cfb_font_ttf),
                                    int(cfb_font_ttf_end - cfb_font_ttf), 18.0f, &font_config);
+    if (const auto* art = cfb_hud_prompt_artwork ? cfb_hud_prompt_artwork() : nullptr) {
+        font_config.RasterizerMultiply = 1.25f;
+        hud_prompt_font = io.Fonts->AddFontFromMemoryTTF(const_cast<uint8_t*>(art->font), art->font_size, 28.0f,
+                                                        &font_config);
+        ImFontAtlasRect rect;
+        hud_prompt_icon = io.Fonts->AddCustomRect(art->width, art->height, &rect);
+        if (hud_prompt_icon != ImFontAtlasRectId_Invalid) {
+            io.Fonts->TexPixelsUseColors = io.Fonts->TexData->UseColors = true;
+            const size_t stride = size_t(art->width) * 4;
+            for (int y = 0; y < art->height; ++y) {
+                std::memcpy(io.Fonts->TexData->GetPixelsAt(rect.x, rect.y + y), art->rgba + y * stride, stride);
+            }
+        }
+    }
 
     const vk::Instance vk_instance = instance.GetInstance();
     ImGui_ImplVulkan_LoadFunctions(
@@ -774,9 +828,11 @@ void SetLoading(bool active, u32 done, u32 total) {
 }
 
 bool Visible() {
+    if (!initialized) return false;
+    online_shown = runtime_online_menu_view && runtime_online_menu_view(&online_view);
     const auto& s = CfbSettings::Get();
-    return initialized && (loading || background_total || text_entry_active || choice_active ||
-                           choice_retiring || s.show_fps || toast_queue.Busy());
+    return online_shown || loading || background_total || text_entry_active || choice_active ||
+           choice_retiring || s.show_fps || toast_queue.Busy();
 }
 
 void SetDisplayScale(float scale) {
@@ -865,10 +921,6 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, V
     const float ms = std::chrono::duration<float, std::milli>(now - last_render).count();
     last_render = now;
     PollChoiceInput();
-    online_shown = runtime_online_menu_view && runtime_online_menu_view(&online_view);
-    if (!Visible() && !online_shown) {
-        return;
-    }
     std::scoped_lock lock{imgui_mutex};
     UpdateCounterText(now);
     ImGuiIO& io = ImGui::GetIO();

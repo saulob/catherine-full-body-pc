@@ -52,6 +52,11 @@ inline bool NativeScreenChanged(int previous_activity, int previous_cursor, int 
     return previous_activity != activity || previous_cursor != cursor || previous_mode != mode;
 }
 
+constexpr bool NativeFriendRoomScreen(int state, int mode) {
+    constexpr int kFriendRoomMode = 3, kRoomMenu = 9;
+    return mode == kFriendRoomMode && state == kRoomMenu;
+}
+
 struct NativeSelectionState {
     // puzzleSettingTask (+0x62c state, +0x630 mode, +0x63d ranked/casual flag from table 0x622130).
     static constexpr int kModeLocalColosseum = 4;

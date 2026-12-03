@@ -1,6 +1,7 @@
 // Focused tests of the swapchain policy (cfb_present.h) and the vblank clock (common/thread.h) on scripted Vulkan
 // results and a simulated monotonic clock: no device, no window.
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <deque>
@@ -11,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "cfb_online_prompt_layout.h"
 #include "cfb_present.h"
 #include "common/thread.h"
 
@@ -486,6 +488,13 @@ void TestProductionWiring() {
     CHECK(presenter.find("swapchain.Recreate(") == std::string::npos);
     CHECK(presenter.find("swapchain.AcquireNextImage(") == std::string::npos);
 
+    const std::string overlay = ReadSource("gpu/shim/cfb_overlay.cpp");
+    const std::string visible = FunctionBody(overlay, "bool Visible()");
+    CHECK(InOrder(visible, "runtime_online_menu_view(&online_view)", "return online_shown ||"));
+    CHECK(InOrder(FunctionBody(presenter, "void Presenter::Present("), "CfbOverlay::Visible()", "if (ui) {"));
+    CHECK(InOrder(FunctionBody(presenter, "void Presenter::PresentLoadingFrame()"), "CfbOverlay::Visible()",
+                  "CfbOverlay::Render("));
+
     CHECK(InOrder(driver, "const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();",
                   "Common::AccurateTimer timer{vblank_hz, 2};"));
     CHECK(Count(driver, "AccurateTimer") == 1);
@@ -494,6 +503,21 @@ void TestProductionWiring() {
     CHECK(timer.find("high_resolution_clock") == std::string::npos);
     CHECK(Count(timer, "std::chrono::steady_clock::now()") == 3);
     static_assert(std::chrono::steady_clock::is_steady);
+}
+
+void TestOnlinePromptPlacement() {
+    for (const float scale : {1.0f, 1.5f, 2.25f}) {
+        const auto button = CfbOverlay::PlaceOnlinePrompt(100, 80, 1920 * scale, 1080 * scale, true);
+        const auto status = CfbOverlay::PlaceOnlinePrompt(100, 80, 1920 * scale, 1080 * scale, false);
+        CHECK(std::abs(status.right - (100 + 1334.4f * scale)) < 0.01f);
+        CHECK(std::abs(status.baseline - (80 + 1009.8f * scale)) < 0.01f);
+        CHECK(std::abs(button.right - status.right - 122.88f * scale) < 0.01f);
+        CHECK(std::abs(button.baseline - status.baseline - 14.04f * scale) < 0.01f);
+        CHECK(CfbOverlay::OnlinePromptItalicOffset(button.baseline, button.baseline) == 0.0f);
+        CHECK(std::abs(CfbOverlay::OnlinePromptItalicOffset(button.baseline, button.baseline - 20.0f * scale) -
+                       2.4f * scale) < 0.01f);
+        CHECK(CfbOverlay::OnlinePromptItalicOffset(button.baseline, button.baseline + 3.0f * scale) < 0.0f);
+    }
 }
 
 } // namespace
@@ -511,6 +535,7 @@ int main() {
     TestCadence();
     TestStalls();
     TestProductionWiring();
+    TestOnlinePromptPlacement();
     std::printf("present tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

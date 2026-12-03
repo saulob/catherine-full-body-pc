@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "cfb_launcher.h"
+#include "cfb_online_view.h"
 #include "cfb_pad_bindings.h"
 #include "controller_prompts.h"
 #include "game_translation.h"
@@ -46,6 +47,19 @@ bool CustomBindings(const char* settings_file) {
 
 // The overlays stay registered, and their data borrowed, for the life of the process.
 std::unique_ptr<prompts::Installation> installed;
+std::optional<prompts::HudPromptArtwork> hud_artwork;
+CfbHudPromptArtwork hud_view;
+
+void LoadHudArtwork(const char* app0, const prompts::Pack* xbox) {
+    std::string error;
+    hud_artwork = prompts::LoadHudPromptArtwork(PathFromUtf8(app0), xbox, &error);
+    if (!hud_artwork) {
+        std::printf("Controller prompts: online HUD artwork unavailable (%s)\n", error.c_str());
+        return;
+    }
+    const auto& [button, font] = *hud_artwork;
+    hud_view = {button.rgba.data(), int(button.width), int(button.height), font.data(), int(font.size())};
+}
 
 } // namespace
 } // namespace cfb
@@ -55,6 +69,9 @@ bool g_xbox_prompts = false;
 } // namespace
 
 extern "C" int cfb_controller_prompts_xbox(void) { return g_xbox_prompts ? 1 : 0; }
+extern "C" const CfbHudPromptArtwork* cfb_hud_prompt_artwork(void) {
+    return cfb::hud_artwork ? &cfb::hud_view : nullptr;
+}
 
 extern "C" int cfb_controller_prompts_install(const char* settings_file, const char* app0, const char* build_label) {
     using namespace cfb;
@@ -68,11 +85,11 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
                 requested == PromptStyle::kAutomatic ? "automatic" : std::string(PromptStyleKey(requested)).c_str());
     const PadFamily detected = requested == PromptStyle::kAutomatic ? DetectPad() : PadFamily::kNone;
     const bool xbox = UsesXboxPrompts(requested, detected);
-    g_xbox_prompts = xbox;
+    g_xbox_prompts = false;
+    hud_artwork.reset();
     std::printf("Controller prompts: effective %s%s\n", xbox ? "Xbox" : "PlayStation",
                 requested == PromptStyle::kAutomatic ? " (kept for this session; a controller change applies at the next start)" : "");
     const bool pt_br = settings_file && *settings_file && cfb_text_language_is_pt_br(settings_file) != 0;
-    if (!xbox && !pt_br) return 0;
     if (xbox && settings_file && *settings_file && CustomBindings(settings_file)) {
         std::puts("Controller prompts: custom controller bindings are set; the prompts show the default Xbox layout");
     }
@@ -84,14 +101,23 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
         if (pt_br) std::puts("Localization: pt-BR overlay skipped (not the supported game build)");
         return xbox ? fallback("not the supported game build") : 0;
     }
+    const auto native = [app0] {
+        LoadHudArtwork(app0, nullptr);
+        return 0;
+    };
+    const auto install_failed = [&](const std::string& why) {
+        if (xbox) fallback(why);
+        return native();
+    };
+    if (!xbox && !pt_br) return native();
     std::string error;
     std::optional<prompts::Pack> pack;
     if (xbox) {
         std::printf("Controller prompts: supported build %s\n", build_label);
         pack = prompts::ParsePack(prompts::EmbeddedXboxPack(), &error);
         if (!pack) {
-            if (!pt_br) return fallback(error);
-            std::printf("Controller prompts: fallback to PlayStation prompts (%s)\n", error.c_str());
+            if (!pt_br) return install_failed(error);
+            fallback(error);
         }
     }
     const uint64_t start = SDL_GetTicks();
@@ -102,9 +128,9 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
             localization::BuildPtBrInstallation(catalog, PathFromUtf8(app0), pack ? &*pack : nullptr, &error);
         if (!pt_install) {
             std::printf("Localization: pt-BR overlay failed (%s); falling back to English\n", error.c_str());
-            if (!pack) return 0;
+            if (!pack) return native();
             installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), 0, &error);
-            if (!installation) return fallback(error);
+            if (!installation) return install_failed(error);
         } else {
             std::printf("Localization: pt-BR built %zu resources (%zu translated, %zu English fallback, %zu mismatched, %" PRIu64 " KiB, %" PRIu64 " ms)\n",
                         pt_install->translated_entries, pt_install->translated_strings, pt_install->fallback_strings,
@@ -121,7 +147,7 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
         const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
         const char language = prompts::LanguageLetter(system_language);
         installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), language, &error);
-        if (!installation) return fallback(error);
+        if (!installation) return install_failed(error);
         std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
                     installation->entries, installation->archives.size(), installation->bytes / 1024, SDL_GetTicks() - start);
     }
@@ -135,13 +161,15 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
         }
         if (runtime_file_overlay(archive.guest.c_str(), archive.overlay.length, table.data(), table.size()) != 0) {
             runtime_file_overlay_truncate(before);
-            return fallback(archive.guest + " could not be overlaid");
+            return install_failed(archive.guest + " could not be overlaid");
         }
         // DEBUG_SAULO: the archives the Xbox set replaced entries of.
         std::printf("DEBUG_SAULO Controller prompts: %s overlaid, %zu patches, %" PRIu64 " bytes\n", archive.guest.c_str(),
                     archive.overlay.patches.size(), archive.overlay.length);
     }
     installed = std::make_unique<prompts::Installation>(std::move(*installation));
-    std::puts("Controller prompts: Xbox prompts installed");
+    g_xbox_prompts = pack.has_value();
+    LoadHudArtwork(app0, pack ? &*pack : nullptr);
+    if (g_xbox_prompts) std::puts("Controller prompts: Xbox prompts installed");
     return 1;
 }
