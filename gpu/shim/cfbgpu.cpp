@@ -15,6 +15,7 @@
 #include "common/polyfill_thread.h"
 #include "cfb_copy_pool.h"
 #include "cfb_frame_report.h"
+#include "cfb_native_context.h"
 #include "cfb_overlay.h"
 #include "cfb_png.h"
 #include "cfb_settings.h"
@@ -352,6 +353,10 @@ extern "C" void cfbgpu_trophy_notice(int id, int grade, const char* name_utf8, c
 
 extern "C" void cfbgpu_set_engine_probe(int (*sample)(CfbGpuEngineSample*)) {
     CfbFrameReport::Engine().sample.store(sample, std::memory_order_release);
+}
+
+extern "C" int cfbgpu_note_native_morph(const CfbGpuMorphSample* sample) {
+    return CfbNativeContext::Samples().Note(*sample);
 }
 
 extern "C" void cfbgpu_set_timing_report(int (*report)(double, char*, size_t)) {

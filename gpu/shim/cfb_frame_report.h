@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -213,6 +214,158 @@ inline EngineProbe& Engine() {
 inline FinalSummary& WindowCloseSummary() {
     static FinalSummary summary;
     return summary;
+}
+
+struct FrameIntervals {
+    using Clock = std::chrono::steady_clock;
+    static constexpr std::size_t kCapacity = 4096;
+    std::array<float, kCapacity> intervals{};
+    std::size_t count = 0, next = 0;
+    Clock::time_point first{}, previous{};
+
+    void Note(Clock::time_point now) {
+        if (previous != Clock::time_point{} && now > previous) {
+            intervals[next] = std::chrono::duration<float, std::milli>(now - previous).count();
+            next = (next + 1) % kCapacity;
+            count = std::min(count + 1, kCapacity);
+        }
+        if (previous == Clock::time_point{}) first = now;
+        previous = now;
+    }
+
+    double Seconds() const { return std::chrono::duration<double>(previous - first).count(); }
+
+    std::array<float, 3> Percentiles() const {
+        if (!count) return {};
+        auto sorted = intervals;
+        std::sort(sorted.begin(), sorted.begin() + count);
+        return {0.5f * (sorted[(count - 1) / 2] + sorted[count / 2]),
+                sorted[(count * 95 + 99) / 100 - 1], sorted[(count * 99 + 99) / 100 - 1]};
+    }
+};
+
+class SessionTelemetry {
+public:
+    using Clock = FrameIntervals::Clock;
+
+    void Configure(int requested, double display, unsigned cadence, bool requested_vsync) {
+        const std::scoped_lock lock(mutex_);
+        requested_ = requested;
+        display_ = display;
+        cadence_ = cadence;
+        requested_vsync_ = requested_vsync;
+    }
+
+    void Flip(Clock::time_point now) {
+        const std::scoped_lock lock(mutex_);
+        native_intervals_.Note(now);
+        native_.fetch_add(1, std::memory_order_relaxed);
+    }
+
+    void SkipPresent(bool suspended) {
+        const std::scoped_lock lock(mutex_);
+        if (suspended) ++suspended_presents_;
+        else ++skipped_presents_;
+    }
+
+    void EngineFrame(Clock::time_point now, std::uint32_t frame) {
+        const std::scoped_lock lock(mutex_);
+        if (engine_start_ == Clock::time_point{}) {
+            engine_start_ = now;
+            engine_first_ = frame;
+        }
+        engine_last_time_ = now;
+        engine_last_ = frame;
+    }
+
+    void Present(Clock::time_point now, bool repeat, bool usable, bool fifo) {
+        const std::scoped_lock lock(mutex_);
+        fifo_ = fifo;
+        present_mode_known_ = true;
+        if (!usable) {
+            ++failed_presents_;
+        } else if (native_.load(std::memory_order_relaxed)) {
+            ++presents_;
+            repeats_ += repeat;
+            present_intervals_.Note(now);
+        }
+    }
+
+    void Vblank(Clock::time_point now, Clock::duration period) {
+        const std::scoped_lock lock(mutex_);
+        stalls_.Tick(now, period);
+    }
+
+    std::uint64_t Rendered() const { return native_.load(std::memory_order_relaxed); }
+
+    std::string Report(int engine_target, std::uint64_t processed, std::uint64_t tracked, std::uint64_t retired) const {
+        const std::scoped_lock lock(mutex_);
+        const auto native = Rendered();
+        const double seconds = native_intervals_.Seconds(), present_seconds = present_intervals_.Seconds();
+        const double engine_seconds = std::chrono::duration<double>(engine_last_time_ - engine_start_).count();
+        const auto rate = [](std::uint64_t count, double span) { return span > 0 ? count / span : 0; };
+        const auto n = native_intervals_.Percentiles(), p = present_intervals_.Percentiles();
+        const int capped = requested_ ? requested_ : 480;
+        const bool high = !requested_ || requested_ > 60;
+        const bool display_limited = display_ > 0 && capped > static_cast<int>(display_ + 0.5) &&
+                                     (high || (present_mode_known_ && fifo_));
+        const bool performance_limited = native_intervals_.count >= 30 && engine_target > 0 &&
+                                         n[0] > 1000.0 / engine_target + 1.0 &&
+                                         !(display_limited && fifo_ && display_ + 0.5 < engine_target);
+        const char* class_name = !native ? "UNVERIFIED" : repeats_ && repeats_ < presents_
+            ? "MIXED (NATIVE RENDERING + REPEATED PRESENTATION)" : repeats_
+            ? "REPEATED PRESENTATION" : "NATIVE RENDERING";
+        const auto requested = requested_ ? std::to_string(requested_) : std::string{"Unlimited"};
+        const auto display = display_ > 0 ? std::to_string(display_) : std::string{"unknown"};
+        char engine[32] = "unavailable";
+        if (engine_seconds > 0) std::snprintf(engine, sizeof(engine), "%.2f", rate(engine_last_ - engine_first_, engine_seconds));
+        char buffer[1280];
+        std::snprintf(buffer, sizeof(buffer),
+                      "Requested FPS: %s | Display refresh: %s | Effective VSync: %s | Engine target: %d FPS\n"
+                      "Native FPS: %.2f | Presented FPS: %.2f | Repeated FPS: %.2f (%llu) | Engine FPS: %s | "
+                      "Sample span: %.1f s\n"
+                      "Frame time median/p95/p99: native %.2f/%.2f/%.2f ms (n=%zu), presented %.2f/%.2f/%.2f ms (n=%zu)\n"
+                      "Pacing: %s%s%s | VBlank stalls: %u (longest %.1f ms) | Repeat cadence: %u/s\n"
+                      "GPU submissions processed: %llu | GPU source-copy completions: %llu/%llu | Rejected presents: %llu "
+                      "| Suspended/skipped: %llu/%llu\nPacing fallbacks: %s%s%s%s%s%s",
+                      requested.c_str(), display.c_str(), !present_mode_known_ ? "unknown" : fifo_ ? "on (FIFO)" : "off",
+                      engine_target, rate(native ? native - 1 : 0, seconds),
+                      rate(presents_ ? presents_ - 1 : 0, present_seconds), rate(repeats_, present_seconds),
+                      static_cast<unsigned long long>(repeats_), engine, seconds,
+                      n[0], n[1], n[2], native_intervals_.count, p[0], p[1], p[2], present_intervals_.count,
+                      class_name, display_limited ? ", DISPLAY LIMITED" : "",
+                      performance_limited ? ", PERFORMANCE LIMITED" : "", stalls_.Count(), stalls_.LongestMs(), cadence_,
+                      static_cast<unsigned long long>(processed), static_cast<unsigned long long>(retired),
+                      static_cast<unsigned long long>(tracked), static_cast<unsigned long long>(failed_presents_),
+                      static_cast<unsigned long long>(suspended_presents_), static_cast<unsigned long long>(skipped_presents_),
+                      requested_ == 60 && engine_target == 30 ? "native 60 Hz timing unavailable; " : "",
+                      high && cadence_ == 0 ? "display leaves no repeat slots; " : "",
+                      high && display_ == 0 ? "display refresh unavailable; " : "",
+                      present_mode_known_ && fifo_ && !requested_vsync_ ? "swapchain fell back to FIFO; " : "",
+                      suspended_presents_ || skipped_presents_ ? "surface suspended or acquisition skipped; " : "",
+                      failed_presents_ ? "swapchain rejected presentations" : "see measured cadence and stalls");
+        return buffer;
+    }
+
+private:
+    mutable std::mutex mutex_;
+    FrameIntervals native_intervals_, present_intervals_;
+    StallMonitor stalls_;
+    Clock::time_point engine_start_{}, engine_last_time_{};
+    std::uint32_t engine_first_ = 0, engine_last_ = 0;
+    std::atomic<std::uint64_t> native_{0};
+    std::uint64_t presents_ = 0, repeats_ = 0, failed_presents_ = 0;
+    std::uint64_t suspended_presents_ = 0, skipped_presents_ = 0;
+    int requested_ = 30;
+    unsigned cadence_ = 0;
+    double display_ = 0;
+    bool fifo_ = false, present_mode_known_ = false, requested_vsync_ = false;
+};
+
+inline SessionTelemetry& Session() {
+    // Guest exit can report while the detached presentation threads are still running.
+    static auto* telemetry = new SessionTelemetry;
+    return *telemetry;
 }
 
 } // namespace CfbFrameReport

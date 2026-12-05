@@ -346,6 +346,13 @@ extern "C" int cfb_frame_rate_engine_60(const char* settings_file) {
     return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).engine_60 ? 1 : 0;
 }
 
+extern "C" int cfb_frame_rate_requested(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) return frame_rate::kDefault.presented;
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).presented;
+}
+
 extern "C" int cfb_skip_intro(const char* settings_file) {
     using namespace cfb;
     if (!settings_file || !*settings_file) {

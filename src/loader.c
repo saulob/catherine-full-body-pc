@@ -24,6 +24,8 @@
 #include "engine_probe.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "jaguar_recip.h"
+#include "timing_validation.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "exit_game.h"
@@ -148,7 +150,10 @@ static unsigned timing_groups=CFB_TIMING_DEFAULT;
 static uint8_t *thunk_page;
 static uint8_t *probe_block;
 static int probe_planned;
+static int morph_planned;
 static char probe_mode[160];
+static int validation_engine_target;
+static char timing_fingerprint[65];
 /* DEBUG_SAULO: CFB_DEV_TIMING_GROUPS ("default", "none", or group names from game_timing.h joined by +) isolates the
  * 60 FPS timing corrections for a test run; read once at start-up, never offered in the launcher. */
 static unsigned dev_timing_groups(void) {
@@ -186,31 +191,41 @@ static int plan_timing(const unsigned char *image, uint64_t size, const char *bu
     return cfb_timing_plan_with(image,size,sites,timing_groups,thunk,timing,error,error_size);
 }
 
-/* DEBUG_SAULO: the gameplay probe, with 60 FPS (Experimental) or, for the 30 FPS comparison, CFB_DEV_GAMEPLAY_PROBE=1.
- * It only counts and replays the game's own writes; any failure leaves it out and changes nothing else. */
 static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const char *build, int engine_60,
                                 const uint64_t *targets, uint64_t nr, CfbPatchSet *patches) {
-    const char *dev=getenv("CFB_DEV_GAMEPLAY_PROBE");
     char error[256]="", groups[192];
     probe_planned=0;
-    if (!engine_60 && !(dev && dev[0]=='1')) return;
+    morph_planned=0;
 #ifdef _WIN32
     const CfbProbeSites *sites=cfb_probe_sites(build);
     probe_block=executable_thunks() ? executable_thunks()+CFB_TIMING_TICK_THUNK_BYTES : NULL;
+    const size_t action_offset=CFB_PROBE_BLOCK_BYTES+CFB_MORPH_THUNK_BYTES;
     CfbPatchSet set;
-    const CfbProbeHooks hooks={(uint64_t)(uintptr_t)cfb_probe_action_reset,(uint64_t)(uintptr_t)cfb_probe_action_tick,
-                               (uint64_t)(uintptr_t)probe_block};
+    const CfbProbeHooks hooks={(uint64_t)(uintptr_t)probe_block+action_offset,
+                               (uint64_t)(uintptr_t)probe_block+action_offset+CFB_PROBE_ACTION_THUNK_BYTES,
+                               (uint64_t)(uintptr_t)probe_block, (uint64_t)(uintptr_t)cfb_probe_action_step};
+    _Static_assert(CFB_TIMING_TICK_THUNK_BYTES+CFB_PROBE_BLOCK_BYTES+CFB_MORPH_THUNK_BYTES+
+                   CFB_PROBE_ACTION_BLOCK_BYTES<=4096,"executable thunk page");
     if (!probe_block) snprintf(error,sizeof(error),"no executable memory for its thunks");
     else if (sites && cfb_probe_plan(image,size,sites,&hooks,&set,error,sizeof(error)) &&
              cfb_probe_build_thunks(probe_block,(uint64_t)(uintptr_t)probe_block,image,sites) &&
              cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
              cfb_patch_merge(patches,&set,error,sizeof(error))) {
+        cfb_probe_build_action_thunks(probe_block+action_offset,image,sites);
+        FlushInstructionCache(GetCurrentProcess(),probe_block,action_offset+CFB_PROBE_ACTION_BLOCK_BYTES);
         probe_planned=1;
         snprintf(probe_mode,sizeof(probe_mode),"%s",engine_60 ? "60 FPS (Experimental) " : "30 FPS");
         if (engine_60) snprintf(probe_mode+strlen(probe_mode),sizeof(probe_mode)-strlen(probe_mode),"%s",
                                 cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
-        puts("DEBUG_SAULO Gameplay probe: planned; the action reset and counter helpers run as host copies and four "
-             "entries count their calls");
+        puts("DEBUG_SAULO Gameplay probe: entry counters verified");
+        if (!engine_60) {
+            morph_planned = cfb_morph_plan(image,size,sites,probe_block+CFB_PROBE_BLOCK_BYTES,&set,error,sizeof(error)) &&
+                            cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
+                            cfb_patch_merge(patches,&set,error,sizeof(error));
+            if (morph_planned)
+                FlushInstructionCache(GetCurrentProcess(),probe_block+CFB_PROBE_BLOCK_BYTES,CFB_MORPH_THUNK_BYTES);
+            if (!morph_planned) printf("DEBUG_SAULO Native morph probe: unavailable (%s)\n",error);
+        }
         return;
     } else if (!sites) snprintf(error,sizeof(error),"not a supported game build");
 #else
@@ -220,7 +235,42 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
     printf("DEBUG_SAULO Gameplay probe: unavailable (%s)\n",error);
 }
 
-/* DEBUG_SAULO: the Timing line with 60 FPS (Experimental), then the gameplay probe's block. */
+static int write_capture(const char *suffix, const void *data, size_t size) {
+    const char *log=runtime_log_session_path();
+    char path[4300];
+    const int length=snprintf(path,sizeof(path),"%s%s",log,suffix);
+    FILE *file=*log && length>0 && (size_t)length<sizeof(path) ? fopen(path,"wbx") : NULL;
+    if (!file) return 0;
+    int saved=fwrite(data,1,size,file)==size;
+    if (fclose(file)) saved=0;
+    return saved;
+}
+
+static void report_timing_validation(void) {
+    static char actions[65536];
+    static char capture[393216];
+    static uint8_t fixture[65536];
+    char frame[1024], gameplay[1024];
+    cfb_probe_stop();
+    if (!cfb_validation_finish(actions,sizeof(actions))) return;
+    cfb_probe_session(gameplay,sizeof(gameplay));
+    cfbgpu_timing_summary(frame,sizeof(frame),validation_engine_target);
+    printf("\nTIMING VALIDATION\n%s\n%s\n%s",frame,gameplay,actions);
+    int header=snprintf(capture,sizeof(capture),"Boot image SHA-256 %s | engine %d FPS\n",timing_fingerprint,
+                        validation_engine_target);
+    if (header<0 || (size_t)header>=sizeof(capture)) header=0;
+    const size_t capture_size=cfb_probe_capture_report(capture+header,sizeof(capture)-(size_t)header);
+    if (capture_size) {
+        const size_t fixture_size=cfb_probe_capture_fixture(fixture,sizeof(fixture));
+        const int saved=write_capture(".puzzle.txt",capture,(size_t)header+capture_size);
+        const int replay=fixture_size && write_capture(".puzzle.bin",fixture,fixture_size);
+        printf("PUZZLE CAPTURE: %s; replay fixture %s; support and rendering unverified\n",
+               saved ? "saved beside this log (.puzzle.txt)" : "could not write the local snapshot",
+               replay ? "saved (.puzzle.bin)" : fixture_size ? "could not be written" : "unavailable");
+        runtime_log_keep();
+    }
+}
+
 static int debug_report(double seconds, char *line, size_t size) {
     size_t at=0;
     if (cfb_timing_active() && cfb_timing_report(seconds,line,size)) at=strlen(line);
@@ -230,6 +280,69 @@ static int debug_report(double seconds, char *line, size_t size) {
         at+=cfb_probe_report(seconds,line+at,size-at);
     }
     return at>0;
+}
+
+static void protect(void *p, size_t size, unsigned flags);
+
+static void *host_pages(size_t size) {
+#ifdef _WIN32
+    return VirtualAlloc(NULL,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
+#else
+    void *p=mmap(NULL,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    return p==MAP_FAILED ? NULL : p;
+#endif
+}
+
+static void free_host_pages(void *p, size_t size) {
+    if (!p) return;
+#ifdef _WIN32
+    (void)size;
+    VirtualFree(p,0,MEM_RELEASE);
+#else
+    munmap(p,size);
+#endif
+}
+
+/* The PS4's RSQRTPS/RCPPS results where the processor gives Intel's (jaguar_recip.h). */
+static void plan_jaguar_recip(const unsigned char *image, uint64_t size, const char *build, const uint64_t *targets,
+                              uint64_t nr, CfbPatchSet *patches) {
+    char error[256]="";
+    uint32_t rsqrt[4], rcp[4];
+    const CfbRecipHost host=cfb_recip_host(rsqrt,rcp);
+    if (host==CFB_RECIP_HOST_JAGUAR) {
+        puts("CPU estimates: the processor's RSQRTPS/RCPPS give the PS4's (Jaguar) results; nothing to correct");
+        return;
+    }
+    if (host==CFB_RECIP_HOST_UNKNOWN) {
+        printf("CPU estimates: unknown RSQRTPS/RCPPS results (1.0 gives 0x%08x and 0x%08x), not corrected; vector "
+               "normalization may differ from the PS4\n",rsqrt[0],rcp[0]);
+        return;
+    }
+    const size_t table_bytes=2*(size_t)CFB_RECIP_TABLE_ENTRIES;
+    const CfbRecipSite *sites=cfb_recip_sites(build);
+    uint8_t *thunks=sites ? host_pages(CFB_RECIP_THUNK_BYTES) : NULL;
+    uint8_t *tables=sites ? host_pages(table_bytes) : NULL;
+    CfbPatchSet set={0};
+    if (!sites) snprintf(error,sizeof(error),"not a supported game build");
+    else if (!thunks || !tables) snprintf(error,sizeof(error),"no memory for its thunks");
+    else {
+        cfb_recip_expand(tables,tables+CFB_RECIP_TABLE_ENTRIES);
+        if (cfb_recip_plan(image,size,sites,(uint64_t)(uintptr_t)image,thunks,(uint64_t)(uintptr_t)thunks,
+                           (uint64_t)(uintptr_t)tables,(uint64_t)(uintptr_t)(tables+CFB_RECIP_TABLE_ENTRIES),&set,
+                           error,sizeof(error)) &&
+            cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
+            cfb_patch_merge(patches,&set,error,sizeof(error))) {
+            protect(tables,table_bytes,4);
+            protect(thunks,CFB_RECIP_THUNK_BYTES,1|4);
+            printf("CPU estimates: Intel RSQRTPS/RCPPS results; the game's %d vector-math sites get the PS4's (Jaguar) "
+                   "results\n",CFB_RECIP_SITE_COUNT);
+            return;
+        }
+    }
+    free_host_pages(thunks,CFB_RECIP_THUNK_BYTES);
+    free_host_pages(tables,table_bytes);
+    printf("CPU estimates: the PS4's RSQRTPS/RCPPS results are unavailable (%s); vector normalization may differ from "
+           "the PS4\n",error);
 }
 
 /* The render resolution and Skip Intro changes for the image as read; a feature whose sites do not verify, or whose
@@ -265,6 +378,7 @@ static const CfbResolution *plan_game_patches(const unsigned char *image, uint64
                    render->width,render->height);
         }
     }
+    plan_jaguar_recip(image,size,build,targets,nr,patches);
     if (cfb_skip_intro(settings_file)) {
         if (!cfb_skip_intro_plan(image,size,cfb_skip_intro_sites(build),&set,error,sizeof(error)) ||
             !cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) ||
@@ -465,6 +579,7 @@ static int engine_sample(CfbGpuEngineSample *out) {
     if (!engine_sites || !image || !cfb_engine_tick((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&tick)) return 0;
     out->frame_count=tick.frame_count; out->flags=tick.flags; out->buffer=tick.buffer;
     out->labels_valid=tick.labels_valid; out->labels[0]=tick.labels[0]; out->labels[1]=tick.labels[1];
+    memcpy(out->label_addresses,tick.label_addresses,sizeof(out->label_addresses));
     return 1;
 }
 static size_t guest_state(char *out, size_t size) {
@@ -1156,6 +1271,8 @@ int main(int argc, char **argv) {
     image_bytes = size;
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
+    if (known_build && !cpu_only && !check_imports)
+        cfb_game_image_fingerprint(image,(size_t)size,timing_fingerprint);
     cfb_startup_stage(CFB_STARTUP_BOOT_IMAGE,NULL);
     /* Before the guest memory pool exists, which a larger GPU heap grows; no relocation touches the changed bytes. */
     CfbPatchSet game_patches={0};
@@ -1250,28 +1367,44 @@ int main(int argc, char **argv) {
         if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {
             char applied[2048]="";
             for (size_t i=0;i<game_patches.count;++i)
-                snprintf(applied+strlen(applied),sizeof(applied)-strlen(applied),"%s%s",i ? ", " : "",
-                         game_patches.items[i].what);
+                if (!i || strcmp(game_patches.items[i].what,game_patches.items[i-1].what))
+                    snprintf(applied+strlen(applied),sizeof(applied)-strlen(applied),"%s%s",i ? ", " : "",
+                             game_patches.items[i].what);
             printf("Game patches: %zu changes applied: %s\n",game_patches.count,applied);
 #ifdef _WIN32
             if (probe_planned) {
                 const CfbProbeContext context={(uint64_t)(uintptr_t)image,cfb_probe_sites(game_build.key),probe_block,
-                                               read_guest,NULL,probe_mode};
+                                               read_guest,NULL,probe_mode,1,
+                                               engine_60 ? 60u : 30u,cfbgpu_rendered_frames,
+                                               engine_60 ? timing_groups : 0};
+                if (!cfb_probe_install_script(image,size,context.sites,error,sizeof(error)))
+                    printf("Timing validation: script wait hooks unavailable (%s)\n",error);
                 cfb_probe_start(&context);
+                if (morph_planned) {
+                    const CfbMorphSink sink = gpu_enabled && engine_sites ? cfbgpu_note_native_morph : NULL;
+                    cfb_morph_start(probe_block+CFB_PROBE_BLOCK_BYTES,read_guest,sink);
+                    if (sink) puts("DEBUG_SAULO Native morph probe: Vulkan context sampling active");
+                }
+            }
+            if (probe_planned || engine_60) {
+                const CfbTimingSites *timing=cfb_timing_sites(game_build.key);
+                const uint64_t base=(uint64_t)(uintptr_t)image;
+                const CfbTimingProbe probe={base+timing->framework,base+timing->app_singleton,base+timing->script_context,
+                                            engine_60 ? timing_groups : 0,read_guest,NULL,runtime_fiber_switch_count};
+                cfb_timing_start(&probe);
+                if (engine_60 && (timing_groups&CFB_TIMING_PLAYER_TICKS)) {
+                    const CfbProbeSites *sites=cfb_probe_sites(game_build.key);
+                    CfbPuzzleTiming puzzle={0};
+                    if (sites) {
+                        puzzle=(CfbPuzzleTiming){base+sites->puzzle_manager,base+sites->player_vtable,read_guest,NULL};
+                    }
+                    cfb_timing_ticks_start(image+timing->framework,&puzzle);
+                }
                 if (gpu_enabled) cfbgpu_set_timing_report(debug_report);
             }
 #endif
             if (engine_60) {
                 char groups[192];
-#ifdef _WIN32
-                const CfbTimingSites *timing=cfb_timing_sites(game_build.key);
-                const uint64_t base=(uint64_t)(uintptr_t)image;
-                const CfbTimingProbe probe={base+timing->framework,base+timing->app_singleton,base+timing->script_context,
-                                            timing_groups,read_guest,NULL,runtime_fiber_switch_count};
-                cfb_timing_start(&probe);
-                if (timing_groups&CFB_TIMING_PLAYER_TICKS) cfb_timing_ticks_start(image+timing->framework);
-                if (gpu_enabled) cfbgpu_set_timing_report(debug_report);
-#endif
                 printf("Frame rate: 60 FPS (Experimental) active: the whole engine at 60 Hz; timing corrections: %s\n",
                        cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
             }
@@ -1279,7 +1412,16 @@ int main(int argc, char **argv) {
             printf("Game patches: none applied (%s); the game runs as it was made\n",error);
             render=&cfb_resolutions[0];
             runtime_memory_hide_direct_extra();
+            engine_60=0;
         }
+    }
+    if (gpu_enabled) {
+        validation_engine_target=engine_60 ? 60 : 30;
+        cfb_validation_start(user_dir,known_build ? game_build.folder : NULL,timing_fingerprint,
+                             cfb_frame_rate_requested(settings_file));
+        /* DEBUG_SAULO: until the pull-to-hang defect is resolved, no session's samples become the original. */
+        cfb_validation_withhold_baseline("gameplay correctness unverified: pull-to-hang defect open");
+        runtime_log_set_final_report(report_timing_validation);
     }
     if (exit_planned) apply_exit_game(image,size);
     if (known_build && cfb_text_language_is_pt_br(settings_file)) {

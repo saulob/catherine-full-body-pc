@@ -40,6 +40,7 @@ typedef struct {
     uint32_t event_doublings[3]; /* the native-60 flag doubles +0x40 after each duration it writes */
     uint32_t event_sway;        /* a phase of +0x3c frames x 0.9, or x 0.45 by the native-60 flag */
     uint32_t action_loop;       /* in the character update: run the action step +0x240 times, then the exit */
+    uint32_t input_repeat;
 } CfbTimingSites;
 
 /* Independent corrections; each one keeps the original when it is left out. */
@@ -53,7 +54,8 @@ enum {
     CFB_TIMING_NATIVE_60 = 1u << 6,      /* the game's own 60 FPS values where a per-frame step reads the flag */
     CFB_TIMING_EVENT_FRAMES = 1u << 7,   /* the event actor's frame-counted durations and sway, by the same flag */
     CFB_TIMING_PLAYER_TICKS = 1u << 8,   /* puzzle characters run their action step on 30 Hz ticks only */
-    CFB_TIMING_ALL = 0x1ffu,
+    CFB_TIMING_INPUT_REPEAT = 1u << 9,
+    CFB_TIMING_ALL = 0x3ffu,
     /* Two ways to time the same actions; never both. */
     CFB_TIMING_DEFAULT = CFB_TIMING_ALL & ~CFB_TIMING_PLAYER_ACTIONS,
 };
@@ -74,7 +76,9 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
 int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
                     CfbPatchSet *out, char *error, size_t error_size);
 
-#define CFB_TIMING_TICK_THUNK_BYTES 96
+#define CFB_TIMING_PBD_THUNK_OFFSET 96
+#define CFB_TIMING_RELEASE_THUNK_OFFSET (CFB_TIMING_PBD_THUNK_OFFSET + 80)
+#define CFB_TIMING_TICK_THUNK_BYTES (CFB_TIMING_RELEASE_THUNK_OFFSET + 80)
 /* The action loop's replacement: asks `hold` (CFB_GUEST_ABI int (const uint8_t *character)); on a hold it marks the
  * character busy, as the step does, and skips the loop; otherwise it runs the original loop. */
 int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *sites,
@@ -91,8 +95,14 @@ typedef struct {
 /* 1 when this frame of `frame_seconds` is a 30 Hz tick: at most one a frame, a stall is one tick without catch-up. */
 int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds);
 
-/* The shared tick, decided once per engine frame from the frame state at `framework` (+4 total, +8 frame time). */
-void cfb_timing_ticks_start(const uint8_t *framework);
+/* The shared tick, decided once per engine frame from its counter, flags and delta. */
+typedef int (*CfbTimingRead)(uint64_t address, void *out, size_t size, void *context);
+typedef struct {
+    uint64_t manager_slot, player_vtable;
+    CfbTimingRead read;
+    void *context;
+} CfbPuzzleTiming;
+void cfb_timing_ticks_start(const uint8_t *framework, const CfbPuzzleTiming *puzzle);
 CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character);
 /* On while in an online room: both consoles run the same versus simulation, so a hold follows each character's own
    step count, never this console's clock. Any thread may call it. */
@@ -102,8 +112,17 @@ uint64_t cfb_timing_lockstep_realigned(void);
 /* DEBUG_SAULO: action loops run and held since the start. */
 void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_steps);
 
-/* DEBUG_SAULO telemetry: sampled from another thread through `read`, which fails instead of faulting. */
-typedef int (*CfbTimingRead)(uint64_t address, void *out, size_t size, void *context);
+uint64_t cfb_timing_idle_passes(void);
+void cfb_timing_puzzle_commands(uint64_t *run, uint64_t *held, uint64_t *without_clock);
+
+typedef struct {
+    uint32_t pad_stamp[2], delay_us, position_checks;
+    uint8_t delay_records, fault;
+} CfbOnlineTimingSample;
+
+/* DEBUG_SAULO: the native versus input cursors and consecutive out-of-tolerance position checks. */
+uint32_t cfb_timing_online_state_rva(const uint8_t *image, uint64_t size, const char *build);
+int cfb_timing_online_sample(uint64_t state_slot, CfbTimingRead read, void *context, CfbOnlineTimingSample *out);
 
 typedef struct {
     uint64_t framework, app_singleton, script_context; /* guest addresses */
@@ -117,10 +136,10 @@ void cfb_timing_start(const CfbTimingProbe *probe);
 int cfb_timing_active(void);
 
 typedef struct {
-    uint32_t frame_count, play_counter, script_frames, app_flags;
+    uint32_t frame_count, play_counter, script_frames, app_flags, script_command_steps, script_pc;
     float total_time, game_clock, step, base_step;
-    uint64_t script_context, fiber_switches;
-    int has_app, has_script;
+    uint64_t app_object, script_context, fiber_switches;
+    int has_app, has_script, has_script_command;
 } CfbTimingSample;
 
 int cfb_timing_sample(CfbTimingSample *out);

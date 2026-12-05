@@ -23,6 +23,7 @@
 #include "game_profile.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "jaguar_recip.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "utf8.h"
@@ -52,6 +53,7 @@ int g_failures = 0;
 constexpr size_t kMaxRegionalBytes = 512;
 constexpr uint64_t kScreenSetter = 0x7ff000, kHold = 0x7fe000, kTickThunk = 0x7fd000;
 constexpr uint64_t kProbeReset = 0x7fc000, kProbeTick = 0x7fb000, kProbeBlock = 0x7fa000;
+constexpr uint64_t kRecipThunks = 0x7f0000, kRecipRsqrt = 0x5000000, kRecipRcp = 0x5200000;
 
 struct BootImage {
     fs::path file;
@@ -198,7 +200,7 @@ Plan PlanAll(const BootImage& boot, const char* family) {
     }
     CfbPatchSet probe{};
     uint8_t block[CFB_PROBE_BLOCK_BYTES] = {};
-    const CfbProbeHooks hooks{kProbeReset, kProbeTick, kProbeBlock};
+    const CfbProbeHooks hooks{kProbeReset, kProbeTick, kProbeBlock, 0};
     if (!cfb_probe_check(image, size, cfb_probe_sites(family), error, sizeof(error)) ||
         !cfb_probe_plan(image, size, cfb_probe_sites(family), &hooks, &probe, error, sizeof(error)) ||
         !cfb_probe_build_thunks(block, kProbeBlock, image, cfb_probe_sites(family))) {
@@ -221,12 +223,23 @@ Plan PlanAll(const BootImage& boot, const char* family) {
     } else {
         fail("exit game");
     }
+    CfbPatchSet recip{};
+    std::vector<uint8_t> recip_thunks(CFB_RECIP_THUNK_BYTES);
+    if (cfb_recip_plan(image, size, cfb_recip_sites(family), uint64_t(uintptr_t(image)), recip_thunks.data(),
+                       kRecipThunks, kRecipRsqrt, kRecipRcp, &recip, error, sizeof(error))) {
+        Add(plan, "Jaguar reciprocal estimates", recip, boot);
+        plan.thunks.insert(plan.thunks.end(), recip_thunks.begin(), recip_thunks.end());
+    } else {
+        fail("Jaguar reciprocal estimates");
+    }
 
-    // The largest set the loader writes at once: 4K, Skip Intro, 60 FPS with the probe and Exit Game, without overlaps.
+    // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, 60 FPS with the probe and Exit
+    // Game, without overlaps.
     CfbPatchSet all{}, four_k{};
     if (cfb_resolution_plan(image, size, cfb_resolution_sites(family), &cfb_resolutions[CFB_RESOLUTION_COUNT - 1],
                             kScreenSetter, &four_k, error, sizeof(error))) {
-        if (!cfb_patch_merge(&all, &four_k, error, sizeof(error)) || !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
+        if (!cfb_patch_merge(&all, &four_k, error, sizeof(error)) || !cfb_patch_merge(&all, &recip, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &vblank, error, sizeof(error)) || !cfb_patch_merge(&all, &timing, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &probe, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &exit_game.patches, error, sizeof(error))) {

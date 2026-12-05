@@ -11,6 +11,41 @@ memory size again. Offsets below are image offsets, equal to the executable's vi
 (`cfb-game-patch-tests`, `cfb-exit-game-tests`) runs every check on a synthetic image. The unsupported-build diagnostics count every pattern in
 any executable they inspect (`launcher/build_diagnostics.cpp`, PRODUCTION LOCATORS).
 
+## Jaguar RSQRTPS/RCPPS results (`src/jaguar_recip.c`)
+
+The game runs directly on the host processor. RSQRTPS and RCPPS return an approximation whose exact bits depend on the
+processor: the PS4's Jaguar gives AMD's, Intel processors give others. The game's vector library (`0x432c30`-`0x43949e`)
+refines these estimates with Newton steps, so the difference survives. On Intel, normalizing `(-1, 0, 0)` gives
+`-0.99999994` (`0xbf7fffff`) instead of `-1.0`. The puzzle's pull end (`0x1a1557`) computes the hang cell as
+`target + (int)(-direction)`, which truncates that to 0. Vincent then hangs from the empty cell he was pulled into
+rather than the block, and drops one cell further out. Session 065 captured exactly that vector at `actor + 0x160` in all
+four pulls.
+
+On an Intel processor (`CPU estimates:` in the log), each of the 49 VEX RSQRTPS/RCPPS of the game jumps to a thunk:
+
+- The thunk keeps the instruction, so the result is still the host's estimate.
+- It then corrects each lane to the Jaguar result: XOR with a value selected by the source bits >> 11, from shadPS4's
+  AMD tables (`src/jaguar_recip_tables.inc`, compacted: only the 12 mantissa bits, plus the exponent's parity for
+  RSQRTPS, select an entry; zero, negative, infinite and NaN inputs keep the host result).
+- It needs no AVX2.
+
+| Item | Detail |
+| --- | --- |
+| Sites | Leaf functions without branches, register operands only |
+| Change | The site and its neighbouring instructions (14 to 16 bytes, none RIP-relative and none a branch target) become `jmp [rip]` to the thunk. The thunk runs them around the corrected instruction and jumps back. |
+| Relays | `0x436c87` and `0x436d37` have no such window. A 5-byte `jmp` reaches function padding (`0x436db1`, `0x437181`) that holds the long jump. |
+| Thunk stack use | Only below the red zone. Every other register and the flags are unchanged. |
+| Host check | At start the host's estimates of 1, 2, 3 and 0.5 are compared with Intel's and Jaguar's. A processor that already gives Jaguar's results is left unchanged. Unknown results are logged and left unchanged, which means that vector normalization may still differ from the PS4. |
+
+`cfb-jaguar-recip-tests` runs every patched window on the host against the original instructions with the correction
+applied. It also checks that the game's normalize returns exactly `-1.0` for session 065's pull directions.
+`tools\test.ps1 -Unicorn` replays the real executable's normalize and pull end for those pulls, unpatched and patched.
+
+Limitations:
+- The tables are shadPS4's AMD results. Identity with the Jaguar of a real PS4 is not measured here. The evidence is
+  that with them `(-1, 0, 0)` normalizes to exactly `-1.0` and the pull anchors on the pulled block.
+- AMD hosts are assumed to match Jaguar, as in shadPS4.
+
 ## Render resolution (`src/render_resolution.c`)
 
 The game's GFD engine takes its render size from a start-up settings block that the function at `0xe1770` copies with
@@ -219,7 +254,7 @@ frame (`gpu/shim/cfb_frame_pacing.h`).
 - Fixed-frame timing elsewhere: the frame wait `0xdebf0` (`WaitFrame`) and `seconds x 30.0` frame counts (110 sites,
   the logos at `0x387f10` among them). `GetDeltaTime` (`0x3a9da0`) has 7 callers in game code.
 
-A faster game rate would therefore run the whole game faster. That is why 60 FPS gameplay is not offered.
+A faster engine rate without timing corrections advances frame-based gameplay faster.
 
 **Presentation.** The vblank stays at 60 Hz, and the game's flips and events are unchanged. A flip completes only on a
 vblank that is a multiple of `flip_rate + 1`, as in shadPS4. The game starts its next frame when its flip completes, so
@@ -256,6 +291,9 @@ game made them; only these values change, in groups planned on their own (all of
 | counter | play-time counter (`+0x7c`) | `0xde6bd` | `call` of the native-60 flag (`0x149540`, never set), so +2 | `mov al, 1`, so +1 |
 | script-waits | flow-script `SYNC` | `0x33496f` | done when frames >= argument | done when frames >= 2 x argument |
 | player-ticks (default) | the character update's action loop (`0x19e7f7`) | 14 bytes | run the action step `+0x240` times | on 30 Hz ticks only; between them the character stays busy, as during a step |
+| input-repeat | held puzzle direction (`0x18ea18`) | one byte | repeat from count 3 | repeat from count 6 |
+| player-ticks and input-repeat | Vincent's short direction release in stage 1, floor 1 (`0x18ea27`) | release check | counts 1–2 | counts 2–5 |
+| player-ticks | first-puzzle PBD command dispatch (`0x2bf889`) | call-site guard | dispatch when eligible each engine frame | use the original waiting path between 30 Hz ticks |
 | player-actions (not default; excludes player-ticks) | action completion and motion length (`0x234e70`, `0x234f80`) | `0x234f39`, `0x23504a` | length x 30.0 | length x 60.0 (`0x629094`) |
 | player-actions | 21 action windows on the counter `+0x17c` (`0x18ee6d`...`0x1a7308`) | their imm8 | `< N`, `> N`, `== N` | `< 2N`, `> 2N+1`, `== 2N` |
 | script-timers | `SCR_TIME`, `GET_TIME`, `IFTIME_START` | `0xab5bb`/`0xab5d7`, `0xaba4b`/`0xaba67`, `0x129fde`/`0x12a00b` | act at frame 2, poll from 11 | 4, 22 |
@@ -281,9 +319,17 @@ both the probe and the Switch port of the game identify player 1 that way. The s
 action counter, its windows, per-step movement and state changes); animation is real time. `player-ticks` runs the
 step loop (`0x19e7c0`) on a 30 Hz tick decided once per engine frame, only when the character steps once an update
 (`+0x240` = 1, set at `0x192bd6`), for every puzzle character; on the other frames the loop is skipped and the busy flag
-set, which is what the Switch port does for its held states. The update itself, input, the exit routine `0x1b1850`
+set. In the first story puzzle, Vincent's observed idle action (`1`, state `2/0`) with no pending command can run between ticks. This lets the game
+decide whether he is busy before processing directional input. The Gameplay line counts those extra native idle passes.
+The PBD command interpreter checks its queue and stage flags each frame. On an intermediate frame it can take its
+existing waiting path before dispatching the next command. The Gameplay line reports dispatches and deferrals.
+Walking, climbing, hanging and queued character actions keep the previous authored cadence. Gameplay speed during block movement,
+falling and collapse still needs comparison in the running game. The update itself, input, the exit routine `0x1b1850`
 and everything drawn still run every frame. With player-ticks the counter keeps its original thresholds;
-`player-actions`, the earlier alternative, doubles them instead, and the two are refused together.
+`player-actions`, the earlier alternative, doubles them instead, and the two are refused together. The action gate
+identifies an engine iteration by the native integer frame counter. During the fiber yield it uses the preceding
+counter value, since the engine increments it before the yield. Both phases therefore use the same action decision
+even when the accumulated floating-point clock rounds adjacent updates to the same value.
 
 The puzzle characters (Vincent, the other climbers
 and the sheep share `pzlCharacterGame`; their update `0x199310` runs the action step `0x19e9c0` `+0x240` times a frame)
@@ -318,16 +364,55 @@ whose time already advances by the frame's real time, so they stay off.
 | script commands acting at frame 2 (`CALL_*`, `MSG`, `NEXT_DAY`, `ADD_TIMESTAMP`...) | 17 handlers | unchanged: a 33 ms earlier start |
 | `MSG_SYNC`, `PZL_SET_SUBMAP`, `RPZL_GET_RANK_IN` | frame 0 only | unchanged (no time) |
 | native-60 motion speed branches of the event actor | `0xa165d`, `0xa16bf`, `0xa20aa`, `0xa22ed`, `0xa234e`, `0xa2b29` | unchanged (animation already in real time) |
-| player input hold repeat: 3 frames | `0x18ea14` | unchanged (50 ms instead of 100 ms) |
+| short-release check on the held-input counter | `0x18ea2c` | input-repeat group |
 | the sheep patrol and the facing request the Switch port holds per tick | | not mapped to PS4 code |
 
 `CFB_DEV_TIMING_GROUPS` (`all`, `none`, or names joined by `+`: `step`, `easing`, `counter`, `script-waits`,
-`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`; `default` is every group but
-`player-actions`) narrows the groups for a test run; it is read once at
-start-up and is not offered in the launcher. `CFB_DEV_GAMEPLAY_PROBE=1` adds the DEBUG_SAULO gameplay probe to a 30 FPS
-run for comparison; 60 FPS (Experimental) always has it.
+`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`; `default` is every group but
+`player-actions`) narrows the groups for a test run. The Timing, Phases, Gameplay and VideoOut lines use ten-second
+windows at both 30 and 60 FPS. Phases reports engine elapsed time and counts task updates, process dispatches,
+render preparation, scene draws, animation evaluations and final render worker jobs. The worker count measures native
+CPU jobs. VideoOut reports processed graphics submissions, completed flips and repeated presentations.
+The original 30 FPS mode also samples morph writes and overlapping guest vertex or shader-buffer bindings.
+`Native context` logs show the context label and a completed Vulkan submission tick covering it, plus any index
+range from the same recorded draw. The size near the morph pointer is the written extent. A zero vertex range
+means the probe did not correlate the write with a recorded binding in that sample.
 
-**Why the engine frame cannot be split.** The main loop (`0x414790`) runs, in order:
+### Timing validation
+
+Normal exit writes a `TIMING VALIDATION` section to the game log. It includes guest flips carrying a frame,
+successful swapchain presentations, repeated presentations, effective VSync, display refresh, median/p95/p99
+frame times, VBlank stalls and GPU source-copy retirements. The rates span the session and frame-time percentiles
+use the most recent 4,096 intervals. The stage line measures the last observed puzzle.
+
+The story-puzzle probe measures one-cell travel and one-block elevation changes at the verified actor tick and grid
+commit boundaries on stage 1, floor 1. It uses the actor passed to the step function. It excludes idle periods,
+missing steps, interrupted actions and inconsistent grid changes. The sample can include animation advancement
+when the active track and clip remain identifiable through the measured interval. Complete animation playback,
+other movement variants, blocks, enemies, bosses, event duration, the puzzle timer, input repeat and camera
+timing still need runtime evidence. The script probes time SYNC, SCR_TIME, GET_TIME and IFTIME_START from their
+first waiting call through completion. Script VM frames count waiting yields. The engine elapsed time, app game
+clock, play counter and command waits are reported independently.
+
+Select **30 FPS (Original, Recommended)** and play about 20–30 seconds on the first story puzzle. Use the same
+difficulty on both runs. Walk left and right on flat blocks several times, climb at least three similar ledges
+from the same direction, and try pushing, pulling and a short drop if the board allows it. Exit normally and
+repeat the sequence at **60 FPS (Experimental)** or another launcher setting. The baseline lives in the user's
+local `timing-baseline-<build>.txt`. Comparisons require at least three matching samples per run and baseline,
+with tolerance for a 30 Hz tick and observed variability. Unknown and unobserved actions remain `UNVERIFIED`.
+Version 3 of the baseline format starts a new comparison series; version 2 samples are not authoritative.
+The baseline measures timing. Puzzle mechanics need their own runtime evidence. While the pull-to-hang defect
+is open, sessions are compared against the stored baseline but never update it; the report says so.
+
+On USA 1.00, each pull (and the first push) starts a bounded `PUZZLE CAPTURE` episode: the 12 action steps
+before it, up to 90 after it, every action start in between, and a snapshot of the actor and the 3x5x3 board
+cells around it at the start and at the next action change. Up to four episodes are kept; later pulls are counted,
+never overwrite earlier ones. Cells are read from the board the native support check uses; a cell outside the
+board or unreadable is reported as such, never as empty. Exit normally after the transition: the readable
+`.puzzle.txt` and the replay fixture `.puzzle.bin` are written beside the session log. The capture leaves support
+selection and the final rendered position unverified.
+
+**Simulation and rendering boundaries.** The main loop (`0x414790`) runs, in order:
 1. the task manager's update phase (`0x3a9ab0` -> `0x3f22f0`, each task's `+0x30`), unless paused;
 2. the app callback (`0xde8e0` -> `0xde6b0`);
 3. render (`0x3a9ad0`): each task's render callback (`0x3f28b0`, `+0x38`), then the frame's draw lists;
@@ -340,6 +425,11 @@ The lists are rebuilt from nothing every frame. Game process tasks have their st
 two of their four constructors give them a render callback (`0xe0060`). Script fibers run after render and fill the next
 frame's lists. Holding any of these on some frames leaves their drawing out of those frames, which then alternate. The
 Switch port of this game holds individual counters instead, every frame still running whole.
+
+The render routine submits list work through `0x402160`. In one of those jobs, `0x430e10` changes the list head and
+node links, and `0x431190` relinks nodes in draw order. An extra render pass would need verified ownership of those
+nodes and scratch memory throughout GPU submission. The animation evaluator (`0x39cea0`) advances live track time.
+Sampling an extra pose through that evaluator requires restoring its state before the next gameplay update.
 
 Before reusing a GPU context (`+0xe8` + index x `0xcbd8`), the flip waits until its label (`+0xcbc8`) reads
 `0xdeadbeef` (`0x415950`). The render jobs flip only once `sceVideoOutIsFlipPending` is 0 (`0x415a10`). WaitFrame
@@ -372,12 +462,11 @@ It frees the icon after the GPU is done with it, or at renderer teardown.
 
 - **Aspect ratios and ultrawide:** the camera's aspect is fixed at 16/9 in its constructor (`0x3bdd27`). The UI's
   logical size is also 16:9. A wider picture would need the camera, the 2D layer and the movie framing changed together.
-- **Gameplay above 30 FPS:** the game's logic advances one fixed step a frame (Frame rate, above). It runs in fibers
-  that the engine loop resumes once a frame (`0x414b77`, `0x4315f0`), and in the process task (`0xdff50`). GFD's
-  animation controller (`0x3ab620`) advances by the elapsed time or by its caller's step. Holding whole tasks or fibers
-  to 30 Hz drops their drawing from the other frames (60 FPS (Experimental), above). Correct speed at 60 needs every
-  authored frame counter, 1/30 step and per-frame filter held or rescaled per site, each as a verified detour, with the
-  whole frame still running. None exists yet.
+- **Native rendering above 60 FPS:** the engine resumes the fibers once per frame (`0x414b77`, `0x4315f0`), and its
+  process task (`0xdff50`) also advances gameplay. GFD's animation controller (`0x3ab620`) uses elapsed time or its
+  caller's step. Holding whole tasks or fibers to 30 Hz drops their drawing from the intervening frames. Correct
+  native high-refresh rendering requires verified timing for the remaining frame-based logic or a render path that can
+  draw a new scene without advancing that logic.
 - **Xbox button prompts:** the prompts are Atlus SPD sprite sheets (DXT5) inside obfuscated CPKs and APK/PAC packs. No
   Xbox art ships with the game. Replacing them needs a file overlay for those archives and new art for each sheet and
   language.

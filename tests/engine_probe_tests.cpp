@@ -335,6 +335,7 @@ void TestTickAndFrameCount() {
     CHECK(cfb_engine_tick(kBase, sites, FakeMemory::Read, &memory, &tick) == 1);
     CHECK(tick.frame_count == 3690 && tick.buffer == 1 && tick.flags == 0x12 && tick.labels_valid &&
           tick.labels[0] == 0xdeadbeefu && tick.labels[1] == 0xffffffffu);
+    CHECK(tick.label_addresses[0] == kLabels && tick.label_addresses[1] == kLabels + 8);
     CHECK(memory.reads <= 12); // cheap enough for every vblank: no fiber or queue walk
     int ok = 0;
     CHECK(cfb_engine_frame_count(kBase, sites, FakeMemory::Read, &memory, &ok) == 3690 && ok);
@@ -342,7 +343,8 @@ void TestTickAndFrameCount() {
     CHECK(cfb_engine_frame_count(kBase, sites, FakeMemory::Read, &none, &ok) == 0 && !ok);
     CHECK(cfb_engine_tick(kBase, sites, FakeMemory::Read, &none, &tick) == 0);
     memory.regions.erase(kLabels);
-    CHECK(cfb_engine_tick(kBase, sites, FakeMemory::Read, &memory, &tick) == 1 && !tick.labels_valid);
+    CHECK(cfb_engine_tick(kBase, sites, FakeMemory::Read, &memory, &tick) == 1 && !tick.labels_valid &&
+          tick.label_addresses[0] == 0 && tick.label_addresses[1] == 0);
 }
 
 namespace Timeline = CfbEngineTimeline;

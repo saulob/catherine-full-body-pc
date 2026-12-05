@@ -95,7 +95,7 @@ public:
     bool IsVideoOutSurface(const AmdGpu::ColorBuffer& color_buffer) const;
 
     Frame* PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& attribute,
-                        VAddr cpu_address);
+                        VAddr cpu_address, s64 flip_arg, u64 completion_label);
 
     Frame* PrepareBlankFrame(bool present_thread);
 

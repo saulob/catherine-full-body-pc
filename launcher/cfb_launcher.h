@@ -65,6 +65,7 @@ int cfb_skip_intro(const char *settings_file);
 
 /* The label of the saved Frame rate (frame_rate): 30 FPS (Original, Recommended) by default or for an unknown value. */
 const char *cfb_frame_rate_label(const char *settings_file);
+int cfb_frame_rate_requested(const char *settings_file);
 /* 1 when the saved Frame rate is 60 FPS (Experimental): the engine at 60 Hz around the 30 Hz simulation. */
 int cfb_frame_rate_engine_60(const char *settings_file);
 
@@ -116,6 +117,7 @@ typedef struct {
 
 /* The supported game build a boot image folder was built from (its image.json); 0 when it is not one. */
 int cfb_game_build(const char *image_dir, CfbGameBuild *build);
+int cfb_game_image_fingerprint(const void *image, size_t size, char out[65]);
 
 /* The one readiness check (launcher/game_files.h): 1 when the prepared game and its boot image are a supported,
  * complete installation; otherwise 0 and the reason in `detail`. */

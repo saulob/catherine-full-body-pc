@@ -65,6 +65,7 @@ typedef struct {
         int valid;
         uint32_t label;
         uint8_t submitted;
+        uint64_t label_address;
     } contexts[2];
     CfbEngineQueue queues[CFB_ENGINE_JOB_QUEUES];
     unsigned fibers;
@@ -83,6 +84,7 @@ typedef struct {
     uint32_t frame_count, flags, buffer;
     int labels_valid;
     uint32_t labels[2];
+    uint64_t label_addresses[2];
 } CfbEngineTick;
 int cfb_engine_tick(uint64_t base, const CfbEngineSites *sites, CfbEngineRead read, void *context, CfbEngineTick *out);
 

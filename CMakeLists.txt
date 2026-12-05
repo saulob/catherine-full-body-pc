@@ -45,7 +45,9 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c)
+target_sources(cfb_game_patches PRIVATE src/timing_validation.cpp)
+target_compile_features(cfb_game_patches PRIVATE cxx_std_17)
 # The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
 set(CFB_MOVIE_SUBTITLES_PTBR ${CMAKE_SOURCE_DIR}/localization/pt-BR/movie_subtitles.tsv)
 set_source_files_properties(src/movie_subtitles_ptbr.c PROPERTIES
@@ -286,12 +288,12 @@ target_include_directories(cfb-game-timing-tests PRIVATE src)
 target_compile_definitions(cfb-game-timing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-game-timing-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-game-timing-tests PRIVATE cfb_game_patches)
-add_executable(cfb-gameplay-probe-tests EXCLUDE_FROM_ALL tests/gameplay_probe_tests.cpp)
+add_executable(cfb-gameplay-probe-tests EXCLUDE_FROM_ALL tests/gameplay_probe_tests.cpp launcher/crypto_win.cpp)
 set_target_properties(cfb-gameplay-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_include_directories(cfb-gameplay-probe-tests PRIVATE src)
+target_include_directories(cfb-gameplay-probe-tests PRIVATE src launcher)
 target_compile_definitions(cfb-gameplay-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-gameplay-probe-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-gameplay-probe-tests PRIVATE cfb_game_patches)
+target_link_libraries(cfb-gameplay-probe-tests PRIVATE cfb_game_patches bcrypt)
 
 # Focused tests of the low video memory fallbacks and sampler lifetime (tools\test.ps1); not part of the default build.
 add_executable(cfb-render-lifetime-tests EXCLUDE_FROM_ALL tests/render_lifetime_tests.cpp)
@@ -342,6 +344,12 @@ target_link_options(cfb-memory-windows-tests PRIVATE -Wl,--disable-high-entropy-
 add_executable(cfb-isa-tests EXCLUDE_FROM_ALL tests/isa_tests.c src/isa_emulate.c)
 target_include_directories(cfb-isa-tests PRIVATE src)
 target_compile_options(cfb-isa-tests PRIVATE -Wall -Wextra -Werror)
+
+# Focused tests of the Jaguar RSQRTPS/RCPPS results on this processor (tools\test.ps1); not part of the default build.
+add_executable(cfb-jaguar-recip-tests EXCLUDE_FROM_ALL tests/jaguar_recip_tests.c)
+target_compile_definitions(cfb-jaguar-recip-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-jaguar-recip-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-jaguar-recip-tests PRIVATE cfb_game_patches)
 
 # Focused tests of the AppContent add-ons in the order the game calls them (tools\test.ps1); not part of the default
 # build.

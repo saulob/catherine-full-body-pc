@@ -68,8 +68,8 @@ Players meet only when the lobby's compatibility key is identical: game build, g
 - **Build.** USA 1.00, EU 1.00 and EU 1.01 share the patched executable family, but their eboots differ and the game
   carries no version in its traffic, so each build meets only itself until a cross-region match is verified.
 - **Gameplay rate.** The pad records follow the engine tick. 30 FPS (Original) and 60 FPS (Experimental) players never
-  meet: the game's room search never finds a room of the other rate. Two players at the same rate keep the validated
-  timing (60 Hz engine, 30 Hz character actions).
+  meet: the game's room search never finds a room of the other rate. At 60 FPS the engine runs at 60 Hz and the
+  action gate targets 30 Hz. Online synchronization is validated at 30 FPS. Matches at 60 FPS remain experimental.
 - **DLC.** Enable DLC Content changes which characters and content the game can choose, so both players must have the
   same setting; nothing is ever enabled on the other player's PC.
 - Language, controller prompts, render resolution and the other display settings never matter.
@@ -193,6 +193,13 @@ the lobby stores only a hash of the secret. With Online play off no link opens, 
 made; a lobby that cannot be reached never stops the game from starting.
 
 ## Diagnostics and bug reports
+
+For a timing comparison on the USA build, set `CFB_DEV_GAMEPLAY_PROBE=1` before starting both clients. The
+`DEBUG_SAULO Online timing` line reports the first observed out-of-tolerance position check and the first observed
+native fault flag in each round, with both consumed pad-record timestamps and the native input delay in records and
+microseconds. It samples after a native battle update.
+Use the round and timestamps to compare the two logs. The game can diverge before its position check reaches the
+reported tolerance.
 
 The game log names each step (`Online: on as ...`, `Matching2: created room ...`, `Matching2: member 0x20 connected`,
 `Online: match started`, `Online: match completed`). An `Online session:` line (service, mode, lobby state, role,

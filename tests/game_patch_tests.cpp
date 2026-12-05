@@ -232,6 +232,33 @@ std::vector<uint8_t> SupportedImage() {
     Put(image, 0x19e7e3, Hex("e8 d8 cd 00 00 48 8d 75 cf 4c 89 f7 88 45 cf e8 49 2f 01 00 41 8b 9e 40 02 00 00 85 db 7e 1d "
                              "4c 8d 7d cf 66 2e 0f 1f 84 00 00 00 00 00 4c 89 f7 4c 89 fe e8 a5 01 00 00 ff cb 75 f1 4c 89 "
                              "f7 e8 29 30 01 00 41 83 be f0 06 00 00 00 78 04 c6 45 cf 01"));
+    Put(image, 0x41482a, Hex("4c 8d 35 0f 0f 93 00"));
+    Put(image, 0x414b6f, Hex("41 ff 46 0c 41 80 0e 10 e8 74 ca 01 00 41 8b 06 4d 89 fd 89 c1 83 e1 ef a8 02 41 89 0e"));
+    Put(image, 0x18ea03, Hex("8b 83 28 89 00 00 8b 8b 2c 89 00 00 41 39 c7 75 13 ff c1 83 f9 03 89 8b 2c 89 00 00 "
+                             "72 31 44 89 7d b4"));
+    Put(image, 0x18ea25, Hex("eb 2b 45 85 ff 75 0a ff c9 83 f9 01 77 03 89 45 bc 48 8b 85 58 ff ff ff"));
+    Put(image, 0x18df20, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 81 ec 88 00 00 00"));
+    Put(image, 0x1993cb, Hex("49 8b 86 d8 88 00 00 48 8b 58 08 48 85 db 74 3c"));
+    Put(image, 0x19e9db, Hex("4c 8d 25 0e f3 9b 00"));
+    Put(image, 0x19e97b, Hex("48 8b 80 68 06 00 00 83 78 18 04"));
+    Put(image, 0x2bf49f, Hex("f6 40 39 20 75 1c 80 78 48 00 78 16 49 8b 47 68 48 8b 88 d8 88 00 00 48 83 79 08 00"));
+    Put(image, 0x2bf4c1, Hex("e8 ea 26 f6 ff b3 01 49 8b 45 00"));
+    Put(image, 0x2bf86b, Hex("84 db 74 1a 41 8b 04 24 89 c1 81 e1 00 08 00 00 75 0c"));
+    Put(image, 0x2bf889, Hex("0f bf b5 7c ff ff ff 31 c9 45 31 c0 4c 89 ff e8 53 03 00 00 84 c0 74 2f"));
+    Put(image, 0x19ea19, Hex("41 8b 85 8c 01 00 00 a9 00 00 00 08"));
+    Put(image, 0x19ea36, Hex("41 8b 8d 90 01 00 00 f6 c5 40"));
+    Put(image, 0x3f22f0, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 83 ec 18 4c 8d 25 38 34 95 00 "
+                             "c5 fa 11 45 c4 41 80 8c 24 a0 1d 00 00 01"));
+    Put(image, 0xdff50, Hex("55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 20 4c 8b 25 22 f7 75 00 "
+                            "49 8b 04 24 48 89 45 d8 48 8b 4f 48 48 8b 81 50 01 00 00"));
+    Put(image, 0x3a9ad0, Hex("55 48 89 e5 41 57 41 56 41 54 53 48 83 ec 50 4c 8b 3d a2 5b 49 00 "
+                             "4c 8d 25 53 bc 99 00 49 8b 07 48 89 45 d8"));
+    Put(image, 0x3e3460, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 81 ec f8 00 00 00 48 8b 1d 0d c2 45 00 "
+                             "49 89 fc 48 8b 03 48 89 45 d0 41 8b 44 24 04"));
+    Put(image, 0x39cea0, Hex("55 48 89 e5 41 57 41 56 41 55 41 54 53 48 81 ec 28 01 00 00 48 8b 05 cd 27 4a 00 "
+                             "c5 fa 11 85 c4 fe ff ff 49 89 f8"));
+    Put(image, 0x430cc0, Hex("55 48 89 e5 41 57 41 56 41 54 53 4c 8b 37 48 8b 5f 08 44 89 f7 45 89 f7 "
+                            "e8 f3 ab fd ff 44 89 f7"));
     return image;
 }
 
@@ -584,10 +611,10 @@ void TestEveryVblank() {
                                        0x7ff000, &part, error, sizeof(error)) &&
                   cfb_patch_merge(&all, &part, error, sizeof(error)));
             // The DEBUG_SAULO gameplay probe fits beside every preset, Skip Intro and every timing correction.
-            const CfbProbeHooks probe{0x1111222233334444, 0x5555666677778888, 0x10000};
+            const CfbProbeHooks probe{0x1111222233334444, 0x5555666677778888, 0x10000, 0};
             CHECK(cfb_probe_plan(patched.data(), patched.size(), cfb_probe_sites(kBuild), &probe, &part, error,
                                  sizeof(error)) &&
-                  part.count == 6 && cfb_patch_merge(&all, &part, error, sizeof(error)));
+                  part.count == CFB_PROBE_ENTRIES + 2 && cfb_patch_merge(&all, &part, error, sizeof(error)));
             CHECK(all.count <= CFB_PATCH_SET_MAX && Apply(patched, all) && patched[0x4157a7] == 0x1f);
         }
     }
@@ -979,7 +1006,7 @@ void TestLoaderAndReadout() {
                            "cfb_patch_check_relocations(&set,targets,", "cfb_patch_merge(patches,&set,",
                            "the game runs at the original 30 FPS", "*engine_60=1;", "free(targets);"}));
     CHECK(InOrder(loader, {"if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {",
-                           "if (engine_60) {", "cfb_timing_start(&probe);",
+                           "if (probe_planned || engine_60) {", "cfb_timing_start(&probe);",
                            "} else {", "Game patches: none applied"}));
     CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 60.0, .simulation_fps = 30.0}) ==
           "Catherine: Full Body | FPS: 60.00 (simulation 30.00)");

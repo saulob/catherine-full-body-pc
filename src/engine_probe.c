@@ -150,6 +150,8 @@ int cfb_engine_tick(uint64_t base, const CfbEngineSites *sites, CfbEngineRead re
     out->labels_valid = contexts.contexts[0].valid && contexts.contexts[1].valid;
     out->labels[0] = contexts.contexts[0].label;
     out->labels[1] = contexts.contexts[1].label;
+    out->label_addresses[0] = contexts.contexts[0].label_address;
+    out->label_addresses[1] = contexts.contexts[1].label_address;
     return 1;
 }
 
@@ -173,8 +175,10 @@ static void snapshot_contexts(const Reader *r, uint64_t graphics, CfbEngineSnaps
         int label_ok = 0;
         const uint64_t label = pointer_at(r, context + kContextLabel, &label_ok);
         if (label_ok && get(r, label, &out->contexts[i].label, 4) &&
-            get(r, context + kContextSubmitted, &out->contexts[i].submitted, 1))
+            get(r, context + kContextSubmitted, &out->contexts[i].submitted, 1)) {
             out->contexts[i].valid = 1;
+            out->contexts[i].label_address = label;
+        }
     }
 }
 

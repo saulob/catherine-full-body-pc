@@ -21,6 +21,7 @@
 #include "cfb_frame_pacing.h"
 #include "cfb_frame_rate.h"
 #include "cfb_frame_report.h"
+#include "cfb_native_context.h"
 #include "cfb_title.h"
 #include "common/thread.h"
 
@@ -637,6 +638,125 @@ void TestSummaryTiming() {
 
 // ---- Wiring ----
 
+void TestNativeContextRetirement() {
+    using namespace CfbNativeContext;
+    struct FakeScheduler {
+        uint64_t next{41}, submitted{}, completed{};
+        std::vector<std::pair<uint64_t, std::function<void()>>> pending;
+
+        uint64_t CurrentTick() const { return next; }
+        void DeferOperation(std::function<void()> operation) { pending.emplace_back(next, std::move(operation)); }
+        void Flush() { submitted = next++; }
+        void Complete(uint64_t tick) {
+            completed = std::min(tick, submitted);
+            std::erase_if(pending, [this](auto& op) {
+                if (op.first > completed) return false;
+                op.second();
+                return true;
+            });
+        }
+    } scheduler;
+    MorphSamples samples;
+    Probe probe;
+    CfbGpuEngineSample engine{};
+    engine.labels_valid = 1;
+    engine.label_addresses[0] = 0x1000;
+    engine.label_addresses[1] = 0x1010;
+    engine.frame_count = 14;
+    CHECK(samples.Note({0x5000, 0x2000, 48, 0x6000}));
+    CHECK(samples.Note({0x5010, 0x3000, 48, 0x6010}));
+    CHECK(samples.Find({0x2030, 16}).descriptor == 0);
+    CHECK(samples.Find({0x302f, 1}).descriptor == 0x5010);
+
+    std::vector<std::pair<Observation, uint64_t>> retired;
+    const auto complete = [&](const Observation& observed, uint64_t tick) { retired.emplace_back(observed, tick); };
+    probe.BeginDraw();
+    probe.BindVertex({0x3000, 16}, samples);
+    probe.BindIndex({0x7000, 12});
+    probe.Label(0x1010, engine, samples);
+    probe.RetireOnFlush(scheduler, complete);
+    CHECK(scheduler.pending.empty());
+
+    probe.BeginDraw();
+    probe.BindVertex({0x2000, 48}, samples);
+    probe.BindIndex({0x8000, 24});
+    probe.DrawRecorded();
+    probe.Label(0x1014, engine, samples);
+    probe.RetireOnFlush(scheduler, complete);
+    CHECK(scheduler.pending.empty());
+    engine.labels_valid = 0;
+    probe.Label(0x1010, engine, samples);
+    probe.RetireOnFlush(scheduler, complete);
+    CHECK(scheduler.pending.empty());
+    engine.labels_valid = 1;
+
+    probe.Label(0x1010, engine, samples);
+    CHECK(retired.empty());
+    probe.RetireOnFlush(scheduler, complete);
+    probe.RetireOnFlush(scheduler, complete);
+    CHECK(scheduler.pending.size() == 1);
+    scheduler.Complete(41);
+    CHECK(retired.empty());
+    scheduler.Flush();
+    scheduler.Complete(40);
+    CHECK(retired.empty());
+
+    for (int frame = 0; frame < 89; ++frame) probe.Label(0x1000, engine, samples);
+    probe.BeginDraw();
+    probe.BindVertex({0x3000, 48, true}, samples, true);
+    probe.BindIndex({0x9000, 12});
+    probe.DrawRecorded();
+    engine.frame_count = 104;
+    probe.Label(0x1000, engine, samples);
+    probe.RetireOnFlush(scheduler, complete);
+    CHECK(scheduler.pending.size() == 2);
+    scheduler.Flush();
+    scheduler.Complete(41);
+    CHECK(retired.size() == 1 && scheduler.pending.size() == 1);
+    scheduler.Complete(42);
+    CHECK(retired.size() == 2 && scheduler.pending.empty());
+    if (retired.size() != 2) return;
+    const auto& [first, first_tick] = retired[0];
+    const auto& [second, second_tick] = retired[1];
+    CHECK(first.context == 1 && first.engine_frame == 14 && first_tick == 41 && first.label == 0x1010);
+    CHECK(first.morph.descriptor == 0x5000 && first.vertex.address == 0x2000 && first.index.address == 0x8000);
+    CHECK(second.context == 0 && second.engine_frame == 104 && second_tick == 42 && second.label == 0x1000);
+    CHECK(second.morph.descriptor == 0x5010 && second.vertex.address == 0x3000 && second.index.address == 0x9000 &&
+          second.vertex.streamed && second.shader_binding);
+    samples.Stop();
+    CHECK(!samples.Available() && !samples.Note({0x5000, 0x2000, 48, 0x6000}));
+
+    TargetRetirement targets;
+    targets.Note(scheduler, engine, 2, 0x1000, 0x20000);
+    targets.Note(scheduler, engine, 1, 0x1000, 0x20000);
+    targets.Note(scheduler, engine, 0, 0x1000, 0);
+    auto duplicated = engine;
+    duplicated.label_addresses[1] = duplicated.label_addresses[0];
+    targets.Note(scheduler, duplicated, 0, 0x1000, 0x20000);
+    CHECK(targets.Snapshot().rejected == 4 && scheduler.pending.empty());
+
+    targets.Note(scheduler, engine, 0, 0x1000, 0x20000);
+    const auto first_copy = targets.Snapshot();
+    CHECK(first_copy.submitted == 1 && first_copy.retired == 0 && !first_copy.latest[0].retired);
+    CHECK(first_copy.latest[0].address == 0x20000 && first_copy.latest[0].label == 0x1000 &&
+          first_copy.latest[0].tick == 43);
+    scheduler.Complete(43);
+    CHECK(targets.Snapshot().retired == 0);
+    scheduler.Flush();
+
+    targets.Note(scheduler, engine, 0, 0x1000, 0x30000);
+    targets.Note(scheduler, engine, 1, 0x1010, 0x40000);
+    scheduler.Flush();
+    scheduler.Complete(43);
+    const auto between = targets.Snapshot();
+    CHECK(between.submitted == 3 && between.retired == 1 && !between.latest[0].retired &&
+          !between.latest[1].retired);
+    CHECK(between.latest[0].tick == 44 && between.latest[0].serial != first_copy.latest[0].serial);
+    scheduler.Complete(44);
+    const auto complete_copies = targets.Snapshot();
+    CHECK(complete_copies.retired == 3 && complete_copies.latest[0].retired && complete_copies.latest[1].retired);
+}
+
 void TestDriverWiring() {
     const std::string driver = ReadSource("gpu/shadps4/core/libraries/videoout/driver.cpp");
     const std::string thread = FunctionText(driver, "void VideoOutDriver::PresentThread(std::stop_token token) {");
@@ -671,14 +791,40 @@ void TestDriverWiring() {
     CHECK(Contains(thread, "VideoOut: vblank %u Hz, frame rate %s (game %d FPS), repeat cadence %s, VSync %s"));
     CHECK(InOrder(thread, {"if (flip_rate != logged_flip_rate) {", "logged_flip_rate = flip_rate;",
                            "VideoOut: guest flip rate %d"}));
+    const std::string debug = FunctionText(driver, "void DebugSimulation(");
+    CHECK(InOrder(debug, {"const u64 submissions = CfbStats::submissions.load(",
+                          "guest graphics submissions processed %llu", "submissions - debug_submissions_",
+                          "debug_submissions_ = submissions;"}));
+    const std::string liverpool = ReadSource("gpu/shadps4/video_core/amdgpu/liverpool.cpp");
+    CHECK(InOrder(liverpool, {"draw_prep->EndSubmission();", "if (seq != NoSeq) {",
+                              "CfbStats::submissions.fetch_add(1", "#ifndef _WIN32",
+                              "if (seq != NoSeq && CfbStats::enabled) {"}));
+    const std::string write_data = FunctionText(liverpool, "void RunWriteData(");
+    CHECK(InOrder(write_data, {"WaitHostCopies();", "WaitDeferredSignals();", "0xdeadbeefu",
+                               "std::memcpy", "NoteNativeContextLabel(target);"}));
+    const std::string rasterizer = ReadSource("gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp");
+    const std::string flush = FunctionText(rasterizer, "u64 Rasterizer::Flush()");
+    CHECK(InOrder(flush, {"DrainDrawPipe();", "RetireOnFlush(scheduler", "scheduler.Flush(info);"}));
+    const std::string gnm = ReadSource("gpu/shadps4/core/libraries/gnmdriver/gnmdriver.cpp");
+    const std::string patch_flip = FunctionText(gnm, "static inline s32 PatchFlipRequest(");
+    CHECK(InOrder(patch_flip, {"backup[1] == PM4CmdNop::PayloadType::PrepareFlipLabel", "backup[4] == 0xdeadbeefu",
+                              "sceVideoOutSubmitEopFlip", "flip_arg, completion_label", "write_label->data[0]"}));
+    const std::string video_out = ReadSource("gpu/shadps4/core/libraries/videoout/video_out.cpp");
+    CHECK(InOrder(FunctionText(video_out, "s32 sceVideoOutSubmitEopFlip("),
+                  {"RegisterOnce(", "SubmitFlip(port, buf_id, flip_arg, true, completion_label)"}));
+    CHECK(Contains(driver, "PrepareFrame(group, buffer.address_left, flip_arg, completion_label)"));
 }
 
 void TestPresenterAndWindowWiring() {
     const std::string presenter = ReadSource("gpu/shadps4/video_core/renderer_vulkan/vk_presenter.cpp");
+    const std::string prepare = FunctionText(presenter, "Frame* Presenter::PrepareFrame(");
+    CHECK(InOrder(prepare, {"pp_pass.Render(", "frame->ready_tick = draw_scheduler.CurrentTick();",
+                            "Targets().Note(draw_scheduler", "draw_scheduler.Flush(info);"}));
     const std::string present = FunctionText(presenter, "void Presenter::Present(Frame* frame, bool is_reusing_frame,");
     // A present skipped while minimized, hidden or recreating is not counted; a repeat is counted as one.
     CHECK(InOrder(present, {"start != CfbPresent::FrameStart::Acquired) {", "free_frame();", "return;",
-                            "CfbOverlay::LogPresent(is_reusing_frame);", "swapchain.Present();"}));
+                            "CfbOverlay::LogPresent(is_reusing_frame);", "swapchain.Present(&usable);",
+                            "CfbFrameReport::Session().Present"}));
     CHECK(InOrder(present, {"if (!is_reusing_frame) {", "last_submit_frame = frame;"}));
     CHECK(InOrder(present, {"if (!is_reusing_frame && is_game_frame) {", "DebugState.IncFlipFrameNum();"}));
     // The repeated frame is taken out of the free queue while shown: the GPU thread can neither draw into it nor
@@ -734,6 +880,32 @@ int main() {
     TestRepeatsNeverDelayNewFrames();
     TestStallMonitor();
     TestSummaryTiming();
+    {
+        using namespace std::chrono_literals;
+        CfbFrameReport::SessionTelemetry report;
+        const auto start = CfbFrameReport::SessionTelemetry::Clock::time_point{} + 1s;
+        report.Configure(144, 120.0, 120, false);
+        for (int i = 0; i < 40; ++i) {
+            const auto now = start + i * 33ms;
+            report.Flip(now);
+            report.EngineFrame(now, i);
+            report.Present(now, false, true, true);
+            report.Present(now + 8ms, true, true, true);
+            report.Present(now + 16ms, true, false, true);
+            report.Vblank(now, 16ms);
+            report.Vblank(now + 16ms, 16ms);
+        }
+        report.SkipPresent(true);
+        const auto text = report.Report(30, 101, 40, 39);
+        CHECK(report.Rendered() == 40);
+        CHECK(Contains(text, "MIXED (NATIVE RENDERING + REPEATED PRESENTATION), DISPLAY LIMITED"));
+        CHECK(Contains(text, "native 33.00/33.00/33.00 ms (n=39)"));
+        CHECK(Contains(text, "Effective VSync: on (FIFO)") && Contains(text, "Rejected presents: 40"));
+        CHECK(Contains(text, "GPU source-copy completions: 39/40"));
+        CHECK(Contains(text, "Engine FPS: 30.30") && Contains(text, "swapchain fell back to FIFO") &&
+              Contains(text, "Suspended/skipped: 1/0"));
+    }
+    TestNativeContextRetirement();
     TestDriverWiring();
     TestPresenterAndWindowWiring();
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

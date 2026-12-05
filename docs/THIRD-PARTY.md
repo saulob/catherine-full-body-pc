@@ -1,7 +1,9 @@
 # Third-party components of the launcher
 
 The port is GPL-2.0-or-later ([LICENSE](../LICENSE)). The launcher also includes these components, each under its own
-license. The video core's components are listed in [gpu/VENDOR.txt](../gpu/VENDOR.txt).
+license. The video core's components are listed in [gpu/VENDOR.txt](../gpu/VENDOR.txt). The game runtime's
+`src/jaguar_recip_tables.inc` and the XOR values in `src/jaguar_recip.c` are compacted from shadPS4's AMD RSQRT/RCP
+index tables and `src/core/cpu_patches.cpp` (https://github.com/shadps4-emu/shadPS4, GPL-2.0-or-later).
 
 | Component | License | Source |
 | --- | --- | --- |

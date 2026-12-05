@@ -42,6 +42,8 @@ int cfbgpu_request_close(void);
 uint64_t cfbgpu_presented_frames(void);
 /* VideoOut vblanks so far: the guest clock keeps running when the engine stops. */
 uint64_t cfbgpu_vblank_count(void);
+uint64_t cfbgpu_rendered_frames(void);
+void cfbgpu_timing_summary(char *out, size_t size, int engine_target);
 /* Keyboard text entry and list selection drawn by the video core; begin returns 0 without a window.
  * text poll: 0 typing, 1 confirmed, 2 cancelled. choice poll: -1 open, -2 cancelled, else the index. */
 int cfbgpu_text_input_begin(const char *initial_utf8, const char *prompt_utf8);
@@ -61,8 +63,13 @@ typedef struct {
     uint32_t frame_count, flags, buffer;
     int labels_valid;
     uint32_t labels[2];
+    uint64_t label_addresses[2];
 } CfbGpuEngineSample;
 void cfbgpu_set_engine_probe(int (*sample)(CfbGpuEngineSample *out));
+typedef struct CfbGpuMorphSample {
+    uint64_t descriptor, vertices, written_bytes, binding;
+} CfbGpuMorphSample;
+int cfbgpu_note_native_morph(const CfbGpuMorphSample *sample);
 /* 60 FPS (Experimental): the DEBUG_SAULO timing line the present thread logs every 10 seconds. */
 void cfbgpu_set_timing_report(int (*report)(double seconds, char *line, size_t size));
 #ifdef __cplusplus

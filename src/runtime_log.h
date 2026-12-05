@@ -58,6 +58,7 @@ const char *runtime_log_session_path(void);
 /* Idempotent: discards this run's log when the decision above says so. Registered by
  * runtime_log_install_cleanup for normal exits and called explicitly before hard exits. */
 void runtime_log_finalize(void);
+void runtime_log_set_final_report(void (*report)(void));
 void runtime_log_install_cleanup(void);
 
 #ifdef __cplusplus

@@ -517,6 +517,13 @@ extern "C" int cfb_game_build(const char* image_dir, CfbGameBuild* out) {
     return 1;
 }
 
+extern "C" int cfb_game_image_fingerprint(const void* image, size_t size, char out[65]) {
+    uint8_t digest[32];
+    if (!cfb::crypto::Sha256(static_cast<const uint8_t*>(image), size, digest)) return 0;
+    for (size_t i = 0; i < sizeof(digest); ++i) std::snprintf(out + 2 * i, 3, "%02x", unsigned(digest[i]));
+    return 1;
+}
+
 extern "C" int cfb_check_game(const char* app0, const char* image_dir, char* detail, size_t detail_size) {
     const cfb::GamePaths paths{cfb::PathFromUtf8(app0 ? app0 : ""), cfb::PathFromUtf8(image_dir ? image_dir : "")};
     const cfb::GameCheck check = cfb::CheckGameFiles(paths);

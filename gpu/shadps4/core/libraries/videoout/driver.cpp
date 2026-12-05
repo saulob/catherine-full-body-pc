@@ -21,6 +21,7 @@
 #include "cfb_frame_pacing.h"
 #include "cfb_frame_rate.h"
 #include "cfb_frame_report.h"
+#include "cfb_native_context.h"
 #include "cfb_settings.h"
 #include "cfb_toggles.h"
 #include "cfb_overlay.h"
@@ -59,6 +60,15 @@ extern "C" uint64_t cfbgpu_presented_frames(void) {
 static std::atomic<u64> g_cfb_vblanks;
 extern "C" uint64_t cfbgpu_vblank_count(void) {
     return g_cfb_vblanks.load(std::memory_order_relaxed);
+}
+extern "C" uint64_t cfbgpu_rendered_frames(void) {
+    return CfbFrameReport::Session().Rendered();
+}
+extern "C" void cfbgpu_timing_summary(char* out, size_t size, int engine_target) {
+    const auto targets = CfbNativeContext::Targets().Snapshot();
+    const auto report = CfbFrameReport::Session().Report(engine_target,
+        CfbStats::submissions.load(std::memory_order_relaxed), targets.submitted, targets.retired);
+    std::snprintf(out, size, "%s", report.c_str());
 }
 
 namespace Libraries::VideoOut {
@@ -354,6 +364,7 @@ std::atomic<u64> g_debug_flip_requests{0};
 
 void VideoOutDriver::Flip(const Request& req) {
     CfbOverlay::LogGuestFlip();
+    if (req.index >= 0) CfbFrameReport::Session().Flip(std::chrono::steady_clock::now());
     DebugFlipWindow().Note(req.index, req.index >= 0 ? req.port->buffer_slots[req.index].address_left : 0,
                            CfbStats::draws.load(std::memory_order_relaxed));
     // Update HDR status before presenting, then present the frame on the swap thread.
@@ -726,6 +737,7 @@ private:
         }
         CfbEngineTimeline::Sample sample;
         if (CfbFrameReport::Engine().Sample(engine)) {
+            CfbFrameReport::Session().EngineFrame(now, engine.frame_count);
             sample.valid = true;
             sample.frame_count = engine.frame_count;
             sample.flags = engine.flags;
@@ -752,10 +764,11 @@ private:
         const CfbFrameReport::Rates rates = CfbFrameReport::RatesBetween(debug_counters_, now_counters, seconds);
         DebugFlips& flips = DebugFlipWindow();
         const u64 requests = g_debug_flip_requests.exchange(0, std::memory_order_relaxed);
+        const u64 submissions = CfbStats::submissions.load(std::memory_order_relaxed);
         std::printf("DEBUG_SAULO VideoOut (%.1f s): vblank %.1f/s, guest flips (rendered frames) %.1f/s, presents "
                     "%.1f/s (repeats %.1f/s), engine %.1f frames/s, guest flip rate %d; flip requests %.1f/s, "
                     "buffers shown 0x%x, last buffer %d at 0x%llx, blank flips %llu; draws between flips %llu/%.0f/%llu "
-                    "(min/mean/max), flips with no draw %llu\n",
+                    "(min/mean/max), flips with no draw %llu; guest graphics submissions processed %llu\n",
                     seconds, debug_vblanks_ / seconds, rates.game_fps, rates.presented_fps, rates.repeat_fps,
                     std::max(rates.simulation_fps, 0.0), flip_rate, requests / seconds, flips.index_mask,
                     flips.last_index, static_cast<unsigned long long>(flips.last_address),
@@ -763,8 +776,25 @@ private:
                     static_cast<unsigned long long>(flips.flips ? flips.draws_min : 0),
                     flips.flips ? double(flips.draws_sum) / double(flips.flips) : 0.0,
                     static_cast<unsigned long long>(flips.draws_max),
-                    static_cast<unsigned long long>(flips.no_draw));
+                    static_cast<unsigned long long>(flips.no_draw),
+                    static_cast<unsigned long long>(submissions - debug_submissions_));
+        const auto targets = CfbNativeContext::Targets().Snapshot();
+        const auto copy_submissions = targets.submitted - target_submitted_;
+        const auto copy_retirements = targets.retired - target_retired_;
+        const auto copy_rejections = targets.rejected - target_rejected_;
+        if (copy_submissions || copy_retirements || copy_rejections) {
+            std::printf("DEBUG_SAULO VideoOut source targets (%.1f s): %llu copies tracked, %llu retired, "
+                        "%llu pending, %llu unmatched labels\n",
+                        seconds, static_cast<unsigned long long>(copy_submissions),
+                        static_cast<unsigned long long>(copy_retirements),
+                        static_cast<unsigned long long>(targets.submitted - targets.retired),
+                        static_cast<unsigned long long>(copy_rejections));
+        }
+        target_submitted_ = targets.submitted;
+        target_retired_ = targets.retired;
+        target_rejected_ = targets.rejected;
         flips.Restart();
+        debug_submissions_ = submissions;
         debug_start_ = now;
         debug_counters_ = now_counters;
         debug_vblanks_ = 0;
@@ -775,13 +805,15 @@ private:
     CfbFrameReport::StallMonitor stalls_;
     std::chrono::steady_clock::time_point debug_start_;
     CfbFrameReport::Counters debug_counters_;
+    u64 debug_submissions_ = CfbStats::submissions.load(std::memory_order_relaxed);
     u64 debug_vblanks_ = 0;
+    u64 target_submitted_{}, target_retired_{}, target_rejected_{};
     CfbEngineTimeline::Timeline timeline_;
 };
 } // namespace
 
 bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
-                                bool is_eop /*= false*/) {
+                                bool is_eop, u64 completion_label) {
     {
         std::unique_lock lock{port->port_mutex};
         if (index != -1 && port->flip_status.flip_pending_num > 16) {
@@ -806,13 +838,14 @@ bool VideoOutDriver::SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg,
             SubmitFlipInternal(port, index, flip_arg, is_eop);
         });
     } else {
-        SubmitFlipInternal(port, index, flip_arg, is_eop);
+        SubmitFlipInternal(port, index, flip_arg, is_eop, completion_label);
     }
 
     return true;
 }
 
-void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop) {
+void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop,
+                                        u64 completion_label) {
     Vulkan::Frame* frame;
     if (index == -1) {
         frame = presenter->PrepareBlankFrame(false);
@@ -820,7 +853,7 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
         const auto& buffer = port->buffer_slots[index];
         ASSERT_MSG(buffer.group_index >= 0, "Trying to flip an unregistered buffer!");
         const auto& group = port->groups[buffer.group_index];
-        frame = presenter->PrepareFrame(group, buffer.address_left);
+        frame = presenter->PrepareFrame(group, buffer.address_left, flip_arg, completion_label);
     }
 
     {
@@ -853,6 +886,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     const auto start_pacing = [&] {
         const unsigned cadence = CfbFramePacing::RepeatCadenceHz(frame_rate, display_hz);
         repeats = CfbFramePacing::RepeatPlan{cadence, vblank_hz};
+        CfbFrameReport::Session().Configure(frame_rate, display_hz, cadence, vsync);
         std::printf("VideoOut: vblank %u Hz, frame rate %s (game %d FPS), repeat cadence %s, VSync %s, display "
                     "%.2f Hz\n",
                     vblank_hz, CfbFramePacing::ModeName(frame_rate).c_str(),
@@ -949,6 +983,7 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
             main_port.vblank_cv.notify_all();
         }
         summary.Tick(tick_start, vblank_period, flip_rate);
+        CfbFrameReport::Session().Vblank(tick_start, vblank_period);
 
         // The guest already has its vblank and flip; the slots left before the next vblank show the last frame again.
         repeats.BeginInterval(tick_start, vblank_period, new_frame);

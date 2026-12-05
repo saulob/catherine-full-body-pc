@@ -4,6 +4,7 @@
 #pragma once
 
 #include "common/recursive_lock.h"
+#include "cfb_native_context.h"
 #include "common/shared_first_mutex.h"
 #include "video_core/buffer_cache/buffer_cache.h"
 #include "video_core/page_manager.h"
@@ -145,6 +146,7 @@ public:
     void UnmapMemory(VAddr addr, u64 size);
 
     u64 Flush();
+    void NoteNativeContextLabel(u64 address);
     void Finish();
     void OnSubmit();
 
@@ -321,6 +323,7 @@ private:
 
     const Instance& instance;
     Scheduler& scheduler;
+    CfbNativeContext::Probe native_context_probe;
     Runtime& runtime;
     VideoCore::PageManager page_manager;
     VideoCore::BufferCache buffer_cache;

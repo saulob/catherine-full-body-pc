@@ -174,7 +174,7 @@ bool Swapchain::AcquireNextImage() {
     return step.usable;
 }
 
-bool Swapchain::Present() {
+bool Swapchain::Present(bool* usable) {
     const vk::PresentInfoKHR present_info = {
         .waitSemaphoreCount = 1,
         .pWaitSemaphores = &present_ready[image_index],
@@ -189,7 +189,9 @@ bool Swapchain::Present() {
     const CfbPresent::SwapResult kind = CfbPresent::ClassifyPresent(int(result));
     ASSERT_MSG(kind != CfbPresent::SwapResult::Failure, "Swapchain presentation failed: {}",
                vk::to_string(result));
-    LogKeptSuboptimal(kind, health.Present(kind));
+    const auto step = health.Present(kind);
+    if (usable) *usable = step.usable;
+    LogKeptSuboptimal(kind, step);
 
     frame_index = (frame_index + 1) % image_count;
 

@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <chrono>
+#include <cstdio>
 #include <xxhash.h>
+#include "cfb_frame_report.h"
 #include "cfb_toggles.h"
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 #include "common/debug.h"
@@ -1040,6 +1042,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     }
     bind_prepared = used_prepared;
 
+    native_context_probe.BeginDraw();
     PrepareRenderState(pipeline);
     const PreparedDraw* draw_prepared = bind_prepared;
     // cfb: vertex and index buffers are resolved while the helper binds textures (their
@@ -1105,6 +1108,7 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
             draw();
         }
     });
+    native_context_probe.DrawRecorded();
     if (FrameCapture::Active()) {
         const auto* ps = pipeline->GetStages()[u32(Shader::SwStage::Fragment)];
         FrameCapture::Draw(vs_info.pgm_hash, ps ? ps->pgm_hash : 0, num_indices, num_instances);
@@ -1168,6 +1172,7 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     const u32 stride = indirect.stride;
     const u32 max_count = indirect.max_count;
 
+    native_context_probe.BeginDraw();
     PrepareRenderState(pipeline);
     if (!BindResources(pipeline)) {
         return;
@@ -1236,6 +1241,7 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
             }
         }
     });
+    native_context_probe.DrawRecorded();
     DebugState.IncDrawCall();
 
     ResetBindings(false);
@@ -1365,9 +1371,34 @@ void Rasterizer::DispatchIndirectRecord(const ComputePipeline* pipeline, VAddr a
 u64 Rasterizer::Flush() {
     DrainDrawPipe();
     const u64 current_tick = scheduler.CurrentTick();
+    // The next flush covers the label and prior draws even if some draws flushed earlier.
+    native_context_probe.RetireOnFlush(scheduler, [](const CfbNativeContext::Observation& sample, u64 tick) {
+        std::printf("DEBUG_SAULO Native context %u frame %u: label %llx; completed Vulkan tick %llu; "
+                    "morph %llx output %llx/%llu binding %llx; %s %llx/%llu (%s), index %llx/%llu (%s)\n",
+                    sample.context, sample.engine_frame, static_cast<unsigned long long>(sample.label),
+                    static_cast<unsigned long long>(tick), static_cast<unsigned long long>(sample.morph.descriptor),
+                    static_cast<unsigned long long>(sample.morph.vertices),
+                    static_cast<unsigned long long>(sample.morph.written_bytes),
+                    static_cast<unsigned long long>(sample.morph.binding),
+                    sample.shader_binding ? "vertex shader buffer" : "vertex input",
+                    static_cast<unsigned long long>(sample.vertex.address),
+                    static_cast<unsigned long long>(sample.vertex.size),
+                    sample.vertex.size == 0 ? "none" : sample.vertex.streamed ? "stream" : "arena",
+                    static_cast<unsigned long long>(sample.index.address),
+                    static_cast<unsigned long long>(sample.index.size),
+                    sample.index.size == 0 ? "none" : sample.index.streamed ? "stream" : "arena");
+    });
     SubmitInfo info{};
     scheduler.Flush(info);
     return current_tick;
+}
+
+void Rasterizer::NoteNativeContextLabel(u64 address) {
+    auto& samples = CfbNativeContext::Samples();
+    if (!samples.Available()) return;
+    CfbGpuEngineSample engine{};
+    if (CfbFrameReport::Engine().Sample(engine))
+        native_context_probe.Label(address, engine, samples);
 }
 
 void Rasterizer::Finish() {
@@ -1750,6 +1781,8 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
         const u64 size = memory->ClampRangeSize(range.base_address, range.GetSize());
         std::tie(range.buffer, range.offset) =
             buffer_cache.ObtainBuffer(range.base_address, size, false);
+        native_context_probe.BindVertex({range.base_address, size, range.buffer == &buffer_cache.GetStreamBuffer()},
+                                        CfbNativeContext::Samples());
         needs_barrier |= runtime.IsBufferAccessed(range.buffer, range.offset, size);
         bound_buffers.emplace_back(range.buffer, range.offset, size,
                                    vk::AccessFlagBits2::eVertexAttributeRead);
@@ -1821,6 +1854,7 @@ void Rasterizer::ResolveIndexBuffer(u32 index_offset, bool is_indirect) {
     if (index_buffer_size != 0) {
         const auto [buffer, offset] =
             buffer_cache.ObtainBuffer(index_address, index_buffer_size, false);
+        native_context_probe.BindIndex({index_address, index_buffer_size, buffer == &buffer_cache.GetStreamBuffer()});
         needs_barrier |= runtime.IsBufferAccessed(buffer, offset, index_buffer_size);
         bound_buffers.emplace_back(buffer, offset, index_buffer_size,
                                    vk::AccessFlagBits2::eIndexRead);
@@ -2123,6 +2157,9 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
                 }
                 const auto [buffer, offset] = buffer_cache.ObtainBuffer(
                     vsharp.base_address, size, desc.is_written, desc.is_formatted);
+                if (!desc.is_written && stage.sw_stage == Shader::SwStage::Vertex)
+                    native_context_probe.BindVertex({vsharp.base_address, size, buffer == &buffer_cache.GetStreamBuffer()},
+                                                    CfbNativeContext::Samples(), true);
                 const u64 offset_aligned = Common::AlignDown(offset, alignment);
                 const u64 adjust = offset - offset_aligned;
                 if (adjust % 4 != 0) {

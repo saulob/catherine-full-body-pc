@@ -4,7 +4,7 @@
   bindings, the cursor visibility rules, the gamepad mappings and unmapped joystick log on virtual joysticks, the window fit, the GPU tile layouts, the GPU device-lost handling, the
   swapchain policy and vblank clock, the Frame rate (choices, repeat pacing, guest flip rate, readouts), the low video memory fallbacks and sampler lifetime, the shader stage interface,
   the pipeline cache invalidation, the runtime locks, thread cancellation, broken connections, the save data mounts, the built-in DLC content, the supported builds sharing one executable on their real boot images when present, the Windows guest memory backing, the
-  MOVBE/BMI1 emulation, crash detection, crash dumps and startup stages, the launcher renderer selection, fallback and
+  MOVBE/BMI1 emulation, the Jaguar RSQRTPS/RCPPS results, crash detection, crash dumps and startup stages, the launcher renderer selection, fallback and
   module pinning, frame cap and loop telemetry, the launcher window's placement, startup stages, first frame and Escape
   handling, the launcher without Vulkan and its deferred graphics card probe, the scrolling sidebar, the launcher's HTTPS
   downloads on loopback servers, the unsupported build diagnostics and the runtime import registry, Bug Report (privacy filter,
@@ -15,15 +15,67 @@
 .DESCRIPTION
   Needs the build configured once by tools\build.ps1 and Node.js 22.15 or later. The tests are not part of the default
   build.
+.PARAMETER TimingValidation
+  Builds and runs only the headless gameplay, script timing, frame pacing and presentation tests.
+.PARAMETER Unicorn
+  Builds the headless gameplay probe test and compares its emitted thunks with the original USA executable, including
+  the Jaguar RSQRTPS/RCPPS thunks: session 065's pull normalize and hang anchor, unpatched and patched, and all 49
+  patched windows.
+.PARAMETER Jobs
+  Maximum concurrent build jobs.
 #>
 [CmdletBinding()]
-param()
+param(
+    [switch]$TimingValidation,
+    [switch]$Unicorn,
+    [ValidateRange(1, 4)][int]$Jobs = 1
+)
 
 . (Join-Path $PSScriptRoot '_common.ps1')
 $tc = Resolve-Toolchain 'auto'
 $env:PATH = "$($tc.Bin);$env:PATH"
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if (-not (Test-Path -LiteralPath (Join-Path $buildDir 'build.ninja'))) { Stop-Tool 'Run tools\build.ps1 first: it configures the build.' }
+if ($Unicorn) {
+    $candidates = @(Get-Python) + @(Get-Command python -CommandType Application -All -ErrorAction SilentlyContinue |
+        ForEach-Object { @{ Exe = $_.Source; Args = @() } })
+    $python = $null
+    foreach ($candidate in $candidates) {
+        if (-not $candidate) { continue }
+        try {
+            $null = & $candidate.Exe @($candidate.Args) '-I' '-c' 'import unicorn' 2>&1
+        } catch {
+            continue
+        }
+        if ($LASTEXITCODE -eq 0) {
+            $python = $candidate
+            break
+        }
+    }
+    if (-not $python) {
+        Stop-Tool 'Unicorn gameplay probe NOT EXECUTED: Python bindings are unavailable.'
+    }
+    $eboot = Join-Path $script:RepoRoot 'game\prepared\CUSA14836-1.00\eboot.bin'
+    if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) {
+        Stop-Tool 'Unicorn gameplay probe NOT EXECUTED: the USA 1.00 eboot.bin is unavailable.'
+    }
+    & ninja -C $buildDir -j $Jobs cfb-gameplay-probe-tests
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $exporter = Join-Path $buildDir 'bin\cfb-gameplay-probe-tests.exe'
+    & $python.Exe @($python.Args) '-B' (Join-Path $script:RepoRoot 'tests\unicorn_gameplay_probe.py') $eboot $exporter
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    if (-not $TimingValidation) { exit 0 }
+}
+if ($TimingValidation) {
+    $targets = 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests'
+    & ninja -C $buildDir -j $Jobs @targets
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    foreach ($target in $targets) {
+        & (Join-Path $buildDir "bin\$target.exe")
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+    exit 0
+}
 $null = Sync-GpuDependencies
 
 # The report Worker's tests and the launcher's end-to-end tests run its code under Node; without Node they cannot pass.
@@ -47,6 +99,9 @@ if ($workerTests -ne 0) { exit $workerTests }
 Write-Step 'Running the tools\worker.ps1 tests (configuration checks, missing npx, working directory, arguments, exit code; a recording npx, nothing deployed)'
 & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\worker_script_tests.ps1')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Step 'Checking that tools\build.ps1 waits for boot-image preparation before checking for duplicate game processes'
+& (Join-Path $script:RepoRoot 'tests\build_script_tests.ps1')
 
 Write-Step 'Running the tools\online-instance.ps1 tests (its build table against launcher\game_profile.cpp; prepared builds resolved by their eboot.bin, a core folder, another eboot, a missing report, an unknown key and a missing executable refused; invalid instance names; the two documented commands with Start-Process recorded: separate user and log folders, settings and saves seeded once and kept, no identity, trophies or reports copied, the per-process online, name, build, match code and instance variables, the service override left to the caller; the main user folder, the game folders and the environment unchanged)'
 & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\online_instance_tests.ps1')
@@ -88,7 +143,7 @@ Write-Step 'Running the patch workflow tests'
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
-& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-movie-subtitles-tests cfb-native-text-tests cfb-movie-overlay-tests cfb-artwork-text-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
+& ninja -C $buildDir cfb-memory-windows-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-movie-subtitles-tests cfb-native-text-tests cfb-movie-overlay-tests cfb-artwork-text-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 $tests = [ordered]@{
@@ -107,14 +162,15 @@ $tests = [ordered]@{
     'cfb-tiling-tests'         = 'tiling tests (GPU tile layouts and addresses)'
     'cfb-device-lost-tests'    = 'device lost tests (first fault owns the stop, no submission or wait past it, one fault query, one bounded GPU timeline printed from memory; exit code 25 from submit, present, fence, semaphore and swapchain losses and exit code 23 with one timeline from fatal GPU assertions, in child processes; an assertion racing a loss leaves one owner, one stop and its exit code; each child''s log read back by the launcher''s classifier as a device loss with its original operation, result, tick, device and fault, or as a GPU assertion, with one timeline and one stop)'
     'cfb-present-tests'        = 'presentation tests (a suboptimal image is drawn and presented; 120 and 10000 persistently suboptimal frames give one recreation and skip none; a surface alternating clean and suboptimal recreates at most once per 240 presents; out of date recreates and retries once, then skips without looping; resize, VSync, borderless and restore recreations are never held back; nothing is acquired while minimized, hidden or without surface area and the old swapchain is kept; vblank clock at 30, 60, 90, 120, 144 and 7 Hz on the exact grid for an hour; short stalls repaid, long stalls and missed deadlines give at most two vblanks back to back; 60 Hz on a 15.625 ms timer; the vblank clock still the present thread''s only timer)'
-    'cfb-frame-pacing-tests'   = 'Frame rate tests (the eight choices: 30 FPS (Original, Recommended), 60 FPS (Experimental) as the only one changing the game''s flip rate, its gameplay 60 and its help naming what is converted and that it is not validated, with no repeats, and 90, 120, 144, 165, 240 and Unlimited as 30 FPS gameplay plus repeats, every label free of 60 FPS gameplay and interpolation,  unknown values the original; the game''s flips, the engine''s own frames and presents as three rates in the counter and the title, the engine named only when its flips fall behind it; repeat cadence per choice on 59.94 to 360 Hz and unknown displays, never past a known refresh; the repeat plan on a simulated clock: exact presents a second at every choice and display, gaps as even as the ratio allows, inside each vblank interval, no drift over an hour, missed slots dropped after a late wake or stall with no burst; the guest flip rate as shadPS4 paces it (a flip only on a vblank that is a multiple of flip rate + 1); the original game (one fixed 1/30 s step a frame, flip rate 1) at 2 to 33 ms frames shows 30 and never more, 33.6 to 49 ms frames keep the guest''s own 15 and 31 and 36 ms frames in turn 20, every completed flip presented; at every choice, display and host speed the vblanks, flips, their vblanks and the game time equal Original''s, repeats only add presents and fill the cadence; the vblank clock (production TickSchedule) with repeats inside each tick keeps 60.00 Hz for an hour, at most two vblanks back to back after a 500 ms or hour-long stall, slow presents drop slots without a backlog; the swap thread fed like RunPresenter shows every new frame, repeats only when idle, no frame waiting behind more than one present; game and presented rates counted apart in the frame counter, the title and the once-a-minute line (30 FPS  33.3 ms  (144 presented), FPS: 30.00 (presented 144.00)), counters never running back; vblank stalls over three periods counted with the longest; the window-close summary answered once, bounded without a present thread, never asked again; wiring in the driver (the guest flip rule, repeats after the vblank in the same bounded tick, the only sleeps the vblank clock and the slots, a repeat the idle-only last frame with no flip, vblank or event, guest flip rate and pacing logged on change), the presenter (skipped presents not counted, repeats counted, the shown frame out of the free queue), the window (display refresh on start and display changes, title rates), the close path (summary only without a device loss) and the settings reader; no window, no device, no game)'
+    'cfb-frame-pacing-tests'   = 'Frame rate tests (the eight choices: 30 FPS (Original, Recommended), 60 FPS (Experimental) as the only one changing the game''s flip rate, its gameplay 60 and its help naming what is converted and that it is not validated, with no repeats, and 90, 120, 144, 165, 240 and Unlimited as 30 FPS gameplay plus repeats, every label free of 60 FPS gameplay and interpolation,  unknown values the original; the game''s flips, the engine''s own frames and presents as three rates in the counter and the title, the engine named only when its flips fall behind it; repeat cadence per choice on 59.94 to 360 Hz and unknown displays, never past a known refresh; the repeat plan on a simulated clock: exact presents a second at every choice and display, gaps as even as the ratio allows, inside each vblank interval, no drift over an hour, missed slots dropped after a late wake or stall with no burst; the guest flip rate as shadPS4 paces it (a flip only on a vblank that is a multiple of flip rate + 1); the original game (one fixed 1/30 s step a frame, flip rate 1) at 2 to 33 ms frames shows 30 and never more, 33.6 to 49 ms frames keep the guest''s own 15 and 31 and 36 ms frames in turn 20, every completed flip presented; at every choice, display and host speed the vblanks, flips, their vblanks and the game time equal Original''s, repeats only add presents and fill the cadence; the vblank clock (production TickSchedule) with repeats inside each tick keeps 60.00 Hz for an hour, at most two vblanks back to back after a 500 ms or hour-long stall, slow presents drop slots without a backlog; the swap thread fed like RunPresenter shows every new frame, repeats only when idle, no frame waiting behind more than one present; game and presented rates counted apart in the frame counter, the title and the once-a-minute line (30 FPS  33.3 ms  (144 presented), FPS: 30.00 (presented 144.00)), counters never running back; vblank stalls over three periods counted with the longest; the window-close summary answered once, bounded without a present thread, never asked again; wiring in the driver (the guest flip rule, repeats after the vblank in the same bounded tick, the only sleeps the vblank clock and the slots, a repeat the idle-only last frame with no flip, vblank or event, guest flip rate and pacing logged on change), the presenter (skipped presents not counted, repeats counted, the shown frame out of the free queue), the window (display refresh on start and display changes, title rates), the close path (summary only without a device loss), VideoOut source retirement on the copy submission timeline, and the settings reader; no window, no device, no game)'
     'cfb-engine-probe-tests'   = 'engine probe and hang watch tests (the ten verified patterns of the supported executable each found once, every layout constant and rel32 target refusing the probe when changed, ambiguous and truncated images refused; the frame state, frame heap, both GPU context labels, the three job queues with a wrapped ring and the fiber list read from a simulated guest memory, unreadable parts left out without a fault, a looping list cut at its bound, every line bounded and terminated; the per-vblank sample cheap and without walks; the vblank timeline at the original 30 and at 60 with no anomaly, an engine that stops while the vblank goes on measured as an open gap of 8 s with the 16 vblanks before it kept, recovery closing the gap, a frame on the same render buffer and both GPU contexts unfinished counted; 60 FPS (Experimental) as one byte of the flip rate setter and nothing in the engine loop, its tasks, the app callback or the fibers, refused on a changed or patched setter; the watchdog''s engine rule (5 s without a new frame while vblanks advance, once per freeze, its recovery logged) and its state blocks written before any thread is suspended; lock-free formatters; the wait notes of mutexes, event flags and event queues; the present thread sampling the engine every vblank; with the prepared boot image present, the same checks on the real executable, read only)'
-    'cfb-game-timing-tests'    = '60 FPS (Experimental) timing correction tests (every site verified once on a synthetic image and on the real executable when present, the character action loop included; each of the nine groups alone and in every combination with the flip rate in one set, player-ticks and player-actions refused together and player-ticks without its thunk refused, a group left out keeping the original bytes; the default keeping every action threshold; the SYNC bytes and every player-actions window run from their own cmp and jcc bytes; the script process, VM, WaitFrame, its yield and flag check left untouched; damage, another build and a cut image refusing all of it, relocations over a change refused; the 30 Hz clock at 30, 60 and 144 Hz and after stalls, and the hold decision: every character held on the same frames at 60, never at 30 or when stepping twice an update; the DEBUG_SAULO Timing line; the loader planning the groups with the flip rate as one set)'
-    'cfb-gameplay-probe-tests' = 'DEBUG_SAULO gameplay probe and 30 Hz action loop tests (the probe sites on the real executable when present, six jumps merged with every default correction; the counting thunks, the host helpers and a guest caller''s return address executed on this CPU with the game''s own prologues; the action loop''s thunk run in front of a stand-in character update with the game''s frame and loop: steps 1, 2 and 0 run as the original, a hold skipping the step and marking the character busy; the report on a model where the stepped player-1 object is not the manager''s slot: identity by class and player id, steps per engine frame, ticks, starts, durations, cells per second and animation at 60 and 30 a second, player 2 and other characters kept apart, and inactive functions, an absent player 1, idle, an empty slot, no stage and unreadable memory each named)'
+    'cfb-game-timing-tests'    = '60 FPS (Experimental) timing tests (patch groups and overlap, script waits, held-direction repeat and native short release, first-puzzle idle and queued states, native PBD dispatch and wait continuations, action thresholds, frame identity across fiber yield, counter wrap and a rounded engine clock, one hour of fixed and irregular 30 Hz action-clock inputs, multiplayer hold decisions, native fingerprints against the prepared USA executable and safe diagnostic reads)'
+    'cfb-gameplay-probe-tests' = 'Gameplay probe, 30 Hz action loop, and headless native rendering tests (guest thunks and patch overlap, phase counts, native allocation and fences, isolated graphics encoding and restoration, render-list traversal, whole-batch rejection, and independent morph draw staging)'
     'cfb-render-lifetime-tests' = 'render lifetime tests (low video memory fallbacks, samplers kept until the GPU is done)'
     'cfb-shader-interface-tests' = 'shader interface tests (NVIDIA clip-distance emulation on both sides of the fragment inputs)'
     'cfb-pipeline-cache-tests' = 'pipeline cache tests (shaders and pipeline keys of earlier builds are stale and removed one by one)'
     'cfb-isa-tests'            = 'MOVBE and BMI1 emulation tests'
+    'cfb-jaguar-recip-tests'   = 'Jaguar RSQRTPS/RCPPS tests on this processor (the correction rule and its zero cases; the Intel, Jaguar and unknown host checks; the 49 vector-math sites planned on a synthetic image, any changed instruction or relay padding refusing all of them; every patched window run against the original instructions with the rule applied, xmm results, rax, rcx, rdx, flags and the stack unchanged; the game''s normalize turning session 065''s pull direction into exactly -1.0, so the hang anchor moves one cell; the loader planning it after the render resolution and leaving the thunks read-only)'
     'cfb-videodec-tests'       = 'Videodec2 structure size and NV12 layout tests'
     'cfb-crash-tests'          = 'crash detection tests (the previous session is the log numbered one less, never chosen by file time; clean exit, native exception, device loss, GPU assertion, out of memory, runtime and startup failures and unknown endings from current and older logs; a minidump pairs only with its own log: name, folder, regular file, 120 s of the log, 32 B to 8 MiB, MDMP header and whole streams, header time, and a comment naming the process and the log; empty, malformed, truncated, oversized, stale, unrelated, similar, locked, in-progress and out-of-folder dumps refused; attachment only on request, hashed, rechecked and read back in 64 KiB chunks; a dump keeps its log number and rotates with its log; detection leaves every file as it was; startup stages in order, once, after their step, in headless child processes; synthetic dumps in an isolated temporary folder)'
     'cfb-launcher-render-tests' = 'launcher renderer and loop tests (Windows: Direct3D 11 first with d3d11.dll and dxgi.dll pinned before its window and renderer exist and never released by any teardown, then software; elsewhere SDL''s first working renderer then software; --launcher-renderer software opens software only and pins nothing; each attempt counts only after its window, renderer, Dear ImGui context, both backends, a synthetic texture upload, clear, draw and present, then the launcher''s own fonts, textures and pages and its real first frame (font atlas upload, clear, flushed draw, present, three presents at most) all worked; a failure at any of them, the synthetic frame passing and the real one failing included, releases only what that attempt opened (content before textures, context, renderer and window), once, keeps both modules pinned and opens software on a new window with the content loaded again; startup stages of a rejected attempt never reach the log and an accepted one writes each stage once; both failing leaves only SDL and no renderer claimed; request, attempt and selection lines; simulated VSync off so one limiter paces; 60 Hz deadlines for an hour with no drift under timer overshoot, fast, slow and blocking presents, short and long stalls without catch-up bursts, no busy wait; 60, 120, 144, 165, 240 and 360 Hz displays with blocking VSync presents, fast presents and software presents all capped at 60 without bursts or excessive rate reports; minimized: no frames, events every 30 ms, close and restore answered within one sleep, schedule restarted on restore, repeated transitions; telemetry: effective rate, build, submit, present and wait times, UI thread CPU read only per 5 s window, unavailable CPU, one present stall and one excessive rate report, no warnings from idle or minimized time, bounded lines; on a simulated clock with fake SDL calls)'

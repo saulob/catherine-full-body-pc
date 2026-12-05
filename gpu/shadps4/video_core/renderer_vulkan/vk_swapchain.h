@@ -41,7 +41,8 @@ public:
     bool AcquireNextImage();
 
     /// Presents the current image and move to the next one
-    bool Present();
+    bool Present(bool* usable = nullptr);
+    bool UsesFifo() const { return present_mode == vk::PresentModeKHR::eFifo; }
 
     vk::SurfaceKHR GetSurface() const {
         return surface;

@@ -8,6 +8,11 @@ static int clean_exit;
 static int crash_reported;
 static int kept;
 static int finalized;
+static void (*final_report)(void);
+
+void runtime_log_set_final_report(void (*report)(void)) {
+    __atomic_store_n(&final_report, report, __ATOMIC_RELEASE);
+}
 
 int runtime_log_should_remove(int detailed, int clean, int crashed) {
     return !detailed && clean && !crashed;
@@ -32,8 +37,11 @@ void runtime_log_set_session_path(const char *path) {
 const char *runtime_log_session_path(void) { return session_log_path; }
 
 void runtime_log_finalize(void) {
-    if (finalized) return;
-    finalized = 1;
+    if (__atomic_exchange_n(&finalized, 1, __ATOMIC_ACQ_REL)) return;
+    if (__atomic_load_n(&clean_exit, __ATOMIC_ACQUIRE) && !crash_reported) {
+        void (*report)(void) = __atomic_load_n(&final_report, __ATOMIC_ACQUIRE);
+        if (report) report();
+    }
     if (__atomic_load_n(&kept, __ATOMIC_ACQUIRE) ||
         !runtime_log_should_remove(detailed_logging, clean_exit, crash_reported)) return;
     if (!session_log_path[0]) return;

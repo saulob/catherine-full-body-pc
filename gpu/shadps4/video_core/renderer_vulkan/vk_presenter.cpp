@@ -14,7 +14,10 @@
 #include "video_core/buffer_cache/buffer.h"
 #include "video_core/renderdoc.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
+#include "cfb_frame_report.h"
+#include "cfb_native_context.h"
 #include "cfb_overlay.h"
+#include "cfb_frame_report.h"
 #include "cfb_settings.h"
 #include "cfb_graphics.h"
 #include "video_core/renderer_vulkan/vk_presenter.h"
@@ -345,7 +348,7 @@ static vk::Format GetFrameViewFormat(const Libraries::VideoOut::PixelFormat form
 }
 
 Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& attribute,
-                               VAddr cpu_address) {
+                               VAddr cpu_address, s64 flip_arg, u64 completion_label) {
     auto desc = VideoCore::TextureCache::ImageDesc{attribute, cpu_address};
     const auto image_id = texture_cache.FindImage(desc);
     texture_cache.UpdateImage(image_id);
@@ -419,6 +422,12 @@ Frame* Presenter::PrepareFrame(const Libraries::VideoOut::BufferAttributeGroup& 
     // Flush frame creation commands.
     frame->ready_semaphore = draw_scheduler.GetWorkSemaphore()->Handle();
     frame->ready_tick = draw_scheduler.CurrentTick();
+    if (completion_label) {
+        CfbGpuEngineSample engine{};
+        if (CfbFrameReport::Engine().Sample(engine)) {
+            CfbNativeContext::Targets().Note(draw_scheduler, engine, flip_arg, completion_label, cpu_address);
+        }
+    }
     SubmitInfo info{};
     draw_scheduler.Flush(info);
 
@@ -575,6 +584,7 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
 
     // Nothing is acquired or presented while minimized, hidden or without surface area; the guest keeps running.
     if (const CfbPresent::FrameStart start = StartFrame(); start != CfbPresent::FrameStart::Acquired) {
+        if (is_game_frame) CfbFrameReport::Session().SkipPresent(start == CfbPresent::FrameStart::Suspended);
         if (start == CfbPresent::FrameStart::Skipped) {
             LOG_WARNING(Render_Vulkan, "Skipping frame!");
         }
@@ -729,7 +739,11 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     // A recreation the present asks for happens before the next acquire (StartFrame).
     {
         std::scoped_lock submit_lock{Scheduler::submit_mutex};
-        swapchain.Present();
+        bool usable = false;
+        swapchain.Present(&usable);
+        if (is_game_frame)
+            CfbFrameReport::Session().Present(std::chrono::steady_clock::now(), is_reusing_frame, usable,
+                                              swapchain.UsesFifo());
     }
 
     free_frame();

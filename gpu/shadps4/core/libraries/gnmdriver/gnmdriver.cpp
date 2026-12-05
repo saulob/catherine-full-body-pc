@@ -2107,8 +2107,12 @@ static inline s32 PatchFlipRequest(u32* cmdbuf, u32 size, u32 vo_handle, u32 buf
                "Invalid flip packet");
     ASSERT_MSG(buf_idx != 0xffff'ffffu, "Invalid VO buffer index");
 
+    const u64 completion_label =
+        backup[1] == PM4CmdNop::PayloadType::PrepareFlipLabel && backup[4] == 0xdeadbeefu
+            ? (u64{backup[3]} << 32) | backup[2]
+            : 0;
     const s32 flip_result = VideoOut::sceVideoOutSubmitEopFlip(vo_handle, buf_idx, flip_mode,
-                                                               flip_arg, nullptr /*unk*/);
+                                                              flip_arg, completion_label);
     if (flip_result != 0) {
         if (flip_result == 0x80290012) {
             LOG_ERROR(Lib_GnmDriver, "Flip queue is full");

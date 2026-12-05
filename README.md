@@ -27,6 +27,10 @@ backport only lowers the SDK version stamps. They share the USA patch sites, arc
 `NPWR17582_00`. Saves are kept per title ID. A package is recognized by its metadata and executable, never by its
 file name.
 
+On Intel processors the game's vector math gets the PS4's results for its two estimate instructions, RSQRTPS and RCPPS
+(`docs/GAME_PATCHES.md`). Without that, a block pulled over an edge could leave Vincent falling instead of hanging. This
+correction is not yet validated in play.
+
 ## Building
 
 1. Install [MSYS2](https://www.msys2.org) with the CLANG64 toolchain; `.\tools\setup.ps1` lists anything missing.
@@ -49,7 +53,8 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
   Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
 - **Graphics**: Render resolution (see below), SMAA anti-aliasing and texture filtering (2x to 16x)
 - **Gameplay**: Frame rate (30 FPS Original, the default; 60 FPS Experimental runs the whole game 60 times a second
-  with its time step, clock, scripts and timed waits converted, not yet validated; 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
+  with timing adjustments and experimental input and puzzle-command corrections for stage 1, floor 1.
+  Gameplay speed still needs testing. 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
   repeat the last game frame up to the display's refresh), Text Language (English, French, Italian, German, Spanish;
   voices are chosen in the game's own options),
   the frame rate and render resolution in the window title, the frame counter, Skip Intro, Enable DLC Content (see
@@ -60,6 +65,10 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Trophies**: the game's 56 trophies with their progress, kept on this PC (see below)
 - **Bug Report**: send a report and follow **My reports**
 - **About**: version, folders (game, user, saves), Reset all settings, Detailed logging and the logs folder
+
+For a short frame-rate comparison, record a run at **30 FPS (Original, Recommended)**, then repeat the same
+first-puzzle movements at the desired setting. The normal exit log ends with a `TIMING VALIDATION` report.
+See [the timing validation steps](docs/GAME_PATCHES.md#timing-validation).
 
 Every new graphics option is off by default, so the game looks as it did until one is changed; all of them apply at the
 next game start. The launcher shares its look with the author's other PS4 ports: sidebar icons, Catherine's pink on a

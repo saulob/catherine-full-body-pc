@@ -93,7 +93,8 @@ public:
     int ChangeBufferAttribute(VideoOutPort* port, s32 bufferIndex,
                               const BufferAttribute* attribute);
 
-    bool SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
+    bool SubmitFlip(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false,
+                    u64 completion_label = 0);
 
 private:
     struct Request {
@@ -112,7 +113,8 @@ private:
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
     void RepeatLastFrame(); // Frame rate repeats between the game's flips
-    void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop = false);
+    void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop,
+                            u64 completion_label = 0);
     void PresentThread(std::stop_token token);
     /// Runs presenter work (acquire, blit, vkQueuePresent) off the vblank thread, in order:
     /// acquire and present block while the GPU is the bottleneck, which delayed the guest's

@@ -115,7 +115,8 @@ if (-not (Test-Path -LiteralPath $marker)) {
 elseif ($imageProblem) {
     Write-Step "Updating the boot image ($Version): $imageProblem"
     if (Test-Path -LiteralPath $imageStamp) { Remove-Item -LiteralPath $imageStamp }
-    & $loader --prepare-image $view $image
+    # Piping output makes PowerShell wait for the Windows-subsystem boot-image builder.
+    & $loader --prepare-image $view $image | Out-Host
     if ($LASTEXITCODE -ne 0) { Stop-Tool 'Boot image build failed' }
     [System.IO.File]::WriteAllText($imageStamp, (Get-ImageInputs), [System.Text.Encoding]::ASCII)
 }

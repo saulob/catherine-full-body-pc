@@ -344,8 +344,11 @@ void RunWriteData(Vulkan::Rasterizer& rasterizer, const u8* data) {
     rasterizer.WaitDeferredSignals();
     CfbWriteLog::Note(write_data->Address<u64>(), write_data->data,
                      (header->type3.count.Value() - 2) * sizeof(u32), CfbWriteLog::WriteData);
-    std::memcpy(write_data->Address<u64*>(), write_data->data,
+    const u64 target = write_data->Address<u64>();
+    const bool context_candidate = header->type3.count.Value() == 3 && write_data->data[0] == 0xdeadbeefu;
+    std::memcpy(reinterpret_cast<u64*>(target), write_data->data,
                 (header->type3.count.Value() - 2) * sizeof(u32));
+    if (context_candidate) rasterizer.NoteNativeContextLabel(target);
 }
 
 void RunEventWriteEos(Vulkan::Rasterizer& rasterizer, const u8* data) {
@@ -1389,9 +1392,11 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
     if (draw_prep) {
         draw_prep->EndSubmission();
     }
-    if (seq != NoSeq && CfbStats::enabled) {
+    if (seq != NoSeq) {
         CfbStats::submissions.fetch_add(1, std::memory_order_relaxed);
+    }
 #ifndef _WIN32 // cfb: per-thread rusage statistics are Linux-only
+    if (seq != NoSeq && CfbStats::enabled) {
         if (rusage usage{}; getrusage(RUSAGE_THREAD, &usage) == 0) {
             CfbStats::gpu_user_us.store(u64(usage.ru_utime.tv_sec) * 1000000 + usage.ru_utime.tv_usec,
                                        std::memory_order_relaxed);
@@ -1401,8 +1406,8 @@ Liverpool::Task Liverpool::ProcessGraphics(std::span<const u32> dcb, std::span<c
             CfbStats::gpu_vol_switches.store(usage.ru_nvcsw, std::memory_order_relaxed);
             CfbStats::gpu_minor_faults.store(usage.ru_minflt, std::memory_order_relaxed);
         }
-#endif
     }
+#endif
 
     FIBER_EXIT;
 }
