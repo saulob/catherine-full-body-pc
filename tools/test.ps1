@@ -16,11 +16,16 @@
   Needs the build configured once by tools\build.ps1 and Node.js 22.15 or later. The tests are not part of the default
   build.
 .PARAMETER TimingValidation
-  Builds and runs only the headless gameplay, script timing, frame pacing and presentation tests.
+  Builds and runs only the headless gameplay, script timing, frame pacing and presentation tests, then the timing
+  baseline importer's self-test (a synthetic 30 FPS capture in a temporary folder, block commit samples, and the
+  capture comparison of a 60 FPS session with a 30 FPS reference).
 .PARAMETER Unicorn
   Builds the headless gameplay probe test and compares its emitted thunks with the original USA executable, including
   the Jaguar RSQRTPS/RCPPS thunks: session 065's pull normalize and hang anchor, unpatched and patched, and all 49
-  patched windows.
+  patched windows; and the 60 FPS (Experimental) timing windows against the original game over equal elapsed time
+  (game clock and slow-motion easing, play counter, SYNC, event frame checks, held-direction repeat), and the board's
+  frame counters (block move commit and easing, stage timer, unsupported-block fall delays) for the original at 30 and
+  60 FPS and the corrected 60 FPS bytes.
 .PARAMETER Jobs
   Maximum concurrent build jobs.
 #>
@@ -74,6 +79,8 @@ if ($TimingValidation) {
         & (Join-Path $buildDir "bin\$target.exe")
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
+    if (-not (Get-Python)) { Stop-Tool 'Timing baseline import self-test NOT EXECUTED: Python 3 not found.' }
+    if ((Invoke-Script 'timing_baseline_import.py' @('--self-test')) -ne 0) { exit 1 }
     exit 0
 }
 $null = Sync-GpuDependencies
@@ -164,8 +171,8 @@ $tests = [ordered]@{
     'cfb-present-tests'        = 'presentation tests (a suboptimal image is drawn and presented; 120 and 10000 persistently suboptimal frames give one recreation and skip none; a surface alternating clean and suboptimal recreates at most once per 240 presents; out of date recreates and retries once, then skips without looping; resize, VSync, borderless and restore recreations are never held back; nothing is acquired while minimized, hidden or without surface area and the old swapchain is kept; vblank clock at 30, 60, 90, 120, 144 and 7 Hz on the exact grid for an hour; short stalls repaid, long stalls and missed deadlines give at most two vblanks back to back; 60 Hz on a 15.625 ms timer; the vblank clock still the present thread''s only timer)'
     'cfb-frame-pacing-tests'   = 'Frame rate tests (the eight choices: 30 FPS (Original, Recommended), 60 FPS (Experimental) as the only one changing the game''s flip rate, its gameplay 60 and its help naming what is converted and that it is not validated, with no repeats, and 90, 120, 144, 165, 240 and Unlimited as 30 FPS gameplay plus repeats, every label free of 60 FPS gameplay and interpolation,  unknown values the original; the game''s flips, the engine''s own frames and presents as three rates in the counter and the title, the engine named only when its flips fall behind it; repeat cadence per choice on 59.94 to 360 Hz and unknown displays, never past a known refresh; the repeat plan on a simulated clock: exact presents a second at every choice and display, gaps as even as the ratio allows, inside each vblank interval, no drift over an hour, missed slots dropped after a late wake or stall with no burst; the guest flip rate as shadPS4 paces it (a flip only on a vblank that is a multiple of flip rate + 1); the original game (one fixed 1/30 s step a frame, flip rate 1) at 2 to 33 ms frames shows 30 and never more, 33.6 to 49 ms frames keep the guest''s own 15 and 31 and 36 ms frames in turn 20, every completed flip presented; at every choice, display and host speed the vblanks, flips, their vblanks and the game time equal Original''s, repeats only add presents and fill the cadence; the vblank clock (production TickSchedule) with repeats inside each tick keeps 60.00 Hz for an hour, at most two vblanks back to back after a 500 ms or hour-long stall, slow presents drop slots without a backlog; the swap thread fed like RunPresenter shows every new frame, repeats only when idle, no frame waiting behind more than one present; game and presented rates counted apart in the frame counter, the title and the once-a-minute line (30 FPS  33.3 ms  (144 presented), FPS: 30.00 (presented 144.00)), counters never running back; vblank stalls over three periods counted with the longest; the window-close summary answered once, bounded without a present thread, never asked again; wiring in the driver (the guest flip rule, repeats after the vblank in the same bounded tick, the only sleeps the vblank clock and the slots, a repeat the idle-only last frame with no flip, vblank or event, guest flip rate and pacing logged on change), the presenter (skipped presents not counted, repeats counted, the shown frame out of the free queue), the window (display refresh on start and display changes, title rates), the close path (summary only without a device loss), VideoOut source retirement on the copy submission timeline, and the settings reader; no window, no device, no game)'
     'cfb-engine-probe-tests'   = 'engine probe and hang watch tests (the ten verified patterns of the supported executable each found once, every layout constant and rel32 target refusing the probe when changed, ambiguous and truncated images refused; the frame state, frame heap, both GPU context labels, the three job queues with a wrapped ring and the fiber list read from a simulated guest memory, unreadable parts left out without a fault, a looping list cut at its bound, every line bounded and terminated; the per-vblank sample cheap and without walks; the vblank timeline at the original 30 and at 60 with no anomaly, an engine that stops while the vblank goes on measured as an open gap of 8 s with the 16 vblanks before it kept, recovery closing the gap, a frame on the same render buffer and both GPU contexts unfinished counted; 60 FPS (Experimental) as one byte of the flip rate setter and nothing in the engine loop, its tasks, the app callback or the fibers, refused on a changed or patched setter; the watchdog''s engine rule (5 s without a new frame while vblanks advance, once per freeze, its recovery logged) and its state blocks written before any thread is suspended; lock-free formatters; the wait notes of mutexes, event flags and event queues; the present thread sampling the engine every vblank; with the prepared boot image present, the same checks on the real executable, read only)'
-    'cfb-game-timing-tests'    = '60 FPS (Experimental) timing tests (patch groups and overlap, script waits, held-direction repeat and native short release, first-puzzle idle and queued states, native PBD dispatch and wait continuations, action thresholds, frame identity across fiber yield, counter wrap and a rounded engine clock, one hour of fixed and irregular 30 Hz action-clock inputs, multiplayer hold decisions, native fingerprints against the prepared USA executable and safe diagnostic reads)'
-    'cfb-gameplay-probe-tests' = 'Gameplay probe, 30 Hz action loop, and headless native rendering tests (guest thunks and patch overlap, phase counts, native allocation and fences, isolated graphics encoding and restoration, render-list traversal, whole-batch rejection, and independent morph draw staging)'
+    'cfb-game-timing-tests'    = '60 FPS (Experimental) timing tests (patch groups and overlap, script waits, held-direction repeat and native short release, puzzle-stage idle and queued states, native PBD dispatch and wait continuations, action thresholds, block move, stage timer and fall delay counters run natively at equal elapsed time, frame identity across fiber yield, counter wrap and a rounded engine clock, one hour of fixed and irregular 30 Hz action-clock inputs, multiplayer hold decisions, native fingerprints against the prepared USA executable and safe diagnostic reads)'
+    'cfb-gameplay-probe-tests' = 'Gameplay probe, 30 Hz action loop, and headless native rendering tests (guest thunks and patch overlap, phase counts, authored puzzle phase intervals (push, pull, pull into a hang, hanging movement, climbing up) with skipped ticks rejected, block occupancy commit timing and player/block sync, puzzle cells wrapped as the native lookup, baseline format 4 and its gameplay identifier, native allocation and fences, isolated graphics encoding and restoration, render-list traversal, whole-batch rejection, and independent morph draw staging)'
     'cfb-render-lifetime-tests' = 'render lifetime tests (low video memory fallbacks, samplers kept until the GPU is done)'
     'cfb-shader-interface-tests' = 'shader interface tests (NVIDIA clip-distance emulation on both sides of the fragment inputs)'
     'cfb-pipeline-cache-tests' = 'pipeline cache tests (shaders and pipeline keys of earlier builds are stale and removed one by one)'
@@ -200,6 +207,9 @@ foreach ($test in $tests.Keys) {
     & (Join-Path $buildDir "bin\$test.exe")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+Write-Step 'Running the timing baseline import self-test (a synthetic 30 FPS puzzle capture in a temporary folder)'
+if (-not (Get-Python)) { Stop-Tool 'Timing baseline import self-test NOT EXECUTED: Python 3 not found.' }
+if ((Invoke-Script 'timing_baseline_import.py' @('--self-test')) -ne 0) { exit 1 }
 
 # The GUI-subsystem executable starts with closed standard streams; its log must still be written.
 Write-Step 'Running the Windows log tests (closed standard streams, raw writes, direct log writes)'

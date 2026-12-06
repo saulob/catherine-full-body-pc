@@ -33,7 +33,7 @@ typedef struct {
     uint32_t cell_lookup;
 } CfbProbeSites;
 
-/* The native cell lookup's grid; outside it the game wraps, so the capture refuses those coordinates. */
+/* The native cell lookup's grid; it wraps every axis, and the capture reads the cell it wraps to. */
 enum { CFB_PUZZLE_WIDTH = 16, CFB_PUZZLE_HEIGHT = 48, CFB_PUZZLE_DEPTH = 16, CFB_PUZZLE_CELL_BYTES = 0x28 };
 int64_t cfb_puzzle_cell_offset(int32_t x, int32_t y, int32_t z);
 
@@ -90,8 +90,10 @@ size_t cfb_probe_session(char *out, size_t size);
 size_t cfb_probe_capture_report(char *out, size_t size);
 /* The bounded replay fixture of the captured pull episodes ("CFBPZL" format, see gameplay_probe.c). */
 size_t cfb_probe_capture_fixture(uint8_t *out, size_t size);
-/* The capture's half of the action step observer: the player's state after the native step returned. */
-void cfb_probe_capture_step(uint64_t character);
+/* The action step observer: a character's state after the native step returned. */
+void cfb_probe_observe_step(uint64_t character);
+/* The validation behavior of an authored puzzle state of player 1, or -1. */
+int cfb_probe_phase_behavior(uint32_t state, uint32_t state2);
 int cfb_probe_install_script(uint8_t *image, uint64_t size, const CfbProbeSites *sites, char *error, size_t error_size);
 
 CFB_GUEST_ABI void cfb_probe_action_reset(const uint8_t *character, uint64_t caller, uint64_t rax);

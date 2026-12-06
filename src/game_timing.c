@@ -252,7 +252,8 @@ static const struct {
                {CFB_TIMING_NATIVE_60, "native-60"},
                {CFB_TIMING_EVENT_FRAMES, "event-frames"},
                {CFB_TIMING_PLAYER_TICKS, "player-ticks"},
-               {CFB_TIMING_INPUT_REPEAT, "input-repeat"}};
+               {CFB_TIMING_INPUT_REPEAT, "input-repeat"},
+               {CFB_TIMING_PUZZLE_FRAMES, "puzzle-frames"}};
 
 const char *cfb_timing_groups_text(unsigned groups, char *out, size_t size) {
     if (!out || !size) return "";
@@ -608,7 +609,7 @@ static int add_player_ticks(CfbPatchSet *set, const uint8_t *image, const CfbTim
     uint8_t dispatch[sizeof(kPbdArgs)];
     put_jump(dispatch, thunk + CFB_TIMING_PBD_THUNK_OFFSET);
     dispatch[14] = 0x90;
-    return cfb_patch_add(set, "30 Hz first-puzzle command dispatch", kPbdSite, image + kPbdSite, dispatch,
+    return cfb_patch_add(set, "30 Hz puzzle command dispatch", kPbdSite, image + kPbdSite, dispatch,
                          sizeof(dispatch), error, error_size);
 }
 
@@ -626,7 +627,7 @@ static int add_input_repeat(CfbPatchSet *set, const uint8_t *image, uint64_t siz
     uint8_t jump[15];
     put_jump(jump,thunk + CFB_TIMING_RELEASE_THUNK_OFFSET);
     jump[14] = 0x90;
-    return cfb_patch_add(set, "timing: first-puzzle direction release", 0x18ea27, image + 0x18ea27,
+    return cfb_patch_add(set, "timing: puzzle direction release", 0x18ea27, image + 0x18ea27,
                          jump, sizeof(jump), error, error_size);
 }
 
@@ -640,6 +641,86 @@ static int add_event_frames(CfbPatchSet *set, const uint8_t *image, const CfbTim
     }
     const uint64_t select = (uint64_t)s->event_sway + kSwaySelect;
     return cfb_patch_add(set, "60 Hz event sway (native)", select, image + select, setne_cl, 3, error, error_size);
+}
+
+/* Block move step: counter +0x1d0 += 1 a board update, eased by counter / total, committed at counter >= total with
+ * total = (int)(10.0 / speed x 15.0). The thunk doubles total in r14d, which the commit compare also reads. */
+enum { kMoveStep = 0x1c1ae6, kMoveTotal = 0x1c1b16, kMoveLinear = 0x1c1b24, kMoveEased = 0x1c1b2b, kMoveCommit = 0x1c1b67 };
+static const short kMoveStepCode[] = {
+    0x8b,0x83,0xd0,0x01,0x00,0x00, 0xc5,0xfa,0x10,0x05,ANY,ANY,ANY,ANY, 0x48,0x89,0xdf, 0xff,0xc0,
+    0x89,0x83,0xd0,0x01,0x00,0x00, 0xc5,0xfa,0x5e,0x85,0x20,0xff,0xff,0xff, 0xf6,0x83,0xef,0x00,0x00,0x00,0x10,
+    0xc5,0xfa,0x59,0x05,ANY,ANY,ANY,ANY, 0xc5,0x7a,0x2c,0xf0, 0xc4,0xe1,0xda,0x2a,0xc0, 0x44,0x89,0xf6, 0x75,0x07,
+    0xe8,ANY,ANY,ANY,ANY, 0xeb,0x05, 0xe8,ANY,ANY,ANY,ANY};
+static const short kMoveCommitCode[] = {0x44,0x39,0xb3,0xd0,0x01,0x00,0x00,0x73,0x17};
+/* Stage timer: +0x781d4 += 1 a board update, fires at count > (int)(seconds x 30 + bonus). */
+enum { kStageCount = 0x22a0f6, kStageCompare = 0x22a11c, kStageFire = 0x22a12b, kStageReset = 0x22a194 };
+static const short kStageCode[] = {
+    0x41,0xff,0x86,0xd4,0x81,0x07,0x00, 0x4c,0x89,0xf7, 0xe8,ANY,ANY,ANY,ANY, 0xc5,0xfa,0x2a,0xc0,
+    0xc4,0xc1,0x72,0x2a,0x8e,0xdc,0x81,0x07,0x00, 0x41,0x8b,0x46,0x30, 0xa8,0x04, 0xc5,0xfa,0x58,0xc1,
+    0xc5,0xfa,0x2c,0xc8, 0x75,0x72, 0x41,0x8b,0x96,0xd4,0x81,0x07,0x00, 0x39,0xca, 0x7f,0x78};
+static const short kStageResetCode[] = {0x31,0xd2,0x41,0xc7,0x86,0xd4,0x81,0x07,0x00,0,0,0,0,0x39,0xca,0x7e,0x88};
+/* Unsupported blocks: a per-slot counter += 1 a board update starts the fall once it was >= 24 (slot 4: 60). */
+static const uint32_t kFallDelays[5] = {0x22a2ea, 0x22a344, 0x22a3a4, 0x22a404, 0x22a464};
+enum { kFallDelayImmediate = 12 };
+
+static int verify_puzzle_frames(const uint8_t *image, uint64_t size) {
+    if (!cfb_pattern_at(image, size, kMoveStep, kMoveStepCode, COUNT(kMoveStepCode)) ||
+        !cfb_pattern_at(image, size, kMoveCommit, kMoveCommitCode, COUNT(kMoveCommitCode)) ||
+        !is_float(image, size, cfb_rel32_target(image, size, kMoveStep + 6, 8), 10.0f) ||
+        !is_float(image, size, cfb_rel32_target(image, size, kMoveStep + 40, 8), 15.0f) ||
+        cfb_rel32_target(image, size, kMoveLinear, 5) != 0x1b7c00 ||
+        cfb_rel32_target(image, size, kMoveEased, 5) != 0x1b7ba0 ||
+        !cfb_pattern_at(image, size, kStageCount, kStageCode, COUNT(kStageCode)) ||
+        !cfb_pattern_at(image, size, kStageReset, kStageResetCode, COUNT(kStageResetCode)) ||
+        cfb_rel32_target(image, size, kStageCount + 10, 5) != 0x222e90)
+        return 0;
+    for (size_t i = 0; i < COUNT(kFallDelays); ++i) {
+        const short code[] = {0x41,0x8b,0x86,ANY,ANY,0x07,0x00, 0x8d,0x48,0x01, 0x83,0xf8,i == 4 ? 0x3c : 0x18,
+                              0x41,0x89,0x8e,ANY,ANY,0x07,0x00, 0x7c};
+        const uint64_t at = kFallDelays[i];
+        if (!cfb_pattern_at(image, size, at, code, COUNT(code)) || memcmp(image + at + 3, image + at + 16, 2) ||
+            image[at + 3] + 256u * image[at + 4] != 0x8068 + 4 * i)
+            return 0;
+    }
+    return 1;
+}
+
+static int add_puzzle_frames(CfbPatchSet *set, const uint8_t *image, uint64_t thunk, char *error, size_t error_size) {
+    uint8_t jump[15];
+    put_jump(jump, thunk + CFB_TIMING_BLOCK_THUNK_OFFSET);
+    if (!cfb_patch_add(set, "60 Hz block move frames", kMoveTotal, image + kMoveTotal, jump, 14, error, error_size))
+        return 0;
+    /* The fall starts at the update that reads N, 30 Hz update N + 1; at 60 Hz that time is frame 2N + 2, reading 2N + 1. */
+    for (size_t i = 0; i < COUNT(kFallDelays); ++i) {
+        const uint64_t at = (uint64_t)kFallDelays[i] + kFallDelayImmediate;
+        const uint8_t frames = (uint8_t)(2 * image[at] + 1);
+        if (!cfb_patch_add(set, "60 Hz unsupported block fall delay", at, image + at, &frames, 1, error, error_size))
+            return 0;
+    }
+    put_jump(jump, thunk + CFB_TIMING_STAGE_THUNK_OFFSET);
+    jump[14] = 0x90;
+    return cfb_patch_add(set, "60 Hz stage timer", kStageCompare, image + kStageCompare, jump, 15, error, error_size);
+}
+
+static uint8_t *put_puzzle_thunks(uint8_t *out, uint64_t base) {
+    /* vcvttss2si r14d, xmm0; lea r14d, [r14+r14]; the original conversion and move; jne to the eased easing */
+    static const uint8_t move[] = {0xc5,0x7a,0x2c,0xf0, 0x47,0x8d,0x34,0x36, 0xc4,0xe1,0xda,0x2a,0xc0,
+                                   0x44,0x89,0xf6, 0x75,0x0e};
+    uint8_t *p = out + CFB_TIMING_BLOCK_THUNK_OFFSET;
+    memcpy(p, move, sizeof(move));
+    p += sizeof(move);
+    put_jump(p, base + kMoveLinear);
+    put_jump(p + 14, base + kMoveEased);
+    if (p + 28 > out + CFB_TIMING_STAGE_THUNK_OFFSET) return NULL;
+    /* vcvttss2si ecx, xmm0; lea ecx, [rcx+rcx+1]; then the original reset branch, load and compare; jg is kept */
+    static const uint8_t stage[] = {0xc5,0xfa,0x2c,0xc8, 0x8d,0x4c,0x09,0x01, 0x75,0x17,
+                                    0x41,0x8b,0x96,0xd4,0x81,0x07,0x00, 0x39,0xca};
+    p = out + CFB_TIMING_STAGE_THUNK_OFFSET;
+    memcpy(p, stage, sizeof(stage));
+    p += sizeof(stage);
+    put_jump(p, base + kStageFire);
+    put_jump(p + 14, base + kStageReset);
+    return p + 28;
 }
 
 /* At the loop the frame is 16-byte aligned (as for the step's own call), r14 is the character, and no caller-saved
@@ -701,7 +782,9 @@ int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_
     memcpy(p,store_release,sizeof(store_release));
     p += sizeof(store_release);
     put_jump(p,base+0x18ea36);
-    return p + 14 <= out + CFB_TIMING_TICK_THUNK_BYTES;
+    if (p + 14 > out + CFB_TIMING_BLOCK_THUNK_OFFSET) return 0;
+    p = put_puzzle_thunks(out, base);
+    return p && p <= out + CFB_TIMING_TICK_THUNK_BYTES;
 }
 
 int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
@@ -718,6 +801,8 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
         return fail(error, error_size, "timing: player-ticks and player-actions both time the actions");
     if ((groups & CFB_TIMING_PLAYER_TICKS) && !tick_thunk)
         return fail(error, error_size, "timing: player-ticks has no thunk");
+    if ((groups & CFB_TIMING_PUZZLE_FRAMES) && !tick_thunk)
+        return fail(error, error_size, "timing: puzzle-frames has no thunk");
     const CfbFrameTimingSites *timing = cfb_frame_timing_sites(sites->build);
     char why[160];
     if (!cfb_frame_timing_check(image, size, timing, why, sizeof(why))) return fail(error, error_size, why);
@@ -729,6 +814,8 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
         return fail(error, error_size, "timing: puzzle state or command queue differs");
     if ((groups & CFB_TIMING_PLAYER_TICKS) && !verify_pbd(image, size))
         return fail(error, error_size, "timing: puzzle command dispatch differs");
+    if ((groups & CFB_TIMING_PUZZLE_FRAMES) && !verify_puzzle_frames(image, size))
+        return fail(error, error_size, "timing: block move or board frame counters differ");
     CfbPatchSet set = {0};
     if (((groups & CFB_TIMING_STEP) && !add_step(&set, image, sites, error, error_size)) ||
         ((groups & CFB_TIMING_EASING) && !add_easing(&set, sites, error, error_size)) ||
@@ -741,6 +828,7 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
         ((groups & CFB_TIMING_PLAYER_TICKS) && !add_player_ticks(&set, image, sites, tick_thunk, error, error_size)) ||
         ((groups & CFB_TIMING_INPUT_REPEAT) && !add_input_repeat(&set, image, size, sites,
             (groups & CFB_TIMING_PLAYER_TICKS) ? tick_thunk : 0, error, error_size)) ||
+        ((groups & CFB_TIMING_PUZZLE_FRAMES) && !add_puzzle_frames(&set, image, tick_thunk, error, error_size)) ||
         !cfb_patch_check(image, size, &set, error, error_size))
         return 0;
     *out = set;
@@ -858,12 +946,13 @@ static int puzzle_read(uint64_t base, unsigned offset, void *out, size_t size) {
            g_puzzle.read(base + offset, out, size, g_puzzle.context);
 }
 
-static int first_puzzle(void) {
+/* The input routine, the command dispatch and the idle action are shared by every puzzle stage. */
+static int puzzle_stage(void) {
     uint64_t manager, stage;
     uint32_t floor[2];
     return g_puzzle.read && puzzle_read(g_puzzle.manager_slot, 0, &manager, sizeof(manager)) &&
            puzzle_read(manager, 0x668, &stage, sizeof(stage)) &&
-           puzzle_read(stage, 0x18, floor, sizeof(floor)) && floor[0] == 1 && floor[1] == 1;
+           puzzle_read(stage, 0x18, floor, sizeof(floor));
 }
 
 static CFB_GUEST_ABI int short_puzzle_release(const uint8_t *actor, uint32_t count) {
@@ -871,13 +960,13 @@ static CFB_GUEST_ABI int short_puzzle_release(const uint8_t *actor, uint32_t cou
     uint32_t id;
     memcpy(&vtable,actor,sizeof(vtable));
     memcpy(&id,actor+0xe0,sizeof(id));
-    if (!id && vtable == g_puzzle.player_vtable && !atomic_load_explicit(&g_lockstep_on,memory_order_acquire) && first_puzzle())
+    if (!id && vtable == g_puzzle.player_vtable && !atomic_load_explicit(&g_lockstep_on,memory_order_acquire) && puzzle_stage())
         count /= 2;
     return count - 1u <= 1u;
 }
 
 static CFB_GUEST_ABI int hold_puzzle_command(void) {
-    if (!g_tick_framework || atomic_load_explicit(&g_lockstep_on, memory_order_acquire) || !first_puzzle()) return 0;
+    if (!g_tick_framework || atomic_load_explicit(&g_lockstep_on, memory_order_acquire) || !puzzle_stage()) return 0;
     if (!g_character_thread) {
         atomic_fetch_add_explicit(&g_commands_without_clock, 1, memory_order_relaxed);
         return 0;
@@ -893,7 +982,7 @@ void cfb_timing_puzzle_commands(uint64_t *run, uint64_t *held, uint64_t *without
     *without_clock = atomic_load_explicit(&g_commands_without_clock, memory_order_relaxed);
 }
 
-static int first_puzzle_idle(const uint8_t *character) {
+static int puzzle_idle(const uint8_t *character) {
     uint32_t id, action, state[2];
     uint64_t vtable, queue, first;
     if (!g_puzzle.read) return 0;
@@ -902,7 +991,7 @@ static int first_puzzle_idle(const uint8_t *character) {
     memcpy(&action, character + 0x178, sizeof(action));
     memcpy(state, character + 0x18c, sizeof(state));
     if (vtable != g_puzzle.player_vtable || id || action != 1 || state[0] != 2 || state[1]) return 0;
-    return first_puzzle() &&
+    return puzzle_stage() &&
            puzzle_read((uintptr_t)character, 0x88d8, &queue, sizeof(queue)) &&
            puzzle_read(queue, 8, &first, sizeof(first)) && !first;
 }
@@ -925,7 +1014,7 @@ CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character) {
         hold = lockstep_hold(character);
     } else {
         hold = !clock_tick;
-        if (hold && first_puzzle_idle(character)) {
+        if (hold && puzzle_idle(character)) {
             atomic_fetch_add_explicit(&g_idle_passes, 1, memory_order_relaxed);
             hold = 0;
         }

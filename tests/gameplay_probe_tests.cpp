@@ -13,6 +13,7 @@
 #include <fstream>
 #include <memory>
 #include <span>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -230,7 +231,7 @@ int ExportUnicornProbe() {
     std::printf("grid %x %x %x %x\n", sites->board_owner, sites->support_check, sites->cell_lookup,
                 sites->puzzle_manager);
     for (int y = -1; y <= CFB_PUZZLE_HEIGHT; ++y)
-        for (int z = -1; z <= CFB_PUZZLE_DEPTH; ++z)
+        for (int z = -2; z <= CFB_PUZZLE_DEPTH + 1; ++z)
             for (int x = -1; x <= CFB_PUZZLE_WIDTH; ++x)
                 std::printf("cell %d %d %d %lld\n", x, y, z, static_cast<long long>(cfb_puzzle_cell_offset(x, y, z)));
 
@@ -420,6 +421,7 @@ struct Model {
     uint64_t base = 0x7000000000ull;
     uint64_t manager_pointer = 0;
     uint64_t board_owner_pointer = 0;
+    uint64_t save_data_pointer = 0;
     alignas(16) uint8_t framework[0x20]{};
     alignas(16) uint8_t manager[0x680]{};
     alignas(16) uint8_t stage[0x40]{};
@@ -1261,6 +1263,10 @@ int ReadModel(uint64_t address, void* out, size_t size, void*) {
         std::memcpy(out, &g_model.board_owner_pointer, size);
         return 1;
     }
+    if (address == g_model.base + 0xb3cce8) {
+        std::memcpy(out, &g_model.save_data_pointer, size);
+        return g_model.save_data_pointer != 0;
+    }
     if (address >= g_model.base + sites->framework && address < g_model.base + sites->framework + 0x20) {
         std::memcpy(out, g_model.framework + (address - g_model.base - sites->framework), size);
         return 1;
@@ -1473,9 +1479,20 @@ void TestPuzzleCapture() {
     CHECK(sites && sites->board_owner == 0xb5ca48 && sites->board_owner != sites->puzzle_manager);
     CHECK(cfb_puzzle_cell_offset(0, 0, 0) == 0x38 && cfb_puzzle_cell_offset(8, 12, 11) == 0x38 + 12 * 0x2800 +
           11 * 0x280 + 8 * 0x28 && cfb_puzzle_cell_offset(15, 47, 15) == 0x38 + 47 * 0x2800 + 15 * 0x280 + 15 * 0x28);
-    CHECK(cfb_puzzle_cell_offset(16, 0, 0) < 0 && cfb_puzzle_cell_offset(0, 48, 0) < 0 &&
-          cfb_puzzle_cell_offset(0, 0, 16) < 0 && cfb_puzzle_cell_offset(-1, 0, 0) < 0 &&
-          cfb_puzzle_cell_offset(0, -1, 0) < 0);
+    // Past an edge, the cell the game's lookup wraps to: a board scrolled to z 16 and 17 is read, never refused.
+    CHECK(cfb_puzzle_cell_offset(16, 0, 0) == cfb_puzzle_cell_offset(0, 0, 0) &&
+          cfb_puzzle_cell_offset(0, 48, 0) == cfb_puzzle_cell_offset(0, 0, 0) &&
+          cfb_puzzle_cell_offset(8, 12, 16) == cfb_puzzle_cell_offset(8, 12, 0) &&
+          cfb_puzzle_cell_offset(8, 12, 17) == cfb_puzzle_cell_offset(8, 12, 1) &&
+          cfb_puzzle_cell_offset(-1, 0, 0) == cfb_puzzle_cell_offset(15, 0, 0) &&
+          cfb_puzzle_cell_offset(0, -1, 0) == cfb_puzzle_cell_offset(0, 47, 0) &&
+          cfb_puzzle_cell_offset(-17, -49, -33) == cfb_puzzle_cell_offset(15, 47, 15) &&
+          cfb_puzzle_cell_offset(INT32_MIN, INT32_MAX, INT32_MIN) ==
+              cfb_puzzle_cell_offset(0, INT32_MAX % 48, 0));
+    for (int32_t v = -100; v <= 100; ++v) {
+        const int64_t offset = cfb_puzzle_cell_offset(v, v * 3, -v);
+        CHECK(offset >= 0x38 && offset < 0x38 + CFB_PUZZLE_HEIGHT * 0x2800 && (offset - 0x38) % 0x28 == 0);
+    }
 
     g_model = Model{};
     std::vector<uint8_t> owner(0x78268), grid(0x38 + CFB_PUZZLE_HEIGHT * 0x2800);
@@ -1515,14 +1532,14 @@ void TestPuzzleCapture() {
     CHECK(!cfb_probe_capture_report(out, sizeof(out)));
     for (int i = 0; i < 20; ++i) {
         Frame(1.0f / 30.0f);
-        cfb_probe_capture_step(object);
+        cfb_probe_observe_step(object);
     }
     Store(actor, 0x178, 3u);
     std::memcpy(actor + 0x138, behind, sizeof(behind));
     cfb_probe_action_reset(actor, g_model.base + 0x1a553e, 0x1234);
     for (int i = 0; i < 8; ++i) {
         Frame(1.0f / 30.0f);
-        cfb_probe_capture_step(object);
+        cfb_probe_observe_step(object);
     }
     Store(actor, 0x178, 6u);
     cfb_probe_action_reset(actor, g_model.base + 0x1a6d25, 0);
@@ -1530,7 +1547,7 @@ void TestPuzzleCapture() {
     cfb_probe_action_reset(actor, g_model.base + 0x1a553e, 0); // a pull inside the window is an event, not an episode
     for (int i = 0; i < 200; ++i) {
         Frame(1.0f / 30.0f);
-        cfb_probe_capture_step(object);
+        cfb_probe_observe_step(object);
     }
     const size_t written = cfb_probe_capture_report(out, sizeof(out));
     CHECK(written && Has(out, "board owner RVA 0xb5ca48 +0x78260, cell lookup RVA 0x228310, support check RVA "
@@ -1558,24 +1575,27 @@ void TestPuzzleCapture() {
           Load<uint32_t>(fixture, 44) == 3 && Load<uint32_t>(fixture, 48) == 1);
     CHECK(!cfb_probe_capture_fixture(fixture, 100));
 
-    // No grid, cells outside it and an unreadable actor are reported as such, never as empty cells.
+    // No grid and an unreadable actor are reported as such, never as empty cells; a cell past the grid's edge is the
+    // one the game's lookup wraps to, here (4,13,11) marked 0x40.
     g_model.board_owner_pointer = 0;
     Store(actor, 0x178, 2u);
     cfb_probe_action_reset(actor, g_model.base + 0x1a4b45, 0);
     Frame(1.0f / 30.0f);
-    cfb_probe_capture_step(object);
+    cfb_probe_observe_step(object);
     g_model.board_owner_pointer = uint64_t(uintptr_t(owner.data()));
     const int32_t outside[3] = {20, 13, 11};
     std::memcpy(actor + 0xf0, outside, sizeof(outside));
+    Store(grid.data(), size_t(cfb_puzzle_cell_offset(4, 13, 11)) + 0x10, uint32_t(0x40));
     Frame(1.0f / 30.0f);
-    cfb_probe_capture_step(object);
+    cfb_probe_observe_step(object);
     Store(actor, 0x20, uint64_t(0));
     Frame(1.0f / 30.0f);
-    cfb_probe_capture_step(object);
+    cfb_probe_observe_step(object);
     Store(actor, 0x20, uint64_t(uintptr_t(body)));
     CHECK(cfb_probe_capture_report(out, sizeof(out)) && Has(out, "episodes 2 (pull 1, push 1)") &&
           Has(out, "EPISODE 2 | push (action 2)") && Has(out, " below_actor=unavailable:no-grid") &&
-          Has(out, " actor=unavailable:outside-grid") && Has(out, "unreadable\n") &&
+          Has(out, "grid=(20,13,11)") && Has(out, " actor=40/none") && !Has(out, "outside-grid") &&
+          Has(out, "unreadable\n") &&
           Has(out, "(window open at exit)"));
     cfb_probe_stop();
 
@@ -1657,7 +1677,7 @@ void TestValidation() {
     const auto path = directory.string();
     const auto file = directory / ("timing-baseline-" + std::string(kBuild) + ".txt");
     char summary[65536];
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
     action.first.ns = cfb_validation_now_ns();
     action.last.ns = action.first.ns + 300000000;
     for (unsigned i = 0; i < 80; ++i) CHECK(cfb_validation_record(&action) == CFB_SAMPLE_COMPLETE);
@@ -1673,7 +1693,7 @@ void TestValidation() {
     CHECK(!cfb_validation_finish(summary, sizeof(summary)));
     CHECK(fs::exists(file) && fs::file_size(file) < 128 * 1024);
 
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     action.first.ns = cfb_validation_now_ns();
     action.last.ns = action.first.ns + 300000000;
     for (int i = 0; i < 3; ++i) CHECK(cfb_validation_record(&action) == CFB_SAMPLE_COMPLETE);
@@ -1684,21 +1704,32 @@ void TestValidation() {
           Has(summary, "Walking: INSUFFICIENT DATA") && Has(summary, "Falling: UNVERIFIED") &&
           Has(summary, "Overall result: PARTIAL VALIDATION"));
 
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-b", 60);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-b", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible"));
     std::ofstream(file, std::ios::trunc) << "CFB-TIMING-1 " << kBuild << " fingerprint-a 1 0\n";
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible"));
     // Format 2 holds samples stored while the pull-to-hang defect was open: never an original.
     std::ofstream(file, std::ios::trunc) << "CFB-TIMING-2 " << kBuild << " fingerprint-a 1 0\n";
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible"));
     std::ofstream(file, std::ios::trunc) << "CFB-TIMING-3 " << kBuild << " fingerprint-a 1 0\n";
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60);
-    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: stale"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible"));
+    std::ofstream(file, std::ios::trunc) << "CFB-TIMING-4 " << kBuild << " fingerprint-a ps4-estimates.r1 1 0\n";
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: stale") &&
+          Has(summary, "Gameplay: ps4-estimates.r1"));
+    std::ofstream(file, std::ios::trunc) << "CFB-TIMING-4 " << kBuild << " fingerprint-a ps4-estimates.r0 1 0\n";
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible"));
+    std::ofstream(file, std::ios::trunc) << "CFB-TIMING-4 " << kBuild << " fingerprint-a ps4-estimates.r1 1 0\n";
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 0);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Gameplay: host-estimates") &&
+          Has(summary, "Baseline compatibility: incompatible"));
     // A withheld 30 FPS capture records its samples in the report and leaves the stored baseline as it was.
     const auto before = fs::file_size(file, ec);
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
     cfb_validation_withhold_baseline("gameplay correctness unverified");
     action.first.ns = cfb_validation_now_ns();
     action.last.ns = action.first.ns + 300000000;
@@ -1708,8 +1739,16 @@ void TestValidation() {
                        "unchanged") &&
           !Has(summary, "Baseline persistence: saved"));
     CHECK(fs::file_size(file, ec) == before && !ec);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 0);
+    action.first.ns = cfb_validation_now_ns();
+    action.last.ns = action.first.ns + 300000000;
+    for (int i = 0; i < 3; ++i) CHECK(cfb_validation_record(&action) == CFB_SAMPLE_COMPLETE);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Gameplay: host-estimates") &&
+          Has(summary, "Baseline persistence: withheld (the processor's RSQRTPS/RCPPS results are not the PS4's)") &&
+          !Has(summary, "Baseline persistence: saved"));
+    CHECK(fs::file_size(file, ec) == before && !ec);
     std::ofstream(file, std::ios::trunc) << "truncated";
-    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: corrupt"));
     const auto canonical = fs::canonical(directory, ec);
     if (!ec && canonical == directory && canonical.parent_path() == root && fs::canonical(file, ec) == file && !ec) {
@@ -1718,6 +1757,178 @@ void TestValidation() {
     } else {
         CHECK(false);
     }
+}
+
+// Session 066's first pull at 60 FPS: each authored tick spans two engine frames, a held frame repeats the state.
+void TestPhases() {
+    CHECK(cfb_probe_phase_behavior(5, 0) == CFB_TIMING_PUSH && cfb_probe_phase_behavior(0xb, 0) == CFB_TIMING_PULL &&
+          cfb_probe_phase_behavior(0xc1, 0x40000000) == CFB_TIMING_HANG &&
+          cfb_probe_phase_behavior(0x4081, 0x40000000) == CFB_TIMING_HANG_MOVE &&
+          cfb_probe_phase_behavior(0x8081, 0x10000000) == CFB_TIMING_HANG_MOVE &&
+          cfb_probe_phase_behavior(0x281, 0x80000000) == CFB_TIMING_PULL_UP);
+    CHECK(cfb_probe_phase_behavior(0xc1, 0x80000000) < 0 && cfb_probe_phase_behavior(0x80, 0x40000000) < 0 &&
+          cfb_probe_phase_behavior(0x4081, 0) < 0 && cfb_probe_phase_behavior(5, 0x800) < 0 &&
+          cfb_probe_phase_behavior(0x2001, 0) < 0);
+
+    const CfbProbeSites* sites = cfb_probe_sites(kBuild);
+    g_model = Model{};
+    alignas(16) static uint8_t body[0x600], app[0x80], save_data[0xce60];
+    static uint64_t app_pointer, no_script;
+    std::memset(body, 0, sizeof(body));
+    std::memset(app, 0, sizeof(app));
+    std::memset(save_data, 0, sizeof(save_data));
+    Store(save_data, 0x9b58, uint16_t(2));
+    g_model.save_data_pointer = uint64_t(uintptr_t(save_data));
+    app_pointer = uint64_t(uintptr_t(app));
+    for (const size_t at : {size_t(0x64), size_t(0x68), size_t(0x70), size_t(0x74)}) Store(app, at, 1.0f / 60.0f);
+    g_model.manager_pointer = uint64_t(uintptr_t(g_model.manager));
+    Store(g_model.manager, 0x668, uint64_t(uintptr_t(g_model.stage)));
+    Store(g_model.stage, 0x18, 1u);
+    Store(g_model.stage, 0x1c, 1u);
+    uint8_t* player = g_model.player;
+    Store(player, 0, g_model.base + sites->player_vtable);
+    Store(player, 0xe0, int32_t(0));
+    Store(player, 0x20, uint64_t(uintptr_t(body)));
+    float world[3] = {600, 3675, 2250};
+    std::memcpy(body + 0x5d0, world, sizeof(world));
+    const CfbTimingProbe timing{g_model.base + sites->framework, uint64_t(uintptr_t(&app_pointer)),
+                                uint64_t(uintptr_t(&no_script)), 0, ReadModel, nullptr, nullptr};
+    cfb_timing_start(&timing);
+    cfb_validation_start(nullptr, kBuild, "fingerprint-a", 60, 1);
+    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS (Experimental) test",
+                                  0, 60, nullptr, 0};
+    cfb_probe_start(&context);
+    const auto object = uint64_t(uintptr_t(player));
+    const auto step = [&](uint32_t action, uint32_t state, uint32_t state2, uint32_t counter) {
+        Store(player, 0x178, action);
+        Store(player, 0x17c, counter);
+        Store(player, 0x18c, state);
+        Store(player, 0x190, state2);
+        for (int frame = 0; frame < 2; ++frame) {
+            Frame(1.0f / 60.0f);
+            cfb_probe_observe_step(object);
+        }
+    };
+    step(1, 2, 0, 0);
+    for (uint32_t tick = 1; tick <= 14; ++tick) step(3, 0xb, 0, tick);
+    step(3, 0xc1, 0x40000000, 0);
+    for (uint32_t tick = 1; tick <= 9; ++tick) step(3, 0xc1, 0x40000000, tick);
+    step(3, 0x80, 0x40000000, 0);
+    for (uint32_t tick = 1; tick <= 7; ++tick) step(3, 0x4081, 0x40000000, tick);
+    world[0] = 750;
+    std::memcpy(body + 0x5d0, world, sizeof(world));
+    step(3, 0x4081, 0x40000000, 8);
+    step(3, 0x80, 0x40000000, 0);
+    // A push whose authored counter skips a tick is a discontinuity, never a shorter push.
+    step(2, 5, 0, 1);
+    step(2, 5, 0, 3);
+    step(2, 0, 0, 0);
+    cfb_probe_stop();
+    char summary[8192];
+    CHECK(cfb_validation_finish(summary, sizeof(summary)));
+    CHECK(Has(summary, "Pulling: INSUFFICIENT DATA | Stage 1/1") && Has(summary, "action 0x3 variant 0xb") &&
+          Has(summary, "14.00 authored ticks, 0.00 world units, n=1"));
+    CHECK(Has(summary, "Hanging: INSUFFICIENT DATA") && Has(summary, "variant 0x400000c1") &&
+          Has(summary, "9.00 authored ticks, 0.00 world units, n=1"));
+    CHECK(Has(summary, "Hanging movement: INSUFFICIENT DATA") && Has(summary, "variant 0x40004081") &&
+          Has(summary, "8.00 authored ticks, 150.00 world units, n=1"));
+    CHECK(Has(summary, "state 0xb/0x0 -> 0xc1/0x40000000") && Has(summary, "native ticks 28") &&
+          Has(summary, "state 0x4081/0x40000000 -> 0x80/0x40000000") && Has(summary, "native ticks 16"));
+    CHECK(Has(summary, "Pushing: UNVERIFIED") && Has(summary, "Invalidated (discontinuity): 1") &&
+          Has(summary, "Climbing up from a ledge: UNVERIFIED"));
+    if (!Has(summary, "native ticks 28")) std::printf("%s\n", summary);
+}
+
+// Block occupancy on a model board at 60 FPS: a pull committed at the player's completion, a pull committed at its
+// eighth tick (session 068), and a push committed at completion. The player's own phase timing is the same in all.
+void TestBlockOccupancy() {
+    const CfbProbeSites* sites = cfb_probe_sites(kBuild);
+    g_model = Model{};
+    alignas(16) static uint8_t body[0x600], app[0x80], save_data[0xce60], moved[0x100];
+    static uint64_t app_pointer, no_script;
+    std::memset(body, 0, sizeof(body));
+    std::memset(app, 0, sizeof(app));
+    std::memset(save_data, 0, sizeof(save_data));
+    Store(save_data, 0x9b58, uint16_t(2));
+    g_model.save_data_pointer = uint64_t(uintptr_t(save_data));
+    app_pointer = uint64_t(uintptr_t(app));
+    for (const size_t at : {size_t(0x64), size_t(0x68), size_t(0x70), size_t(0x74)}) Store(app, at, 1.0f / 60.0f);
+    g_model.manager_pointer = uint64_t(uintptr_t(g_model.manager));
+    Store(g_model.manager, 0x668, uint64_t(uintptr_t(g_model.stage)));
+    Store(g_model.stage, 0x18, 1u);
+    Store(g_model.stage, 0x1c, 1u);
+    std::vector<uint8_t> owner(0x78268), grid(0x38 + CFB_PUZZLE_HEIGHT * 0x2800);
+    Store(owner.data(), 0x78260, uint64_t(uintptr_t(grid.data())));
+    g_model.board_owner_pointer = uint64_t(uintptr_t(owner.data()));
+    const auto cell = [&](int x, int y, int z) { return grid.data() + cfb_puzzle_cell_offset(x, y, z); };
+    const auto put = [&](const int32_t* at, uint32_t flags, const void* primary, const void* secondary) {
+        Store(cell(at[0], at[1], at[2]), 0x10, flags);
+        Store(cell(at[0], at[1], at[2]), 0x18, uint64_t(uintptr_t(primary)));
+        Store(cell(at[0], at[1], at[2]), 0x20, uint64_t(uintptr_t(secondary)));
+    };
+    uint8_t* player = g_model.player;
+    Store(player, 0, g_model.base + sites->player_vtable);
+    Store(player, 0xe0, int32_t(0));
+    Store(player, 0x20, uint64_t(uintptr_t(body)));
+    const int32_t stand[3] = {7, 18, 13}, source[3] = {8, 18, 13}, beyond[3] = {9, 18, 13};
+    std::memcpy(player + 0xf0, stand, sizeof(stand));
+    std::memcpy(player + 0x868, source, sizeof(source));
+    const CfbTimingProbe timing{g_model.base + sites->framework, uint64_t(uintptr_t(&app_pointer)),
+                                uint64_t(uintptr_t(&no_script)), 0, ReadModel, nullptr, nullptr};
+    cfb_timing_start(&timing);
+    cfb_validation_start(nullptr, kBuild, "fingerprint-a", 60, 1);
+    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS (Experimental) test",
+                                  0, 60, nullptr, 0};
+    cfb_probe_start(&context);
+    const auto object = uint64_t(uintptr_t(player));
+    const auto step = [&](uint32_t action, uint32_t state, uint32_t counter) {
+        Store(player, 0x178, action);
+        Store(player, 0x17c, counter);
+        Store(player, 0x18c, state);
+        Store(player, 0x190, 0u);
+        for (int frame = 0; frame < 2; ++frame) {
+            Frame(1.0f / 60.0f);
+            cfb_probe_observe_step(object);
+        }
+    };
+    const auto move = [&](uint32_t action, uint32_t state, const int32_t* dest, uint32_t ticks, uint32_t commit) {
+        const auto board_commit = [&] {
+            put(dest, 1, moved, nullptr);
+            put(source, 0, nullptr, nullptr);
+        };
+        put(source, 1, moved, nullptr);
+        put(dest, 2, nullptr, moved);
+        step(1, 2, 0);
+        for (uint32_t tick = 1; tick <= ticks; ++tick) {
+            if (tick == commit) board_commit();
+            step(action, state, tick);
+        }
+        if (commit > ticks) board_commit();
+        step(action, 2, 0);
+    };
+    move(3, 0xb, stand, 14, 15);
+    move(3, 0xb, stand, 14, 8);
+    move(2, 5, beyond, 10, 11);
+    cfb_probe_stop();
+    char session[2048], summary[8192];
+    CHECK(cfb_probe_session(session, sizeof(session)) &&
+          Has(session, "Block occupancy: 3 push/pull moves | destination committed at the player's completion 2, before "
+                       "it 1 (premature), after it 0 | source cleared by then 3 | reservation or commit unobserved 0"));
+    CHECK(cfb_validation_finish(summary, sizeof(summary)));
+    const auto line = [&](const char* label, const char* part) {
+        std::istringstream lines(summary);
+        for (std::string text; std::getline(lines, text);)
+            if (text.rfind(label, 0) == 0 && Has(text, part)) return true;
+        return false;
+    };
+    const char* block = "Block movement (reservation to commit): INSUFFICIENT DATA | Stage 1/1";
+    CHECK(line(block, "action 0x3 variant 0xb class 0x833490 | current") && line(block, "10.50 authored ticks") &&
+          line(block, "n=2") && line(block, "action 0x2 variant 0x5 class 0x833490 | current") &&
+          line(block, "10.00 authored ticks, 0.00 world units, n=1"));
+    CHECK(Has(summary, "Pulling: INSUFFICIENT DATA") && Has(summary, "14.00 authored ticks, 0.00 world units, n=2") &&
+          Has(summary, "Pushing: INSUFFICIENT DATA"));
+    if (!Has(session, "Block occupancy: 3")) std::printf("%s\n%s\n", session, summary);
+    g_model.board_owner_pointer = 0;
 }
 
 void TestWiring() {
@@ -1743,6 +1954,8 @@ int main(int argc, char** argv) {
     TestReport();
     TestPuzzleCapture();
     TestValidation();
+    TestPhases();
+    TestBlockOccupancy();
     TestWiring();
     std::printf("gameplay probe tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

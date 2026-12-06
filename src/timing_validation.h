@@ -14,7 +14,7 @@ typedef enum {
     CFB_TIMING_COLLAPSE, CFB_TIMING_ENEMY_MOVE, CFB_TIMING_ENEMY_ATTACK, CFB_TIMING_BOSS,
     CFB_TIMING_SYNC, CFB_TIMING_SCR_TIME, CFB_TIMING_GET_TIME, CFB_TIMING_IFTIME_START,
     CFB_TIMING_EVENT, CFB_TIMING_PUZZLE_TIMER, CFB_TIMING_INPUT_REPEAT_BEHAVIOR, CFB_TIMING_ANIMATION,
-    CFB_TIMING_CAMERA, CFB_TIMING_BEHAVIORS
+    CFB_TIMING_CAMERA, CFB_TIMING_HANG_MOVE, CFB_TIMING_PULL_UP, CFB_TIMING_BEHAVIORS
 } CfbTimingBehavior;
 
 typedef enum {
@@ -51,7 +51,10 @@ typedef enum {
 } CfbTimingStatus;
 
 uint64_t cfb_validation_now_ns(void);
-void cfb_validation_start(const char *user_dir, const char *build, const char *fingerprint, int requested);
+/* ps4_estimates: the game's RSQRTPS/RCPPS give the PS4's results (natively or corrected). Without them puzzle
+ * mechanics can differ, so the session neither matches nor replaces a stored baseline. */
+void cfb_validation_start(const char *user_dir, const char *build, const char *fingerprint, int requested,
+                          int ps4_estimates);
 /* This session's samples stay out of the stored baseline: the report names why. */
 void cfb_validation_withhold_baseline(const char *reason);
 int cfb_validation_contiguous(const CfbActionPoint *previous, const CfbActionPoint *now, unsigned cadence);

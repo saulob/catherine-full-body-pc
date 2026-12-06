@@ -19,14 +19,17 @@ using Clock = std::chrono::steady_clock;
 namespace fs = std::filesystem;
 constexpr unsigned kLimit = 64, kSamples = 24, kMinimum = 3;
 constexpr double kOriginalTickMs = 1000.0 / 30.0;
-// 3: samples stored while the pull-to-hang defect was open (format 2) are not an authoritative original.
-constexpr char kFormat[] = "CFB-TIMING-3";
+// Formats 2 and 3 predate the PS4 reciprocal estimates and the gameplay identifier: never an original.
+constexpr char kFormat[] = "CFB-TIMING-4";
+// The puzzle mechanics a baseline was measured with; raise the revision when a correction changes them at 30 FPS.
+constexpr char kPs4Gameplay[] = "ps4-estimates.r1", kHostGameplay[] = "host-estimates";
 constexpr auto kMaxAge = std::chrono::hours{24 * 90};
 constexpr const char* kBehaviors[] = {
     "Walking", "Climbing", "Descending", "Pushing", "Pulling", "Hanging", "Releasing a ledge", "Falling",
-    "Landing", "Block movement", "Block collapse", "Enemy movement", "Enemy attack preparation", "Boss action",
+    "Landing", "Block movement (reservation to commit)", "Block collapse", "Enemy movement",
+    "Enemy attack preparation", "Boss action",
     "SYNC waits", "SCR_TIME", "GET_TIME", "IFTIME_START", "Event duration", "Puzzle timer", "Input repeat",
-    "Animation timing", "Camera timing",
+    "Animation timing", "Camera timing", "Hanging movement", "Climbing up from a ledge",
 };
 constexpr const char* kStatus[] = {"UNVERIFIED", "INSUFFICIENT DATA", "PASS", "TOO FAST", "TOO SLOW", "INCONSISTENT"};
 static_assert(std::size(kBehaviors) == CFB_TIMING_BEHAVIORS);
@@ -92,7 +95,7 @@ struct Session {
     Groups original, current;
     std::array<std::array<unsigned, CFB_SAMPLE_REASONS>, CFB_TIMING_BEHAVIORS> rejected{};
     fs::path file;
-    std::string build, fingerprint, withheld;
+    std::string build, fingerprint, gameplay, withheld;
     uint64_t start = 0;
     std::chrono::seconds::rep collected = 0;
     int requested = 30;
@@ -122,12 +125,14 @@ Load ReadBaseline(Session& s) {
     std::ifstream in(s.file, std::ios::binary);
     in.imbue(std::locale::classic());
     if (!in) return Load::Unavailable;
-    std::string format, build, fingerprint;
+    std::string format, build, fingerprint, gameplay;
+    if (!(in >> format)) return Load::Corrupt;
+    if (format != kFormat) return Load::Incompatible;
     std::chrono::seconds::rep timestamp;
     unsigned groups;
-    if (!(in >> format >> build >> fingerprint >> timestamp >> groups) || groups > kLimit || timestamp <= 0)
+    if (!(in >> build >> fingerprint >> gameplay >> timestamp >> groups) || groups > kLimit || timestamp <= 0)
         return Load::Corrupt;
-    if (format != kFormat || build != s.build || fingerprint != s.fingerprint) return Load::Incompatible;
+    if (build != s.build || fingerprint != s.fingerprint || gameplay != s.gameplay) return Load::Incompatible;
     const auto now = UnixSeconds();
     const auto then = std::chrono::seconds{timestamp};
     if (then > now || now - then > kMaxAge) return Load::Stale;
@@ -177,7 +182,7 @@ bool SaveBaseline(const Session& s) {
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);
         if (!out) return false;
         out.imbue(std::locale::classic());
-        out << kFormat << ' ' << s.build << ' ' << s.fingerprint << ' ' << UnixSeconds().count() << ' '
+        out << kFormat << ' ' << s.build << ' ' << s.fingerprint << ' ' << s.gameplay << ' ' << UnixSeconds().count() << ' '
             << s.original.count << '\n' << std::setprecision(12);
         for (unsigned i = 0; i < s.original.count; ++i) {
             const auto& group = s.original.groups[i];
@@ -228,7 +233,8 @@ uint64_t cfb_validation_now_ns() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count();
 }
 
-void cfb_validation_start(const char* user_dir, const char* build, const char* fingerprint, int requested) {
+void cfb_validation_start(const char* user_dir, const char* build, const char* fingerprint, int requested,
+                          int ps4_estimates) {
     const std::scoped_lock lock(session_mutex);
     session = {};
     session.start = cfb_validation_now_ns();
@@ -236,6 +242,8 @@ void cfb_validation_start(const char* user_dir, const char* build, const char* f
     session.finished = false;
     session.build = build ? build : "unknown";
     session.fingerprint = fingerprint ? fingerprint : "";
+    session.gameplay = ps4_estimates ? kPs4Gameplay : kHostGameplay;
+    if (!ps4_estimates) session.withheld = "the processor's RSQRTPS/RCPPS results are not the PS4's";
     session.requested = requested;
     if (!user_dir || !*user_dir || session.fingerprint.empty() ||
         session.build.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos)
@@ -347,7 +355,8 @@ size_t cfb_validation_finish(char* out, size_t size) {
     report << std::fixed << std::setprecision(2);
     constexpr const char* baseline[] = {"missing", "compatible", "incompatible", "stale", "corrupt", "unavailable"};
     const bool capture = session.requested == 30;
-    report << "Build: " << session.build << " | Baseline compatibility: " << baseline[static_cast<int>(session.load)]
+    report << "Build: " << session.build << " | Gameplay: " << session.gameplay
+           << " | Baseline compatibility: " << baseline[static_cast<int>(session.load)]
            << (capture ? " | Original 30 FPS capture" : "") << '\n';
     unsigned regressions = 0, unverified = 0, insufficient = 0, passed = 0, inconsistent = 0, saved = 0;
     for (unsigned behavior = 0; behavior < CFB_TIMING_BEHAVIORS; ++behavior) {
@@ -396,7 +405,7 @@ size_t cfb_validation_finish(char* out, size_t size) {
                        << 100 * (comparison.current_ms / comparison.original_ms - 1) << "%)";
             report << " | confidence " << (status == CFB_VALIDATION_PASS || status == CFB_VALIDATION_FAST ||
                 status == CFB_VALIDATION_SLOW ? "comparable" : "limited") << '\n';
-            if (a.has_position) {
+            if (a.has_position || a.first.state || a.first.state2) {
                 report << "  Latest completion: actor 0x" << std::hex << a.first.actor << " state 0x" << a.first.state
                        << "/0x" << a.first.state2 << " -> 0x" << a.last.state << "/0x" << a.last.state2 << std::dec
                        << " | session " << (a.first.ns - session.start) * 1e-6 << " -> "

@@ -146,7 +146,7 @@ static void fail_running(const char *message) {
 static void log_ui(const char *line) { puts(line); }
 
 static unsigned timing_groups=CFB_TIMING_DEFAULT;
-/* Executable thunks: the 30 Hz action loop first, then the DEBUG_SAULO gameplay probe's. */
+/* Executable thunks: the timing thunks first, then the DEBUG_SAULO gameplay probe's. */
 static uint8_t *thunk_page;
 static uint8_t *probe_block;
 static int probe_planned;
@@ -174,16 +174,16 @@ static uint8_t *executable_thunks(void) {
     return thunk_page;
 }
 
-/* The timing corrections; player-ticks also builds its thunk from the image as read. */
+/* The timing corrections; player-ticks and puzzle-frames also build their thunk from the image as read. */
 static int plan_timing(const unsigned char *image, uint64_t size, const char *build, CfbPatchSet *timing, char *error,
                        size_t error_size) {
     const CfbTimingSites *sites=cfb_timing_sites(build);
     uint64_t thunk=0;
-    if (timing_groups&CFB_TIMING_PLAYER_TICKS) {
+    if (timing_groups&(CFB_TIMING_PLAYER_TICKS|CFB_TIMING_PUZZLE_FRAMES)) {
         uint8_t *page=executable_thunks();
         if (!page || !sites || !cfb_timing_build_tick_thunk(page,(uint64_t)(uintptr_t)page,image,sites,
                                                             (uint64_t)(uintptr_t)cfb_timing_hold_action_step)) {
-            snprintf(error,error_size,"no executable memory for the 30 Hz action loop");
+            snprintf(error,error_size,"no executable memory for the timing thunks");
             return 0;
         }
         thunk=(uint64_t)(uintptr_t)page;
@@ -303,12 +303,15 @@ static void free_host_pages(void *p, size_t size) {
 #endif
 }
 
+static enum { RECIP_HOST, RECIP_NATIVE, RECIP_PLANNED } recip_estimates;
+
 /* The PS4's RSQRTPS/RCPPS results where the processor gives Intel's (jaguar_recip.h). */
 static void plan_jaguar_recip(const unsigned char *image, uint64_t size, const char *build, const uint64_t *targets,
                               uint64_t nr, CfbPatchSet *patches) {
     char error[256]="";
     uint32_t rsqrt[4], rcp[4];
     const CfbRecipHost host=cfb_recip_host(rsqrt,rcp);
+    recip_estimates=host==CFB_RECIP_HOST_JAGUAR ? RECIP_NATIVE : RECIP_HOST;
     if (host==CFB_RECIP_HOST_JAGUAR) {
         puts("CPU estimates: the processor's RSQRTPS/RCPPS give the PS4's (Jaguar) results; nothing to correct");
         return;
@@ -334,6 +337,7 @@ static void plan_jaguar_recip(const unsigned char *image, uint64_t size, const c
             cfb_patch_merge(patches,&set,error,sizeof(error))) {
             protect(tables,table_bytes,4);
             protect(thunks,CFB_RECIP_THUNK_BYTES,1|4);
+            recip_estimates=RECIP_PLANNED;
             printf("CPU estimates: Intel RSQRTPS/RCPPS results; the game's %d vector-math sites get the PS4's (Jaguar) "
                    "results\n",CFB_RECIP_SITE_COUNT);
             return;
@@ -1413,14 +1417,13 @@ int main(int argc, char **argv) {
             render=&cfb_resolutions[0];
             runtime_memory_hide_direct_extra();
             engine_60=0;
+            if (recip_estimates==RECIP_PLANNED) recip_estimates=RECIP_HOST;
         }
     }
     if (gpu_enabled) {
         validation_engine_target=engine_60 ? 60 : 30;
         cfb_validation_start(user_dir,known_build ? game_build.folder : NULL,timing_fingerprint,
-                             cfb_frame_rate_requested(settings_file));
-        /* DEBUG_SAULO: until the pull-to-hang defect is resolved, no session's samples become the original. */
-        cfb_validation_withhold_baseline("gameplay correctness unverified: pull-to-hang defect open");
+                             cfb_frame_rate_requested(settings_file),recip_estimates!=RECIP_HOST);
         runtime_log_set_final_report(report_timing_validation);
     }
     if (exit_planned) apply_exit_game(image,size);

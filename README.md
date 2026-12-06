@@ -53,8 +53,8 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
   Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
 - **Graphics**: Render resolution (see below), SMAA anti-aliasing and texture filtering (2x to 16x)
 - **Gameplay**: Frame rate (30 FPS Original, the default; 60 FPS Experimental runs the whole game 60 times a second
-  with timing adjustments and experimental input and puzzle-command corrections for stage 1, floor 1.
-  Gameplay speed still needs testing. 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
+  with timing adjustments, including block moves and falls, and experimental input and puzzle-command corrections for
+  the puzzle stages. Gameplay speed still needs testing. 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
   repeat the last game frame up to the display's refresh), Text Language (English, French, Italian, German, Spanish;
   voices are chosen in the game's own options),
   the frame rate and render resolution in the window title, the frame counter, Skip Intro, Enable DLC Content (see

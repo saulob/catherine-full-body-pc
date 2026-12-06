@@ -60,10 +60,27 @@ static const short kLookupHead[] = {0x89, 0xf0, 0xc1, 0xf8, 0x1f, 0xc4, 0x62, 0x
 static const short kLookupTail[] = {0x48, 0x8d, 0x0c, 0x89, 0x48, 0x8d, 0x04, 0x80, 0x48, 0xc1, 0xe1, 0x0b,
                                     0x48, 0x01, 0xcf, 0x48, 0xc1, 0xe0, 0x07, 0x48, 0x8d, 0x0c, 0x92, 0x48,
                                     0x01, 0xf8, 0x48, 0x8d, 0x44, 0xc8, 0x38, 0xc3};
-enum { kLookupTailAt = 0xd8 };
+/* Its wrap of y by 48 and of z by 16. */
+static const short kLookupWrap[] = {
+    0x89,0xd0,0xbe,0xab,0xaa,0xaa,0xaa,0x45,0x88,0x08,0xc1,0xf8,0x1f,0xc4,0xe2,0x78,0xf2,0xc2,0x83,0xc0,0x2f,0x29,0xd0,
+    0x48,0x0f,0xaf,0xc6,0x48,0xc1,0xe8,0x25,0x44,0x8d,0x04,0x40,0xb8,0xd0,0xff,0xff,0xff,0x41,0xc1,0xe0,0x04,0x41,0x01,
+    0xd0,0x44,0x89,0xc2,0xf7,0xd2,0x83,0xfa,0xcf,0x0f,0x4f,0xc2,0x42,0x8d,0x44,0x00,0x30,0x48,0x0f,0xaf,0xf0,0x41,0x89,
+    0xc1,0x48,0xc1,0xee,0x25,0xc1,0xe6,0x04,0x8d,0x14,0x76,0x41,0x29,0xd1,0xba,0xf0,0xff,0xff,0xff,0x41,0x29,0xc1,0x89,
+    0xc8,0xc1,0xf8,0x1f,0x45,0x01,0xc1,0xc4,0xe2,0x78,0xf2,0xc1,0x83,0xc0,0x0f,0x29,0xc8,0x83,0xe0,0xf0,0x01,0xc8,0x89,
+    0xc1,0xf7,0xd1,0x83,0xf9,0xef,0x0f,0x4f,0xd1,0x8d,0x4c,0x02,0x10,0x49,0x63,0xd2,0x83,0xe1,0xf0,0x29,0xc8,0x49,0x63,
+    0xc9,0x48,0x98};
+enum { kLookupWrapAt = 0x4b, kLookupTailAt = 0xd8 };
 
+static int32_t wrap_axis(int32_t value, int32_t size) {
+    const int32_t rest = value % size;
+    return rest < 0 ? rest + size : rest;
+}
+
+/* As the game's lookup: the board is a ring on every axis, so a coordinate past an edge is the cell it wraps to. */
 int64_t cfb_puzzle_cell_offset(int32_t x, int32_t y, int32_t z) {
-    if (x < 0 || x >= CFB_PUZZLE_WIDTH || y < 0 || y >= CFB_PUZZLE_HEIGHT || z < 0 || z >= CFB_PUZZLE_DEPTH) return -1;
+    x = wrap_axis(x, CFB_PUZZLE_WIDTH);
+    y = wrap_axis(y, CFB_PUZZLE_HEIGHT);
+    z = wrap_axis(z, CFB_PUZZLE_DEPTH);
     return 0x38 + ((int64_t)y * CFB_PUZZLE_DEPTH + z) * CFB_PUZZLE_WIDTH * CFB_PUZZLE_CELL_BYTES +
            (int64_t)x * CFB_PUZZLE_CELL_BYTES;
 }
@@ -152,6 +169,7 @@ int cfb_probe_check(const uint8_t *image, uint64_t size, const CfbProbeSites *s,
         cfb_rel32_target(image, size, s->support_check, 7) != s->board_owner ||
         cfb_rel32_target(image, size, s->support_check + kSupportLookupCall, 5) != s->cell_lookup ||
         !cfb_pattern_at(image, size, s->cell_lookup, kLookupHead, COUNT(kLookupHead)) ||
+        !cfb_pattern_at(image, size, s->cell_lookup + kLookupWrapAt, kLookupWrap, COUNT(kLookupWrap)) ||
         !cfb_pattern_at(image, size, s->cell_lookup + kLookupTailAt, kLookupTail, COUNT(kLookupTail)))
         return fail(error, error_size, "probe: puzzle support check");
     if (memcmp(image + s->entries[CFB_PROBE_DONE], kDonePrologue, sizeof(kDonePrologue)) ||
@@ -453,6 +471,21 @@ typedef struct {
     CfbPuzzleSnapshot start, transition;
 } CfbPuzzleEpisode;
 
+/* The block a push or pull moves: the primary object of its source cell, which reserves its destination as the
+ * secondary object when the move starts; the board commits it there, and clears the source, when the move ends. */
+typedef struct {
+    CfbActionSample sample;
+    CfbActionPoint previous;
+    uint64_t block;
+    int32_t source[3], dest[3];
+    uint32_t steps, steps_after_player;
+    int open, pull, reserved;
+} CfbBlockMove;
+
+typedef struct {
+    uint32_t moves, at_completion, premature, late, source_cleared, unobserved;
+} CfbBlockSync;
+
 typedef struct {
     CfbPuzzleFrame history[kCaptureBefore];
     unsigned history_count, episode_count, recording, pulls_missed;
@@ -476,7 +509,9 @@ static struct {
     uint32_t callers[kCallers];
     int caller_count;
     uint32_t ticks, primary_ticks, resets, primary_resets, overflow;
-    CfbProbeInterval movement;
+    CfbProbeInterval movement, phase;
+    CfbBlockMove block_move;
+    CfbBlockSync block_sync;
     CfbPuzzleCapture capture;
     CfbProbeInterval waits[4];
     uint32_t wait_frame[4], wait_pc[4];
@@ -524,6 +559,9 @@ void cfb_probe_start(const CfbProbeContext *context) {
     cfb_timing_puzzle_commands(&g.command_run_last, &g.command_hold_last, &g.command_fallback_last);
     clear_window();
     memset(&g.movement, 0, sizeof(g.movement));
+    memset(&g.phase, 0, sizeof(g.phase));
+    memset(&g.block_move, 0, sizeof(g.block_move));
+    memset(&g.block_sync, 0, sizeof(g.block_sync));
     memset(&g.capture, 0, sizeof(g.capture));
     memset(g.waits, 0, sizeof(g.waits));
     g.first_step = g.last_step = g.step_calls = g.first_idle = g.last_idle = 0;
@@ -543,6 +581,9 @@ void cfb_probe_stop(void) {
     if (!atomic_exchange_explicit(&g.active, 0, memory_order_acq_rel)) return;
     lock();
     reject_interval(&g.movement, CFB_SAMPLE_OPEN_AT_EXIT);
+    reject_interval(&g.phase, CFB_SAMPLE_OPEN_AT_EXIT);
+    if (g.block_move.open) cfb_validation_reject(CFB_TIMING_BLOCK, CFB_SAMPLE_OPEN_AT_EXIT);
+    g.block_move.open = 0;
     for (size_t i = 0; i < COUNT(g.waits); ++i) reject_interval(&g.waits[i], CFB_SAMPLE_OPEN_AT_EXIT);
     unlock();
 }
@@ -821,12 +862,152 @@ static void movement_step_return(uint64_t object) {
     interval->open = 0;
 }
 
-CFB_GUEST_ABI void cfb_probe_action_step(uint8_t *character, uint8_t *busy) {
-    original_step(character, busy);
+static int hang_state2(uint32_t state2) {
+    return state2 == 0x10000000 || state2 == 0x20000000 || state2 == 0x40000000 || state2 == 0x80000000;
+}
+
+int cfb_probe_phase_behavior(uint32_t state, uint32_t state2) {
+    if (state2 == 0) return state == 5 ? CFB_TIMING_PUSH : state == 0xb ? CFB_TIMING_PULL : -1;
+    if (state == 0xc1 && state2 == 0x40000000) return CFB_TIMING_HANG;
+    if (!hang_state2(state2)) return -1;
+    return state == 0x4081 || state == 0x8081 ? CFB_TIMING_HANG_MOVE : state == 0x281 ? CFB_TIMING_PULL_UP : -1;
+}
+
+static void block_reject(CfbSampleReason reason) {
+    CfbBlockMove *m = &g.block_move;
+    if (!m->open) return;
+    if (m->reserved) cfb_validation_reject(CFB_TIMING_BLOCK, reason);
+    else ++g.block_sync.unobserved;
+    m->open = 0;
+}
+
+/* The source is the cell at +0x868; a pull moves the block into the cell the player leaves, a push one cell on. */
+static int block_reservation(uint64_t object, const CfbActionPoint *point, CfbBlockMove *m) {
+    const uint64_t board = puzzle_board();
+    CfbPuzzleCell source, dest;
+    if (!board || !read_at(object + 0x868, m->source, sizeof(m->source))) return 0;
+    for (int i = 0; i < 3; ++i)
+        m->dest[i] = m->pull ? point->cell[i] : 2 * m->source[i] - point->cell[i];
+    read_cell(board, m->source[0], m->source[1], m->source[2], &source);
+    read_cell(board, m->dest[0], m->dest[1], m->dest[2], &dest);
+    if (source.status != kCellValid || !source.primary || dest.status != kCellValid || !(dest.flags & 2) ||
+        dest.secondary != source.primary || dest.primary == source.primary)
+        return 0;
+    m->block = source.primary;
+    return 1;
+}
+
+static void block_open(uint64_t object, const CfbActionPoint *point, uint32_t action, int behavior) {
+    block_reject(CFB_SAMPLE_INTERRUPTED);
+    CfbBlockMove *m = &g.block_move;
+    *m = (CfbBlockMove){.sample = {.behavior = CFB_TIMING_BLOCK, .first = *point, .action = action,
+        .variant = point->state | point->state2, .condition = gameplay_condition()}, .previous = *point, .open = 1,
+        .pull = behavior == CFB_TIMING_PULL};
+    ++g.block_sync.moves;
+    m->reserved = block_reservation(object, point, m);
+}
+
+/* One player action step (a 30 Hz tick at either rate) of an open move: the commit is the step that first sees the
+ * block as its destination's primary object; at 30 FPS that is the step that completes the player's action. */
+static void block_step(uint64_t object, const CfbActionPoint *point, int player_done) {
+    CfbBlockMove *m = &g.block_move;
+    if (!m->open) return;
+    if (!cfb_validation_contiguous(&m->previous, point, g.ctx.native_hz / 30)) {
+        block_reject(CFB_SAMPLE_DISCONTINUITY);
+        return;
+    }
+    if (!regular_step()) {
+        block_reject(CFB_SAMPLE_PAUSE);
+        return;
+    }
+    m->previous = *point;
+    ++m->steps;
+    m->steps_after_player += player_done != 0;
+    if (!m->reserved) {
+        if (m->steps_after_player) {
+            block_reject(CFB_SAMPLE_INTERRUPTED);
+        } else if (block_reservation(object, point, m)) {
+            m->reserved = 1;
+            m->sample.first = *point;
+            m->steps = 0;
+        }
+        return;
+    }
+    const uint64_t board = puzzle_board();
+    CfbPuzzleCell dest, source;
+    read_cell(board, m->dest[0], m->dest[1], m->dest[2], &dest);
+    if (dest.status != kCellValid) {
+        block_reject(CFB_SAMPLE_UNREADABLE);
+        return;
+    }
+    if (dest.primary != m->block) {
+        if (m->steps > 4 * 30) block_reject(CFB_SAMPLE_INTERRUPTED);
+        return;
+    }
+    read_cell(board, m->source[0], m->source[1], m->source[2], &source);
+    CfbBlockSync *sync = &g.block_sync;
+    sync->source_cleared += source.status == kCellValid && source.primary != m->block && source.secondary != m->block;
+    if (!m->steps_after_player) ++sync->premature;
+    else if (m->steps_after_player == 1) ++sync->at_completion;
+    else ++sync->late;
+    m->sample.last = *point;
+    m->sample.authored_ticks = m->steps;
+    cfb_validation_record(&m->sample);
+    m->open = 0;
+}
+
+/* An authored state of player 1 from its first tick to the step that leaves it, as 30 FPS captures record it. */
+static void phase_step(uint64_t object) {
+    CfbProbeInterval *interval = &g.phase;
+    CfbActionPoint point;
+    uint32_t action, counter;
+    if (!movement_point(&point, object) || !read_at(object + 0x178, &action, 4) ||
+        !read_at(object + 0x17c, &counter, 4)) {
+        reject_interval(interval, CFB_SAMPLE_UNREADABLE);
+        block_reject(CFB_SAMPLE_UNREADABLE);
+        return;
+    }
+    CfbActionSample *a = &interval->sample;
+    const unsigned cadence = g.ctx.native_hz / 30;
+    if (interval->open) {
+        const int same = point.state == a->first.state && point.state2 == a->first.state2;
+        if (!cfb_validation_contiguous(&interval->previous, &point, cadence) || action != a->action ||
+            (same && counter != a->authored_ticks && counter != a->authored_ticks + 1)) {
+            reject_interval(interval, CFB_SAMPLE_DISCONTINUITY);
+            block_reject(CFB_SAMPLE_DISCONTINUITY);
+        } else if (!regular_step()) {
+            reject_interval(interval, CFB_SAMPLE_PAUSE);
+            block_reject(CFB_SAMPLE_PAUSE);
+        } else if (same) {
+            interval->previous = point;
+            a->authored_ticks = counter;
+            block_step(object, &point, 0);
+            return;
+        } else {
+            a->last = point;
+            const double x = point.world[0] - a->first.world[0], y = point.world[1] - a->first.world[1],
+                         z = point.world[2] - a->first.world[2];
+            const double world = sqrt(x * x + y * y + z * z);
+            a->has_position = world > 0.5 && world <= 300;
+            cfb_validation_record(a);
+            interval->open = 0;
+            block_step(object, &point, 1);
+        }
+    } else {
+        block_step(object, &point, 1);
+    }
+    const int behavior = cfb_probe_phase_behavior(point.state, point.state2);
+    if (behavior < 0 || counter != 1 || !cadence || !regular_step()) return;
+    *interval = (CfbProbeInterval){.sample = {.behavior = (CfbTimingBehavior)behavior, .first = point,
+        .action = action, .variant = point.state | point.state2, .condition = gameplay_condition(),
+        .authored_ticks = 1}, .previous = point, .open = 1};
+    if (behavior == CFB_TIMING_PUSH || behavior == CFB_TIMING_PULL) block_open(object, &point, action, behavior);
+}
+
+void cfb_probe_observe_step(uint64_t object) {
     if (!cfb_probe_active()) return;
     lock();
     if (cfb_probe_active()) {
-        const uint64_t object = (uint64_t)(uintptr_t)character;
         uint64_t vtable;
         int32_t id;
         CfbActionPoint point;
@@ -849,18 +1030,14 @@ CFB_GUEST_ABI void cfb_probe_action_step(uint8_t *character, uint8_t *busy) {
             ++g.step_calls;
         }
         movement_step_return(object);
+        if (primary) phase_step(object);
     }
     unlock();
 }
 
-void cfb_probe_capture_step(uint64_t character) {
-    if (!cfb_probe_active()) return;
-    lock();
-    uint64_t vtable;
-    int32_t id;
-    if (cfb_probe_active() && classify(character, &vtable, &id) && is_primary(vtable, id))
-        capture_step_locked(character);
-    unlock();
+CFB_GUEST_ABI void cfb_probe_action_step(uint8_t *character, uint8_t *busy) {
+    original_step(character, busy);
+    cfb_probe_observe_step((uint64_t)(uintptr_t)character);
 }
 
 size_t cfb_probe_session(char *out, size_t size) {
@@ -879,6 +1056,14 @@ size_t cfb_probe_session(char *out, size_t size) {
                            "(player step entries, excluding extra idle); %.2f s observed\n%s",
                            g.stage, g.floor, (double)(intervals > idle ? intervals - idle : 0) / seconds, seconds,
                            timing);
+    }
+    const CfbBlockSync *b = &g.block_sync;
+    if (written > 0 && (size_t)written < size && b->moves) {
+        const int more = snprintf(out + written, size - (size_t)written,
+            "\nBlock occupancy: %u push/pull moves | destination committed at the player's completion %u, before it %u "
+            "(premature), after it %u | source cleared by then %u | reservation or commit unobserved %u",
+            b->moves, b->at_completion, b->premature, b->late, b->source_cleared, b->unobserved);
+        if (more > 0) written += more;
     }
     unlock();
     return written > 0 ? ((size_t)written < size ? (size_t)written : size - 1) : 0;
@@ -1281,7 +1466,7 @@ size_t cfb_probe_report(double seconds, char *out, size_t size) {
     if (g.ctx.action_details) {
         uint64_t dispatched, deferred, fallback;
         cfb_timing_puzzle_commands(&dispatched, &deferred, &fallback);
-        APPEND("; first-puzzle command attempts %.1f/s dispatched, %.1f/s deferred",
+        APPEND("; puzzle command attempts %.1f/s dispatched, %.1f/s deferred",
                (double)(dispatched - g.command_run_last) / seconds, (double)(deferred - g.command_hold_last) / seconds);
         g.command_run_last = dispatched;
         g.command_hold_last = deferred;

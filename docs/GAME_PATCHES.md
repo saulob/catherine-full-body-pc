@@ -292,8 +292,11 @@ game made them; only these values change, in groups planned on their own (all of
 | script-waits | flow-script `SYNC` | `0x33496f` | done when frames >= argument | done when frames >= 2 x argument |
 | player-ticks (default) | the character update's action loop (`0x19e7f7`) | 14 bytes | run the action step `+0x240` times | on 30 Hz ticks only; between them the character stays busy, as during a step |
 | input-repeat | held puzzle direction (`0x18ea18`) | one byte | repeat from count 3 | repeat from count 6 |
-| player-ticks and input-repeat | Vincent's short direction release in stage 1, floor 1 (`0x18ea27`) | release check | counts 1–2 | counts 2–5 |
-| player-ticks | first-puzzle PBD command dispatch (`0x2bf889`) | call-site guard | dispatch when eligible each engine frame | use the original waiting path between 30 Hz ticks |
+| player-ticks and input-repeat | Vincent's short direction release in puzzle stages (`0x18ea27`) | release check | counts 1–2 | counts 2–5 |
+| player-ticks | puzzle PBD command dispatch (`0x2bf889`) | call-site guard | dispatch when eligible each engine frame | use the original waiting path between 30 Hz ticks |
+| puzzle-frames (default) | block move step (`0x1c1a10`): counter `+0x1d0` against `(int)(10 / speed x 15)` | `0x1c1b16`, 14 bytes to a thunk | commit at N board updates | commit at 2N, the easing fraction counter / 2N |
+| puzzle-frames | stage timer (`+0x781d4`, `0x22a0f6`) | `0x22a11c`, 15 bytes to a thunk | fires at count > T | fires at count > 2T + 1 |
+| puzzle-frames | unsupported-block fall delays (`+0x78068`...`+0x78078`) | `0x22a2f6`, `0x22a350`, `0x22a3b0`, `0x22a410`, `0x22a470` | fall once the count was 24 (slot 4: 60) | 49 (121) |
 | player-actions (not default; excludes player-ticks) | action completion and motion length (`0x234e70`, `0x234f80`) | `0x234f39`, `0x23504a` | length x 30.0 | length x 60.0 (`0x629094`) |
 | player-actions | 21 action windows on the counter `+0x17c` (`0x18ee6d`...`0x1a7308`) | their imm8 | `< N`, `> N`, `== N` | `< 2N`, `> 2N+1`, `== 2N` |
 | script-timers | `SCR_TIME`, `GET_TIME`, `IFTIME_START` | `0xab5bb`/`0xab5d7`, `0xaba4b`/`0xaba67`, `0x129fde`/`0x12a00b` | act at frame 2, poll from 11 | 4, 22 |
@@ -319,17 +322,30 @@ both the probe and the Switch port of the game identify player 1 that way. The s
 action counter, its windows, per-step movement and state changes); animation is real time. `player-ticks` runs the
 step loop (`0x19e7c0`) on a 30 Hz tick decided once per engine frame, only when the character steps once an update
 (`+0x240` = 1, set at `0x192bd6`), for every puzzle character; on the other frames the loop is skipped and the busy flag
-set. In the first story puzzle, Vincent's observed idle action (`1`, state `2/0`) with no pending command can run between ticks. This lets the game
+set. In a puzzle stage, Vincent's observed idle action (`1`, state `2/0`) with no pending command can run between ticks. This lets the game
 decide whether he is busy before processing directional input. The Gameplay line counts those extra native idle passes.
 The PBD command interpreter checks its queue and stage flags each frame. On an intermediate frame it can take its
 existing waiting path before dispatching the next command. The Gameplay line reports dispatches and deferrals.
-Walking, climbing, hanging and queued character actions keep the previous authored cadence. Gameplay speed during block movement,
-falling and collapse still needs comparison in the running game. The update itself, input, the exit routine `0x1b1850`
+Walking, climbing, hanging and queued character actions keep the previous authored cadence. The update itself, input, the exit routine `0x1b1850`
 and everything drawn still run every frame. With player-ticks the counter keeps its original thresholds;
 `player-actions`, the earlier alternative, doubles them instead, and the two are refused together. The action gate
 identifies an engine iteration by the native integer frame counter. During the fiber yield it uses the preceding
 counter value, since the engine increments it before the yield. Both phases therefore use the same action decision
 even when the accumulated floating-point clock rounds adjacent updates to the same value.
+
+**Block moves and the board's frame counters.** The board update (`0x22a0c0`, once an engine frame) steps every
+moving block through `0x1c1a10`: it adds one to the block's `+0x1d0`, eases the block's offset by that count over
+`(int)(10.0 / speed x 15.0)` (`0x1b7c00`, or `0x1b7ba0` for ice) and, once the count reaches that total
+(`0x1c1b67`), commits the move (`0x1c2e80`, applied by the board at `0x22aadc`): the destination cell, which the block
+reserved as its secondary object when the move started (`0x1c3f60`), becomes its primary cell and the source is
+cleared. Pulls, pushes and falls (speed 15.0) all go through it. At 60 updates a second the commit came after half the
+time: Autoplay sessions 067 (30 FPS) and 068 (60 FPS) pull the same block, and 068 committed it at the eighth of the
+player's 14 ticks (233 ms) where 067 committed it with the player's completion (467 ms), while the player's own pull
+took 467 ms in both. puzzle-frames doubles the total in the move step's own register, which the commit compare also
+reads, so the commit, the source clearing and every easing fraction fall at the 30 FPS instants. The board's stage
+timer (a stage time in seconds x 30, plus a difficulty bonus) and its unsupported-block fall delays count board
+updates the same way and are kept at their 30 FPS times. The block wobble before a fall is timed on the game clock and
+is not changed. Other frame counters of special blocks, enemies and bosses are not verified.
 
 The puzzle characters (Vincent, the other climbers
 and the sheep share `pzlCharacterGame`; their update `0x199310` runs the action step `0x19e9c0` `+0x240` times a frame)
@@ -368,7 +384,7 @@ whose time already advances by the frame's real time, so they stay off.
 | the sheep patrol and the facing request the Switch port holds per tick | | not mapped to PS4 code |
 
 `CFB_DEV_TIMING_GROUPS` (`all`, `none`, or names joined by `+`: `step`, `easing`, `counter`, `script-waits`,
-`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`; `default` is every group but
+`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`, `puzzle-frames`; `default` is every group but
 `player-actions`) narrows the groups for a test run. The Timing, Phases, Gameplay and VideoOut lines use ten-second
 windows at both 30 and 60 FPS. Phases reports engine elapsed time and counts task updates, process dispatches,
 render preparation, scene draws, animation evaluations and final render worker jobs. The worker count measures native
@@ -388,9 +404,17 @@ use the most recent 4,096 intervals. The stage line measures the last observed p
 The story-puzzle probe measures one-cell travel and one-block elevation changes at the verified actor tick and grid
 commit boundaries on stage 1, floor 1. It uses the actor passed to the step function. It excludes idle periods,
 missing steps, interrupted actions and inconsistent grid changes. The sample can include animation advancement
-when the active track and clip remain identifiable through the measured interval. Complete animation playback,
-other movement variants, blocks, enemies, bosses, event duration, the puzzle timer, input repeat and camera
-timing still need runtime evidence. The script probes time SYNC, SCR_TIME, GET_TIME and IFTIME_START from their
+when the active track and clip remain identifiable through the measured interval. In any puzzle stage, player 1's
+authored states are timed from the action step reporting their first tick to the step that leaves them: pushing
+(`5/0`), pulling (`b/0`), pulling into a hang (`c1/40000000`), hanging movement (`4081` and `8081`) and climbing up
+from a ledge (`281`), each with its ticks, rendered frames and displacement. A skipped tick, a changed action, a
+pause or a gap rejects the sample. Each push and pull also times its block, as **Block movement (reservation to
+commit)**: from the step that sees the destination cell reserved by the block (flag 2, the block as secondary object)
+to the step that sees the block as the destination's primary object, in player ticks. The Gameplay line counts where
+that commit fell against the player's action: at its completion (as at 30 FPS), before it (premature), or after it,
+and whether the source cell was cleared by then, so a premature commit shows even when the player's own timing
+passes. Falling, landing, releasing a ledge, other movement variants, block falls and collapse, enemies,
+bosses, event duration, the puzzle timer, input repeat and camera timing still need runtime evidence. The script probes time SYNC, SCR_TIME, GET_TIME and IFTIME_START from their
 first waiting call through completion. Script VM frames count waiting yields. The engine elapsed time, app game
 clock, play counter and command waits are reported independently.
 
@@ -400,15 +424,30 @@ from the same direction, and try pushing, pulling and a short drop if the board 
 repeat the sequence at **60 FPS (Experimental)** or another launcher setting. The baseline lives in the user's
 local `timing-baseline-<build>.txt`. Comparisons require at least three matching samples per run and baseline,
 with tolerance for a 30 Hz tick and observed variability. Unknown and unobserved actions remain `UNVERIFIED`.
-Version 3 of the baseline format starts a new comparison series; version 2 samples are not authoritative.
-The baseline measures timing. Puzzle mechanics need their own runtime evidence. While the pull-to-hang defect
-is open, sessions are compared against the stored baseline but never update it; the report says so.
+Version 4 of the baseline format records a gameplay identifier: `ps4-estimates.r1` when the game's RSQRTPS/RCPPS
+give the PS4's results (the processor's own or the Jaguar correction). Earlier formats and other identifiers are
+`incompatible`, and a session without the PS4's results (`host-estimates`) never updates the baseline; the report
+names the identifier and why a capture was withheld. The baseline measures timing. Puzzle mechanics need their own
+runtime evidence.
+
+`scripts/timing_baseline_import.py <session .log> <user folder> --condition 0|1` adds the authored phases of an
+earlier 30 FPS session's `PUZZLE CAPTURE` to the baseline, measured from its per-step timestamps exactly as the
+probe measures them; walking and climbing samples come only from a 30 FPS session itself. The capture does not
+record the alternate gameplay condition, so it is given explicitly. A baseline of another format or identifier is
+replaced only with `--replace`. Block movement samples come from captures whose block and destination cells were
+read.
+
+`scripts/timing_baseline_import.py --compare <30 FPS reference .log> <session .log>` compares two captures of the same
+Autoplay route episode by episode, from each episode's pull or push tick: action, tick, state, grid, target and block
+cells and their occupancy flags, elapsed time, and the player's and the block's push or pull timing. It prints the
+first divergence of each episode and exits 1 on any finding.
 
 On USA 1.00, each pull (and the first push) starts a bounded `PUZZLE CAPTURE` episode: the 12 action steps
 before it, up to 90 after it, every action start in between, and a snapshot of the actor and the 3x5x3 board
 cells around it at the start and at the next action change. Up to four episodes are kept; later pulls are counted,
-never overwrite earlier ones. Cells are read from the board the native support check uses; a cell outside the
-board or unreadable is reported as such, never as empty. Exit normally after the transition: the readable
+never overwrite earlier ones. Cells are read from the board the native support check uses, at the address its cell
+lookup (`0x228310`) gives: the board is a ring on every axis (x and z by 16, y by 48), so a coordinate past an edge
+is the cell the game itself reads. An unreadable cell or a missing board is reported as such, never as empty. Exit normally after the transition: the readable
 `.puzzle.txt` and the replay fixture `.puzzle.bin` are written beside the session log. The capture leaves support
 selection and the final rendered position unverified.
 

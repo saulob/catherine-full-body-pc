@@ -259,6 +259,22 @@ std::vector<uint8_t> SupportedImage() {
                              "c5 fa 11 85 c4 fe ff ff 49 89 f8"));
     Put(image, 0x430cc0, Hex("55 48 89 e5 41 57 41 56 41 54 53 4c 8b 37 48 8b 5f 08 44 89 f7 45 89 f7 "
                             "e8 f3 ab fd ff 44 89 f7"));
+    // The block move step, the board's stage timer and unsupported-block fall delays (60 FPS puzzle frames).
+    Put(image, 0x1c1ae6, Hex("8b 83 d0 01 00 00 c5 fa 10 05 6c 3e 46 00 48 89 df ff c0 89 83 d0 01 00 00 c5 fa 5e 85 20 ff "
+                             "ff ff f6 83 ef 00 00 00 10 c5 fa 59 05 4e 3e 46 00 c5 7a 2c f0 c4 e1 da 2a c0 44 89 f6 75 07 "
+                             "e8 d7 60 ff ff eb 05 e8 70 60 ff ff"));
+    Put(image, 0x1c1b67, Hex("44 39 b3 d0 01 00 00 73 17"));
+    Put(image, 0x625960, Hex("00 00 20 41 00 00 70 41"));
+    Put(image, 0x22a0f6, Hex("41 ff 86 d4 81 07 00 4c 89 f7 e8 8b 8d ff ff c5 fa 2a c0 c4 c1 72 2a 8e dc 81 07 00 41 8b 46 "
+                             "30 a8 04 c5 fa 58 c1 c5 fa 2c c8 75 72 41 8b 96 d4 81 07 00 39 ca 7f 78"));
+    Put(image, 0x22a194, Hex("31 d2 41 c7 86 d4 81 07 00 00 00 00 00 39 ca 7e 88"));
+    const uint64_t delays[5] = {0x22a2ea, 0x22a344, 0x22a3a4, 0x22a404, 0x22a464};
+    for (unsigned slot = 0; slot < 5; ++slot) {
+        std::vector<uint8_t> code = Hex("41 8b 86 68 80 07 00 8d 48 01 83 f8 18 41 89 8e 68 80 07 00 7c");
+        code[3] = code[16] = uint8_t(0x68 + 4 * slot);
+        if (slot == 4) code[12] = 0x3c;
+        Put(image, delays[slot], code);
+    }
     return image;
 }
 

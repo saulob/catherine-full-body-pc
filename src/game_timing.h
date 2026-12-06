@@ -55,7 +55,8 @@ enum {
     CFB_TIMING_EVENT_FRAMES = 1u << 7,   /* the event actor's frame-counted durations and sway, by the same flag */
     CFB_TIMING_PLAYER_TICKS = 1u << 8,   /* puzzle characters run their action step on 30 Hz ticks only */
     CFB_TIMING_INPUT_REPEAT = 1u << 9,
-    CFB_TIMING_ALL = 0x3ffu,
+    CFB_TIMING_PUZZLE_FRAMES = 1u << 10, /* board frame counters: block moves and falls, fall delays, stage timer */
+    CFB_TIMING_ALL = 0x7ffu,
     /* Two ways to time the same actions; never both. */
     CFB_TIMING_DEFAULT = CFB_TIMING_ALL & ~CFB_TIMING_PLAYER_ACTIONS,
 };
@@ -69,8 +70,8 @@ const char *cfb_timing_groups_text(unsigned groups, char *out, size_t size);
 int cfb_timing_groups_parse(const char *text, unsigned *groups);
 
 /* The corrections in `groups`, on top of a verified original frame timing; 0 with a message and `out` empty
- * otherwise. Every site is verified whatever the groups. Reads only. player-ticks needs `tick_thunk`, built by
- * cfb_timing_build_tick_thunk; it and player-actions exclude each other. */
+ * otherwise. Every site is verified whatever the groups. Reads only. player-ticks and puzzle-frames need `tick_thunk`,
+ * built by cfb_timing_build_tick_thunk; player-ticks and player-actions exclude each other. */
 int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
                          uint64_t tick_thunk, CfbPatchSet *out, char *error, size_t error_size);
 int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
@@ -78,7 +79,9 @@ int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *s
 
 #define CFB_TIMING_PBD_THUNK_OFFSET 96
 #define CFB_TIMING_RELEASE_THUNK_OFFSET (CFB_TIMING_PBD_THUNK_OFFSET + 80)
-#define CFB_TIMING_TICK_THUNK_BYTES (CFB_TIMING_RELEASE_THUNK_OFFSET + 80)
+#define CFB_TIMING_BLOCK_THUNK_OFFSET (CFB_TIMING_RELEASE_THUNK_OFFSET + 80)
+#define CFB_TIMING_STAGE_THUNK_OFFSET (CFB_TIMING_BLOCK_THUNK_OFFSET + 48)
+#define CFB_TIMING_TICK_THUNK_BYTES (CFB_TIMING_STAGE_THUNK_OFFSET + 48)
 /* The action loop's replacement: asks `hold` (CFB_GUEST_ABI int (const uint8_t *character)); on a hold it marks the
  * character busy, as the step does, and skips the loop; otherwise it runs the original loop. */
 int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *sites,
