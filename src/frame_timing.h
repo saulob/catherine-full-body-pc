@@ -1,6 +1,6 @@
 /* The game's own frame timing: the engine asks for 30 frames a second at start, requests flip rate 1 (every second
- * 60 Hz vblank) for each frame, and steps its game processes once a frame without elapsed time. Only 60 FPS
- * (Experimental) changes it, by one byte of the flip rate setter. */
+ * 60 Hz vblank) for each frame, and steps its game processes once a frame without elapsed time. The frame rates
+ * above 30 FPS change it by one byte of the flip rate setter. */
 #ifndef CFB_FRAME_TIMING_H
 #define CFB_FRAME_TIMING_H
 
@@ -32,9 +32,9 @@ const CfbLocator *cfb_frame_timing_locators(size_t *count);
 int cfb_frame_timing_check(const uint8_t *image, uint64_t size, const CfbFrameTimingSites *sites, char *error,
                            size_t error_size);
 
-/* 60 FPS (Experimental): the setter compares the engine's rate with 31 instead of 30, so it asks for flip rate 0 and
- * the whole original engine frame (logic, fibers, render) runs every 60 Hz vblank; src/game_timing.h keeps the game's
- * authored timing. 0 with a message and `out` empty when the timing is not the verified one. */
+/* Above 30 FPS: the setter compares the engine's rate with 31 instead of 30, so it asks for flip rate 0 and the whole
+ * original engine frame (logic, fibers, render) runs every vblank, at the engine rate; src/game_timing.h keeps the
+ * game's authored timing. 0 with a message and `out` empty when the timing is not the verified one. */
 int cfb_frame_timing_plan_every_vblank(const uint8_t *image, uint64_t size, const CfbFrameTimingSites *sites,
                                        CfbPatchSet *out, char *error, size_t error_size);
 

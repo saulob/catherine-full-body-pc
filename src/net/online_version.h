@@ -17,8 +17,8 @@ inline constexpr char kOnlineGame[] = "CatherineFullBody";
 bool online_compatible(int remote_protocol);
 
 // The game's lockstep has no version field, its pad records follow the engine tick, and DLC characters need their
-// content on both PCs: players meet only with the same build, gameplay rate and DLC setting ("cusa14836-1-00-60-base").
-std::string compat_key(const std::string& build, bool engine_60, bool dlc);
+// content on both PCs: players meet only with the same build, engine rate and DLC setting ("cusa14836-1-00-60-base").
+std::string compat_key(const std::string& build, int engine_hz, bool dlc);
 
 // The CMake project VERSION ("0.8.0").
 const std::string& port_version();

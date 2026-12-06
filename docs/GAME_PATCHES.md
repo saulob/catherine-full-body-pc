@@ -238,8 +238,13 @@ right after Config, and the log's end. Headless tests do not run the guest's men
 
 ## Frame rate (`src/frame_timing.c`, `src/cfb_frame_rate.h`)
 
-Every choice but 60 FPS (Experimental) keeps the original 30 FPS gameplay and only adds presents of the last finished
-frame (`gpu/shim/cfb_frame_pacing.h`).
+The choices are 30 FPS (Original, the default), 60, 90, 120, 144, 165 and 240 FPS, and Unlimited. 30 FPS runs the game
+as made. Every other fixed rate runs the whole engine at that rate with the timing corrections of
+the next section: every presented frame is one the game rendered, and gameplay keeps
+its original speed. Unlimited is listed but unavailable: the corrections convert frame counts and need a fixed rate, so
+Play refuses it and a loader given it runs the original 30 FPS and says so. Every rate above 30 needs executable memory
+for its thunks, which only the Windows build allocates; elsewhere the game runs the original 30 FPS and the log names
+the reason.
 
 **The game's timing.**
 - Start-up: the settings passed to the engine hold 30 FPS in the high half of `movabs rax, 0x0000001e04000000`
@@ -256,19 +261,18 @@ frame (`gpu/shim/cfb_frame_pacing.h`).
 
 A faster engine rate without timing corrections advances frame-based gameplay faster.
 
-**Presentation.** The vblank stays at 60 Hz, and the game's flips and events are unchanged. A flip completes only on a
-vblank that is a multiple of `flip_rate + 1`, as in shadPS4. The game starts its next frame when its flip completes, so
-this rule is guest timing. A host too slow for 33.3 ms frames therefore runs the game at 15 FPS (in slow motion), as
-the guest paces it; the presentation shows every completed flip.
-
-Above 30, the present thread shows the last finished frame again in the rest of each vblank interval, as in Alienation.
-The repeats are spread evenly and capped at the display's refresh (480 a second when it is unknown). A repeat is
-skipped while the swap thread is busy, and missed slots are dropped. A repeat never flips, signals a vblank or adds guest
-GPU work.
+**Presentation.** A flip completes only on a vblank that is a multiple of `flip_rate + 1`, as in shadPS4. The game
+starts its next frame when its flip completes, so this rule is guest timing. A host too slow for 33.3 ms frames
+therefore runs the original game at 15 FPS (in slow motion), as the guest paces it; the presentation shows every
+completed flip. At 30 and 60 FPS the vblank is 60 Hz; above 60 it runs at the engine rate (flip rate 0), on absolute
+deadlines that carry the remainder of each period, so 144 and 165 FPS keep their exact rate without drift. Nothing
+repeats a frame: when the display or VSync cannot show every frame, a newer game frame replaces one still waiting to be
+presented (above 60 FPS only) and the game keeps its rate and speed.
 
 The frame counter and the title show the game's flips, then the presents when they differ:
-`FPS: 30.00 (presented 144.00)`. The log names the choice and the timing check at start, the pacing and each change of
-the game's flip rate, and once a minute (and when the window closes) the game and presented rates and the vblank stalls.
+`FPS: 120.00 (presented 60.00)`. The log names the choice and the timing check at start, the vblank, engine rate and
+pacing and each change of the game's flip rate, and once a minute (and when the window closes) the game and presented
+rates and the vblank stalls.
 
 | Check (read only) | Offset |
 | --- | --- |
@@ -278,32 +282,37 @@ the game's flip rate, and once a minute (and when the window closes) the game an
 | flip rate setter (30 -> 1) and its import stub | `0x4157a0` |
 | game process step | `0xdff6e` |
 
-## 60 FPS (Experimental) (`src/frame_timing.c`, `src/game_timing.c`)
+## Frame rates above 30 FPS (`src/frame_timing.c`, `src/game_timing.c`)
 
 One byte of the flip rate setter, `cmp esi, 30` at `0x4157a7` becomes `cmp esi, 31`, so the engine's 30 asks for flip
-rate 0 and the whole original engine frame runs every 60 Hz vblank. Scripts, WaitFrame and every fiber run as the
-game made them; only these values change, in groups planned on their own (all of them by default):
+rate 0 and the whole original engine frame runs on every vblank, at the chosen rate H (60 to 240). Scripts, WaitFrame
+and every fiber run as the game made them; only these values change, in groups planned on their own (all of them by
+default). A count of n frames at 30 FPS becomes the first frame at or after the same instant, ge(n) = ceil(n x H / 30),
+and a `> n` check becomes gt(n) = ge(n + 1) - 1. At a whole multiple of 30 both land on the 30 FPS instant; at 144 and
+165 FPS they land less than one engine frame after it, never before. Conversions that fit the original instruction
+are written in place (the 60 FPS bytes are those of the approved 60 FPS sessions); the others jump to a thunk
+(`CFB_TIMING_TICK_THUNK_BYTES`), and the fade, spin and sway factors are read from 32 bytes written after the image.
 
-| Group | Change | Offset | Original | New |
+| Group | Change | Offset | Original | At H (60 FPS) |
 | --- | --- | --- | --- | --- |
-| step | app step: base, current, eased, target | `0xddd34`, `0xddd42`, `0xddd48` | 1/30 | 1/60 |
-| easing | slow-motion easing gain | `0xddd4c` and the six resets (`0x2044fc`, `0x2cafe4`, `0x2cb3d2`, `0x2d9848`, `0x2dfd32`, `0x2fb29d`) | 0.1 a frame | 1 - sqrt(0.9) a frame |
-| counter | play-time counter (`+0x7c`) | `0xde6bd` | `call` of the native-60 flag (`0x149540`, never set), so +2 | `mov al, 1`, so +1 |
-| script-waits | flow-script `SYNC` | `0x33496f` | done when frames >= argument | done when frames >= 2 x argument |
-| player-ticks (default) | the character update's action loop (`0x19e7f7`) | 14 bytes | run the action step `+0x240` times | on 30 Hz ticks only; between them the character stays busy, as during a step |
-| input-repeat | held puzzle direction (`0x18ea18`) | one byte | repeat from count 3 | repeat from count 6 |
-| player-ticks and input-repeat | Vincent's short direction release in puzzle stages (`0x18ea27`) | release check | counts 1–2 | counts 2–5 |
+| step | app step: base, current, eased, target | `0xddd34`, `0xddd42`, `0xddd48` | 1/30 | 1/H (1/60) |
+| easing | slow-motion easing gain | `0xddd4c` and the six resets (`0x2044fc`, `0x2cafe4`, `0x2cb3d2`, `0x2d9848`, `0x2dfd32`, `0x2fb29d`) | 0.1 a frame | 1 - 0.9^(30/H) a frame (1 - sqrt(0.9)) |
+| counter | play-time counter (`+0x7c`) | `0xde6bd` | `call` of the native-60 flag (`0x149540`, never set), so +2 | 60 units a second: `mov al, 1` (+1) at 60, else a thunk carrying the remainder |
+| script-waits | flow-script `SYNC` | `0x33496f` (in place) or `0x334961` (thunk) | done when frames >= argument | frames >= ge(argument) (2 x argument; also 3, 4, 5 and 8 x in place) |
+| player-ticks (default) | the character update's action loop (`0x19e7f7`) | 14 bytes | run the action step `+0x240` times | on 30 Hz ticks only (engine frame s is a tick when s x 30 mod H < 30); between them the character stays busy, as during a step |
+| input-repeat | held puzzle direction (`0x18ea18`) | one byte | repeat from count 3 | ge(3) (6) |
+| player-ticks and input-repeat | Vincent's short direction release in puzzle stages (`0x18ea27`) | release check | counts 1–2 | the counts of 1–2 ticks (2–5) |
 | player-ticks | puzzle PBD command dispatch (`0x2bf889`) | call-site guard | dispatch when eligible each engine frame | use the original waiting path between 30 Hz ticks |
-| puzzle-frames (default) | block move step (`0x1c1a10`): counter `+0x1d0` against `(int)(10 / speed x 15)` | `0x1c1b16`, 14 bytes to a thunk | commit at N board updates | commit at 2N, the easing fraction counter / 2N |
-| puzzle-frames | stage timer (`+0x781d4`, `0x22a0f6`) | `0x22a11c`, 15 bytes to a thunk | fires at count > T | fires at count > 2T + 1 |
-| puzzle-frames | unsupported-block fall delays (`+0x78068`...`+0x78078`) | `0x22a2f6`, `0x22a350`, `0x22a3b0`, `0x22a410`, `0x22a470` | fall once the count was 24 (slot 4: 60) | 49 (121) |
-| player-actions (not default; excludes player-ticks) | action completion and motion length (`0x234e70`, `0x234f80`) | `0x234f39`, `0x23504a` | length x 30.0 | length x 60.0 (`0x629094`) |
+| puzzle-frames (default) | block move step (`0x1c1a10`): counter `+0x1d0` against `(int)(10 / speed x 15)` | `0x1c1b16`, 14 bytes to a thunk | commit at N board updates | commit at ge(N) (2N), the easing fraction counter / ge(N) |
+| puzzle-frames | stage timer (`+0x781d4`, `0x22a0f6`) | `0x22a11c`, 15 bytes to a thunk | fires at count > T | fires at count > gt(T) (2T + 1) |
+| puzzle-frames | unsupported-block fall delays (`+0x78068`...`+0x78078`) | `0x22a2f6`, `0x22a350`, `0x22a3b0`, `0x22a410`, `0x22a470` | fall once the count was 24 (slot 4: 60) | gt(24), gt(60) (49, 121); a thunk past 127 |
+| player-actions (60 FPS only, not default; excludes player-ticks) | action completion and motion length (`0x234e70`, `0x234f80`) | `0x234f39`, `0x23504a` | length x 30.0 | length x 60.0 (`0x629094`) |
 | player-actions | 21 action windows on the counter `+0x17c` (`0x18ee6d`...`0x1a7308`) | their imm8 | `< N`, `> N`, `== N` | `< 2N`, `> 2N+1`, `== 2N` |
-| script-timers | `SCR_TIME`, `GET_TIME`, `IFTIME_START` | `0xab5bb`/`0xab5d7`, `0xaba4b`/`0xaba67`, `0x129fde`/`0x12a00b` | act at frame 2, poll from 11 | 4, 22 |
-| native-60 | event overlay fade (`0x805f0`) | `0x8061a`, `0x80627` | counter / 20 | counter / 40 (the table's native-60 value) |
-| native-60 | per-frame spin step (`0xd2980`) | `0xd29bf` | speed x 1/30 a frame | speed x 1/60 (the table's native-60 value) |
-| event-frames | event actor durations (`0xa1fe5`, `0xa22a9`, `0xa27d6`) | `je` after the flag call | doubled only with the native-60 flag | always doubled |
-| event-frames | event actor sway (`0xa2cce`) | `0xa2cf5` | frames x 0.9 | frames x 0.45 (the table's native-60 value) |
+| script-timers | `SCR_TIME`, `GET_TIME`, `IFTIME_START` | `0xab5bb`/`0xab5d7`, `0xaba4b`/`0xaba67`, `0x129fde`/`0x12a00b` | act at frame 2, poll from 11 | ge(2), ge(11) (4, 22) |
+| native-60 | event overlay fade (`0x805f0`) | `0x8061a`, `0x80627` | counter / 20 | counter / (20 x H / 30) (40, the table's native-60 value) |
+| native-60 | per-frame spin step (`0xd2980`) | `0xd29bf` | speed x 1/30 a frame | speed x 1/H (1/60, the table's native-60 value) |
+| event-frames | event actor durations (`0xa1fe5`, `0xa22a9`, `0xa27d6`) | `je` after the flag call | doubled only with the native-60 flag | ge(duration) (always doubled) |
+| event-frames | event actor sway (`0xa2cce`) | `0xa2cf5` | frames x 0.9 | frames x 0.9 x 30 / H (0.45, the table's native-60 value) |
 
 The app object (`[0xb3cd28]`) holds the game's step: `+0x64` base, `+0x68` current, `+0x70`/`+0x74`/`+0x78` a
 slow-motion easing; each frame `+0x6c += step` (`0xde9b3`). About 450 game sites subtract or add that step to their
@@ -341,8 +350,9 @@ reserved as its secondary object when the move started (`0x1c3f60`), becomes its
 cleared. Pulls, pushes and falls (speed 15.0) all go through it. At 60 updates a second the commit came after half the
 time: Autoplay sessions 067 (30 FPS) and 068 (60 FPS) pull the same block, and 068 committed it at the eighth of the
 player's 14 ticks (233 ms) where 067 committed it with the player's completion (467 ms), while the player's own pull
-took 467 ms in both. puzzle-frames doubles the total in the move step's own register, which the commit compare also
-reads, so the commit, the source clearing and every easing fraction fall at the 30 FPS instants. The board's stage
+took 467 ms in both. puzzle-frames converts the total in the move step's own register, which the commit compare also
+reads, so the commit, the source clearing and the easing fall at the 30 FPS instants (at 144 and 165 FPS within one
+engine frame after them). The board's stage
 timer (a stage time in seconds x 30, plus a difficulty bonus) and its unsupported-block fall delays count board
 updates the same way and are kept at their 30 FPS times. The block wobble before a fall is timed on the game clock and
 is not changed. Other frame counters of special blocks, enemies and bosses are not verified.
@@ -386,9 +396,9 @@ whose time already advances by the frame's real time, so they stay off.
 `CFB_DEV_TIMING_GROUPS` (`all`, `none`, or names joined by `+`: `step`, `easing`, `counter`, `script-waits`,
 `player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`, `puzzle-frames`; `default` is every group but
 `player-actions`) narrows the groups for a test run. The Timing, Phases, Gameplay and VideoOut lines use ten-second
-windows at both 30 and 60 FPS. Phases reports engine elapsed time and counts task updates, process dispatches,
+windows at every rate. Phases reports engine elapsed time and counts task updates, process dispatches,
 render preparation, scene draws, animation evaluations and final render worker jobs. The worker count measures native
-CPU jobs. VideoOut reports processed graphics submissions, completed flips and repeated presentations.
+CPU jobs. VideoOut reports processed graphics submissions, completed flips and presentations.
 The original 30 FPS mode also samples morph writes and overlapping guest vertex or shader-buffer bindings.
 `Native context` logs show the context label and a completed Vulkan submission tick covering it, plus any index
 range from the same recorded draw. The size near the morph pointer is the written extent. A zero vertex range
@@ -418,10 +428,10 @@ bosses, event duration, the puzzle timer, input repeat and camera timing still n
 first waiting call through completion. Script VM frames count waiting yields. The engine elapsed time, app game
 clock, play counter and command waits are reported independently.
 
-Select **30 FPS (Original, Recommended)** and play about 20–30 seconds on the first story puzzle. Use the same
+Select **30 FPS (Original)** and play about 20–30 seconds on the first story puzzle. Use the same
 difficulty on both runs. Walk left and right on flat blocks several times, climb at least three similar ledges
 from the same direction, and try pushing, pulling and a short drop if the board allows it. Exit normally and
-repeat the sequence at **60 FPS (Experimental)** or another launcher setting. The baseline lives in the user's
+repeat the sequence at another frame rate. The baseline lives in the user's
 local `timing-baseline-<build>.txt`. Comparisons require at least three matching samples per run and baseline,
 with tolerance for a 30 Hz tick and observed variability. Unknown and unobserved actions remain `UNVERIFIED`.
 Version 4 of the baseline format records a gameplay identifier: `ps4-estimates.r1` when the game's RSQRTPS/RCPPS

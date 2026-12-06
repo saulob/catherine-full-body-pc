@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The frame rate as the game makes it (guest flips) and as the window shows it (presents, repeats included), for the
-// frame counter, the window title and the periodic log line.
+// The frame rate as the game makes it (guest flips) and as the window shows it (presents), for the frame counter, the
+// window title and the periodic log line.
 #pragma once
 
 #include <algorithm>
@@ -248,16 +248,22 @@ class SessionTelemetry {
 public:
     using Clock = FrameIntervals::Clock;
 
-    void Configure(int requested, double display, unsigned cadence, bool requested_vsync) {
+    // requested: the saved Frame rate (0 Unlimited); engine_hz: the rate the game runs at.
+    void Configure(int requested, int engine_hz, double display, bool requested_vsync) {
         const std::scoped_lock lock(mutex_);
         requested_ = requested;
+        engine_hz_ = engine_hz;
         display_ = display;
-        cadence_ = cadence;
         requested_vsync_ = requested_vsync;
     }
 
     void Flip(Clock::time_point now) {
         const std::scoped_lock lock(mutex_);
+        // A frame later than one and a half engine periods missed its slot.
+        if (native_intervals_.previous != Clock::time_point{} && engine_hz_ > 0 &&
+            now - native_intervals_.previous > std::chrono::nanoseconds(1'500'000'000LL / engine_hz_)) {
+            ++late_frames_;
+        }
         native_intervals_.Note(now);
         native_.fetch_add(1, std::memory_order_relaxed);
     }
@@ -266,6 +272,12 @@ public:
         const std::scoped_lock lock(mutex_);
         if (suspended) ++suspended_presents_;
         else ++skipped_presents_;
+    }
+
+    // A frame a newer one replaced while both waited for the swapchain (CfbFramePacing::CoalescePresents).
+    void DropPresent() {
+        const std::scoped_lock lock(mutex_);
+        ++dropped_presents_;
     }
 
     void EngineFrame(Clock::time_point now, std::uint32_t frame) {
@@ -305,42 +317,48 @@ public:
         const double engine_seconds = std::chrono::duration<double>(engine_last_time_ - engine_start_).count();
         const auto rate = [](std::uint64_t count, double span) { return span > 0 ? count / span : 0; };
         const auto n = native_intervals_.Percentiles(), p = present_intervals_.Percentiles();
-        const int capped = requested_ ? requested_ : 480;
-        const bool high = !requested_ || requested_ > 60;
-        const bool display_limited = display_ > 0 && capped > static_cast<int>(display_ + 0.5) &&
-                                     (high || (present_mode_known_ && fifo_));
+        const bool display_limited =
+            present_mode_known_ && fifo_ && display_ > 0 && static_cast<int>(display_ + 0.5) < engine_target;
         const bool performance_limited = native_intervals_.count >= 30 && engine_target > 0 &&
-                                         n[0] > 1000.0 / engine_target + 1.0 &&
-                                         !(display_limited && fifo_ && display_ + 0.5 < engine_target);
-        const char* class_name = !native ? "UNVERIFIED" : repeats_ && repeats_ < presents_
-            ? "MIXED (NATIVE RENDERING + REPEATED PRESENTATION)" : repeats_
-            ? "REPEATED PRESENTATION" : "NATIVE RENDERING";
+                                         n[0] > 1000.0 / engine_target + 1.0;
+        const char* class_name = !native ? "UNVERIFIED" : repeats_ ? "NATIVE RENDERING WITH REPEATED PRESENTS"
+                                                                   : "NATIVE RENDERING";
         const auto requested = requested_ ? std::to_string(requested_) : std::string{"Unlimited"};
         const auto display = display_ > 0 ? std::to_string(display_) : std::string{"unknown"};
         char engine[32] = "unavailable";
         if (engine_seconds > 0) std::snprintf(engine, sizeof(engine), "%.2f", rate(engine_last_ - engine_first_, engine_seconds));
-        char buffer[1280];
+        char fallback[160] = "";
+        if (requested_ == 0) {
+            std::snprintf(fallback, sizeof(fallback), "Unlimited unavailable, the original 30 FPS ran; ");
+        } else if (requested_ != engine_target) {
+            std::snprintf(fallback, sizeof(fallback), "%d FPS timing unavailable, the original 30 FPS ran; ",
+                          requested_);
+        }
+        char buffer[1536];
         std::snprintf(buffer, sizeof(buffer),
-                      "Requested FPS: %s | Display refresh: %s | Effective VSync: %s | Engine target: %d FPS\n"
-                      "Native FPS: %.2f | Presented FPS: %.2f | Repeated FPS: %.2f (%llu) | Engine FPS: %s | "
-                      "Sample span: %.1f s\n"
-                      "Frame time median/p95/p99: native %.2f/%.2f/%.2f ms (n=%zu), presented %.2f/%.2f/%.2f ms (n=%zu)\n"
-                      "Pacing: %s%s%s | VBlank stalls: %u (longest %.1f ms) | Repeat cadence: %u/s\n"
+                      "Requested FPS: %s | Engine target: %d FPS | Display refresh: %s | Effective VSync: %s\n"
+                      "Rendered (unique) FPS: %.2f | Interpolated FPS: 0.00 | Presented FPS: %.2f | Repeated FPS: "
+                      "%.2f (%llu) | Engine FPS: %s | Sample span: %.1f s\n"
+                      "Frame time median/p95/p99: rendered %.2f/%.2f/%.2f ms (n=%zu), presented %.2f/%.2f/%.2f ms "
+                      "(n=%zu) | Late frames: %llu\n"
+                      "Pacing: %s%s%s | VBlank stalls: %u (longest %.1f ms) | Frames replaced before display: %llu\n"
                       "GPU submissions processed: %llu | GPU source-copy completions: %llu/%llu | Rejected presents: %llu "
                       "| Suspended/skipped: %llu/%llu\nPacing fallbacks: %s%s%s%s%s%s",
-                      requested.c_str(), display.c_str(), !present_mode_known_ ? "unknown" : fifo_ ? "on (FIFO)" : "off",
-                      engine_target, rate(native ? native - 1 : 0, seconds),
-                      rate(presents_ ? presents_ - 1 : 0, present_seconds), rate(repeats_, present_seconds),
-                      static_cast<unsigned long long>(repeats_), engine, seconds,
+                      requested.c_str(), engine_target, display.c_str(),
+                      !present_mode_known_ ? "unknown" : fifo_ ? "on (FIFO)" : "off",
+                      rate(native ? native - 1 : 0, seconds), rate(presents_ ? presents_ - 1 : 0, present_seconds),
+                      rate(repeats_, present_seconds), static_cast<unsigned long long>(repeats_), engine, seconds,
                       n[0], n[1], n[2], native_intervals_.count, p[0], p[1], p[2], present_intervals_.count,
+                      static_cast<unsigned long long>(late_frames_),
                       class_name, display_limited ? ", DISPLAY LIMITED" : "",
-                      performance_limited ? ", PERFORMANCE LIMITED" : "", stalls_.Count(), stalls_.LongestMs(), cadence_,
+                      performance_limited ? ", PERFORMANCE LIMITED" : "", stalls_.Count(), stalls_.LongestMs(),
+                      static_cast<unsigned long long>(dropped_presents_),
                       static_cast<unsigned long long>(processed), static_cast<unsigned long long>(retired),
                       static_cast<unsigned long long>(tracked), static_cast<unsigned long long>(failed_presents_),
                       static_cast<unsigned long long>(suspended_presents_), static_cast<unsigned long long>(skipped_presents_),
-                      requested_ == 60 && engine_target == 30 ? "native 60 Hz timing unavailable; " : "",
-                      high && cadence_ == 0 ? "display leaves no repeat slots; " : "",
-                      high && display_ == 0 ? "display refresh unavailable; " : "",
+                      fallback,
+                      display_limited ? "the display refresh limits the presented frames, the game keeps its rate; " : "",
+                      display_ == 0 ? "display refresh unavailable; " : "",
                       present_mode_known_ && fifo_ && !requested_vsync_ ? "swapchain fell back to FIFO; " : "",
                       suspended_presents_ || skipped_presents_ ? "surface suspended or acquisition skipped; " : "",
                       failed_presents_ ? "swapchain rejected presentations" : "see measured cadence and stalls");
@@ -354,10 +372,9 @@ private:
     Clock::time_point engine_start_{}, engine_last_time_{};
     std::uint32_t engine_first_ = 0, engine_last_ = 0;
     std::atomic<std::uint64_t> native_{0};
-    std::uint64_t presents_ = 0, repeats_ = 0, failed_presents_ = 0;
+    std::uint64_t presents_ = 0, repeats_ = 0, failed_presents_ = 0, dropped_presents_ = 0, late_frames_ = 0;
     std::uint64_t suspended_presents_ = 0, skipped_presents_ = 0;
-    int requested_ = 30;
-    unsigned cadence_ = 0;
+    int requested_ = 30, engine_hz_ = 30;
     double display_ = 0;
     bool fifo_ = false, present_mode_known_ = false, requested_vsync_ = false;
 };

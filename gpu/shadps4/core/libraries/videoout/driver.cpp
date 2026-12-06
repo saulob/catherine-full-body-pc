@@ -19,7 +19,6 @@
 #include "common/assert.h"
 #include "cfb_engine_timeline.h"
 #include "cfb_frame_pacing.h"
-#include "cfb_frame_rate.h"
 #include "cfb_frame_report.h"
 #include "cfb_native_context.h"
 #include "cfb_settings.h"
@@ -61,6 +60,9 @@ static std::atomic<u64> g_cfb_vblanks;
 extern "C" uint64_t cfbgpu_vblank_count(void) {
     return g_cfb_vblanks.load(std::memory_order_relaxed);
 }
+extern "C" void cfbgpu_set_engine_rate(int engine_hz) {
+    CfbFramePacing::EngineRate().store(engine_hz, std::memory_order_relaxed);
+}
 extern "C" uint64_t cfbgpu_rendered_frames(void) {
     return CfbFrameReport::Session().Rendered();
 }
@@ -100,22 +102,32 @@ VideoOutDriver::VideoOutDriver(u32 width, u32 height) {
     main_port.resolution.full_height = height;
     main_port.resolution.pane_width = width;
     main_port.resolution.pane_height = height;
-    // A 120 Hz+ vblank is reported as a 119.88 Hz display: engines that pace to the display's
-    // refresh (Unreal Engine 4 on PS4) then run up to 120 FPS.
-    if (EmulatorSettings.GetVblankFrequency() >= 120) {
-        main_port.resolution.refresh_rate = SCE_VIDEO_OUT_REFRESH_RATE_119_88HZ;
-    }
     swap_thread = std::jthread([&](std::stop_token token) { SwapThread(token); });
     present_thread = std::jthread([&](std::stop_token token) { PresentThread(token); });
 }
 
-void VideoOutDriver::RunPresenter(std::function<void()> work, bool if_idle) {
+void VideoOutDriver::RunPresenter(std::function<void()> work, bool if_idle, Vulkan::Frame* game_frame) {
+    Vulkan::Frame* replaced = nullptr;
     {
         std::scoped_lock lock{swap_mutex};
         if (if_idle && (swap_busy || !swap_queue.empty())) {
             return; // a redraw of the last frame is pointless while frames are queued
         }
-        swap_queue.push_back(std::move(work));
+        if (game_frame && coalesce_presents.load(std::memory_order_relaxed)) {
+            const auto queued =
+                std::ranges::find_if(swap_queue, [](const SwapWork& item) { return item.game_frame != nullptr; });
+            if (queued != swap_queue.end()) {
+                replaced = queued->game_frame;
+                *queued = SwapWork{std::move(work), game_frame};
+            }
+        }
+        if (!replaced) {
+            swap_queue.push_back(SwapWork{std::move(work), game_frame});
+        }
+    }
+    if (replaced) {
+        presenter->DropFrame(replaced);
+        return;
     }
     swap_cv.notify_one();
 }
@@ -130,7 +142,7 @@ void VideoOutDriver::SwapThread(std::stop_token token) {
             if (!swap_cv.wait(lock, token, [this] { return !swap_queue.empty(); })) {
                 return;
             }
-            work = std::move(swap_queue.front());
+            work = std::move(swap_queue.front().work);
             swap_queue.pop_front();
             swap_busy = true;
         }
@@ -371,7 +383,7 @@ void VideoOutDriver::Flip(const Request& req) {
     RunPresenter([this, frame = req.frame, hdr = req.port->is_hdr] {
         presenter->SetHDR(hdr);
         presenter->Present(frame);
-    });
+    }, false, req.frame);
     Vulkan::FrameCapture::OnFlip(req.index >= 0 ? req.port->buffer_slots[req.index].address_left
                                                 : 0);
 
@@ -664,32 +676,7 @@ void VideoOutDriver::DrawLastFrame() {
     }, true);
 }
 
-// The finished frame shown again: no guest work, flip or vblank. Skipped while the swap thread is busy, so a new frame
-// never waits behind repeats.
-void VideoOutDriver::RepeatLastFrame() {
-    DrawLastFrame();
-}
-
 namespace {
-// Sleeps only: a repeat that wakes a little late is still shown, and the plan drops slots a late wake passed.
-void WaitUntilSlot(std::chrono::steady_clock::time_point slot) {
-    const auto wait = slot - std::chrono::steady_clock::now();
-    if (wait <= std::chrono::steady_clock::duration::zero()) {
-        return;
-    }
-#ifdef _WIN32
-    thread_local const HANDLE timer =
-        CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-    LARGE_INTEGER due;
-    due.QuadPart = -std::max<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count() / 100, 1);
-    if (timer && SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE)) {
-        WaitForSingleObject(timer, INFINITE);
-        return;
-    }
-#endif
-    std::this_thread::sleep_for(wait);
-}
-
 // Present thread: the game and presented frame rates and the vblank stalls, a line each minute and when the window
 // closes.
 class FrameRateSummary {
@@ -869,30 +856,27 @@ void VideoOutDriver::SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_
 }
 
 void VideoOutDriver::PresentThread(std::stop_token token) {
-    const std::chrono::nanoseconds vblank_period(1000000000 /
-                                                 EmulatorSettings.GetVblankFrequency());
-
     Common::SetCurrentThreadName("shadPS4:PresentThread");
-    Common::SetCurrentThreadRealtime(vblank_period);
 
-    // A stall is not repaid with vblanks back to back: the game would run those frames faster than real time.
-    const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();
+    // A stall is not repaid with vblanks back to back: the game would run those frames faster than real time. The
+    // schedule carries the remainder of 1 s / rate, so 144 and 165 Hz average their exact period without drift.
+    u32 vblank_hz = EmulatorSettings.GetVblankFrequency();
+    std::chrono::nanoseconds vblank_period(1000000000 / vblank_hz);
+    Common::SetCurrentThreadRealtime(vblank_period);
     Common::AccurateTimer timer{vblank_hz, 2};
     auto& settings = CfbSettings::Get();
     int frame_rate = settings.frame_rate.load();
+    int engine_hz = CfbFramePacing::EngineRate().load(std::memory_order_relaxed);
     bool vsync = settings.vsync.load();
     double display_hz = settings.display_refresh_hz.load();
-    CfbFramePacing::RepeatPlan repeats;
     const auto start_pacing = [&] {
-        const unsigned cadence = CfbFramePacing::RepeatCadenceHz(frame_rate, display_hz);
-        repeats = CfbFramePacing::RepeatPlan{cadence, vblank_hz};
-        CfbFrameReport::Session().Configure(frame_rate, display_hz, cadence, vsync);
-        std::printf("VideoOut: vblank %u Hz, frame rate %s (game %d FPS), repeat cadence %s, VSync %s, display "
-                    "%.2f Hz\n",
-                    vblank_hz, CfbFramePacing::ModeName(frame_rate).c_str(),
-                    cfb::frame_rate::Parse(std::to_string(frame_rate)).gameplay,
-                    cadence ? (std::to_string(cadence) + " a second").c_str() : "none", vsync ? "on" : "off",
-                    display_hz);
+        coalesce_presents.store(CfbFramePacing::CoalescePresents(vblank_hz), std::memory_order_relaxed);
+        CfbFrameReport::Session().Configure(frame_rate, engine_hz, display_hz, vsync);
+        std::printf("VideoOut: vblank %u Hz, frame rate %s, engine %d FPS, VSync %s, display %.2f Hz, %s\n",
+                    vblank_hz, CfbFramePacing::ModeName(frame_rate).c_str(), engine_hz, vsync ? "on" : "off",
+                    display_hz,
+                    CfbFramePacing::CoalescePresents(vblank_hz) ? "a slower display shows the newest frame"
+                                                                : "every frame presented");
     };
     start_pacing();
     FrameRateSummary summary{std::chrono::steady_clock::now()};
@@ -909,6 +893,15 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
     };
 
     while (!token.stop_requested()) {
+        // The loader activates the engine rate before the guest starts; the vblank follows it from the next tick.
+        if (const int active = CfbFramePacing::EngineRate().load(std::memory_order_relaxed); active != engine_hz) {
+            engine_hz = active;
+            vblank_hz = EmulatorSettings.GetVblankFrequency();
+            vblank_period = std::chrono::nanoseconds(1000000000 / vblank_hz);
+            timer = Common::AccurateTimer{vblank_hz, 2};
+            Common::SetCurrentThreadRealtime(vblank_period);
+            start_pacing();
+        }
         timer.Start();
         const auto tick_start = std::chrono::steady_clock::now();
         if (settings.frame_rate.load() != frame_rate || settings.vsync.load() != vsync ||
@@ -926,7 +919,6 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
 
         // Check if it's time to take a request.
-        bool new_frame = false;
         auto& vblank_status = main_port.vblank_status;
         const int flip_rate = main_port.flip_rate;
         if (flip_rate != logged_flip_rate) {
@@ -952,7 +944,6 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
                     }
                 }
             } else {
-                new_frame = true;
                 Flip(request);
                 FRAME_END;
             }
@@ -984,20 +975,6 @@ void VideoOutDriver::PresentThread(std::stop_token token) {
         }
         summary.Tick(tick_start, vblank_period, flip_rate);
         CfbFrameReport::Session().Vblank(tick_start, vblank_period);
-
-        // The guest already has its vblank and flip; the slots left before the next vblank show the last frame again.
-        repeats.BeginInterval(tick_start, vblank_period, new_frame);
-        while (main_port.is_open && !token.stop_requested()) {
-            const auto slot = repeats.NextRepeat();
-            if (!slot) {
-                break;
-            }
-            if (std::chrono::steady_clock::now() < *slot) {
-                WaitUntilSlot(*slot);
-            }
-            RepeatLastFrame();
-            repeats.Repeated(std::chrono::steady_clock::now());
-        }
 
         timer.End();
     }

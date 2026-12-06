@@ -76,7 +76,7 @@ typedef struct {
     const uint8_t *block; /* the thunks, for their counters */
     CfbProbeRead read;
     void *read_context;
-    const char *mode; /* "60 FPS (Experimental) step+...", or "30 FPS" */
+    const char *mode; /* "120 FPS step+...", or "30 FPS" */
     int action_details;
     unsigned native_hz;
     uint64_t (*rendered_frames)(void);

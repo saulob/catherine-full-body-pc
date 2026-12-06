@@ -483,7 +483,7 @@ typedef struct {
 } CfbBlockMove;
 
 typedef struct {
-    uint32_t moves, at_completion, premature, late, source_cleared, unobserved;
+    uint32_t moves, at_completion, premature, late, source_cleared, rejected, unobserved;
 } CfbBlockSync;
 
 typedef struct {
@@ -572,6 +572,13 @@ void cfb_probe_start(const CfbProbeContext *context) {
 
 int cfb_probe_active(void) { return atomic_load_explicit(&g.active, memory_order_acquire); }
 
+/* The most engine frames between two action steps: ceil(rate / 30), so 144 FPS steps 4 or 5 frames apart. */
+static void block_reject(CfbSampleReason reason);
+
+static unsigned step_cadence(void) {
+    return (g.ctx.native_hz + 29) / 30;
+}
+
 static void reject_interval(CfbProbeInterval *interval, CfbSampleReason reason) {
     if (interval->open) cfb_validation_reject(interval->sample.behavior, reason);
     interval->open = 0;
@@ -582,8 +589,7 @@ void cfb_probe_stop(void) {
     lock();
     reject_interval(&g.movement, CFB_SAMPLE_OPEN_AT_EXIT);
     reject_interval(&g.phase, CFB_SAMPLE_OPEN_AT_EXIT);
-    if (g.block_move.open) cfb_validation_reject(CFB_TIMING_BLOCK, CFB_SAMPLE_OPEN_AT_EXIT);
-    g.block_move.open = 0;
+    block_reject(CFB_SAMPLE_OPEN_AT_EXIT);
     for (size_t i = 0; i < COUNT(g.waits); ++i) reject_interval(&g.waits[i], CFB_SAMPLE_OPEN_AT_EXIT);
     unlock();
 }
@@ -827,7 +833,7 @@ static void movement_tick(uint64_t object, uint64_t caller, uint32_t counter) {
         return;
     }
     if (interval->open &&
-        (!cfb_validation_contiguous(&interval->previous, &point, g.ctx.native_hz / 30) ||
+        (!cfb_validation_contiguous(&interval->previous, &point, step_cadence()) ||
          interval->sample.action != action || interval->sample.authored_ticks + 1 != counter))
         reject_interval(interval, CFB_SAMPLE_DISCONTINUITY);
     if (!interval->open && counter == 1) {
@@ -876,8 +882,12 @@ int cfb_probe_phase_behavior(uint32_t state, uint32_t state2) {
 static void block_reject(CfbSampleReason reason) {
     CfbBlockMove *m = &g.block_move;
     if (!m->open) return;
-    if (m->reserved) cfb_validation_reject(CFB_TIMING_BLOCK, reason);
-    else ++g.block_sync.unobserved;
+    if (m->reserved) {
+        cfb_validation_reject(CFB_TIMING_BLOCK, reason);
+        ++g.block_sync.rejected;
+    } else {
+        ++g.block_sync.unobserved;
+    }
     m->open = 0;
 }
 
@@ -912,7 +922,7 @@ static void block_open(uint64_t object, const CfbActionPoint *point, uint32_t ac
 static void block_step(uint64_t object, const CfbActionPoint *point, int player_done) {
     CfbBlockMove *m = &g.block_move;
     if (!m->open) return;
-    if (!cfb_validation_contiguous(&m->previous, point, g.ctx.native_hz / 30)) {
+    if (!cfb_validation_contiguous(&m->previous, point, step_cadence())) {
         block_reject(CFB_SAMPLE_DISCONTINUITY);
         return;
     }
@@ -968,7 +978,7 @@ static void phase_step(uint64_t object) {
         return;
     }
     CfbActionSample *a = &interval->sample;
-    const unsigned cadence = g.ctx.native_hz / 30;
+    const unsigned cadence = step_cadence();
     if (interval->open) {
         const int same = point.state == a->first.state && point.state2 == a->first.state2;
         if (!cfb_validation_contiguous(&interval->previous, &point, cadence) || action != a->action ||
@@ -1061,8 +1071,10 @@ size_t cfb_probe_session(char *out, size_t size) {
     if (written > 0 && (size_t)written < size && b->moves) {
         const int more = snprintf(out + written, size - (size_t)written,
             "\nBlock occupancy: %u push/pull moves | destination committed at the player's completion %u, before it %u "
-            "(premature), after it %u | source cleared by then %u | reservation or commit unobserved %u",
-            b->moves, b->at_completion, b->premature, b->late, b->source_cleared, b->unobserved);
+            "(premature), after it %u | source cleared by then %u | rejected after reservation %u | reservation or commit "
+            "unobserved %u | open %u",
+            b->moves, b->at_completion, b->premature, b->late, b->source_cleared, b->rejected, b->unobserved,
+            (unsigned)(g.block_move.open != 0));
         if (more > 0) written += more;
     }
     unlock();

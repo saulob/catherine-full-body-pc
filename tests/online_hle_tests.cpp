@@ -796,16 +796,18 @@ int main() {
     fs::create_directories(base);
 
     // Builds, gameplay rates and DLC settings each give their own key; only identical keys meet.
-    CHECK(net::compat_key(kUsa, true, false) == kCompat60 && net::compat_key(kUsa, false, false) == kCompat30 &&
-          net::compat_key(kUsa, true, true) == kCompatDlc);
-    CHECK(net::compat_key("CUSA15036-1.01", true, false) == "cusa15036-1-01-60-base");
-    CHECK(net::compat_key("CUSA15036-1.01", true, true).size() <= 32);
+    CHECK(net::compat_key(kUsa, 60, false) == kCompat60 && net::compat_key(kUsa, 30, false) == kCompat30 &&
+          net::compat_key(kUsa, 60, true) == kCompatDlc && net::compat_key(kUsa, 0, false) == kCompat30);
+    CHECK(net::compat_key("CUSA15036-1.01", 60, false) == "cusa15036-1-01-60-base");
+    CHECK(net::compat_key("CUSA14836-1.00", 120, false) == "cusa14836-1-00-120-base" &&
+          net::compat_key(kUsa, 144, false) != kCompat60);
+    CHECK(net::compat_key("CUSA15036-1.01", 240, true).size() <= 32);
 
     g_settings.enabled = true;
     g_settings.game = net::kOnlineGame;
     g_settings.build = kUsa;
     g_settings.compat = kCompat60;
-    g_settings.engine_60 = true;
+    g_settings.engine_hz = 60;
     g_settings.identity = net::load_identity(base / "alpha");
     g_settings.online_id = "Alpha";
     g_settings.config.enabled = true;

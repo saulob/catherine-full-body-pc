@@ -69,7 +69,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
     } else if (key == "show_fps") {
         v.show_fps = ParseBool(value, v.show_fps);
     } else if (key == "frame_rate") {
-        v.frame_rate = cfb::frame_rate::Parse(value).presented;
+        v.frame_rate = cfb::frame_rate::Parse(value).fps;
     } else if (key == "show_fps_title") {
         v.show_fps_title = ParseBool(value, v.show_fps_title);
     } else if (key == "show_resolution_title") {

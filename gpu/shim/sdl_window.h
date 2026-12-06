@@ -76,7 +76,7 @@ private:
     CfbFrameReport::Counters fps_counters{};
     double fps = -1.0;           ///< the game's frame rate shown in the title; negative: none
     double presented_fps = -1.0; ///< presents per second shown beside it when they differ
-    double simulation_fps = -1.0; ///< 60 FPS (Experimental): the game's logic steps per second
+    double simulation_fps = -1.0; ///< Above 30 FPS: the game's logic steps per second
     std::string title_shown;
     int text_state{};
     std::string text, text_prompt, base_title;

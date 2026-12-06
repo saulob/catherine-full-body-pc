@@ -135,7 +135,7 @@ std::vector<uint8_t> SupportedImage() {
     Put(image, 0x585420, Hex("ff 25 7a b4 2b 00"));
     Put(image, 0xdff6e, Hex("48 8b 4f 48 48 8b 81 50 01 00 00 48 85 c0 0f 84 b5 00 00 00 f6 81 20 01 00 00 01 0f 85 a8 00 "
                             "00 00"));
-    // 60 FPS (Experimental) timing corrections: the flow-script SYNC command and its frame-count reader.
+    // Timing corrections above 30 FPS: the flow-script SYNC command and its frame-count reader.
     Put(image, 0x334950, Hex("55 48 89 e5 53 50 31 ff e8 33 2a 00 00 85 c0 7e 19 e8 ca 2b 00 00 31 ff 89 c3 e8 21 2a 00 00 "
                              "89 c1 31 c0 39 cb 0f 9d c0 eb 05 b8 01 00 00 00 48 83 c4 08 5b 5d c3"));
     Put(image, 0x337530, Hex("48 8b 05 c1 01 84 00 8b 80 14 02 00 00 c3"));
@@ -587,7 +587,7 @@ void TestFrameTiming() {
     }
 }
 
-// 60 FPS (Experimental): one byte of the flip rate setter, so 30 asks for flip rate 0 and 15 still for 2; the engine
+// Above 30 FPS: one byte of the flip rate setter, so 30 asks for flip rate 0 and 15 still for 2; the engine
 // loop, its tasks, the app callback and the fibers are left as they are. It merges with every Render resolution preset
 // and Skip Intro, a relocation over its byte refuses it, and a changed setter keeps the original 30 FPS.
 bool PlanEveryVblank(const std::vector<uint8_t>& image, CfbPatchSet& set, std::string* why = nullptr) {
@@ -900,7 +900,7 @@ void TestFrameRateSetting(const fs::path& base) {
     const fs::path file = base / "frame_rate.ini";
     const std::string path = Utf8(file);
     const std::string original = frame_rate::kDefault.label;
-    CHECK(original == "30 FPS (Original, Recommended)" && frame_rate::kDefault.presented == 30);
+    CHECK(original == "30 FPS (Original)" && frame_rate::kDefault.fps == 30);
     CHECK(cfb_frame_rate_label(path.c_str()) == original && cfb_frame_rate_label(nullptr) == original &&
           cfb_frame_rate_label("") == original);
     const auto all = ManagedSettings();
@@ -908,8 +908,7 @@ void TestFrameRateSetting(const fs::path& base) {
               return s.key == kFrameRateKey && s.default_value == "30";
           }) == 1);
     for (const frame_rate::Choice& choice : frame_rate::kChoices) {
-        CHECK(IsValidSetting(kFrameRateKey, choice.id) && choice.gameplay == (choice.engine_60 ? 60 : 30) &&
-              std::to_string(choice.presented) == choice.id);
+        CHECK(IsValidSetting(kFrameRateKey, choice.id) && std::to_string(choice.fps) == choice.id);
         {
             LauncherSettings settings(file);
             settings.Set(kFrameRateKey, choice.id);
@@ -917,9 +916,11 @@ void TestFrameRateSetting(const fs::path& base) {
         }
         const LauncherSettings reloaded(file);
         CHECK(reloaded.Get(kFrameRateKey, "") == choice.id && cfb_frame_rate_label(path.c_str()) == std::string(choice.label));
-        CHECK(cfb_frame_rate_engine_60(path.c_str()) == (std::string(choice.id) == "60" ? 1 : 0));
+        CHECK(cfb_frame_rate_requested(path.c_str()) == choice.fps &&
+              cfb_frame_rate_engine_hz(path.c_str()) == (choice.available ? choice.fps : 0));
     }
-    CHECK(cfb_frame_rate_engine_60(nullptr) == 0 && cfb_frame_rate_engine_60("") == 0);
+    CHECK(cfb_frame_rate_engine_hz(nullptr) == 30 && cfb_frame_rate_engine_hz("") == 30 &&
+          cfb_frame_rate_requested(nullptr) == 30);
     for (const char* invalid : {"", "59", "15", "45", "30.0", " 30", "unlimited", "Unlimited", "-1", "1000", "30 FPS"}) {
         CHECK(!IsValidSetting(kFrameRateKey, invalid));
         std::ofstream(file, std::ios::trunc) << "frame_rate = " << invalid << "\r\n";
@@ -934,7 +935,8 @@ void TestFrameRateSetting(const fs::path& base) {
         settings.Set(kFrameRateKey, "144");
         CHECK(settings.Save());
     }
-    CHECK(cfb_frame_rate_label(path.c_str()) == std::string("144 FPS (30 FPS gameplay + repeats)") && cfb_skip_intro(path.c_str()));
+    CHECK(cfb_frame_rate_label(path.c_str()) == std::string("144 FPS") && cfb_skip_intro(path.c_str()) &&
+          cfb_frame_rate_engine_hz(path.c_str()) == 144);
     {
         LauncherSettings settings(file);
         settings.ResetToDefaults();
@@ -1015,15 +1017,20 @@ void TestLoaderAndReadout() {
                            "cfb_frame_rate_label(settings_file)", "cfb_frame_timing_check(image,size,"
                            "cfb_frame_timing_sites(build),", "free(targets);"}));
     CHECK(loader.find("cfb_frame_timing_check") < loader.find("cfb_patch_apply(image,size,&game_patches,"));
-    // 60 FPS (Experimental): planned only when chosen, with the relocation check and merged into the one set, so a
-    // refused or failed set leaves the original 30 FPS; it starts nothing of its own.
-    CHECK(InOrder(loader, {"*engine_60=0;", "if (cfb_frame_rate_engine_60(settings_file)) {",
+    // A rate above 30 FPS is planned only when chosen and supported, with the relocation check and merged into the one
+    // set, so a refused or failed set leaves the original 30 FPS; Unlimited says it is unavailable and runs 30 FPS.
+    CHECK(InOrder(loader, {"const int requested=cfb_frame_rate_requested(settings_file);", "*engine_hz=30;",
+                           "if (!requested) {", "Unlimited is not available", "} else if (requested!=30) {",
+                           "if (!cfb_timing_rate_supported(requested) ||",
                            "cfb_frame_timing_plan_every_vblank(image,size,cfb_frame_timing_sites(build),&set,",
+                           "plan_timing((unsigned char *)image,size,build,requested,&timing,",
                            "cfb_patch_check_relocations(&set,targets,", "cfb_patch_merge(patches,&set,",
-                           "the game runs at the original 30 FPS", "*engine_60=1;", "free(targets);"}));
+                           "the game runs at the original 30 FPS", "*engine_hz=requested;", "free(targets);"}));
     CHECK(InOrder(loader, {"if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {",
-                           "if (probe_planned || engine_60) {", "cfb_timing_start(&probe);",
-                           "} else {", "Game patches: none applied"}));
+                           "cfb_timing_set_engine_hz(engine_hz);", "if (probe_planned || engine_hz!=30) {",
+                           "cfb_timing_start(&probe);", "if (engine_hz!=30) {",
+                           "if (gpu_enabled) cfbgpu_set_engine_rate(engine_hz);", "} else {",
+                           "Game patches: none applied", "engine_hz=30;"}));
     CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 60.0, .simulation_fps = 30.0}) ==
           "Catherine: Full Body | FPS: 60.00 (simulation 30.00)");
     CHECK(CfbTitle::Compose({.base = "Catherine: Full Body", .show_fps = true, .fps = 60.0, .presented_fps = 144.0,

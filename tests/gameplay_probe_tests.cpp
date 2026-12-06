@@ -26,6 +26,7 @@
 #include "jaguar_recip.h"
 #include "native_morph.h"
 #include "native_scene.h"
+#include "native_text_ptbr.h"
 #include "timing_validation.h"
 
 namespace {
@@ -227,6 +228,38 @@ int ExportUnicornProbe() {
         const auto& patch = experimental.items[i];
         emit("original", patch.offset, patch.original, patch.length);
         emit("patch60", patch.offset, patch.replacement, patch.length);
+    }
+    // Every other rate: its thunks at an address of their own, its patches (the flip rate with the timing plan) and its
+    // constants where the loader puts them, at the end of the pool after the image.
+    const uint64_t constants_rva =
+        ((image.size() + 4095) & ~uint64_t(4095)) + CFB_NATIVE_TEXT_POOL - CFB_TIMING_CONSTANT_BYTES;
+    for (const int hz : {90, 120, 144, 165, 240}) {
+        const uint64_t thunk_at = timing_thunk + uint64_t(hz) * 0x10000;
+        uint8_t code[CFB_TIMING_TICK_THUNK_BYTES], constants[CFB_TIMING_CONSTANT_BYTES];
+        CfbPatchSet rate{}, flip{};
+        const CfbTimingTarget target{hz, thunk_at, constants_rva};
+        if (!cfb_timing_build_thunks(code, thunk_at, image.data(), cfb_timing_sites(kBuild),
+                                     uint64_t(uintptr_t(cfb_timing_hold_action_step)), hz) ||
+            !cfb_timing_plan_target(image.data(), image.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT, &target,
+                                    &rate, error, sizeof(error)) ||
+            !cfb_frame_timing_plan_every_vblank(image.data(), image.size(), cfb_frame_timing_sites(kBuild), &flip, error,
+                                               sizeof(error)) ||
+            !cfb_patch_merge(&flip, &rate, error, sizeof(error))) {
+            std::fprintf(stderr, "Unicorn gameplay probe at %d Hz: %s\n", hz, error);
+            return 1;
+        }
+        cfb_timing_build_constants(constants, hz);
+        char kind[16];
+        std::snprintf(kind, sizeof(kind), "thunk%d", hz);
+        emit(kind, thunk_at, code, sizeof(code));
+        std::snprintf(kind, sizeof(kind), "const%d", hz);
+        emit(kind, constants_rva, constants, sizeof(constants));
+        std::snprintf(kind, sizeof(kind), "patch%d", hz);
+        for (size_t i = 0; i < flip.count; ++i) {
+            const auto& patch = flip.items[i];
+            emit("original", patch.offset, patch.original, patch.length);
+            emit(kind, patch.offset, patch.replacement, patch.length);
+        }
     }
     std::printf("grid %x %x %x %x\n", sites->board_owner, sites->support_check, sites->cell_lookup,
                 sites->puzzle_manager);
@@ -1312,12 +1345,12 @@ void TestReport() {
     Store(g_model.player, 0x18c, 0x281u);
     Store(g_model.player, 0x190, 0x10000000u);
     const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr,
-                                  "60 FPS (Experimental) test", 1, 0, nullptr, 0};
+                                  "60 FPS test", 1, 0, nullptr, 0};
     char out[4096];
     CHECK(!cfb_probe_report(10.0, out, sizeof(out))); // not started
     cfb_probe_start(&context);
     CHECK(cfb_probe_report(10.0, out, sizeof(out)) &&
-          Has(out, "DEBUG_SAULO Gameplay (10.0 s): 60 FPS (Experimental) test; no puzzle manager") &&
+          Has(out, "DEBUG_SAULO Gameplay (10.0 s): 60 FPS test; no puzzle manager") &&
           Has(out, "no measurement: the instrumented functions did not run"));
     g_model.manager_pointer = uint64_t(uintptr_t(g_model.manager));
     // A sheep ticks beside the character that the step thunk saw.
@@ -1795,7 +1828,7 @@ void TestPhases() {
                                 uint64_t(uintptr_t(&no_script)), 0, ReadModel, nullptr, nullptr};
     cfb_timing_start(&timing);
     cfb_validation_start(nullptr, kBuild, "fingerprint-a", 60, 1);
-    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS (Experimental) test",
+    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS test",
                                   0, 60, nullptr, 0};
     cfb_probe_start(&context);
     const auto object = uint64_t(uintptr_t(player));
@@ -1877,7 +1910,7 @@ void TestBlockOccupancy() {
                                 uint64_t(uintptr_t(&no_script)), 0, ReadModel, nullptr, nullptr};
     cfb_timing_start(&timing);
     cfb_validation_start(nullptr, kBuild, "fingerprint-a", 60, 1);
-    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS (Experimental) test",
+    const CfbProbeContext context{g_model.base, sites, g_model.block, ReadModel, nullptr, "60 FPS test",
                                   0, 60, nullptr, 0};
     cfb_probe_start(&context);
     const auto object = uint64_t(uintptr_t(player));
@@ -1913,7 +1946,8 @@ void TestBlockOccupancy() {
     char session[2048], summary[8192];
     CHECK(cfb_probe_session(session, sizeof(session)) &&
           Has(session, "Block occupancy: 3 push/pull moves | destination committed at the player's completion 2, before "
-                       "it 1 (premature), after it 0 | source cleared by then 3 | reservation or commit unobserved 0"));
+                       "it 1 (premature), after it 0 | source cleared by then 3 | rejected after reservation 0 | "
+                       "reservation or commit unobserved 0 | open 0"));
     CHECK(cfb_validation_finish(summary, sizeof(summary)));
     const auto line = [&](const char* label, const char* part) {
         std::istringstream lines(summary);
@@ -1928,6 +1962,27 @@ void TestBlockOccupancy() {
     CHECK(Has(summary, "Pulling: INSUFFICIENT DATA") && Has(summary, "14.00 authored ticks, 0.00 world units, n=2") &&
           Has(summary, "Pushing: INSUFFICIENT DATA"));
     if (!Has(session, "Block occupancy: 3")) std::printf("%s\n%s\n", session, summary);
+    // Every move is accounted for: one whose steps stop being contiguous after its reservation is rejected (session
+    // 069's fourteenth), one still moving when the probe stops is rejected at exit.
+    cfb_validation_start(nullptr, kBuild, "fingerprint-a", 60, 1);
+    cfb_probe_start(&context);
+    put(source, 1, moved, nullptr);
+    put(stand, 2, nullptr, moved);
+    step(1, 2, 0);
+    for (uint32_t tick = 1; tick <= 3; ++tick) step(3, 0xb, tick);
+    for (int frame = 0; frame < 6; ++frame) Frame(1.0f / 60.0f);
+    step(3, 0xb, 4);
+    step(1, 2, 0);
+    step(3, 0xb, 1);
+    step(3, 0xb, 2);
+    CHECK(cfb_probe_session(session, sizeof(session)) &&
+          Has(session, "Block occupancy: 2 push/pull moves | destination committed at the player's completion 0, before "
+                       "it 0 (premature), after it 0 | source cleared by then 0 | rejected after reservation 1 | "
+                       "reservation or commit unobserved 0 | open 1"));
+    cfb_probe_stop();
+    CHECK(cfb_probe_session(session, sizeof(session)) && Has(session, "rejected after reservation 2 | ") &&
+          Has(session, "| open 0"));
+    cfb_validation_finish(summary, sizeof(summary));
     g_model.board_owner_pointer = 0;
 }
 
@@ -1937,8 +1992,8 @@ void TestWiring() {
     CHECK(Has(loader, "cfb_probe_build_action_thunks") && Has(loader, "cfb_probe_action_step") &&
           Has(loader, "cfb_probe_install_script(image,size,context.sites,") &&
           Has(loader, "runtime_log_set_final_report(report_timing_validation);") &&
-          Has(loader, "cfb_probe_build_thunks(probe_block,") && Has(loader, "engine_60 ? timing_groups : 0"));
-    CHECK(loader.find("plan_gameplay_probe(image,size,build,*engine_60,targets,nr,patches);") <
+          Has(loader, "cfb_probe_build_thunks(probe_block,") && Has(loader, "engine_hz!=30 ? timing_groups : 0"));
+    CHECK(loader.find("plan_gameplay_probe(image,size,build,*engine_hz,targets,nr,patches);") <
               loader.find("cfb_patch_apply(image,size,&game_patches,") &&
           loader.find("cfb_probe_start(&context);") > loader.find("cfb_patch_apply(image,size,&game_patches,"));
 }

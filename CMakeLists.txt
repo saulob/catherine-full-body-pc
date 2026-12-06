@@ -280,7 +280,7 @@ target_compile_definitions(cfb-engine-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAK
 target_compile_options(cfb-engine-probe-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-engine-probe-tests PRIVATE cfb_game_patches)
 
-# Focused tests of the 60 FPS (Experimental) authored timing: its sites, its 30 Hz clock and its hooks (tools\test.ps1);
+# Focused tests of the authored timing above 30 FPS: its sites, its 30 Hz clock and its hooks (tools\test.ps1);
 # not part of the default build.
 add_executable(cfb-game-timing-tests EXCLUDE_FROM_ALL tests/game_timing_tests.cpp)
 set_target_properties(cfb-game-timing-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

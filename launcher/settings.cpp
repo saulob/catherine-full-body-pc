@@ -337,20 +337,20 @@ extern "C" const char* cfb_frame_rate_label(const char* settings_file) {
     return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).label;
 }
 
-extern "C" int cfb_frame_rate_engine_60(const char* settings_file) {
+extern "C" int cfb_frame_rate_engine_hz(const char* settings_file) {
     using namespace cfb;
     if (!settings_file || !*settings_file) {
-        return frame_rate::kDefault.engine_60 ? 1 : 0;
+        return frame_rate::EngineHz(frame_rate::kDefault);
     }
     const LauncherSettings settings(PathFromUtf8(settings_file));
-    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).engine_60 ? 1 : 0;
+    return frame_rate::EngineHz(frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)));
 }
 
 extern "C" int cfb_frame_rate_requested(const char* settings_file) {
     using namespace cfb;
-    if (!settings_file || !*settings_file) return frame_rate::kDefault.presented;
+    if (!settings_file || !*settings_file) return frame_rate::kDefault.fps;
     const LauncherSettings settings(PathFromUtf8(settings_file));
-    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).presented;
+    return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).fps;
 }
 
 extern "C" int cfb_skip_intro(const char* settings_file) {

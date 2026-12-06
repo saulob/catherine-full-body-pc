@@ -100,6 +100,8 @@ public:
     Frame* PrepareBlankFrame(bool present_thread);
 
     void Present(Frame* frame, bool is_reusing_frame = false, bool is_game_frame = true);
+    /// A game frame a newer one replaced before it was presented: freed like a skipped present.
+    void DropFrame(Frame* frame);
     /// A black frame with the loading screen (CfbOverlay::SetLoading) only.
     void PresentLoadingFrame();
     Frame* PrepareLastFrame();

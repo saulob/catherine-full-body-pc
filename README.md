@@ -52,10 +52,11 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Display**: Windowed or Borderless Fullscreen (F11 while playing), window size, monitor, graphics card, VSync,
   Letterbox or Stretch, FSR 1 upscaling, RCAS sharpening and its strength
 - **Graphics**: Render resolution (see below), SMAA anti-aliasing and texture filtering (2x to 16x)
-- **Gameplay**: Frame rate (30 FPS Original, the default; 60 FPS Experimental runs the whole game 60 times a second
-  with timing adjustments, including block moves and falls, and experimental input and puzzle-command corrections for
-  the puzzle stages. Gameplay speed still needs testing. 90 to 240 FPS and Unlimited keep 30 FPS gameplay and
-  repeat the last game frame up to the display's refresh), Text Language (English, French, Italian, German, Spanish;
+- **Gameplay**: Frame rate (30 FPS (Original), the default; 60, 90, 120, 144, 165 and 240 FPS render every frame
+  natively with the whole game running at that rate and timing corrections that keep its original speed, including
+  block moves and falls and the puzzle input and commands. 60 FPS has been played through; 90 to 240 FPS are checked by
+  emulation and still need play testing. Unlimited is not available yet and cannot be started. Rates above 30 FPS
+  need the Windows build; elsewhere the game runs at 30 FPS and the log says why), Text Language (English, French, Italian, German, Spanish;
   voices are chosen in the game's own options),
   the frame rate and render resolution in the window title, the frame counter, Skip Intro, Enable DLC Content (see
   below), Trophy notifications and, on Windows, Allow overlay programs
@@ -66,7 +67,7 @@ The version is `CFB_PORT_VERSION` in `CMakeLists.txt`, the only place it is writ
 - **Bug Report**: send a report and follow **My reports**
 - **About**: version, folders (game, user, saves), Reset all settings, Detailed logging and the logs folder
 
-For a short frame-rate comparison, record a run at **30 FPS (Original, Recommended)**, then repeat the same
+For a short frame-rate comparison, record a run at **30 FPS (Original)**, then repeat the same
 first-puzzle movements at the desired setting. The normal exit log ends with a `TIMING VALIDATION` report.
 See [the timing validation steps](docs/GAME_PATCHES.md#timing-validation).
 

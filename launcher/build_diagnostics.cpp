@@ -815,7 +815,7 @@ void DescribeFeatures(Report& out, const Classification& cls, const BootImageIns
     const std::string scope = "works today in: " + SupportedLabels(builds);
     out.Section("FEATURE SCANS");
     out.Line("  Build-specific support is the fingerprint table and, for Render resolution, Skip Intro, Exit Game, the original "
-             "Frame timing, the 60 FPS (Experimental) Authored timing and the Engine probe the hang reports read, verified image "
+             "Frame timing, the Authored timing of the frame rates above 30 FPS and the Engine probe the hang reports read, verified image "
              "offsets per build (PRODUCTION LOCATORS); the work below is what the boot image builder, the loader and the "
              "runtime do to any executable.");
 
@@ -1025,7 +1025,7 @@ void DescribeLocators(Report& out, const Classification& cls, const BootImageIns
                      (name == "Frame timing" ? "the game's original 30 FPS timing is unverified for this build; the "
                                                "presentation still follows its own flip rate; "
                       : name == "Engine probe" ? "hang reports show thread stacks only, without the engine's state; "
-                      : name == "Authored timing" ? "60 FPS (Experimental) stays off and the game runs at 30 FPS; "
+                      : name == "Authored timing" ? "frame rates above 30 FPS stay off and the game runs at 30 FPS; "
                       : name == "Exit Game" ? "the main menu keeps its five rows; "
                                              : "the feature stays off for a build whose verified offsets are not in "
                                                "the table; ") +

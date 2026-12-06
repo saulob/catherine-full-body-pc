@@ -1,12 +1,13 @@
 """Adds the authored puzzle phases of a 30 FPS session's puzzle capture to the local timing baseline.
 
-Each sample is measured as the game's 60 FPS (Experimental) probe measures it: from the action step that reports the
+Each sample is measured as the game's probe measures it at every frame rate: from the action step that reports the
 state's first tick to the step that leaves the state. A push or pull also gives a block movement sample: from the step
 that sees the destination reserved by the block to the step that sees the block committed there. Only the capture's
 per-step timestamps are used; the session's report aggregates are never turned into samples. The capture does not
 record the alternate gameplay condition, so it is given with --condition.
 
---compare checks a session's capture against a 30 FPS reference capture of the same Autoplay route, episode by episode
+--compare checks a session's capture at any frame rate (30, 60, 90, 120, 144, 165 or 240 FPS) against a 30 FPS
+reference capture of the same Autoplay route, episode by episode
 and tick by tick: actions, ticks, states, grid and block cells, cell occupancy, elapsed time, and the player's and
 block's push and pull timing.
 
@@ -65,11 +66,13 @@ def step_cells(line):
 def parse_capture(path):
     """The build, boot image fingerprint, engine rate and episodes of a puzzle capture (.puzzle.txt)."""
     capture = Path(path).read_text(encoding='utf-8').splitlines()
-    head = re.match(r'^Boot image SHA-256 ([0-9a-f]{64}) \| engine (30|60) FPS$', capture[0] if capture else '')
+    head = re.match(r'^Boot image SHA-256 ([0-9a-f]{64}) \| engine (\d+) FPS$', capture[0] if capture else '')
     build = re.match(r'^PUZZLE CAPTURE \| build (\S+) \|', capture[1] if len(capture) > 1 else '')
     if not head or not build or build.group(1) not in PLAYER_CLASS:
         raise ValueError(f'{Path(path).name}: not a puzzle capture of a supported build')
     rate = int(head.group(2))
+    if rate != 30 and not 60 <= rate <= 240:
+        raise ValueError(f'{Path(path).name}: engine rate {rate} FPS is not a supported frame rate')
     episodes, steps = [], None
     for line in capture[2:]:
         episode = EPISODE.match(line)
@@ -82,7 +85,7 @@ def parse_capture(path):
                 g = step.groups()
                 steps.append({'frame': int(g[0]), 'ns': int(g[1]), 'rendered': int(g[2]), 'action': int(g[3], 16),
                               'tick': int(g[4]), 'state': int(g[5], 16), 'state2': int(g[6], 16),
-                              'world': tuple(float(v) for v in g[7:10]), 'cadence': rate // 30})
+                              'world': tuple(float(v) for v in g[7:10]), 'cadence': -(-rate // 30)})
                 steps[-1].update(step_cells(line))
     return build.group(1), head.group(1), rate, episodes
 
@@ -98,7 +101,8 @@ def read_capture(log):
 
 
 def contiguous(previous, now):
-    """Consecutive action steps: one engine frame apart at 30 FPS, up to two at 60 FPS, where steps run on ticks."""
+    """Consecutive action steps: one engine frame apart at 30 FPS; above it steps run on ticks, up to ceil(rate / 30)
+    engine frames apart."""
     return 0 <= now['frame'] - previous['frame'] <= now['cadence'] and 0 <= now['ns'] - previous['ns'] <= 120000000 \
         and now['rendered'] >= previous['rendered']
 
@@ -377,10 +381,16 @@ def compare_self_test(root):
                          f'grid@1{cells}')
         Path(str(log) + '.puzzle.txt').write_text('\n'.join(lines) + '\n', encoding='utf-8')
         return log
-    reference, good, early = write('ref.log', 30, 15), write('good.log', 60, 15), write('early.log', 60, 8)
-    lines, failures = compare_sessions(reference, good)
-    assert failures == 0 and 'Result: PASS' in lines[-1], lines
-    assert 'block commit: reference 466.67 ms / 14 ticks, session 466.67 ms / 14 ticks: PASS' in lines[1], lines
+    reference, early = write('ref.log', 30, 15), write('early.log', 60, 8)
+    for rate in (60, 90, 120, 144, 165, 240):
+        lines, failures = compare_sessions(reference, write(f'good{rate}.log', rate, 15))
+        assert failures == 0 and 'Result: PASS' in lines[-1] and f'({rate} FPS)' in lines[0], lines
+        assert 'block commit: reference 466.67 ms / 14 ticks, session 466.67 ms / 14 ticks: PASS' in lines[1], lines
+    try:
+        compare_sessions(reference, write('fast.log', 300, 15))
+        raise AssertionError('an unsupported engine rate was compared')
+    except ValueError:
+        pass
     lines, failures = compare_sessions(reference, early)
     assert failures == 2 and 'first divergence at tick 8: actor cell' in lines[1], lines
     assert 'block commit: 1 TOO FAST | player push/pull: 1 PASS | sequence divergences 1' in lines[-1], lines

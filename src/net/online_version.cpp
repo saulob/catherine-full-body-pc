@@ -24,10 +24,10 @@ std::string FirstLine(const char* path) {
 
 bool online_compatible(int remote_protocol) { return remote_protocol == kOnlineProtocolVersion; }
 
-std::string compat_key(const std::string& build, bool engine_60, bool dlc) {
+std::string compat_key(const std::string& build, int engine_hz, bool dlc) {
     std::string key;
     for (const char c : build) key += std::isalnum(static_cast<unsigned char>(c)) ? char(std::tolower(c)) : '-';
-    return key + (engine_60 ? "-60" : "-30") + (dlc ? "-dlc" : "-base");
+    return key + "-" + std::to_string(engine_hz > 0 ? engine_hz : 30) + (dlc ? "-dlc" : "-base");
 }
 
 const std::string& port_version() {

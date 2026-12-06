@@ -2518,7 +2518,7 @@ void TestSettingsPages() {
             CHECK(gameplay.count(key) == 1);
         }
         CHECK(ui.settings().Get(kTextLanguageKey, "") == "pt-BR" && ui.settings().GetBool(kAllowOverlayProgramsKey, false));
-        // The first row is Frame rate: its next choice after 30 FPS (Original) is 60 FPS (Experimental).
+        // The first row is Frame rate: its next choice after 30 FPS (Original) is 60 FPS.
         CHECK(ui.settings().Get(kFrameRateKey, "") == "60");
 
         // Controls: simulated controllers listed by name, Controller prompts bound, the mapping folder opened through the
@@ -2550,7 +2550,8 @@ void TestSettingsPages() {
         CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
         CHECK(core.trophy_notifications == reloaded.GetBool(kTrophyNotificationsKey, false) && core.trophy_notifications);
         CHECK(core.frame_rate == 60 && reloaded.Get(kFrameRateKey, "") == "60" &&
-              std::string(cfb_frame_rate_label(Utf8(file).c_str())) == "60 FPS (Experimental)" && cfb_frame_rate_engine_60(Utf8(file).c_str()) == 1);
+              std::string(cfb_frame_rate_label(Utf8(file).c_str())) == "60 FPS" &&
+              cfb_frame_rate_engine_hz(Utf8(file).c_str()) == 60);
     }
 
     CHECK(ControllersText({}).find("None connected") == 0);
@@ -2575,7 +2576,7 @@ void TestFrameRateReadByVideoCore() {
     for (const frame_rate::Choice& choice : frame_rate::kChoices) {
         LauncherSettings settings(file);
         settings.Set(kFrameRateKey, choice.id);
-        CHECK(settings.Save() && core_rate() == choice.presented && LauncherSettings(file).Get(kFrameRateKey, "") == choice.id);
+        CHECK(settings.Save() && core_rate() == choice.fps && LauncherSettings(file).Get(kFrameRateKey, "") == choice.id);
     }
     for (const char* invalid : {"59", "15", "abc", "", "30fps"}) {
         std::ofstream(file, std::ios::trunc) << "frame_rate = " << invalid << "\r\nvsync = 0\r\n";
@@ -2586,6 +2587,17 @@ void TestFrameRateReadByVideoCore() {
     CHECK(settings.Save() && core_rate() == 0);
     settings.ResetToDefaults();
     CHECK(settings.Save() && core_rate() == 30 && LauncherSettings(file).Get(kFrameRateKey, "") == "30");
+    // Unlimited is listed but Play refuses it with the reason and points at Gameplay; the game start refuses it too.
+    const std::string app = ReadSource("launcher/launcher.cpp");
+    CHECK(InOrder(app, {"c.can_play = [this] {", "The game files are not ready",
+                        "frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id))) == 0",
+                        "PageId::kGameplay", "frame_rate::kUnlimitedUnavailable", "online_page_->PlayNeedsTest("}));
+    CHECK(InOrder(app, {"const int engine_hz = frame_rate::EngineHz(", "net::compat_key(game.build, engine_hz, game.dlc == 1);"}));
+    const std::string pt_br = ReadSource("launcher/localization/pt_br_ui_text.cpp");
+    for (const char* english : {frame_rate::kHelp, frame_rate::kUnlimitedUnavailable, "30 FPS (Original)", "Unlimited"})
+        CHECK(Contains(pt_br, std::string("\n") + english + "\t"));
+    for (const char* old : {"(Experimental)", "(Original, Recommended)", "gameplay + repeats"})
+        CHECK(!Contains(pt_br, old) && !Contains(app, old));
 }
 
 // ---- Palette, page order, the separate game process and the text language ----

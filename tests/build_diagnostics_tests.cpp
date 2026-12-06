@@ -1214,7 +1214,7 @@ void TestPatchLocators() {
           Has(lines_found, "    [pass] engine probe: fiber list: once, at 0x") &&
           Has(lines_found, "    [pass] engine probe: render buffer toggle: once, at 0x") &&
           Has(lines_found, "    Engine probe: fully mapped"));
-    // 60 FPS (Experimental) timing corrections: all eighteen found once accepted; a missing one keeps the original 30 FPS.
+    // Timing corrections of the frame rates above 30 FPS: all eighteen found once accepted; a missing one keeps the original 30 FPS.
     CHECK(Has(lines_found, "  Authored timing patterns (src/game_timing.c; works today in: ") &&
           Has(lines_found, "): ACCEPTED, 18 of 18 found once") &&
           Has(lines_found, "    [pass] timing: script SYNC: once, at 0x") &&
@@ -1227,7 +1227,7 @@ void TestPatchLocators() {
     report = DiagnoseFolder(root / "authored");
     CHECK(Has(report.lines, "): REJECTED, 17 of 18 found once") &&
           Has(report.lines, "    [FAIL] timing: app step: not found") &&
-          Has(report.lines, "    reason: 60 FPS (Experimental) stays off and the game runs at 30 FPS; 1 missing, 0 ambiguous") &&
+          Has(report.lines, "    reason: frame rates above 30 FPS stay off and the game runs at 30 FPS; 1 missing, 0 ambiguous") &&
           Has(report.lines, "    Authored timing: partially mapped"));
     WriteTree(root / "probe", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(probe_first, none)));
     report = DiagnoseFolder(root / "probe");

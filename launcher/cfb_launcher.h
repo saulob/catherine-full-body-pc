@@ -63,11 +63,13 @@ int cfb_render_resolution(const char *settings_file);
 /* 1 when Skip Intro is on (skip_intro; off by default). */
 int cfb_skip_intro(const char *settings_file);
 
-/* The label of the saved Frame rate (frame_rate): 30 FPS (Original, Recommended) by default or for an unknown value. */
+/* The label of the saved Frame rate (frame_rate): 30 FPS (Original) by default or for an unknown value. */
 const char *cfb_frame_rate_label(const char *settings_file);
+/* The saved Frame rate in frames a second: 30 by default, 0 for Unlimited. */
 int cfb_frame_rate_requested(const char *settings_file);
-/* 1 when the saved Frame rate is 60 FPS (Experimental): the engine at 60 Hz around the 30 Hz simulation. */
-int cfb_frame_rate_engine_60(const char *settings_file);
+/* The engine rate the saved Frame rate asks for: 30 for the original, 60 to 240 for the whole engine at that rate around
+ * the 30 Hz authored timing, 0 for a choice that cannot start the game (Unlimited). */
+int cfb_frame_rate_engine_hz(const char *settings_file);
 
 /* 1 when Enable DLC Content is on (enable_dlc_content; off by default) and the boot image's build has the verified
  * built-in content; logs the decision. */

@@ -5,36 +5,33 @@
 
 namespace cfb::frame_rate {
 
-// The game's logic advances one fixed step a frame, without elapsed time (docs/GAME_PATCHES.md, Frame rate): 30 in
-// every choice but the 60 FPS engine test.
+// The game's logic is authored in 30 Hz steps (docs/GAME_PATCHES.md, Frame rate); its play counter counts 60 a second.
 inline constexpr int kGameplayFps = 30;
+inline constexpr int kPlayCounterHz = 60;
 
 struct Choice {
-    const char* id;  ///< the stored value, which is also `presented`
-    int gameplay;    ///< simulation steps a second
-    int presented;   ///< presents a second the window aims for, repeats included; 0 is Unlimited
+    const char* id; ///< the stored value
+    int fps;        ///< frames a second the whole engine runs and renders; 0 is Unlimited
     const char* label;
-    bool engine_60 = false; ///< the whole original engine frame runs every vblank (src/frame_timing.h)
+    bool available = true; ///< Unlimited is listed but cannot start the game yet (kUnlimitedUnavailable)
 };
 
 inline constexpr Choice kChoices[] = {
-    {"30", kGameplayFps, 30, "30 FPS (Original, Recommended)"},
-    {"60", 60, 60, "60 FPS (Experimental)", true},
-    {"90", kGameplayFps, 90, "90 FPS (30 FPS gameplay + repeats)"},
-    {"120", kGameplayFps, 120, "120 FPS (30 FPS gameplay + repeats)"},
-    {"144", kGameplayFps, 144, "144 FPS (30 FPS gameplay + repeats)"},
-    {"165", kGameplayFps, 165, "165 FPS (30 FPS gameplay + repeats)"},
-    {"240", kGameplayFps, 240, "240 FPS (30 FPS gameplay + repeats)"},
-    {"0", kGameplayFps, 0, "Unlimited (30 FPS gameplay + repeats)"},
+    {"30", 30, "30 FPS (Original)"}, {"60", 60, "60 FPS"},   {"90", 90, "90 FPS"},   {"120", 120, "120 FPS"},
+    {"144", 144, "144 FPS"},         {"165", 165, "165 FPS"}, {"240", 240, "240 FPS"}, {"0", 0, "Unlimited", false},
 };
 
 inline constexpr const Choice& kDefault = kChoices[0];
 
 inline constexpr char kHelp[] =
-    "30 FPS is the original game speed and is recommended. 60 FPS (Experimental) runs the whole game 60 times a "
-    "second: its time step, game clock, scripts and timed waits are converted to keep the original speed, but some "
-    "gameplay may still run faster and it is not validated yet. Higher choices keep 30 FPS gameplay and show the last "
-    "frame again up to the display's refresh. Applies at the next game start.";
+    "Select the rendering frame rate. Gameplay retains its original speed. 30 FPS is the original PS4 game. Higher "
+    "choices run and draw the whole game that many times a second, with its timing converted to the original 30 Hz "
+    "steps; a display with a lower refresh shows fewer of the frames. Unlimited is not available yet. Applies at the "
+    "next game start.";
+
+inline constexpr char kUnlimitedUnavailable[] =
+    "Unlimited is not available yet: the game's timing corrections need a fixed frame rate. Choose a frame rate in "
+    "Gameplay.";
 
 constexpr const Choice* Find(std::string_view id) {
     for (const Choice& choice : kChoices) {
@@ -49,6 +46,11 @@ constexpr const Choice* Find(std::string_view id) {
 constexpr const Choice& Parse(std::string_view id) {
     const Choice* choice = Find(id);
     return choice ? *choice : kDefault;
+}
+
+// The engine rate a choice runs at: its frame rate, 30 for the original, 0 when it cannot start the game.
+constexpr int EngineHz(const Choice& choice) {
+    return choice.available ? choice.fps : 0;
 }
 
 } // namespace cfb::frame_rate

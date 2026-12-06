@@ -3,6 +3,7 @@
 #pragma once
 #include <cstdlib>
 #include <string>
+#include "cfb_frame_pacing.h"
 #include "common/types.h"
 
 enum GpuReadbacksMode : int { Disabled, Relaxed, Precise };
@@ -18,7 +19,7 @@ public:
     u32 GetInternalScreenWidth() { return 1920; }
     u32 GetInternalScreenHeight() { return 1080; }
     u32 GetReadbacksMode() { return GpuReadbacksMode::Relaxed; }
-    u32 GetVblankFrequency() { return 60; }
+    u32 GetVblankFrequency() { return CfbFramePacing::VblankHz(CfbFramePacing::EngineRate().load()); }
     u32 GetFrameLimit() { return 0; }
     bool IsCopyGpuBuffers() { return false; }
     bool IsDirectMemoryAccessEnabled() { return false; }

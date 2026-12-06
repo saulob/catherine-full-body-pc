@@ -88,7 +88,7 @@ int cfb_frame_timing_plan_every_vblank(const uint8_t *image, uint64_t size, cons
     if (!cfb_frame_timing_check(image, size, sites, error, error_size)) return 0;
     const uint8_t thirty = 0x1e, never = 0x1f;
     CfbPatchSet set = {0};
-    if (!cfb_patch_add(&set, "60 Hz flip rate", (uint64_t)sites->flip_rate_setter + 7, &thirty, &never, 1, error,
+    if (!cfb_patch_add(&set, "flip rate 0 (every vblank)", (uint64_t)sites->flip_rate_setter + 7, &thirty, &never, 1, error,
                        error_size) ||
         !cfb_patch_check(image, size, &set, error, error_size))
         return 0;

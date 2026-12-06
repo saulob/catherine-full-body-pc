@@ -652,6 +652,11 @@ private:
             if (files_ != GameFileState::kValid) {
                 return trg::PlayCheck{false, "The game files are not ready: see the Play page.", 0};
             }
+            if (frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id))) == 0) {
+                const auto gameplay = std::find(std::begin(kPageOrder), std::end(kPageOrder), PageId::kGameplay);
+                return trg::PlayCheck{false, frame_rate::kUnlimitedUnavailable,
+                                      static_cast<int>(gameplay - std::begin(kPageOrder))};
+            }
             if (online_page_ && online_page_->PlayNeedsTest(settings_)) {
                 if (play_attempts_.Pressed(ImGui::GetFrameCount())) online_page_->PointToConnectionTest();
                 const auto online = std::find(std::begin(kPageOrder), std::end(kPageOrder), PageId::kOnline);
@@ -1030,9 +1035,9 @@ private:
         if (build_ && files_ == GameFileState::kValid) {
             game.build = build_->folder;
             game.dlc = settings_.GetBool(kEnableDlcContentKey, false) && HasBuiltinAddons(*build_) ? 1 : 0;
-            // The same key the game sends: only the same build, gameplay rate and DLC setting play together.
-            const bool engine_60 = frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id)).engine_60;
-            game.compat = net::compat_key(game.build, engine_60, game.dlc == 1);
+            // The same key the game sends: only the same build, engine rate and DLC setting play together.
+            const int engine_hz = frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id)));
+            game.compat = net::compat_key(game.build, engine_hz, game.dlc == 1);
         }
         online_page_->Tick(settings_, game, ImGui::GetTime());
     }

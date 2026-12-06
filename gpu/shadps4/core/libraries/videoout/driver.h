@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <deque>
 #include <functional>
 
@@ -112,7 +113,6 @@ private:
     void Flip(const Request& req);
     void DrawBlankFrame(); // Video port out not open
     void DrawLastFrame();  // Used when there is no flip request
-    void RepeatLastFrame(); // Frame rate repeats between the game's flips
     void SubmitFlipInternal(VideoOutPort* port, s32 index, s64 flip_arg, bool is_eop,
                             u64 completion_label = 0);
     void PresentThread(std::stop_token token);
@@ -120,12 +120,18 @@ private:
     /// acquire and present block while the GPU is the bottleneck, which delayed the guest's
     /// vblank events on the vblank thread.
     void SwapThread(std::stop_token token);
-    void RunPresenter(std::function<void()> work, bool if_idle = false);
+    /// game_frame: a new frame of the game, which a newer one replaces while it waits when coalesce_presents is set.
+    void RunPresenter(std::function<void()> work, bool if_idle = false, Vulkan::Frame* game_frame = nullptr);
 
+    struct SwapWork {
+        std::function<void()> work;
+        Vulkan::Frame* game_frame;
+    };
     std::mutex swap_mutex;
     std::condition_variable_any swap_cv;
-    std::deque<std::function<void()>> swap_queue;
+    std::deque<SwapWork> swap_queue;
     bool swap_busy = false;
+    std::atomic<bool> coalesce_presents{false};
     std::jthread swap_thread; ///< before present_thread: destroyed after it
 
     std::mutex mutex;

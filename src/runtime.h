@@ -58,7 +58,7 @@ void runtime_zlib_report(void);
 uintptr_t runtime_extra_resolve(const char *name);
 /* Online play for this process (runtime_online.cpp): reads the settings, the profile's online identity, the game build
  * folder and the gameplay configuration that decides who can play together. */
-void runtime_online_configure(const char *settings_file, const char *user_dir, const char *build, int engine_60, int dlc);
+void runtime_online_configure(const char *settings_file, const char *user_dir, const char *build, int engine_hz, int dlc);
 int runtime_online_active(void);
 /* The game is ending: leaves the room and closes the lobby link so the seat and the presence go at once. */
 void runtime_online_leave(void);

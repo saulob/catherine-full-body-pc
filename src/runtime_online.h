@@ -25,7 +25,7 @@ struct Settings {
     std::string game;
     std::string build;  // "CUSA14836-1.00"
     std::string compat; // build, gameplay rate and DLC: only identical values meet (compat_key)
-    bool engine_60 = false;
+    int engine_hz = 30;
     bool dlc = false;
 };
 

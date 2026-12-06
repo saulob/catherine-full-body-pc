@@ -1,6 +1,6 @@
-/* 60 FPS (Experimental): the game's authored timing under an engine that runs and draws every 60 Hz vblank. Every
- * engine frame, script pass and fiber runs as the original does; only verified timing values change, in groups that
- * can be planned on their own. */
+/* The game's authored 30 Hz timing under an engine that runs and draws every vblank at a fixed rate from 60 to 240 Hz.
+ * Every engine frame, script pass and fiber runs as the original does; only verified timing values change, in groups
+ * that can be planned on their own. */
 #ifndef CFB_GAME_TIMING_H
 #define CFB_GAME_TIMING_H
 
@@ -45,13 +45,13 @@ typedef struct {
 
 /* Independent corrections; each one keeps the original when it is left out. */
 enum {
-    CFB_TIMING_STEP = 1u << 0,        /* app step 1/30 -> 1/60: the game clock and every step consumer */
+    CFB_TIMING_STEP = 1u << 0,        /* app step 1/30 -> 1/hz: the game clock and every step consumer */
     CFB_TIMING_EASING = 1u << 1,      /* slow-motion easing gain per frame, at its start-up value and all resets */
-    CFB_TIMING_COUNTER = 1u << 2,     /* the play-time counter takes the game's own 60 FPS increment */
-    CFB_TIMING_SCRIPT_WAITS = 1u << 3, /* SYNC waits twice as many script frames */
-    CFB_TIMING_PLAYER_ACTIONS = 1u << 4, /* puzzle character action counter in 60 Hz frames */
-    CFB_TIMING_SCRIPT_TIMERS = 1u << 5,  /* SCR_TIME, GET_TIME, IFTIME_START frame checks in 60 Hz frames */
-    CFB_TIMING_NATIVE_60 = 1u << 6,      /* the game's own 60 FPS values where a per-frame step reads the flag */
+    CFB_TIMING_COUNTER = 1u << 2,     /* the play-time counter keeps 60 units a second */
+    CFB_TIMING_SCRIPT_WAITS = 1u << 3, /* SYNC waits the script frames of the same time */
+    CFB_TIMING_PLAYER_ACTIONS = 1u << 4, /* puzzle character action counter in 60 Hz frames; 60 Hz only */
+    CFB_TIMING_SCRIPT_TIMERS = 1u << 5,  /* SCR_TIME, GET_TIME, IFTIME_START frame checks in engine frames */
+    CFB_TIMING_NATIVE_60 = 1u << 6,      /* per-frame steps that read the game's native-60 flag */
     CFB_TIMING_EVENT_FRAMES = 1u << 7,   /* the event actor's frame-counted durations and sway, by the same flag */
     CFB_TIMING_PLAYER_TICKS = 1u << 8,   /* puzzle characters run their action step on 30 Hz ticks only */
     CFB_TIMING_INPUT_REPEAT = 1u << 9,
@@ -77,18 +77,54 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
 int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
                     CfbPatchSet *out, char *error, size_t error_size);
 
+#define CFB_TIMING_HZ 30
+#define CFB_TIMING_MIN_HZ 60
+#define CFB_TIMING_MAX_HZ 240
+/* A fixed engine rate the corrections are planned for. */
+int cfb_timing_rate_supported(int engine_hz);
+/* The engine frame at which a counter of engine frames reaches the elapsed time a 30 Hz counter reaches at `n`:
+ * `c30 >= n` (and `c30 < n`) is `c >= ceil(n x hz / 30)`; `c30 > n` (and `c30 <= n`) is
+ * `c > ceil((n + 1) x hz / 30) - 1`. Exact for whole and fractional ratios; 0 for an unsupported rate. */
+uint32_t cfb_timing_frames_ge(int engine_hz, uint32_t n);
+uint32_t cfb_timing_frames_gt(int engine_hz, uint32_t n);
+
+#define CFB_TIMING_CONSTANT_BYTES 32
+/* The rate's per-frame factors the event fade, spin step and event sway read instead of the game's 30 Hz and native-60
+ * tables. The loader puts them within rel32 reach of the image, read-only to the game. */
+void cfb_timing_build_constants(uint8_t out[CFB_TIMING_CONSTANT_BYTES], int engine_hz);
+
+typedef struct {
+    int engine_hz;
+    uint64_t thunk;     /* cfb_timing_build_thunks' code for the same rate, or 0 */
+    uint64_t constants; /* image offset of cfb_timing_build_constants' bytes; needed above or below 60 Hz */
+} CfbTimingTarget;
+
+/* The corrections for `target->engine_hz`. At 60 Hz the plan is the one cfb_timing_plan_with makes. */
+int cfb_timing_plan_target(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                           const CfbTimingTarget *target, CfbPatchSet *out, char *error, size_t error_size);
+
 #define CFB_TIMING_PBD_THUNK_OFFSET 96
 #define CFB_TIMING_RELEASE_THUNK_OFFSET (CFB_TIMING_PBD_THUNK_OFFSET + 80)
 #define CFB_TIMING_BLOCK_THUNK_OFFSET (CFB_TIMING_RELEASE_THUNK_OFFSET + 80)
-#define CFB_TIMING_STAGE_THUNK_OFFSET (CFB_TIMING_BLOCK_THUNK_OFFSET + 48)
-#define CFB_TIMING_TICK_THUNK_BYTES (CFB_TIMING_STAGE_THUNK_OFFSET + 48)
+#define CFB_TIMING_STAGE_THUNK_OFFSET (CFB_TIMING_BLOCK_THUNK_OFFSET + 80)
+#define CFB_TIMING_COUNTER_THUNK_OFFSET (CFB_TIMING_STAGE_THUNK_OFFSET + 80)
+#define CFB_TIMING_SYNC_THUNK_OFFSET (CFB_TIMING_COUNTER_THUNK_OFFSET + 64)
+#define CFB_TIMING_EVENT_THUNK_OFFSET (CFB_TIMING_SYNC_THUNK_OFFSET + 80)
+#define CFB_TIMING_EVENT_THUNK_BYTES 48
+#define CFB_TIMING_FALL_THUNK_OFFSET (CFB_TIMING_EVENT_THUNK_OFFSET + 3 * CFB_TIMING_EVENT_THUNK_BYTES)
+#define CFB_TIMING_FALL_THUNK_BYTES 48
+#define CFB_TIMING_TICK_THUNK_BYTES (CFB_TIMING_FALL_THUNK_OFFSET + 5 * CFB_TIMING_FALL_THUNK_BYTES)
 /* The action loop's replacement: asks `hold` (CFB_GUEST_ABI int (const uint8_t *character)); on a hold it marks the
- * character busy, as the step does, and skips the loop; otherwise it runs the original loop. */
+ * character busy, as the step does, and skips the loop; otherwise it runs the original loop. The other thunks convert
+ * the board's frame counters, the play counter, SYNC and the event durations where no in-place change fits. */
+int cfb_timing_build_thunks(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *sites,
+                            uint64_t hold, int engine_hz);
 int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *sites,
                                 uint64_t hold);
 
-#define CFB_TIMING_HZ 30
 #define CFB_TIMING_STALL_SECONDS 0.25f
+/* The engine rate the 30 Hz action tick, the tap release and the online lockstep follow; 60 until set. */
+void cfb_timing_set_engine_hz(int engine_hz);
 
 typedef struct {
     double phase; /* time toward the next tick; at most one owed tick is kept */

@@ -42,6 +42,9 @@ int cfbgpu_request_close(void);
 uint64_t cfbgpu_presented_frames(void);
 /* VideoOut vblanks so far: the guest clock keeps running when the engine stops. */
 uint64_t cfbgpu_vblank_count(void);
+/* The engine rate the patched game runs at, set before the guest starts: 30 keeps the original 60 Hz vblank, 60 to 240
+ * set the vblank to that rate (the game then flips every vblank). */
+void cfbgpu_set_engine_rate(int engine_hz);
 uint64_t cfbgpu_rendered_frames(void);
 void cfbgpu_timing_summary(char *out, size_t size, int engine_target);
 /* Keyboard text entry and list selection drawn by the video core; begin returns 0 without a window.
@@ -70,7 +73,7 @@ typedef struct CfbGpuMorphSample {
     uint64_t descriptor, vertices, written_bytes, binding;
 } CfbGpuMorphSample;
 int cfbgpu_note_native_morph(const CfbGpuMorphSample *sample);
-/* 60 FPS (Experimental): the DEBUG_SAULO timing line the present thread logs every 10 seconds. */
+/* Above 30 FPS: the DEBUG_SAULO timing line the present thread logs every 10 seconds. */
 void cfbgpu_set_timing_report(int (*report)(double seconds, char *line, size_t size));
 #ifdef __cplusplus
 }

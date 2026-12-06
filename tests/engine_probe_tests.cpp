@@ -1,5 +1,5 @@
 // Focused tests of the engine probe (src/engine_probe.c) on a synthetic image and a simulated guest memory, its
-// vblank timeline (gpu/shim/cfb_engine_timeline.h) on simulated clocks, the 60 FPS (Experimental) flip rate plan
+// vblank timeline (gpu/shim/cfb_engine_timeline.h) on simulated clocks, the flip rate plan of the frame rates above 30 FPS
 // (src/frame_timing.c), and the wiring of the hang watchdog's engine rule. No game, no window, no device. When the
 // prepared boot image is present, the probe and the plan are also checked against the real executable, read only.
 #include <algorithm>
@@ -159,7 +159,7 @@ void TestCheck() {
     CHECK(!Check({}).empty());
 }
 
-// The 60 FPS (Experimental) plan changes one byte of the flip rate setter and nothing in the engine loop, its fibers or
+// The plan above 30 FPS changes one byte of the flip rate setter and nothing in the engine loop, its fibers or
 // its tasks: every engine frame keeps its original work.
 void TestEveryVblankPlan() {
     const std::vector<uint8_t> image = SupportedImage();
@@ -169,7 +169,7 @@ void TestEveryVblankPlan() {
                                              sizeof(error)));
     CHECK(set.count == 1 && set.items[0].offset == 0x4157a7 && set.items[0].length == 1 &&
           set.items[0].original[0] == 30 && set.items[0].replacement[0] == 31 &&
-          std::string(set.items[0].what) == "60 Hz flip rate");
+          std::string(set.items[0].what) == "flip rate 0 (every vblank)");
     std::vector<uint8_t> patched = image;
     CHECK(cfb_patch_apply(patched.data(), patched.size(), &set, error, sizeof(error)));
     size_t differences = 0;
@@ -393,7 +393,7 @@ void TestTimeline() {
         CHECK(Number(line, "longest time without a new frame ") <= 34.0);
         CHECK(Has(line, "gaps over 100 ms 0, a frame on the same render buffer 0") && !Has(line, "vblanks before"));
     }
-    // 60 FPS (Experimental): a frame every vblank.
+    // Above 30 FPS: a frame every vblank.
     {
         Timeline::Timeline timeline;
         uint32_t count = 0;
@@ -478,7 +478,7 @@ void TestWiring() {
     CHECK(InOrder(loader, {"static int read_guest(", "ReadProcessMemory("}));
     CHECK(InOrder(loader, {"engine_sites=NULL;", "if (cfb_engine_check(image,size,cfb_engine_sites(build),error,"
                            "sizeof(error))) {", "engine_sites=cfb_engine_sites(build);"}));
-    // The 60 FPS choice is the flip rate alone: no hook of the engine loop, its tasks, the app callback or fibers.
+    // The rates above 30 FPS change the flip rate alone: no hook of the engine loop, its tasks, the app callback or fibers.
     CHECK(Has(loader, "cfb_frame_timing_plan_every_vblank(image,size,cfb_frame_timing_sites(build),&set,"));
     CHECK(!Has(loader, "cfb_sim_") && !Has(loader, "sim_gate"));
     CHECK(!Has(ReadSource("CMakeLists.txt"), "sim_gate"));
@@ -539,7 +539,7 @@ void TestRealImage() {
     CHECK(cfb_frame_timing_plan_every_vblank(image.data(), image.size(), cfb_frame_timing_sites(kBuild), &set, error,
                                              sizeof(error)) &&
           set.count == 1 && set.items[0].offset == 0x4157a7);
-    std::printf("real image: engine probe and 60 Hz flip rate plan verified\n");
+    std::printf("real image: engine probe and every-vblank flip rate plan verified\n");
 }
 
 } // namespace

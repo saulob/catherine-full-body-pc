@@ -67,9 +67,10 @@ Players meet only when the lobby's compatibility key is identical: game build, g
 
 - **Build.** USA 1.00, EU 1.00 and EU 1.01 share the patched executable family, but their eboots differ and the game
   carries no version in its traffic, so each build meets only itself until a cross-region match is verified.
-- **Gameplay rate.** The pad records follow the engine tick. 30 FPS (Original) and 60 FPS (Experimental) players never
-  meet: the game's room search never finds a room of the other rate. At 60 FPS the engine runs at 60 Hz and the
-  action gate targets 30 Hz. Online synchronization is validated at 30 FPS. Matches at 60 FPS remain experimental.
+- **Gameplay rate.** The pad records follow the engine tick. Players at different frame rates never meet: the
+  compatibility key carries the engine rate (`-30-`, `-60-`, `-120-`...), so the game's room search never finds a room
+  of another rate. Above 30 FPS the engine runs at the chosen rate and the action gate targets 30 Hz. Online
+  synchronization is validated at 30 FPS only; matches above 30 FPS are not validated.
 - **DLC.** Enable DLC Content changes which characters and content the game can choose, so both players must have the
   same setting; nothing is ever enabled on the other player's PC.
 - Language, controller prompts, render resolution and the other display settings never matter.

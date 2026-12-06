@@ -308,6 +308,41 @@ static int is_float(const uint8_t *image, uint64_t size, uint64_t at, float valu
     return found == value;
 }
 
+int cfb_timing_rate_supported(int engine_hz) {
+    return engine_hz >= CFB_TIMING_MIN_HZ && engine_hz <= CFB_TIMING_MAX_HZ;
+}
+
+uint32_t cfb_timing_frames_ge(int engine_hz, uint32_t n) {
+    if (!cfb_timing_rate_supported(engine_hz)) return 0;
+    return (uint32_t)(((uint64_t)n * (uint64_t)engine_hz + CFB_TIMING_HZ - 1) / CFB_TIMING_HZ);
+}
+
+uint32_t cfb_timing_frames_gt(int engine_hz, uint32_t n) {
+    if (!cfb_timing_rate_supported(engine_hz)) return 0;
+    return cfb_timing_frames_ge(engine_hz, n + 1) - 1;
+}
+
+/* engine_hz / 30 when whole, else 0. */
+static int whole_ratio(int engine_hz) {
+    return engine_hz % CFB_TIMING_HZ ? 0 : engine_hz / CFB_TIMING_HZ;
+}
+
+static void put_float(uint8_t *at, float value) { memcpy(at, &value, 4); }
+
+enum { kConstFade = 0, kConstSpin = 8, kConstSway = 16 };
+
+/* Two equal entries each, so the game's own flag select reads the same factor. */
+void cfb_timing_build_constants(uint8_t out[CFB_TIMING_CONSTANT_BYTES], int engine_hz) {
+    memset(out, 0, CFB_TIMING_CONSTANT_BYTES);
+    if (!cfb_timing_rate_supported(engine_hz)) return;
+    const double hz = engine_hz;
+    for (int i = 0; i < 2; ++i) {
+        put_float(out + kConstFade + 4 * i, (float)(20.0 * hz / CFB_TIMING_HZ));
+        put_float(out + kConstSpin + 4 * i, (float)(1.0 / hz));
+        put_float(out + kConstSway + 4 * i, (float)(0.9 * CFB_TIMING_HZ / hz));
+    }
+}
+
 /* cmp dword [reg+0x17c], imm8 (+ a REX.B for r13), then its jcc, short or near. */
 static int is_action_compare(const uint8_t *image, uint64_t size, const CfbActionCompare *c) {
     static const uint8_t field[4] = {0x7c, 0x01, 0x00, 0x00};
@@ -467,46 +502,82 @@ static int verify(const uint8_t *image, uint64_t size, const CfbTimingSites *s, 
            verify_action_loop(image, size, s, error, error_size);
 }
 
-static const uint8_t kThirtieth[4] = {0x89, 0x88, 0x08, 0x3d}, kSixtieth[4] = {0x89, 0x88, 0x88, 0x3c};
-/* An exponential gain of 0.1 per 30 Hz frame is 1 - sqrt(0.9) per 60 Hz frame. */
-static const uint8_t kGain30[4] = {0xcd, 0xcc, 0xcc, 0x3d}, kGain60[4] = {0x76, 0x31, 0x52, 0x3d};
+static const uint8_t kThirtieth[4] = {0x89, 0x88, 0x08, 0x3d};
+static const uint8_t kGain30[4] = {0xcd, 0xcc, 0xcc, 0x3d};
 
-static int add_step(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error, size_t error_size) {
+static int add_step(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, char *error,
+                    size_t error_size) {
     const uint64_t init = s->app_step_init;
-    uint8_t steps[8];
-    memcpy(steps, kSixtieth, 4);
-    memcpy(steps + 4, kSixtieth, 4);
-    return cfb_patch_add(set, "60 Hz app step", init + kInitStepsAt, image + init + kInitStepsAt, steps, 8, error,
+    uint8_t step[4], steps[8];
+    put_float(step, (float)(1.0 / hz));
+    memcpy(steps, step, 4);
+    memcpy(steps + 4, step, 4);
+    return cfb_patch_add(set, "timing: app step", init + kInitStepsAt, image + init + kInitStepsAt, steps, 8, error,
                          error_size) &&
-           cfb_patch_add(set, "60 Hz app eased step", init + kInitEasedAt, kThirtieth, kSixtieth, 4, error, error_size) &&
-           cfb_patch_add(set, "60 Hz app target step", init + kInitTargetAt, kThirtieth, kSixtieth, 4, error, error_size);
+           cfb_patch_add(set, "timing: app eased step", init + kInitEasedAt, kThirtieth, step, 4, error, error_size) &&
+           cfb_patch_add(set, "timing: app target step", init + kInitTargetAt, kThirtieth, step, 4, error, error_size);
 }
 
-static int add_easing(CfbPatchSet *set, const CfbTimingSites *s, char *error, size_t error_size) {
-    if (!cfb_patch_add(set, "60 Hz slow-motion gain", (uint64_t)s->app_step_init + kInitGainAt, kGain30, kGain60, 4,
+/* An exponential gain of 0.1 per 30 Hz frame is 1 - 0.9^(30 / hz) per engine frame. */
+static int add_easing(CfbPatchSet *set, const CfbTimingSites *s, int hz, char *error, size_t error_size) {
+    uint8_t gain[4];
+    put_float(gain, (float)(1.0 - (hz == 60 ? sqrt(0.9) : pow(0.9, (double)CFB_TIMING_HZ / hz))));
+    if (!cfb_patch_add(set, "timing: slow-motion gain", (uint64_t)s->app_step_init + kInitGainAt, kGain30, gain, 4,
                        error, error_size))
         return 0;
     for (size_t i = 0; i < COUNT(s->app_gains); ++i)
-        if (!cfb_patch_add(set, "60 Hz slow-motion gain reset", (uint64_t)s->app_gains[i] + kGainImmediateAt, kGain30,
-                           kGain60, 4, error, error_size))
+        if (!cfb_patch_add(set, "timing: slow-motion gain reset", (uint64_t)s->app_gains[i] + kGainImmediateAt, kGain30,
+                           gain, 4, error, error_size))
             return 0;
     return 1;
 }
 
-static int add_counter(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error, size_t error_size) {
-    /* mov al, 1; nop: the counter takes the game's own 60 FPS increment. */
-    static const uint8_t native_60[5] = {0xb0, 0x01, 0x0f, 0x1f, 0x00};
-    return cfb_patch_add(set, "60 Hz play counter", s->app_counter, image + s->app_counter, native_60, 5, error,
+static void put_jump(uint8_t *at, uint64_t target);
+enum { kCounterSpan = 16 };
+
+static int add_counter(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, uint64_t thunk,
+                       char *error, size_t error_size) {
+    if (hz == 60) {
+        /* mov al, 1; nop: the counter takes the game's own 60 FPS increment. */
+        static const uint8_t native_60[5] = {0xb0, 0x01, 0x0f, 0x1f, 0x00};
+        return cfb_patch_add(set, "timing: play counter", s->app_counter, image + s->app_counter, native_60, 5, error,
+                             error_size);
+    }
+    if (!thunk) return fail(error, error_size, "timing: the play counter has no thunk");
+    uint8_t jump[kCounterSpan];
+    put_jump(jump, thunk + CFB_TIMING_COUNTER_THUNK_OFFSET);
+    jump[14] = 0x66;
+    jump[15] = 0x90;
+    return cfb_patch_add(set, "timing: play counter", s->app_counter, image + s->app_counter, jump, kCounterSpan, error,
                          error_size);
 }
 
-static int add_script_waits(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
-                            size_t error_size) {
-    /* add eax, eax; cmp ebx, eax; sbb eax, eax; inc eax; nop: done = frames >= 2 * argument. The argument is known to be
-     * positive here and the frame count never negative, so the unsigned compare matches the original signed one. */
-    static const uint8_t doubled[9] = {0x01, 0xc0, 0x39, 0xc3, 0x19, 0xc0, 0xff, 0xc0, 0x90};
+enum { kSyncCallsAt = 0x11, kSyncEpilogue = 0x2f };
+
+/* cmp ebx, eax; sbb eax, eax; inc eax after a flag-free scale of the argument: done = frames >= R * argument. The
+ * argument is known to be positive here and the frame count never negative, so the unsigned compare matches the
+ * original signed one. Other ratios go through the thunk. */
+static int add_script_waits(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, uint64_t thunk,
+                            char *error, size_t error_size) {
+    static const uint8_t scales[9][3] = {[2] = {0x01, 0xc0, 0x90}, [3] = {0x8d, 0x04, 0x40}, [4] = {0xc1, 0xe0, 0x02},
+                                         [5] = {0x8d, 0x04, 0x80}, [8] = {0xc1, 0xe0, 0x03}};
+    const int ratio = whole_ratio(hz);
     const uint64_t at = (uint64_t)s->script_sync + kSyncCompareAt;
-    return cfb_patch_add(set, "60 Hz script SYNC", at, image + at, doubled, 9, error, error_size);
+    if (ratio && ratio < 9 && scales[ratio][0]) {
+        uint8_t code[9] = {0, 0, 0, 0x39, 0xc3, 0x19, 0xc0, 0xff, 0xc0};
+        if (ratio == 2) {
+            static const uint8_t doubled[9] = {0x01, 0xc0, 0x39, 0xc3, 0x19, 0xc0, 0xff, 0xc0, 0x90};
+            memcpy(code, doubled, 9);
+        } else {
+            memcpy(code, scales[ratio], 3);
+        }
+        return cfb_patch_add(set, "timing: script SYNC", at, image + at, code, 9, error, error_size);
+    }
+    if (!thunk) return fail(error, error_size, "timing: SYNC has no thunk");
+    const uint64_t calls = (uint64_t)s->script_sync + kSyncCallsAt;
+    uint8_t jump[14];
+    put_jump(jump, thunk + CFB_TIMING_SYNC_THUNK_OFFSET);
+    return cfb_patch_add(set, "timing: script SYNC", calls, image + calls, jump, 14, error, error_size);
 }
 
 static void put_rel32(uint8_t *bytes, uint64_t end, uint64_t target) {
@@ -527,6 +598,14 @@ static int add_scale(CfbPatchSet *set, const char *what, const uint8_t *image, u
     return cfb_patch_add(set, what, instruction + 4, image + instruction + 4, displacement, 4, error, error_size);
 }
 
+/* lea rax, [rip + table]: a 7-byte instruction whose displacement now reaches `target`. */
+static int add_table(CfbPatchSet *set, const char *what, const uint8_t *image, uint64_t lea, uint64_t target,
+                     char *error, size_t error_size) {
+    uint8_t displacement[4];
+    put_rel32(displacement, lea + 7, target);
+    return cfb_patch_add(set, what, lea + 3, image + lea + 3, displacement, 4, error, error_size);
+}
+
 static int add_player_actions(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
                               size_t error_size) {
     if (!add_scale(set, "60 Hz action completion", image, (uint64_t)s->action_done + kActionDoneScale, s->sixty, error,
@@ -543,34 +622,48 @@ static int add_player_actions(CfbPatchSet *set, const uint8_t *image, const CfbT
     return 1;
 }
 
-static int add_frame_check(CfbPatchSet *set, const char *what, const uint8_t *image, uint64_t cmp, char *error,
+/* An equality or a `<` against a signed byte: the frame that reaches the same elapsed time. */
+static int add_frame_check(CfbPatchSet *set, const char *what, const uint8_t *image, uint64_t cmp, int hz, char *error,
                            size_t error_size) {
-    const uint8_t threshold = (uint8_t)(2 * image[cmp + 2]);
+    const uint32_t frames = cfb_timing_frames_ge(hz, image[cmp + 2]);
+    if (frames > 127) return fail(error, error_size, "timing: a script frame check exceeds a signed byte");
+    const uint8_t threshold = (uint8_t)frames;
     return cfb_patch_add(set, what, cmp + 2, image + cmp + 2, &threshold, 1, error, error_size);
 }
 
-static int add_script_timers(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
+static int add_script_timers(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, char *error,
                              size_t error_size) {
-    return add_frame_check(set, "60 Hz SCR_TIME", image, (uint64_t)s->scr_time + kScriptFrameCheck, error, error_size) &&
-           add_frame_check(set, "60 Hz SCR_TIME wait", image, (uint64_t)s->scr_time + kScriptWaitCheck, error, error_size) &&
-           add_frame_check(set, "60 Hz GET_TIME", image, (uint64_t)s->get_time + kScriptFrameCheck, error, error_size) &&
-           add_frame_check(set, "60 Hz GET_TIME wait", image, (uint64_t)s->get_time + kScriptWaitCheck, error, error_size) &&
-           add_frame_check(set, "60 Hz IFTIME_START", image, (uint64_t)s->iftime_start + kIfTimeFrameCheck, error,
+    return add_frame_check(set, "timing: SCR_TIME", image, (uint64_t)s->scr_time + kScriptFrameCheck, hz, error,
                            error_size) &&
-           add_frame_check(set, "60 Hz IFTIME_START wait", image, (uint64_t)s->iftime_start + kIfTimeWaitCheck, error,
-                           error_size);
+           add_frame_check(set, "timing: SCR_TIME wait", image, (uint64_t)s->scr_time + kScriptWaitCheck, hz, error,
+                           error_size) &&
+           add_frame_check(set, "timing: GET_TIME", image, (uint64_t)s->get_time + kScriptFrameCheck, hz, error,
+                           error_size) &&
+           add_frame_check(set, "timing: GET_TIME wait", image, (uint64_t)s->get_time + kScriptWaitCheck, hz, error,
+                           error_size) &&
+           add_frame_check(set, "timing: IFTIME_START", image, (uint64_t)s->iftime_start + kIfTimeFrameCheck, hz, error,
+                           error_size) &&
+           add_frame_check(set, "timing: IFTIME_START wait", image, (uint64_t)s->iftime_start + kIfTimeWaitCheck, hz,
+                           error, error_size);
 }
 
-/* setne picks the table's native-60 entry while the flag stays clear; the fade's other divisor takes the same 40. */
-static int add_native_60(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
-                         size_t error_size) {
+/* At 60 Hz setne picks the table's native-60 entry while the flag stays clear and the fade's other divisor takes the
+ * same 40. At other rates both table reads and the divisor read the rate's own factors. */
+static int add_native_60(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, uint64_t constants,
+                         char *error, size_t error_size) {
     static const uint8_t setne_cl[3] = {0x0f, 0x95, 0xc1}, setne_al[3] = {0x0f, 0x95, 0xc0};
     const uint64_t fade = s->event_fade, spin = s->frame_spin;
-    return cfb_patch_add(set, "60 Hz event fade (native)", fade + kFadeSelect, image + fade + kFadeSelect, setne_cl, 3,
-                         error, error_size) &&
-           add_scale(set, "60 Hz event fade", image, fade + kFadeDivisor, s->forty, error, error_size) &&
-           cfb_patch_add(set, "60 Hz spin step (native)", spin + kSpinSelect, image + spin + kSpinSelect, setne_al, 3,
-                         error, error_size);
+    if (hz == 60)
+        return cfb_patch_add(set, "timing: event fade (native)", fade + kFadeSelect, image + fade + kFadeSelect,
+                             setne_cl, 3, error, error_size) &&
+               add_scale(set, "timing: event fade", image, fade + kFadeDivisor, s->forty, error, error_size) &&
+               cfb_patch_add(set, "timing: spin step (native)", spin + kSpinSelect, image + spin + kSpinSelect,
+                             setne_al, 3, error, error_size);
+    if (!constants) return fail(error, error_size, "timing: no rate constants for the per-frame steps");
+    return add_table(set, "timing: event fade table", image, fade + kFadeSelect - 7, constants + kConstFade, error,
+                     error_size) &&
+           add_scale(set, "timing: event fade", image, fade + kFadeDivisor, constants + kConstFade, error, error_size) &&
+           add_table(set, "timing: spin step table", image, spin + 0x36, constants + kConstSpin, error, error_size);
 }
 
 static void put_jump(uint8_t *at, uint64_t target) {
@@ -613,7 +706,7 @@ static int add_player_ticks(CfbPatchSet *set, const uint8_t *image, const CfbTim
                          sizeof(dispatch), error, error_size);
 }
 
-static int add_input_repeat(CfbPatchSet *set, const uint8_t *image, uint64_t size, const CfbTimingSites *s,
+static int add_input_repeat(CfbPatchSet *set, const uint8_t *image, uint64_t size, const CfbTimingSites *s, int hz,
                             uint64_t thunk, char *error, size_t error_size) {
     static const short release[] = {0xeb,0x2b,0x45,0x85,0xff,0x75,0x0a,0xff,0xc9,0x83,0xf9,1,
                                     0x77,3,0x89,0x45,0xbc,0x48,0x8b,0x85,0x58,0xff,0xff,0xff};
@@ -621,7 +714,9 @@ static int add_input_repeat(CfbPatchSet *set, const uint8_t *image, uint64_t siz
         (thunk && !cfb_pattern_at(image, size, 0x18ea25, release, COUNT(release))))
         return fail(error, error_size, "timing: puzzle input repeat differs");
     const uint64_t immediate = (uint64_t)s->input_repeat + kInputRepeatImmediate;
-    const uint8_t frames = 6;
+    const uint32_t repeat = cfb_timing_frames_ge(hz, image[immediate]);
+    if (repeat > 127) return fail(error, error_size, "timing: the input repeat exceeds a signed byte");
+    const uint8_t frames = (uint8_t)repeat;
     if (!cfb_patch_add(set, "timing: puzzle input repeat", immediate, image + immediate, &frames, 1, error, error_size)) return 0;
     if (!thunk) return 1;
     uint8_t jump[15];
@@ -631,16 +726,35 @@ static int add_input_repeat(CfbPatchSet *set, const uint8_t *image, uint64_t siz
                          jump, sizeof(jump), error, error_size);
 }
 
-/* The doubling always runs (je becomes a 2-byte nop) and the sway takes the table's native-60 factor. */
-static int add_event_frames(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, char *error,
-                            size_t error_size) {
+/* After each duration write: at 60 Hz the native doubling always runs (je becomes a 2-byte nop) and the sway takes the
+ * table's native-60 factor. A power-of-two ratio shifts by more; any other ratio converts the duration in a thunk. */
+static int add_event_frames(CfbPatchSet *set, const uint8_t *image, const CfbTimingSites *s, int hz, uint64_t thunk,
+                            uint64_t constants, char *error, size_t error_size) {
     static const uint8_t nop2[2] = {0x66, 0x90}, setne_cl[3] = {0x0f, 0x95, 0xc1};
+    const int ratio = whole_ratio(hz);
     for (size_t i = 0; i < COUNT(s->event_doublings); ++i) {
-        const uint64_t at = (uint64_t)s->event_doublings[i] + kDoublingSkip;
-        if (!cfb_patch_add(set, "60 Hz event duration (native)", at, image + at, nop2, 2, error, error_size)) return 0;
+        const uint64_t site = s->event_doublings[i], at = site + kDoublingSkip;
+        if (ratio == 2) {
+            if (!cfb_patch_add(set, "timing: event duration (native)", at, image + at, nop2, 2, error, error_size))
+                return 0;
+        } else if (ratio == 4 || ratio == 8) {
+            /* shl dword [r12+0x40], log2 ratio; nop */
+            const uint8_t shift[7] = {0x41, 0xc1, 0x64, 0x24, 0x40, (uint8_t)(ratio == 4 ? 2 : 3), 0x90};
+            if (!cfb_patch_add(set, "timing: event duration", at, image + at, shift, 7, error, error_size)) return 0;
+        } else {
+            uint8_t jump[14];
+            if (!thunk) return fail(error, error_size, "timing: the event durations have no thunk");
+            put_jump(jump, thunk + CFB_TIMING_EVENT_THUNK_OFFSET + i * CFB_TIMING_EVENT_THUNK_BYTES);
+            if (!cfb_patch_add(set, "timing: event duration", site, image + site, jump, 14, error, error_size))
+                return 0;
+        }
     }
     const uint64_t select = (uint64_t)s->event_sway + kSwaySelect;
-    return cfb_patch_add(set, "60 Hz event sway (native)", select, image + select, setne_cl, 3, error, error_size);
+    if (hz == 60)
+        return cfb_patch_add(set, "timing: event sway (native)", select, image + select, setne_cl, 3, error, error_size);
+    if (!constants) return fail(error, error_size, "timing: no rate constants for the event sway");
+    return add_table(set, "timing: event sway table", image, (uint64_t)s->event_sway + kSwayTable,
+                     constants + kConstSway, error, error_size);
 }
 
 /* Block move step: counter +0x1d0 += 1 a board update, eased by counter / total, committed at counter >= total with
@@ -685,48 +799,179 @@ static int verify_puzzle_frames(const uint8_t *image, uint64_t size) {
     return 1;
 }
 
-static int add_puzzle_frames(CfbPatchSet *set, const uint8_t *image, uint64_t thunk, char *error, size_t error_size) {
+/* The fall starts at the update that reads N, 30 Hz update N + 1, so the engine reads frames_gt(N) at that time. A
+ * count above a signed byte compares in a thunk: mov eax, [r14+d]; lea ecx, [rax+1]; mov [r14+d], ecx; cmp eax, imm32,
+ * then the original jl. */
+enum { kFallSpan = 20, kFallStoreAt = 13 };
+
+static int add_puzzle_frames(CfbPatchSet *set, const uint8_t *image, int hz, uint64_t thunk, char *error,
+                             size_t error_size) {
     uint8_t jump[15];
     put_jump(jump, thunk + CFB_TIMING_BLOCK_THUNK_OFFSET);
-    if (!cfb_patch_add(set, "60 Hz block move frames", kMoveTotal, image + kMoveTotal, jump, 14, error, error_size))
+    if (!cfb_patch_add(set, "timing: block move frames", kMoveTotal, image + kMoveTotal, jump, 14, error, error_size))
         return 0;
-    /* The fall starts at the update that reads N, 30 Hz update N + 1; at 60 Hz that time is frame 2N + 2, reading 2N + 1. */
     for (size_t i = 0; i < COUNT(kFallDelays); ++i) {
         const uint64_t at = (uint64_t)kFallDelays[i] + kFallDelayImmediate;
-        const uint8_t frames = (uint8_t)(2 * image[at] + 1);
-        if (!cfb_patch_add(set, "60 Hz unsupported block fall delay", at, image + at, &frames, 1, error, error_size))
+        const uint32_t frames = cfb_timing_frames_gt(hz, image[at]);
+        if (frames <= 127) {
+            const uint8_t imm = (uint8_t)frames;
+            if (!cfb_patch_add(set, "timing: unsupported block fall delay", at, image + at, &imm, 1, error, error_size))
+                return 0;
+            continue;
+        }
+        put_jump(jump, thunk + CFB_TIMING_FALL_THUNK_OFFSET + i * CFB_TIMING_FALL_THUNK_BYTES);
+        if (!cfb_patch_add(set, "timing: unsupported block fall delay", kFallDelays[i], image + kFallDelays[i], jump,
+                           14, error, error_size))
             return 0;
     }
     put_jump(jump, thunk + CFB_TIMING_STAGE_THUNK_OFFSET);
     jump[14] = 0x90;
-    return cfb_patch_add(set, "60 Hz stage timer", kStageCompare, image + kStageCompare, jump, 15, error, error_size);
+    return cfb_patch_add(set, "timing: stage timer", kStageCompare, image + kStageCompare, jump, 15, error, error_size);
 }
 
-static uint8_t *put_puzzle_thunks(uint8_t *out, uint64_t base) {
-    /* vcvttss2si r14d, xmm0; lea r14d, [r14+r14]; the original conversion and move; jne to the eased easing */
-    static const uint8_t move[] = {0xc5,0x7a,0x2c,0xf0, 0x47,0x8d,0x34,0x36, 0xc4,0xe1,0xda,0x2a,0xc0,
-                                   0x44,0x89,0xf6, 0x75,0x0e};
+static uint8_t *put(uint8_t *p, const void *bytes, size_t length) {
+    memcpy(p, bytes, length);
+    return p + length;
+}
+
+static uint8_t *put32(uint8_t *p, uint32_t value) { return put(p, &value, 4); }
+
+/* eax = ceil(eax x hz / 30) for a positive eax; clobbers ecx, edx and the flags. */
+static uint8_t *put_frames_eax(uint8_t *p, int hz) {
+    p = put(p, (const uint8_t[]){0x69, 0xc0}, 2); /* imul eax, eax, hz */
+    p = put32(p, (uint32_t)hz);
+    return put(p, (const uint8_t[]){0x83, 0xc0, 0x1d, 0x99, 0xb9, 0x1e, 0, 0, 0, 0xf7, 0xf9}, 11);
+}
+
+/* r14d = frames_ge(r14d) keeping every other register and the flags: the following jne reads the eased-move test. */
+static uint8_t *put_frames_r14(uint8_t *p, int hz) {
+    switch (whole_ratio(hz)) {
+    case 2: return put(p, (const uint8_t[]){0x47, 0x8d, 0x34, 0x36}, 4);       /* lea r14d, [r14+r14] */
+    case 3: return put(p, (const uint8_t[]){0x47, 0x8d, 0x34, 0x76}, 4);       /* lea r14d, [r14+r14*2] */
+    case 4: return put(p, (const uint8_t[]){0x46, 0x8d, 0x34, 0xb5, 0, 0, 0, 0}, 8); /* lea r14d, [r14*4] */
+    case 5: return put(p, (const uint8_t[]){0x47, 0x8d, 0x34, 0xb6}, 4);       /* lea r14d, [r14+r14*4] */
+    case 8: return put(p, (const uint8_t[]){0x46, 0x8d, 0x34, 0xf5, 0, 0, 0, 0}, 8); /* lea r14d, [r14*8] */
+    default: break;
+    }
+    /* pushfq; push rax; push rdx; mov eax, r14d; imul; add 29; cdq; mov r14d, 30; idiv r14d; mov r14d, eax */
+    p = put(p, (const uint8_t[]){0x9c, 0x50, 0x52, 0x44, 0x89, 0xf0, 0x69, 0xc0}, 8);
+    p = put32(p, (uint32_t)hz);
+    p = put(p, (const uint8_t[]){0x83, 0xc0, 0x1d, 0x99, 0x41, 0xbe, 0x1e, 0, 0, 0, 0x41, 0xf7, 0xfe, 0x41, 0x89, 0xc6},
+            16);
+    return put(p, (const uint8_t[]){0x5a, 0x58, 0x9d}, 3);
+}
+
+/* ecx = frames_gt(ecx) keeping every other register and the flags: the following jne reads the board's reset flag. */
+static uint8_t *put_frames_gt_ecx(uint8_t *p, int hz) {
+    switch (whole_ratio(hz)) {
+    case 2: return put(p, (const uint8_t[]){0x8d, 0x4c, 0x09, 0x01}, 4);       /* lea ecx, [rcx+rcx+1] */
+    case 3: return put(p, (const uint8_t[]){0x8d, 0x4c, 0x49, 0x02}, 4);       /* lea ecx, [rcx+rcx*2+2] */
+    case 4: return put(p, (const uint8_t[]){0x8d, 0x0c, 0x8d, 3, 0, 0, 0}, 7); /* lea ecx, [rcx*4+3] */
+    case 5: return put(p, (const uint8_t[]){0x8d, 0x4c, 0x89, 0x04}, 4);       /* lea ecx, [rcx+rcx*4+4] */
+    case 8: return put(p, (const uint8_t[]){0x8d, 0x0c, 0xcd, 7, 0, 0, 0}, 7); /* lea ecx, [rcx*8+7] */
+    default: break;
+    }
+    /* pushfq; push rax; push rdx; lea eax, [rcx+1]; imul; add 29; cdq; mov ecx, 30; idiv ecx; lea ecx, [rax-1] */
+    p = put(p, (const uint8_t[]){0x9c, 0x50, 0x52, 0x8d, 0x41, 0x01, 0x69, 0xc0}, 8);
+    p = put32(p, (uint32_t)hz);
+    p = put(p, (const uint8_t[]){0x83, 0xc0, 0x1d, 0x99, 0xb9, 0x1e, 0, 0, 0, 0xf7, 0xf9, 0x8d, 0x48, 0xff}, 14);
+    return put(p, (const uint8_t[]){0x5a, 0x58, 0x9d}, 3);
+}
+
+static int put_puzzle_thunks(uint8_t *out, uint64_t base, const uint8_t *image, int hz) {
+    /* vcvttss2si r14d, xmm0; the frames; the original conversion and move; jne to the eased easing */
     uint8_t *p = out + CFB_TIMING_BLOCK_THUNK_OFFSET;
-    memcpy(p, move, sizeof(move));
-    p += sizeof(move);
+    p = put(p, (const uint8_t[]){0xc5, 0x7a, 0x2c, 0xf0}, 4);
+    p = put_frames_r14(p, hz);
+    p = put(p, (const uint8_t[]){0xc4, 0xe1, 0xda, 0x2a, 0xc0, 0x44, 0x89, 0xf6, 0x75, 0x0e}, 10);
     put_jump(p, base + kMoveLinear);
     put_jump(p + 14, base + kMoveEased);
-    if (p + 28 > out + CFB_TIMING_STAGE_THUNK_OFFSET) return NULL;
-    /* vcvttss2si ecx, xmm0; lea ecx, [rcx+rcx+1]; then the original reset branch, load and compare; jg is kept */
-    static const uint8_t stage[] = {0xc5,0xfa,0x2c,0xc8, 0x8d,0x4c,0x09,0x01, 0x75,0x17,
-                                    0x41,0x8b,0x96,0xd4,0x81,0x07,0x00, 0x39,0xca};
+    if (p + 28 > out + CFB_TIMING_STAGE_THUNK_OFFSET) return 0;
+    /* vcvttss2si ecx, xmm0; the frames; then the original reset branch, load and compare; jg is kept */
     p = out + CFB_TIMING_STAGE_THUNK_OFFSET;
-    memcpy(p, stage, sizeof(stage));
-    p += sizeof(stage);
+    p = put(p, (const uint8_t[]){0xc5, 0xfa, 0x2c, 0xc8}, 4);
+    p = put_frames_gt_ecx(p, hz);
+    p = put(p, (const uint8_t[]){0x75, 0x17, 0x41, 0x8b, 0x96, 0xd4, 0x81, 0x07, 0x00, 0x39, 0xca}, 11);
     put_jump(p, base + kStageFire);
     put_jump(p + 14, base + kStageReset);
-    return p + 28;
+    if (p + 28 > out + CFB_TIMING_COUNTER_THUNK_OFFSET) return 0;
+    for (size_t i = 0; i < COUNT(kFallDelays); ++i) {
+        const uint8_t *site = image + kFallDelays[i];
+        p = out + CFB_TIMING_FALL_THUNK_OFFSET + i * CFB_TIMING_FALL_THUNK_BYTES;
+        p = put(p, site, 7);
+        p = put(p, (const uint8_t[]){0x8d, 0x48, 0x01}, 3);
+        p = put(p, site + kFallStoreAt, 7);
+        p = put(p, (const uint8_t[]){0x3d}, 1);
+        p = put32(p, cfb_timing_frames_gt(hz, site[kFallDelayImmediate]));
+        put_jump(p, base + kFallDelays[i] + kFallSpan);
+        if (p + 14 > out + CFB_TIMING_FALL_THUNK_OFFSET + (i + 1) * CFB_TIMING_FALL_THUNK_BYTES) return 0;
+    }
+    return 1;
+}
+
+/* The play counter: 60 units a second whatever the rate, from an accumulator in the thunk itself. The original
+ * call, compare and adc leave ecx at the counter plus the increment minus one, and its inc follows. */
+static int put_counter_thunk(uint8_t *out, uint64_t base, const CfbTimingSites *s, int hz) {
+    uint8_t *start = out + CFB_TIMING_COUNTER_THUNK_OFFSET, *p = start;
+    const int accumulator = 56;
+    p = put(p, (const uint8_t[]){0x8b, 0x4b, 0x7c, 0x8b, 0x15}, 5); /* mov ecx, [rbx+0x7c]; mov edx, [rip+acc] */
+    p = put32(p, (uint32_t)(accumulator - (p + 4 - start)));
+    p = put(p, (const uint8_t[]){0x83, 0xc2, 0x3c, 0x81, 0xfa}, 5); /* add edx, 60; cmp edx, hz */
+    p = put32(p, (uint32_t)hz);
+    p = put(p, (const uint8_t[]){0x72, 0x08, 0x81, 0xea}, 4); /* jb; sub edx, hz */
+    p = put32(p, (uint32_t)hz);
+    p = put(p, (const uint8_t[]){0xff, 0xc1, 0x89, 0x15}, 4); /* inc ecx; mov [rip+acc], edx */
+    p = put32(p, (uint32_t)(accumulator - (p + 4 - start)));
+    p = put(p, (const uint8_t[]){0xff, 0xc9, 0x8b, 0x43, 0x10}, 5); /* dec ecx; mov eax, [rbx+0x10] */
+    put_jump(p, base + s->app_counter + kCounterSpan);
+    p += 14;
+    if (p > start + accumulator) return 0;
+    memset(start + accumulator, 0, 4);
+    return 1;
+}
+
+/* SYNC from its frame count: done = frames >= frames_ge(argument), signed as the original. */
+static int put_sync_thunk(uint8_t *out, uint64_t base, const uint8_t *image, const CfbTimingSites *s, int hz) {
+    const uint64_t call = (uint64_t)s->script_sync + kSyncSecondArgumentCall;
+    int32_t displacement;
+    memcpy(&displacement, image + call + 1, 4);
+    const uint64_t argument = base + call + 5 + (int64_t)displacement;
+    uint8_t *start = out + CFB_TIMING_SYNC_THUNK_OFFSET, *p = start;
+    uint64_t target = base + s->script_frames;
+    p = put(p, (const uint8_t[]){0x48, 0xb8}, 2); /* movabs rax, script_frames; call rax */
+    p = put(p, &target, 8);
+    p = put(p, (const uint8_t[]){0xff, 0xd0, 0x31, 0xff, 0x89, 0xc3, 0x48, 0xb8}, 8); /* xor edi, edi; mov ebx, eax */
+    p = put(p, &argument, 8);
+    p = put(p, (const uint8_t[]){0xff, 0xd0}, 2);
+    p = put_frames_eax(p, hz);
+    p = put(p, (const uint8_t[]){0x31, 0xc9, 0x39, 0xc3, 0x0f, 0x9d, 0xc1, 0x89, 0xc8}, 9); /* setge cl; eax = ecx */
+    put_jump(p, base + s->script_sync + kSyncEpilogue);
+    return p + 14 <= start + (CFB_TIMING_EVENT_THUNK_OFFSET - CFB_TIMING_SYNC_THUNK_OFFSET);
+}
+
+/* An event duration written at +0x40 becomes the engine frames of the same time; zero and negative stay. */
+static int put_event_thunks(uint8_t *out, uint64_t base, const CfbTimingSites *s, int hz) {
+    for (size_t i = 0; i < COUNT(s->event_doublings); ++i) {
+        uint8_t *start = out + CFB_TIMING_EVENT_THUNK_OFFSET + i * CFB_TIMING_EVENT_THUNK_BYTES, *p = start;
+        p = put(p, (const uint8_t[]){0x41, 0x8b, 0x44, 0x24, 0x40, 0x85, 0xc0, 0x7e, 0x16}, 9);
+        p = put_frames_eax(p, hz);
+        p = put(p, (const uint8_t[]){0x41, 0x89, 0x44, 0x24, 0x40}, 5); /* mov [r12+0x40], eax */
+        put_jump(p, base + s->event_doublings[i] + 14);
+        if (p + 14 > start + CFB_TIMING_EVENT_THUNK_BYTES || start[8] != (p - start) - 9) return 0;
+    }
+    return 1;
 }
 
 /* At the loop the frame is 16-byte aligned (as for the step's own call), r14 is the character, and no caller-saved
  * register is live, so the sysv call to `hold` needs no saving; r15 and ebx are set again before any later use. */
 int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *s,
                                 uint64_t hold) {
+    return cfb_timing_build_thunks(out, out_address, image, s, hold, 60);
+}
+
+int cfb_timing_build_thunks(uint8_t *out, uint64_t out_address, const uint8_t *image, const CfbTimingSites *s,
+                            uint64_t hold, int engine_hz) {
+    if (!cfb_timing_rate_supported(engine_hz)) return 0;
     const uint64_t base = (uint64_t)(uintptr_t)image, loop = s->action_loop;
     uint8_t *p = out;
     memset(out, 0xcc, CFB_TIMING_TICK_THUNK_BYTES);
@@ -783,8 +1028,8 @@ int cfb_timing_build_tick_thunk(uint8_t *out, uint64_t out_address, const uint8_
     p += sizeof(store_release);
     put_jump(p,base+0x18ea36);
     if (p + 14 > out + CFB_TIMING_BLOCK_THUNK_OFFSET) return 0;
-    p = put_puzzle_thunks(out, base);
-    return p && p <= out + CFB_TIMING_TICK_THUNK_BYTES;
+    return put_puzzle_thunks(out, base, image, engine_hz) && put_counter_thunk(out, base, s, engine_hz) &&
+           put_sync_thunk(out, base, image, s, engine_hz) && put_event_thunks(out, base, s, engine_hz);
 }
 
 int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
@@ -794,15 +1039,28 @@ int cfb_timing_plan(const uint8_t *image, uint64_t size, const CfbTimingSites *s
 
 int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
                          uint64_t tick_thunk, CfbPatchSet *out, char *error, size_t error_size) {
+    const CfbTimingTarget target = {60, tick_thunk, 0};
+    return cfb_timing_plan_target(image, size, sites, groups, &target, out, error, error_size);
+}
+
+int cfb_timing_plan_target(const uint8_t *image, uint64_t size, const CfbTimingSites *sites, unsigned groups,
+                           const CfbTimingTarget *target, CfbPatchSet *out, char *error, size_t error_size) {
     memset(out, 0, sizeof(*out));
+    const int hz = target ? target->engine_hz : 0;
+    const uint64_t tick_thunk = target ? target->thunk : 0, constants = target ? target->constants : 0;
     if (!sites) return fail(error, error_size, "not a supported game build");
+    if (!cfb_timing_rate_supported(hz)) return fail(error, error_size, "timing: unsupported engine rate");
     if (groups & ~CFB_TIMING_ALL) return fail(error, error_size, "timing: unknown correction group");
     if ((groups & CFB_TIMING_PLAYER_TICKS) && (groups & CFB_TIMING_PLAYER_ACTIONS))
         return fail(error, error_size, "timing: player-ticks and player-actions both time the actions");
+    if ((groups & CFB_TIMING_PLAYER_ACTIONS) && hz != 60)
+        return fail(error, error_size, "timing: player-actions is planned at 60 Hz only");
     if ((groups & CFB_TIMING_PLAYER_TICKS) && !tick_thunk)
         return fail(error, error_size, "timing: player-ticks has no thunk");
     if ((groups & CFB_TIMING_PUZZLE_FRAMES) && !tick_thunk)
         return fail(error, error_size, "timing: puzzle-frames has no thunk");
+    if (hz != 60 && (!tick_thunk || !constants))
+        return fail(error, error_size, "timing: a rate other than 60 Hz needs its thunks and constants");
     const CfbFrameTimingSites *timing = cfb_frame_timing_sites(sites->build);
     char why[160];
     if (!cfb_frame_timing_check(image, size, timing, why, sizeof(why))) return fail(error, error_size, why);
@@ -817,18 +1075,19 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
     if ((groups & CFB_TIMING_PUZZLE_FRAMES) && !verify_puzzle_frames(image, size))
         return fail(error, error_size, "timing: block move or board frame counters differ");
     CfbPatchSet set = {0};
-    if (((groups & CFB_TIMING_STEP) && !add_step(&set, image, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_EASING) && !add_easing(&set, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_COUNTER) && !add_counter(&set, image, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_SCRIPT_WAITS) && !add_script_waits(&set, image, sites, error, error_size)) ||
+    if (((groups & CFB_TIMING_STEP) && !add_step(&set, image, sites, hz, error, error_size)) ||
+        ((groups & CFB_TIMING_EASING) && !add_easing(&set, sites, hz, error, error_size)) ||
+        ((groups & CFB_TIMING_COUNTER) && !add_counter(&set, image, sites, hz, tick_thunk, error, error_size)) ||
+        ((groups & CFB_TIMING_SCRIPT_WAITS) && !add_script_waits(&set, image, sites, hz, tick_thunk, error, error_size)) ||
         ((groups & CFB_TIMING_PLAYER_ACTIONS) && !add_player_actions(&set, image, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_SCRIPT_TIMERS) && !add_script_timers(&set, image, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_NATIVE_60) && !add_native_60(&set, image, sites, error, error_size)) ||
-        ((groups & CFB_TIMING_EVENT_FRAMES) && !add_event_frames(&set, image, sites, error, error_size)) ||
+        ((groups & CFB_TIMING_SCRIPT_TIMERS) && !add_script_timers(&set, image, sites, hz, error, error_size)) ||
+        ((groups & CFB_TIMING_NATIVE_60) && !add_native_60(&set, image, sites, hz, constants, error, error_size)) ||
+        ((groups & CFB_TIMING_EVENT_FRAMES) &&
+         !add_event_frames(&set, image, sites, hz, tick_thunk, constants, error, error_size)) ||
         ((groups & CFB_TIMING_PLAYER_TICKS) && !add_player_ticks(&set, image, sites, tick_thunk, error, error_size)) ||
-        ((groups & CFB_TIMING_INPUT_REPEAT) && !add_input_repeat(&set, image, size, sites,
+        ((groups & CFB_TIMING_INPUT_REPEAT) && !add_input_repeat(&set, image, size, sites, hz,
             (groups & CFB_TIMING_PLAYER_TICKS) ? tick_thunk : 0, error, error_size)) ||
-        ((groups & CFB_TIMING_PUZZLE_FRAMES) && !add_puzzle_frames(&set, image, tick_thunk, error, error_size)) ||
+        ((groups & CFB_TIMING_PUZZLE_FRAMES) && !add_puzzle_frames(&set, image, hz, tick_thunk, error, error_size)) ||
         !cfb_patch_check(image, size, &set, error, error_size))
         return 0;
     *out = set;
@@ -836,8 +1095,20 @@ int cfb_timing_plan_with(const uint8_t *image, uint64_t size, const CfbTimingSit
 }
 
 static const double kPeriod = 1.0 / CFB_TIMING_HZ;
-/* A tick up to 4 ms early keeps jittery 60 Hz frames on an even two-frame cadence; the phase carries the difference. */
-static const double kTolerance = 0.004;
+static atomic_int g_engine_hz = 60;
+
+void cfb_timing_set_engine_hz(int engine_hz) {
+    atomic_store_explicit(&g_engine_hz, cfb_timing_rate_supported(engine_hz) ? engine_hz : 60, memory_order_release);
+}
+
+static int engine_hz(void) { return atomic_load_explicit(&g_engine_hz, memory_order_acquire); }
+
+/* A tick a little early keeps jittery frames on an even cadence; the phase carries the difference. 4 ms at 60 Hz, a
+ * quarter of a frame above. */
+static double tick_tolerance(void) {
+    const double quarter = 0.25 / engine_hz();
+    return quarter < 0.004 ? quarter : 0.004;
+}
 
 int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds) {
     if (!isfinite(frame_seconds) || frame_seconds <= 0.0f || !clock->started || frame_seconds > CFB_TIMING_STALL_SECONDS) {
@@ -846,7 +1117,7 @@ int cfb_timing_clock_tick(CfbTimingClock *clock, float frame_seconds) {
         return 1;
     }
     clock->phase += frame_seconds;
-    if (clock->phase < kPeriod - kTolerance) return 0;
+    if (clock->phase < kPeriod - tick_tolerance()) return 0;
     clock->phase -= kPeriod;
     if (clock->phase > kPeriod) clock->phase = kPeriod;
     return 1;
@@ -937,7 +1208,8 @@ static int lockstep_hold(const uint8_t *character) {
     slot->action = action;
     slot->counter = counter;
     slot->frame = g_engine_frame;
-    slot->hold = (int)(slot->steps++ & 1);
+    /* Step s runs when it reaches a new 30 Hz tick: at 60 Hz every second step, the first of each pair. */
+    slot->hold = (slot->steps++ * CFB_TIMING_HZ) % (uint64_t)engine_hz() >= CFB_TIMING_HZ;
     return slot->hold;
 }
 
@@ -961,7 +1233,7 @@ static CFB_GUEST_ABI int short_puzzle_release(const uint8_t *actor, uint32_t cou
     memcpy(&vtable,actor,sizeof(vtable));
     memcpy(&id,actor+0xe0,sizeof(id));
     if (!id && vtable == g_puzzle.player_vtable && !atomic_load_explicit(&g_lockstep_on,memory_order_acquire) && puzzle_stage())
-        count /= 2;
+        count = (uint32_t)((uint64_t)count * CFB_TIMING_HZ / (uint64_t)engine_hz());
     return count - 1u <= 1u;
 }
 
@@ -1129,7 +1401,7 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
     const double clock = app && !clock_reset ? (double)after->game_clock - (double)before->game_clock : 0.0;
     /* The clock adds one fixed step per stepped frame: compare it with the frames, not with time lost to hitches. */
     const double stepped = frames * (double)after->base_step;
-    const double counter_expected = (groups & CFB_TIMING_COUNTER) ? 1.0 : 2.0;
+    const double counter_expected = (groups & CFB_TIMING_COUNTER) ? 60.0 / engine_hz() : 2.0;
     /* Loading a save or a scene sets the play counter outright; that window has no rate. */
     const uint32_t counter_delta = app ? after->play_counter - before->play_counter : 0;
     const int counter_set = app && (app_changed || after->play_counter < before->play_counter ||
@@ -1159,7 +1431,7 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
         snprintf(counter_text, sizeof(counter_text), "set by the game (%u -> %u)", before->play_counter,
                  after->play_counter);
     else
-        snprintf(counter_text, sizeof(counter_text), "%.1f/s (%.2f a frame, %.0f expected)", counter / seconds,
+        snprintf(counter_text, sizeof(counter_text), "%.1f/s (%.2f a frame, %.2f expected)", counter / seconds,
                  frames > 0.0 ? counter / frames : 0.0, counter_expected);
     const int n = snprintf(
         line, size,

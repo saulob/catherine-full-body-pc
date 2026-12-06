@@ -28,7 +28,7 @@ const Settings& settings() { return g_settings; }
 
 using namespace cfb;
 
-extern "C" void runtime_online_configure(const char* settings_file, const char* user_dir, const char* build, int engine_60,
+extern "C" void runtime_online_configure(const char* settings_file, const char* user_dir, const char* build, int engine_hz,
                                          int dlc) {
     online::Settings& s = online::g_settings;
     s = online::Settings{};
@@ -50,9 +50,9 @@ extern "C" void runtime_online_configure(const char* settings_file, const char* 
         return;
     }
     s.build = build;
-    s.engine_60 = engine_60 != 0;
+    s.engine_hz = engine_hz > 0 ? engine_hz : 30;
     s.dlc = dlc != 0;
-    s.compat = net::compat_key(s.build, s.engine_60, s.dlc);
+    s.compat = net::compat_key(s.build, s.engine_hz, s.dlc);
     s.online_id = net::online_id(s.config.name, s.identity.account);
     s.enabled = true;
     uint32_t ip = net::default_route_ip();
@@ -60,9 +60,9 @@ extern "C" void runtime_online_configure(const char* settings_file, const char* 
     runtime_np_configure(1, s.identity.account, s.online_id.c_str(), ip);
     runtime_np_set_pump(runtime_online_pump);
     online::start_presence();
-    std::printf("Online: on as %s, build %s, gameplay %s, DLC %s, protocol %d, lobby %s, UDP port %s, "
+    std::printf("Online: on as %s, build %s, gameplay %d FPS, DLC %s, protocol %d, lobby %s, UDP port %s, "
                 "UPnP %s\n",
-                s.online_id.c_str(), build, s.engine_60 ? "60 FPS" : "30 FPS", s.dlc ? "on" : "off",
+                s.online_id.c_str(), build, s.engine_hz, s.dlc ? "on" : "off",
                 net::kOnlineProtocolVersion, s.config.lobby.empty() ? "not set" : s.config.lobby.c_str(),
                 s.config.udp_port ? std::to_string(s.config.udp_port).c_str() : "3658 or any free one",
                 s.config.upnp ? "on" : "off");

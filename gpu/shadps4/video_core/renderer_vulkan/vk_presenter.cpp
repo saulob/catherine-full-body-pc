@@ -752,6 +752,13 @@ void Presenter::Present(Frame* frame, bool is_reusing_frame, bool is_game_frame)
     }
 }
 
+void Presenter::DropFrame(Frame* frame) {
+    CfbFrameReport::Session().DropPresent();
+    std::scoped_lock fl{free_mutex};
+    free_queue.push_back(frame);
+    free_cv.notify_one();
+}
+
 Frame* Presenter::GetRenderFrame() {
     // Wait for free presentation frames
     Frame* frame;

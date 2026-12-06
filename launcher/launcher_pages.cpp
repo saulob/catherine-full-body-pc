@@ -34,11 +34,11 @@ constexpr char kRenderResolutionHelp[] =
 constexpr char kAntiAliasingHelp[] = "SMAA smooths jagged edges on the finished picture, at a small cost in performance.";
 constexpr char kAnisotropyHelp[] = "Sharper textures on floors and walls seen at an angle. Game keeps the game's own filtering.";
 constexpr char kFrameCounterHelp[] =
-    "Shows the game's frame rate and frame time in a corner of the game: the frames the game itself finished, not "
-    "repeats of the same picture. When the window shows more presents a second, that rate follows: (144 presented).";
+    "Shows the game's frame rate and frame time in a corner of the game: the frames the game itself rendered. When "
+    "the window shows a different number a second, that rate follows: (60 presented).";
 constexpr char kFpsInTitleHelp[] =
     "Shows the game's frame rate in the window title: Catherine: Full Body | FPS: 30.00. When the window shows a "
-    "different number of presents a second, it follows in brackets: FPS: 30.00 (presented 144.00)";
+    "different number of presents a second, it follows in brackets: FPS: 120.00 (presented 60.00)";
 constexpr char kResolutionInTitleHelp[] =
     "Shows the size the game draws its picture at (Graphics, Render resolution) in the window title: "
     "Catherine: Full Body | 1920x1080";
