@@ -334,7 +334,14 @@ public:
             std::snprintf(fallback, sizeof(fallback), "%d FPS timing unavailable, the original 30 FPS ran; ",
                           requested_);
         }
-        char buffer[1536];
+        char limited[224] = "";
+        if (performance_limited) {
+            std::snprintf(limited, sizeof(limited),
+                          "the host sustains about %.0f of %d FPS: frame-counted gameplay runs at about %.0f%% of its "
+                          "original speed; ",
+                          1000.0 / n[0], engine_target, std::min(100.0, 100000.0 / n[0] / engine_target));
+        }
+        char buffer[1792];
         std::snprintf(buffer, sizeof(buffer),
                       "Requested FPS: %s | Engine target: %d FPS | Display refresh: %s | Effective VSync: %s\n"
                       "Rendered (unique) FPS: %.2f | Interpolated FPS: 0.00 | Presented FPS: %.2f | Repeated FPS: "
@@ -343,7 +350,7 @@ public:
                       "(n=%zu) | Late frames: %llu\n"
                       "Pacing: %s%s%s | VBlank stalls: %u (longest %.1f ms) | Frames replaced before display: %llu\n"
                       "GPU submissions processed: %llu | GPU source-copy completions: %llu/%llu | Rejected presents: %llu "
-                      "| Suspended/skipped: %llu/%llu\nPacing fallbacks: %s%s%s%s%s%s",
+                      "| Suspended/skipped: %llu/%llu\nPacing fallbacks: %s%s%s%s%s%s%s",
                       requested.c_str(), engine_target, display.c_str(),
                       !present_mode_known_ ? "unknown" : fifo_ ? "on (FIFO)" : "off",
                       rate(native ? native - 1 : 0, seconds), rate(presents_ ? presents_ - 1 : 0, present_seconds),
@@ -356,7 +363,7 @@ public:
                       static_cast<unsigned long long>(processed), static_cast<unsigned long long>(retired),
                       static_cast<unsigned long long>(tracked), static_cast<unsigned long long>(failed_presents_),
                       static_cast<unsigned long long>(suspended_presents_), static_cast<unsigned long long>(skipped_presents_),
-                      fallback,
+                      fallback, limited,
                       display_limited ? "the display refresh limits the presented frames, the game keeps its rate; " : "",
                       display_ == 0 ? "display refresh unavailable; " : "",
                       present_mode_known_ && fifo_ && !requested_vsync_ ? "swapchain fell back to FIFO; " : "",

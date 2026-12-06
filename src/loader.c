@@ -256,7 +256,7 @@ static void report_timing_validation(void) {
     static char actions[65536];
     static char capture[393216];
     static uint8_t fixture[65536];
-    char frame[1024], gameplay[1024];
+    char frame[2048], gameplay[1024];
     cfb_probe_stop();
     if (!cfb_validation_finish(actions,sizeof(actions))) return;
     cfb_probe_session(gameplay,sizeof(gameplay));

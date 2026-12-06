@@ -21,6 +21,7 @@ from prepare_image import map_eboot
 from ps4_module import read_module
 
 FINGERPRINT = "715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d"
+RATES = (60, 90, 120, 144, 165, 240)
 CALLERS = (0x19FEBE, 0x1A9E44, 0x1A00A5, 0x1A9482, 0x1A114B, 0x1A6995, 0x1A099E, 0x1A553E,
            0x1A6D25, 0x1A6FD7, 0x1A018E, 0x1A365E, 0x1A762F, 0x19F7C6)
 ENTRY_RVAS = (0x199310, 0x19E9C0, 0x234E70, 0x234F80, 0x3F22F0, 0xDFF50, 0x3A9AD0, 0x3E3460, 0x39CEA0, 0x430CC0)
@@ -145,7 +146,8 @@ def validate(output, eboot, timing_only=False, rates=RATES):
     assert records[0][0] == "image" and records[1][0] == "observe", output
     base = int(records[0][1], 16)
     observers = [int(value, 16) for value in records[1][1:]]
-    triples = [record for record in records[2:] if len(record) == 3]
+    # "recip <rsqrt> <rcp>" is a header of addresses, not a section of bytes.
+    triples = [record for record in records[2:] if len(record) == 3 and record[0] != "recip"]
     sections = {}
     for label, rva, data in triples:
         sections.setdefault(label, {})[int(rva, 16)] = bytes.fromhex(data)
@@ -429,7 +431,9 @@ def validate_recip(records, sections, image, relocs, base):
 
     def machine(patched, estimate):
         uc = Uc(UC_ARCH_X86, UC_MODE_64)
-        uc.mem_map(base, size)
+        # The exporter's image is a heap block: its address need not be page aligned.
+        first = base & ~0xFFF
+        uc.mem_map(first, (base + size - first + 0xFFF) & ~0xFFF)
         uc.mem_write(base, bytes(image))
         for rva, kind, value, _ in relocs:
             if kind == 0:
@@ -531,7 +535,6 @@ SYNC_CALLS, SYNC_SECOND_CALL, SYNC_EPILOGUE = 0x334961, 0x33496A, 0x33497F
 EVENT_COMPARES = (0xAB5B9, 0xAB5D5, 0xABA49, 0xABA65, 0x129FDC, 0x12A009)
 GAIN_SITES = (0x2044FC, 0x2CAFE4, 0x2CB3D2, 0x2D9848, 0x2DFD32, 0x2FB29D)
 REPEAT, REPEAT_END = 0x18EA03, 0x18EA52
-RATES = (60, 90, 120, 144, 165, 240)
 ZF = 1 << 6
 
 
@@ -541,6 +544,20 @@ def run_window(uc, start, end, **registers):
         write(uc, name, value)
     uc.emu_start(start, end, timeout=1_000_000, count=200)
     assert read(uc, "RIP") == end, f"stopped at {read(uc, 'RIP'):#x}, not {end:#x}"
+
+
+CALLEE_SAVED = "RBX RBP R12 R13 R14 R15".split()
+SENTINEL = 0x5A5A000000000000
+
+
+def callee_saved_changes(uc, start, end, **registers):
+    """The guest ABI's callee-saved registers (and RSP) a window leaves changed; the others hold sentinels."""
+    before = {name: registers.get(name, SENTINEL + i) for i, name in enumerate(CALLEE_SAVED)}
+    for name, value in before.items():
+        write(uc, name, value)
+    run_window(uc, start, end, **registers)
+    changed = {name for name in CALLEE_SAVED if read(uc, name) != before[name]}
+    return changed | ({"RSP"} if read(uc, "RSP") != RSP else set())
 
 
 def app_field(uc, offset):
@@ -612,27 +629,44 @@ def sync_answers(uc, image, base, state):
     def answer(uc_, address, _size, _data):
         write(uc_, "RAX", state["frames"] if address == base + frames_fn else state["argument"])
         rsp = read(uc_, "RSP")
+        state.setdefault("call_alignment", set()).add((rsp + 8) % 16)
         write(uc_, "RIP", unpack("<Q", uc_.mem_read(rsp, 8))[0])
         write(uc_, "RSP", rsp + 8)
     for rva in (frames_fn, argument_fn):
         uc.hook_add(UC_HOOK_CODE, answer, begin=base + rva, end=base + rva)
 
 
+EVENT_DOUBLING = re.compile(rb"\xe8....\x84\xc0\x74\x05\x41\xd1\x64\x24\x40", re.DOTALL)
+EVENT_DOUBLING_LENGTH, EVENT_DOUBLING_FLAG_TEST = 14, 7
+
+
+def event_doubling_sites(image):
+    sites = [m.start() for m in EVENT_DOUBLING.finditer(image)]
+    assert len(sites) == 3, sites
+    return sites
+
+
+def matrix(hz, category, failed, detail):
+    print(f"MATRIX {hz} {category} {'FAIL' if failed else 'PASS'} unicorn {detail}")
+
+
 class TimingProbe:
     """The timing windows of one machine at `hz` engine frames a second, each as the instant it first acts."""
 
-    def __init__(self, uc, image, base, hz):
-        self.uc, self.image, self.base, self.hz = uc, image, base, hz
+    def __init__(self, uc, image, base, hz, thunk=None):
+        self.uc, self.image, self.base, self.hz, self.thunk = uc, image, base, hz, thunk
         self.sync = {"frames": 0, "argument": 0}
         sync_answers(uc, image, base, self.sync)
 
-    def play_counter(self):
+    def play_counter(self, frames=None, trace=None):
         uc, counter = self.uc, 0
-        for _ in range(self.hz):
+        for _ in range(self.hz if frames is None else frames):
             uc.mem_write(APP + 0x7C, pack("<I", counter))
             uc.mem_write(APP + 0x10, pack("<I", 0))
             run_window(uc, self.base + PLAY_COUNTER, self.base + PLAY_COUNTER_END, RBX=APP, RDX=0)
             counter = read(uc, "RCX") & MASK32
+            if trace is not None:
+                trace.append(counter)
         return counter
 
     def sync_ms(self, argument):
@@ -648,6 +682,37 @@ class TimingProbe:
             return bool(read(self.uc, "EFLAGS") & ZF)
         return first_frame(self.hz, done) * 1000 / self.hz
 
+    def event_duration(self, site, duration, patches=None):
+        """The event actor's duration after the game's flag-gated doubling window: frames at this machine's rate. The
+        native call and flag test before the window are not run: a thunk replaces the whole window, an in-place
+        patch starts at the flag branch, and the original takes it with the flag clear."""
+        self.uc.mem_write(APP + 0x40, pack("<i", duration))
+        thunked = patches is not None and site in patches
+        start = site if thunked else site + EVENT_DOUBLING_FLAG_TEST
+        run_window(self.uc, self.base + start, self.base + site + EVENT_DOUBLING_LENGTH, R12=APP, EFLAGS=ZF)
+        return unpack("<i", self.uc.mem_read(APP + 0x40, 4))[0]
+
+    def abi(self, sites, patches=None):
+        """Callee-saved registers each timing window changes, from the same state on every machine."""
+        uc, base, changes = self.uc, self.base, {}
+        uc.mem_write(APP + 0x7C, pack("<I", 0))
+        uc.mem_write(APP + 0x10, pack("<I", 0))
+        changes["play counter"] = callee_saved_changes(uc, base + PLAY_COUNTER, base + PLAY_COUNTER_END, RBX=APP, RDX=0)
+        self.sync.update(frames=0, argument=1)
+        changes["SYNC"] = callee_saved_changes(uc, base + SYNC_CALLS, base + SYNC_EPILOGUE, RBX=0, RDI=0)
+        for rva in EVENT_COMPARES:
+            changes[f"event check {rva:#x}"] = callee_saved_changes(uc, base + rva, base + rva + 3, RAX=1)
+        frame = CONTEXT + 0x9000
+        uc.mem_write(CONTEXT + 0x8928, pack("<II", 1, 0))
+        uc.mem_write(frame - 0x4C, pack("<I", 0))
+        changes["held repeat"] = callee_saved_changes(uc, base + REPEAT, base + REPEAT_END, RBX=CONTEXT, RBP=frame, R15=1)
+        for site in sites:
+            uc.mem_write(APP + 0x40, pack("<i", 5))
+            start = site if patches is not None and site in patches else site + EVENT_DOUBLING_FLAG_TEST
+            changes[f"event duration {site:#x}"] = callee_saved_changes(
+                uc, base + start, base + site + EVENT_DOUBLING_LENGTH, R12=APP, EFLAGS=ZF)
+        return changes
+
     def repeat_ms(self):
         uc, frame = self.uc, CONTEXT + 0x9000
         uc.mem_write(CONTEXT + 0x8928, pack("<II", 1, 0))
@@ -660,6 +725,7 @@ class TimingProbe:
 
 
 SYNC_ARGUMENTS = (1, 2, 3, 5, 10, 15, 30, 60, 120)
+EVENT_DURATIONS = tuple(range(-1, 61))
 
 
 def validate_timing(sections, image, relocs, base, host_base, rates=RATES):
@@ -667,6 +733,8 @@ def validate_timing(sections, image, relocs, base, host_base, rates=RATES):
     rate (at 60 the approved session 069 bytes). A whole multiple of 30 acts at A's instant; 90 and the others too,
     144 and 165 on the first engine frame at or after it."""
     recip = recip_windows()
+    sites = event_doubling_sites(image)
+    recip_patches = sections.get("recippatch", {})
     a_machine = image_machine(image, relocs, base, {})
     a = TimingProbe(a_machine, image, base, 30)
     clock_a, slow_a = app_seconds(a_machine, base, 30), app_seconds(a_machine, base, 30, 0.25)
@@ -677,54 +745,102 @@ def validate_timing(sections, image, relocs, base, host_base, rates=RATES):
     repeat_a = a.repeat_ms()
     for rva in EVENT_COMPARES:
         assert image[rva:rva + 2] == b"\x83\xf8", hex(rva)
+    duration_a = {(site, d): a.event_duration(site, d) for site in sites for d in EVENT_DURATIONS}
+    abi_a = a.abi(sites)
+    original_ok = all(sync_a[argument] == argument * 1000 / 30 for argument in SYNC_ARGUMENTS) and \
+        all(event_a[rva] == image[rva + 2] * 1000 / 30 for rva in EVENT_COMPARES) and \
+        all(value == d for (_, d), value in duration_a.items()) and "patch30" not in sections
+    matrix(30, "patches", "patch30" in sections, "the original executable runs unpatched, no 30 FPS plan is exported")
+    matrix(30, "cadence", abs(clock_a[2] - 1 / 30) >= 1e-7, "step 1/30 s, play counter 60 units a second")
+    matrix(30, "script", not original_ok, "SYNC, script timers and event durations count authored frames one for one")
+    print("COVERAGE ABI: callee-saved RBX RBP R12-R15 and RSP per timing window, SYNC callee stack alignment, against A")
     print("Unicorn timing, equal elapsed time (A original 30 FPS, C the production bytes at each rate):")
     failures = []
     for hz in rates:
         patches = sections[f"patch{hz}"]
+        thunk_address = next(iter(sections[f"thunk{hz}"]))
+        divergences = []
         for rva, data in patches.items():
             assert rva + len(data) <= len(image), f"{hz} Hz patch {rva:#x}"
-            assert not any(rva < start + length and start < rva + len(data) for start, length in recip), \
-                f"{hz} Hz patch {rva:#x} overlaps a Jaguar estimate window"
+            if any(rva < start + length and start < rva + len(data) for start, length in recip):
+                divergences.append(("patches", f"patch {rva:#x} overlaps a Jaguar estimate window"))
+            if any(rva < start + len(other) and start < rva + len(data) for start, other in recip_patches.items()):
+                divergences.append(("patches", f"patch {rva:#x} overlaps a Jaguar correction"))
         c_machine = rate_machine(sections, image, relocs, base, host_base, hz)
-        c = TimingProbe(c_machine, image, base, hz)
-        lines, divergences = [], []
+        c = TimingProbe(c_machine, image, base, hz, thunk_address)
+        lines = []
 
-        def compare(label, a_ms, c_ms):
+        def compare(label, a_ms, c_ms, category="script"):
             lines.append(f"  {label}: A {a_ms:.2f} ms | C {c_ms:.2f} ms | C-A {c_ms - a_ms:+.2f} ms")
             if not same_instant(a_ms, c_ms, hz):
-                divergences.append(label)
+                divergences.append((category, label))
 
         clock_c = app_seconds(c_machine, base, hz)
         assert abs(clock_c[2] - 1 / hz) < 1e-7, (hz, clock_c)
         # A float32 game clock adds one step a frame: its rounding grows with the number of steps.
         lines.append(f"  game clock over 1 s: A {clock_a[0] * 1000:.3f} ms | C {clock_c[0] * 1000:.3f} ms")
         if abs(clock_c[0] - clock_a[0]) * 1000 > 0.01 * hz / 60:
-            divergences.append("game clock")
+            divergences.append(("cadence", "game clock"))
         slow_c = app_seconds(c_machine, base, hz, 0.25)
         lines.append(f"  slow motion eased step after 1 s (target 0.25): A {slow_a[1]:.5f} | C {slow_c[1]:.5f}")
         if abs(slow_a[1] - slow_c[1]) >= 1e-4:
-            divergences.append("slow motion easing")
+            divergences.append(("cadence", "slow motion easing"))
         # A finer clock integrates the same easing curve: the game clock may lead by under half a 30 Hz step.
         if abs(slow_c[0] - slow_a[0]) * 1000 > 1000 / 60:
-            divergences.append("slow motion game clock")
+            divergences.append(("cadence", "slow motion game clock"))
         for rva in GAIN_SITES:
             gain = f32(unpack("<I", c_machine.mem_read(base + rva + 3, 4))[0])
             if abs((1 - gain) ** (hz / 30) - 0.9) >= 1e-6:
-                divergences.append(f"gain {rva:#x}")
+                divergences.append(("cadence", f"gain {rva:#x}"))
         count = c.play_counter()
         lines.append(f"  play counter over 1 s: A 60 | C {count}")
         if count != 60:
-            divergences.append("play counter")
+            divergences.append(("cadence", "play counter"))
+        # The accumulator's phases repeat within hz / gcd(60, hz) frames (4 s at most): 10 s passes each twice or more,
+        # and any second of it adds 60.
+        trace = [0]
+        total = c.play_counter(frames=hz * 10, trace=trace)
+        off = [i for i in range(len(trace) - hz) if trace[i + hz] - trace[i] != 60]
+        lines.append(f"  play counter over 10 s: A 600 | C {total}; seconds starting on each of {len(trace) - hz} "
+                     f"frames off 60: {len(off)}")
+        if total != 600:
+            divergences.append(("cadence", "play counter over 10 s"))
+        divergences += [("cadence", f"play counter over the second from frame {i}") for i in off[:3]]
         for argument in SYNC_ARGUMENTS:
             compare(f"SYNC {argument}", sync_a[argument], c.sync_ms(argument))
         for rva in EVENT_COMPARES:
             compare(f"event frame check {rva:#x}", event_a[rva], c.event_ms(rva))
         compare("held direction repeat onset", repeat_a, c.repeat_ms())
-        print(f" {hz} FPS ({len(patches)} patches clear of the {len(recip)} Jaguar estimate windows):")
+        abi_c = c.abi(sites, patches)
+        abi_wrong = [label for label in abi_a if abi_c[label] - abi_a[label]]
+        lines.append(f"  callee-saved registers and RSP over {len(abi_a)} windows: {len(abi_wrong)} changed beyond the "
+                     f"original; SYNC call alignment A {sorted(a.sync.get('call_alignment', ()))} | C "
+                     f"{sorted(c.sync.get('call_alignment', ()))}")
+        divergences += [("patches", f"{label} changes {sorted(abi_c[label] - abi_a[label])}") for label in abi_wrong]
+        if c.sync.get("call_alignment", set()) != a.sync.get("call_alignment", set()):
+            divergences.append(("patches", "SYNC callee stack alignment"))
+        wrong = []
+        for site in sites:
+            for d in EVENT_DURATIONS:
+                frames = c.event_duration(site, d, patches)
+                # Zero and the negative sentinels keep their meaning (the native doubling makes -1 -2).
+                if (d == 0 and frames != 0) or (d < 0 and frames >= 0):
+                    wrong.append((site, d))
+                elif d > 0 and not same_instant(d * 1000 / 30, frames * 1000 / hz, hz):
+                    wrong.append((site, d))
+        lines.append(f"  event actor durations 1..60 at {len(sites)} sites: {len(wrong)} off the original time")
+        divergences += [("script", f"event duration {site:#x} of {d}") for site, d in wrong[:3]]
+        print(f" {hz} FPS ({len(patches)} patches clear of the {len(recip)} Jaguar estimate windows and the "
+              f"{len(recip_patches)} Jaguar patches):")
         for line in lines:
             print(line)
-        print(f"  first divergence: {divergences[0] if divergences else 'none'}")
-        failures += [f"{hz} Hz {label}" for label in divergences]
+        print(f"  first divergence: {divergences[0][1] if divergences else 'none'}")
+        for category, detail in (("patches", "bounds, no overlap with the Jaguar windows and patches, callee-saved "
+                                              "registers, RSP and call alignment as the original"),
+                                 ("cadence", "game clock, slow motion, play counter over 10 s and from every reachable phase"),
+                                 ("script", "SYNC, script timers, held repeat and event durations")):
+            matrix(hz, category, any(name == category for name, _ in divergences), detail)
+        failures += [f"{hz} Hz {label}" for _, label in divergences]
         del c, c_machine
     assert not failures, failures
 
@@ -850,6 +966,9 @@ def validate_block_timing(sections, image, relocs, base, host_base, rates=RATES)
              for speed, label in BLOCK_MOVES for eased in (False, True)}
     stage_a = {threshold: stage_fire_ms(a_b, base, 30, threshold) for threshold in STAGE_THRESHOLDS}
     fall_a = {slot: fall_start_ms(a_b, image, base, 30, site, slot) for slot, site in enumerate(FALL_DELAYS)}
+    matrix(30, "block", False, "the original board at 30 updates a second is the reference")
+    print("COVERAGE substituted: VEX NORMALIZE and SCALE (VexShim), the synthetic board object and cell lookup")
+    print("COVERAGE host callbacks: SYNC script-frame and argument callees; action-step, release and PBD holds run in the native C tests only")
     print("Unicorn block timing, equal elapsed time (A original 30 FPS, B original at the rate, C production bytes):")
     failures = []
     for hz in rates:
@@ -888,6 +1007,7 @@ def validate_block_timing(sections, image, relocs, base, host_base, rates=RATES)
         for line in lines:
             print(line)
         print(f"  first C divergence: {divergences[0] if divergences else 'none'}")
+        matrix(hz, "block", bool(divergences), "block moves and commit, stage timer and unsupported-block delays")
         failures += [f"{hz} Hz {label}" for label in divergences]
         del c
     assert not failures, failures

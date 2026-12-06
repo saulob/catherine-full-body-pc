@@ -484,6 +484,14 @@ Before reusing a GPU context (`+0xe8` + index x `0xcbd8`), the flip waits until 
 `0xdeadbeef` (`0x415950`). The render jobs flip only once `sceVideoOutIsFlipPending` is 0 (`0x415a10`). WaitFrame
 (`0xdebf0`) waits for flag `0x10`, which the loop sets only around its yield.
 
+### High refresh validation
+
+`tools\test.ps1 -HighRefresh -Jobs 2` builds only the out-of-date test targets and validates 30, 60, 90, 120, 144, 165 and 240 FPS without the game: the native timing, patch-safety and frame pacing tests, the Unicorn run of the original and production instructions at equal elapsed time (game clock, slow motion, play counter over 10 s and from every reachable phase, SYNC, event frame checks and durations, held repeat, callee-saved registers, RSP and call alignment against the original, block moves, stage timer, unsupported-block delays), and the regression of the approved sessions (30, 60 and 90 FPS actions, ticks, cells and block commit timing; a premature commit is rejected) against `tests\fixtures\timing_sessions.json`. The matrix and the failed, skipped, unsupported and runtime-only sections are printed at the end. A missing input, a stale binary or a skipped check is reported as incomplete, never as a pass. Unlimited stays unavailable and is checked as refused. Each run keeps the full output of every test under `build\logs\high-refresh\run_NNN`, and a failed test's output is also printed.
+
+Gameplay stays at its original speed only while the host sustains the rate. The player clock follows real time; block moves, waits, events and the stage timer count engine frames. When frames take over 15% longer than the rate for a sustained period the 30 Hz ticks follow the frames instead, so the player and the board stay together at a lower speed, and the Frame rate report states the speed. Flips land on vblanks, so a host just under the rate runs at half of it. Only the USA 1.00 executable has timing sites; the EU builds run at 30 FPS. Real GPU throughput, monitor output and visuals are tested by hand.
+
+**Known limitation:** a host that cannot sustain the selected rate slows the game. The engine itself runs at the selected rate with converted frame counts, so missed frames are lost game time; the reference port that avoids this keeps its simulation at the original tick and drops only extra rendered frames, which this engine does not allow without a redesign. The validation reports it as a limitation, never as a timing pass.
+
 ## Engine probe (`src/engine_probe.c`)
 
 Hang reports and the `DEBUG_SAULO Engine` line read the engine's own state without hooks: the frame count, flags, render

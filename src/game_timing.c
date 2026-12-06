@@ -1132,6 +1132,9 @@ static atomic_uint_fast64_t g_commands_run, g_commands_held, g_commands_without_
 static CfbTimingClock g_tick_clock;
 static uint32_t g_tick_key;
 static int g_tick_seen, g_tick_now;
+static double g_frame_average;
+static uint64_t g_locked_steps;
+static int g_frame_locked;
 static _Thread_local int g_character_thread;
 static uint64_t g_engine_frame;
 static atomic_uint_fast64_t g_loops_run, g_loops_held, g_loops_other;
@@ -1155,9 +1158,29 @@ void cfb_timing_ticks_start(const uint8_t *framework, const CfbPuzzleTiming *puz
     g_puzzle = puzzle ? *puzzle : (CfbPuzzleTiming){0};
     memset(&g_tick_clock, 0, sizeof(g_tick_clock));
     g_tick_seen = 0;
+    g_frame_average = 0.0;
+    g_locked_steps = 0;
+    g_frame_locked = 0;
     g_character_thread = 0;
     g_tick_framework = framework;
 }
+
+/* Frame-counted timers (block moves, waits, events) slow with a host that cannot sustain the rate, while clock ticks
+ * would not: the block would commit after the player's action. Below 87% of the rate the ticks follow the frames, so
+ * everything slows together as the original game does under 30 FPS; back above 95% they follow the clock. */
+static void note_frame_time(float frame_seconds) {
+    if (!isfinite(frame_seconds) || frame_seconds <= 0.0f || frame_seconds > CFB_TIMING_STALL_SECONDS) return;
+    g_frame_average = g_frame_average > 0.0 ? g_frame_average + (frame_seconds - g_frame_average) * 0.02 : frame_seconds;
+    const double slowness = g_frame_average * engine_hz();
+    if (!g_frame_locked && slowness > 1.15) {
+        g_frame_locked = 1;
+        g_locked_steps = 0;
+    } else if (g_frame_locked && slowness < 1.05) {
+        g_frame_locked = 0;
+    }
+}
+
+int cfb_timing_frame_locked(void) { return g_frame_locked; }
 
 static int engine_tick(void) {
     uint32_t key, flags;
@@ -1172,6 +1195,8 @@ static int engine_tick(void) {
     ++g_engine_frame;
     memcpy(&frame_seconds, g_tick_framework + kEngineDelta, sizeof(frame_seconds));
     g_tick_now = cfb_timing_clock_tick(&g_tick_clock, frame_seconds);
+    note_frame_time(frame_seconds);
+    if (g_frame_locked) g_tick_now = (g_locked_steps++ * CFB_TIMING_HZ) % (uint64_t)engine_hz() < CFB_TIMING_HZ;
     return g_tick_now;
 }
 

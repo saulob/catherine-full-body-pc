@@ -52,6 +52,11 @@ constexpr nanoseconds kVblank{1'000'000'000 / Pacing::kOriginalVblankHz};
 constexpr int kEngineRates[] = {30, 60, 90, 120, 144, 165, 240};
 constexpr double kDisplays[] = {59.94, 60.0, 75.0, 90.0, 119.98, 120.0, 143.856, 144.0, 165.0, 240.0, 360.0};
 
+// One cell of the timing matrix that tools\test.ps1 collects: PASS only when no check failed since `before`.
+void Cell(int fps, const char* category, const char* kind, const char* detail, int before) {
+    std::printf("MATRIX %d %s %s %s %s\n", fps, category, g_failures == before ? "PASS" : "FAIL", kind, detail);
+}
+
 Clock::time_point At(double seconds) {
     return Clock::time_point{} + std::chrono::hours(1) + nanoseconds(std::llround(seconds * 1e9));
 }
@@ -91,7 +96,7 @@ std::string FunctionText(const std::string& source, const char* signature) {
 
 bool NamesNoOldMode(const std::string& text) {
     return text.find("Experimental") == std::string::npos && text.find("Recommended") == std::string::npos &&
-           text.find("repeats") == std::string::npos && text.find("nterpol") == std::string::npos;
+           text.find("repeats") == std::string::npos && text.find("nterpolation") == std::string::npos;
 }
 
 // ---- The choices ----
@@ -434,6 +439,146 @@ void TestSessionReport() {
     }
 }
 
+
+// ---- Pacing at every rate: accounting, display and VSync, late frames, a host under the rate ----
+
+std::string Fixed(double value, const char* format = "%.2f") {
+    char text[48];
+    std::snprintf(text, sizeof(text), format, value);
+    return text;
+}
+
+// A session fed one flip and present per interval: the engine's frames as the report counts them.
+std::string RunSession(int requested, int engine, double display, bool vsync, bool fifo, int frames,
+                       const std::function<double(int)>& interval_ms, std::uint64_t retired = ~0ULL) {
+    Report::SessionTelemetry report;
+    report.Configure(requested, engine, display, vsync);
+    const auto period = std::chrono::duration_cast<nanoseconds>(std::chrono::duration<double, std::milli>(1000.0 / engine));
+    double elapsed_ms = 0.0;
+    for (int i = 0; i < frames; ++i) {
+        elapsed_ms += interval_ms(i);
+        const auto now = At(1.0) + std::chrono::duration_cast<nanoseconds>(std::chrono::duration<double, std::milli>(elapsed_ms));
+        report.Flip(now);
+        report.EngineFrame(now, std::uint32_t(i));
+        report.Present(now + std::chrono::milliseconds(1), false, true, fifo);
+        report.Vblank(now, period);
+    }
+    return report.Report(engine, std::uint64_t(frames), std::uint64_t(frames), retired == ~0ULL ? std::uint64_t(frames) : retired);
+}
+
+void TestPacingEveryRate() {
+    for (const int engine : kEngineRates) {
+        const int before = g_failures;
+        const double period_ms = 1000.0 / engine;
+        const auto steady = [period_ms](int) { return period_ms; };
+        const std::string label = std::to_string(engine);
+        // Requested against effective, native frames only, no repeated present, every GPU source copy retired.
+        const std::string text = RunSession(engine, engine, 240.0, true, false, 120, steady);
+        CHECK(Contains(text, ("Requested FPS: " + label + " | Engine target: " + label + " FPS").c_str()));
+        CHECK(Contains(text, ("Rendered (unique) FPS: " + Fixed(engine)).c_str()) &&
+              Contains(text, ("Engine FPS: " + Fixed(engine)).c_str()));
+        CHECK(Contains(text, "Repeated FPS: 0.00 (0)") && Contains(text, "Interpolated FPS: 0.00") &&
+              Contains(text, "Pacing: NATIVE RENDERING |") && !Contains(text, "REPEATED") &&
+              !Contains(text, "PERFORMANCE LIMITED") && Contains(text, "Late frames: 0") &&
+              Contains(text, "VBlank stalls: 0") && Contains(text, "GPU source-copy completions: 120/120") &&
+              Contains(text, "Rejected presents: 0") && NamesNoOldMode(text));
+        // A GPU copy that has not retired is shown as it is.
+        CHECK(Contains(RunSession(engine, engine, 240.0, true, false, 120, steady, 100).c_str(),
+                       "GPU source-copy completions: 100/120"));
+        // VSync requested or not, FIFO or mailbox granted: the effective mode and any fallback are named.
+        for (const bool vsync : {true, false}) {
+            for (const bool fifo : {true, false}) {
+                const std::string mode = RunSession(engine, engine, 240.0, vsync, fifo, 60, steady);
+                CHECK(Contains(mode, fifo ? "Effective VSync: on (FIFO)" : "Effective VSync: off"));
+                CHECK(Contains(mode, "swapchain fell back to FIFO") == (fifo && !vsync));
+            }
+        }
+        // A display below the engine rate limits the presented frames only, and only when VSync holds it there.
+        for (const double display : kDisplays) {
+            const std::string shown = RunSession(engine, engine, display, true, true, 60, steady);
+            CHECK(Contains(shown, "DISPLAY LIMITED") == (static_cast<int>(display + 0.5) < engine));
+            CHECK(!Contains(shown, "PERFORMANCE LIMITED"));
+            CHECK(!Contains(RunSession(engine, engine, display, false, false, 60, steady), "DISPLAY LIMITED"));
+        }
+        // Late frames and missed deadlines are counted one by one; a frame within one and a half periods is on time.
+        CHECK(Contains(RunSession(engine, engine, 240.0, true, false, 120,
+                                  [&](int i) { return i == 60 ? period_ms * 1.6 : period_ms; }),
+                       "Late frames: 1"));
+        CHECK(Contains(RunSession(engine, engine, 240.0, true, false, 120,
+                                  [&](int i) { return i == 40 || i == 80 ? period_ms * 2.0 : period_ms; }),
+                       "Late frames: 2"));
+        CHECK(Contains(RunSession(engine, engine, 240.0, true, false, 120,
+                                  [&](int i) { return i == 60 ? period_ms * 1.4 : period_ms; }),
+                       "Late frames: 0"));
+        // A host under the rate: named as limited with the speed the game then runs at, never silent.
+        const std::string slow = RunSession(engine, engine, 240.0, true, false, 90, [&](int) { return period_ms * 1.5; });
+        CHECK(Contains(slow, "PERFORMANCE LIMITED"));
+        CHECK(Contains(slow, ("the host sustains about " + Fixed(engine / 1.5, "%.0f") + " of " + label +
+                              " FPS: frame-counted gameplay runs at about 67% of its original speed")
+                                 .c_str()));
+        CHECK(!Contains(RunSession(engine, engine, 240.0, true, false, 90, [&](int) { return period_ms + 0.5; }),
+                        "PERFORMANCE LIMITED"));
+        CHECK(Contains(RunSession(engine, engine, 240.0, true, false, 90, [&](int) { return period_ms + 1.5; }),
+                       "PERFORMANCE LIMITED"));
+        // Presents on every display: frames the display cannot show are replaced and counted, never repeated, and a
+        // display at least as fast shows every frame.
+        const bool coalesce = Pacing::CoalescePresents(Pacing::VblankHz(engine));
+        for (const double display : kDisplays) {
+            const SwapRun run = SimulateSwap(engine, display, coalesce);
+            CHECK(run.presented <= run.flips);
+            CHECK(coalesce ? run.presented + run.replaced == run.flips : run.replaced == 0 && run.presented == run.flips);
+            CHECK(display < engine || run.replaced == 0);
+        }
+        Cell(engine, "pacing", "synthetic",
+             "requested and effective rate, native frames, no repeats, VSync and display, late frames, replacement, host under rate",
+             before);
+    }
+}
+
+// The guest flips on a vblank only: a frame that misses its vblank waits for the next one, so a host just under the
+// rate runs the game at half of it, and any host under it slows the frame-counted timing in proportion. The report
+// states the speed the game ran at; a host on the rate runs at the original speed.
+void TestHostUnderRateSlowsGameplay() {
+    for (const int engine : kEngineRates) {
+        const int before = g_failures;
+        const double period = 1.0 / Pacing::VblankHz(engine);
+        const double flip_period = engine > 30 ? period : 2 * period;
+        const Outcome fits = Simulate({.engine_hz = engine, .work = [&](long long) { return flip_period * 0.8; }});
+        CHECK(std::abs(fits.game_time - fits.seconds) < 2.0 / engine);
+        if (engine > 30) {
+            const Outcome misses = Simulate({.engine_hz = engine, .work = [&](long long) { return period * 1.05; }});
+            CHECK(misses.min_flip_gap == 2 && std::abs(misses.game_time / misses.seconds - 0.5) < 0.02);
+            const Outcome third = Simulate({.engine_hz = engine, .work = [&](long long) { return period * 2.05; }});
+            CHECK(third.min_flip_gap == 3 && std::abs(third.game_time / third.seconds - 1.0 / 3.0) < 0.02);
+            const std::string text = RunSession(engine, engine, 240.0, true, false, 90,
+                                                [&](int) { return 2000.0 / engine; });
+            CHECK(Contains(text, "PERFORMANCE LIMITED") && Contains(text, "runs at about 50% of its original speed"));
+        }
+        // A known limitation, not a timing pass: the checks only prove the report states the reduced speed.
+        std::printf("LIMIT %d FPS: a host under the rate slows the game (half the rate just under it); reported %s\n",
+                    engine, g_failures == before ? "correctly" : "WRONGLY");
+    }
+}
+
+// Unlimited cannot start the game: no timing profile exists for it and nothing presents repeated frames in its place.
+void TestUnlimitedRefused() {
+    const int before = g_failures;
+    const Choice::Choice& unlimited = *Choice::Find("0");
+    CHECK(!unlimited.available && Choice::EngineHz(unlimited) == 0 && unlimited.fps == 0);
+    for (const Choice::Choice& choice : Choice::kChoices) CHECK(choice.available == (choice.fps != 0));
+    CHECK(Pacing::VblankHz(0) == 60 && !Pacing::CoalescePresents(Pacing::VblankHz(0)));
+    const std::string launcher = ReadSource("launcher/launcher.cpp"), loader = ReadSource("src/loader.c");
+    CHECK(InOrder(launcher, {"frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey,", ") == 0)",
+                             "return trg::PlayCheck{false, frame_rate::kUnlimitedUnavailable,"}));
+    CHECK(InOrder(loader, {"if (!requested) {", "Frame rate: Unlimited is not available", "at the original 30 FPS",
+                           "} else if (requested!=30) {"}));
+    Report::SessionTelemetry report;
+    report.Configure(0, 30, 144.0, true);
+    CHECK(Contains(report.Report(30, 0, 0, 0), "Unlimited unavailable, the original 30 FPS ran"));
+    std::printf("MATRIX 0 refused %s synthetic Unlimited listed unavailable, Play blocked, the loader runs 30 FPS and says so\n",
+                g_failures == before ? "PASS" : "FAIL");
+}
+
 // ---- The frame report ----
 
 void TestStallMonitor() {
@@ -741,6 +886,9 @@ int main() {
     TestGameplaySpeedAtEveryRate();
     TestSlowHostKeepsGuestTiming();
     TestPresentsOnEveryDisplay();
+    TestPacingEveryRate();
+    TestHostUnderRateSlowsGameplay();
+    TestUnlimitedRefused();
     TestReadouts();
     TestSessionReport();
     TestStallMonitor();

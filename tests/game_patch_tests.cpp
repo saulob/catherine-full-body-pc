@@ -259,6 +259,19 @@ std::vector<uint8_t> SupportedImage() {
                              "c5 fa 11 85 c4 fe ff ff 49 89 f8"));
     Put(image, 0x430cc0, Hex("55 48 89 e5 41 57 41 56 41 54 53 4c 8b 37 48 8b 5f 08 44 89 f7 45 89 f7 "
                             "e8 f3 ab fd ff 44 89 f7"));
+    // The probe's climb support check (board owner 0xb5ca48) and the cell lookup it calls (0x228310).
+    Put(image, 0x1a023c, Hex("48 8d 3d 05 c8 9b 00 0d 00 00 01 00 4c 8d 85 b0 f5 ff ff 41 89 45 10 41 8b 95 3c 01 00 00 "
+                             "41 8b b5 38 01 00 00 41 8b 8d 40 01 00 00 48 8b 07 ff ca 48 8b b8 60 82 07 00 c6 85 b0 f5 "
+                             "ff ff 00 e8 90 80 08 00 f6 40 10 01"));
+    Put(image, 0x228310, Hex("89 f0 c1 f8 1f c4 62 78 f2 d6 41 83 c2 0f 41 29 f2 41 83 e2 f0"));
+    Put(image, 0x228310 + 0x4b, Hex("89 d0 be ab aa aa aa 45 88 08 c1 f8 1f c4 e2 78 f2 c2 83 c0 2f 29 d0 48 0f af c6 48 "
+                                    "c1 e8 25 44 8d 04 40 b8 d0 ff ff ff 41 c1 e0 04 41 01 d0 44 89 c2 f7 d2 83 fa cf 0f "
+                                    "4f c2 42 8d 44 00 30 48 0f af f0 41 89 c1 48 c1 ee 25 c1 e6 04 8d 14 76 41 29 d1 ba "
+                                    "f0 ff ff ff 41 29 c1 89 c8 c1 f8 1f 45 01 c1 c4 e2 78 f2 c1 83 c0 0f 29 c8 83 e0 f0 "
+                                    "01 c8 89 c1 f7 d1 83 f9 ef 0f 4f d1 8d 4c 02 10 49 63 d2 83 e1 f0 29 c8 49 63 c9 48 "
+                                    "98"));
+    Put(image, 0x228310 + 0xd8, Hex("48 8d 0c 89 48 8d 04 80 48 c1 e1 0b 48 01 cf 48 c1 e0 07 48 8d 0c 92 48 01 f8 48 8d "
+                                    "44 c8 38 c3"));
     // The block move step, the board's stage timer and unsupported-block fall delays (60 FPS puzzle frames).
     Put(image, 0x1c1ae6, Hex("8b 83 d0 01 00 00 c5 fa 10 05 6c 3e 46 00 48 89 df ff c0 89 83 d0 01 00 00 c5 fa 5e 85 20 ff "
                              "ff ff f6 83 ef 00 00 00 10 c5 fa 59 05 4e 3e 46 00 c5 7a 2c f0 c4 e1 da 2a c0 44 89 f6 75 07 "
@@ -628,9 +641,12 @@ void TestEveryVblank() {
                   cfb_patch_merge(&all, &part, error, sizeof(error)));
             // The DEBUG_SAULO gameplay probe fits beside every preset, Skip Intro and every timing correction.
             const CfbProbeHooks probe{0x1111222233334444, 0x5555666677778888, 0x10000, 0};
-            CHECK(cfb_probe_plan(patched.data(), patched.size(), cfb_probe_sites(kBuild), &probe, &part, error,
-                                 sizeof(error)) &&
-                  part.count == CFB_PROBE_ENTRIES + 2 && cfb_patch_merge(&all, &part, error, sizeof(error)));
+            error[0] = 0;
+            const bool probed = cfb_probe_plan(patched.data(), patched.size(), cfb_probe_sites(kBuild), &probe, &part,
+                                               error, sizeof(error)) &&
+                                part.count == CFB_PROBE_ENTRIES + 2 && cfb_patch_merge(&all, &part, error, sizeof(error));
+            CHECK(probed);
+            if (!probed) std::printf("  %s, skip %d: %s (%zu changes)\n", preset.key, skip, error, part.count);
             CHECK(all.count <= CFB_PATCH_SET_MAX && Apply(patched, all) && patched[0x4157a7] == 0x1f);
         }
     }

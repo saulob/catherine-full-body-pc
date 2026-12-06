@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -37,6 +38,14 @@ int g_failures = 0;
     } while (0)
 
 constexpr char kBuild[] = "CUSA14836-1.00";
+constexpr int kMatrixRates[] = {60, 90, 120, 144, 165, 240};
+
+// One cell of the timing matrix that tools\test.ps1 collects: PASS only when no check failed since `before`.
+void Cell(int fps, const char* category, const char* kind, const char* detail, int before) {
+    std::printf("MATRIX %d %s %s %s %s\n", fps, category, g_failures == before ? "PASS" : "FAIL", kind, detail);
+}
+
+bool IsMatrixRate(int hz) { return std::find(std::begin(kMatrixRates), std::end(kMatrixRates), hz) != std::end(kMatrixRates); }
 constexpr uint64_t kImageSize = 0xd50000;
 constexpr uint64_t kFallDelays[5] = {0x22a2ea, 0x22a344, 0x22a3a4, 0x22a404, 0x22a464};
 
@@ -408,6 +417,10 @@ void CheckGroupBytes(const std::vector<uint8_t>& image, const std::vector<uint8_
               Same(image, original, at, at + 12) && Same(image, original, at + 13, at + 21));
 }
 
+// A code page standing in for the image when the thunks are built: it must reach every site the builder reads, the
+// last being the SYNC call.
+constexpr size_t kImageStandIn = 0x340000;
+
 uint8_t* AllocateCode(size_t size) {
 #ifdef _WIN32
     return static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -443,7 +456,7 @@ void TestReleaseWindow(const std::vector<uint8_t>& image, unsigned rate, uint8_t
     code.insert(code.end(), image.begin() + 0x18ea27, image.begin() + 0x18ea3d);
     const auto finish = Hex("48 3d 56 04 00 00 8b 45 bc b9 ff ff ff ff 0f 45 c1 48 81 c4 88 00 00 00 5b 41 5c 41 5d 41 5e 41 5f 5d c3");
     code.insert(code.end(), finish.begin(), finish.end());
-    constexpr size_t span = 0x1a0000;
+    constexpr size_t span = kImageStandIn;
     auto* page = AllocateCode(span);
     CHECK(page);
     if (!page) return;
@@ -482,7 +495,7 @@ void PutCode(uint8_t* page, uint64_t at, const std::vector<uint8_t>& bytes) {
 
 // The image's block move step, stage timer and fall delays between stand-in entries and exits, with the built thunks
 // when the image jumps to them.
-constexpr size_t kBoardSpan = 0x230000;
+constexpr size_t kBoardSpan = kImageStandIn;
 uint8_t* LoadBoardCode(const std::vector<uint8_t>& image) {
     uint8_t* page = AllocateCode(kBoardSpan);
     CHECK(page);
@@ -607,6 +620,7 @@ void TestPuzzleFrames() {
 }
 
 void TestSitesAndPlan() {
+    CHECK(uint64_t(cfb_timing_sites(kBuild)->script_sync) + 0x20 <= kImageStandIn);
     const CfbTimingSites* sites = cfb_timing_sites(kBuild);
     CHECK(sites && !cfb_timing_sites("CUSA14836-1.01") && !cfb_timing_sites(nullptr));
     CHECK(sites->framework == cfb_frame_timing_sites(kBuild)->framework);
@@ -689,6 +703,10 @@ void TestGroups() {
     const std::vector<uint8_t> original = SupportedImage();
     char error[160];
     size_t planned_sets = 0;
+    CfbPatchSet flip{};
+    CHECK(cfb_frame_timing_plan_every_vblank(original.data(), original.size(), cfb_frame_timing_sites(kBuild), &flip,
+                                             error, sizeof(error)) &&
+          flip.count == 1);
     // Every combination of the other groups once; puzzle-frames joins those with an odd count, so it meets each group
     // both on and off at the same cost.
     for (unsigned others = 0; others < CFB_TIMING_PUZZLE_FRAMES; ++others) {
@@ -696,7 +714,7 @@ void TestGroups() {
         for (unsigned bits = others; bits; bits &= bits - 1) parity ^= 1;
         const unsigned groups = others | (parity ? unsigned(CFB_TIMING_PUZZLE_FRAMES) : 0u);
         std::vector<uint8_t> image = original;
-        CfbPatchSet set{}, flip{}, all{};
+        CfbPatchSet set{}, all{};
         std::string why;
         const bool both = (groups & CFB_TIMING_PLAYER_ACTIONS) && (groups & CFB_TIMING_PLAYER_TICKS);
         if (both) {
@@ -717,9 +735,7 @@ void TestGroups() {
         CHECK(set.count == expected);
         planned_sets++;
         // Every combination fits with the flip rate, which stays the one change the engine loop gets.
-        CHECK(cfb_frame_timing_plan_every_vblank(original.data(), original.size(), cfb_frame_timing_sites(kBuild), &flip,
-                                                 error, sizeof(error)) &&
-              cfb_patch_merge(&all, &flip, error, sizeof(error)) && cfb_patch_merge(&all, &set, error, sizeof(error)) &&
+        CHECK(cfb_patch_merge(&all, &flip, error, sizeof(error)) && cfb_patch_merge(&all, &set, error, sizeof(error)) &&
               all.count == expected + 1);
         CHECK(Apply(image, all) && image[0x4157a7] == 0x1f);
         CheckGroupBytes(image, original, groups);
@@ -848,6 +864,8 @@ void TestRealImage() {
     std::ifstream in(path, std::ios::binary);
     if (!in) {
         std::printf("real image: not present, skipped\n");
+        for (const int hz : kMatrixRates)
+            std::printf("MATRIX %d patches SKIP native boot image of %s unavailable\n", hz, kBuild);
         return;
     }
     char magic[8];
@@ -881,6 +899,30 @@ void TestRealImage() {
     // WaitFrame and the script process keep the game's own code in the real executable too.
     CHECK(Same(image, original, 0xdebf0, 0xdec2f) && Same(image, original, 0x335b52, 0x335b75) &&
           Same(image, original, 0x3371d0, 0x33721a));
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        std::vector<uint8_t> rated = original, replay = original, thunk(CFB_TIMING_TICK_THUNK_BYTES);
+        CfbPatchSet plan{}, again{};
+        char error[256] = "";
+        const uint64_t constants = rated.size() - CFB_TIMING_CONSTANT_BYTES;
+        const CfbTimingTarget target{hz, kTickThunk, constants};
+        CHECK(cfb_timing_build_thunks(thunk.data(), kTickThunk, rated.data(), cfb_timing_sites(kBuild), 0x1000, hz));
+        CHECK(cfb_timing_plan_target(rated.data(), rated.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT, &target,
+                                     &plan, error, sizeof(error)) && Apply(rated, plan));
+        CHECK(cfb_timing_plan_target(replay.data(), replay.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT, &target,
+                                     &again, error, sizeof(error)) && again.count == plan.count && Apply(replay, again) &&
+              replay == rated);
+        for (size_t k = 0; k < plan.count; ++k) {
+            const CfbPatch& p = plan.items[k];
+            CHECK(std::equal(p.original, p.original + p.length, original.begin() + std::ptrdiff_t(p.offset)));
+            for (size_t j = k + 1; j < plan.count; ++j) {
+                const CfbPatch& q = plan.items[j];
+                CHECK(p.offset + p.length <= q.offset || q.offset + q.length <= p.offset);
+            }
+        }
+        CHECK(FloatAt(rated, 0xddd34) == float(1.0 / hz));
+        Cell(hz, "patches", "native", "planned, applied and replayed on the real boot image, no overlap", before);
+    }
     std::printf("real image: timing sites verified\n");
 }
 
@@ -967,14 +1009,15 @@ void TestTelemetry() {
     Store(g_guest.script, 0x214, 12u);
     Store(g_guest.script, 0x18, 0x31u);
     CHECK(cfb_timing_report(10.0, line, sizeof(line)));
+    const int reported = g_failures;
     CHECK(Has(line, "DEBUG_SAULO Timing (10.0 s): groups step+easing+counter+script-waits+player-actions+script-timers+"
-                    "native-60+event-frames+player-ticks+input-repeat; engine 60.0 frames/s") &&
+                    "native-60+event-frames+player-ticks+input-repeat+puzzle-frames; engine 60.0 frames/s") &&
           Has(line, "game clock +10.00 s over 10.00 s of engine time (1.00x; 1.00x its 600 stepped frames), step 16.67 "
                     "ms (base 16.67 ms)") &&
           Has(line, "play counter 60.0/s (1.00 a frame, 1.00 expected)") && Has(line, "script frames 60.0/s (1.00 a frame)") &&
           Has(line, "current command at 0x31 has waited 12 VM steps") &&
           Has(line, "fiber switches 180.0/s (3.00 a frame)") && Has(line, "anomaly: none"));
-    if (!Has(line, "anomaly: none")) std::printf("  %s\n", line);
+    if (g_failures != reported) std::printf("  %s\n", line);
     // Session 016's hang: the fibers keep switching with no engine frame.
     g_guest.switches += 17558;
     CHECK(cfb_timing_report(10.0, line, sizeof(line)) && Has(line, "engine 0.0 frames/s") &&
@@ -1099,18 +1142,28 @@ void TestTicks() {
         ran += !a;
     }
     CHECK(ran == 300 && disagreements == 0);
-    // 30 frames a second: never held, the original behaviour.
+    // 30 frames a second on the 60 Hz engine, a host at half the rate: the clock runs every frame until the slowdown is
+    // sustained, then the step follows the frames as the frame-counted board does, every other frame.
+    int clock_holds = 0, locked_frames = 0, locked_runs = 0;
     for (int frame = 0; frame < 300; ++frame) {
         frame_at(1.0f / 30.0f);
-        CHECK(!cfb_timing_hold_action_step(vincent));
+        const bool held = cfb_timing_hold_action_step(vincent);
+        if (cfb_timing_frame_locked()) {
+            ++locked_frames;
+            locked_runs += !held;
+        } else {
+            clock_holds += held;
+        }
     }
+    CHECK(clock_holds == 0 && locked_frames >= 280 && std::abs(2 * locked_runs - locked_frames) <= 1);
     // A character stepping more than once an update (+0x240 = 2) is never held.
     std::memcpy(sheep + 0x240, &two, 4);
     frame_at(1.0f / 60.0f);
     CHECK(!cfb_timing_hold_action_step(sheep));
     uint64_t run, held, other;
     cfb_timing_ticks_counts(&run, &held, &other);
-    CHECK(run - run0 == 900 + 300 && held - held0 == 900 && other - other0 == 1);
+    CHECK(run - run0 == uint64_t(900 + 300 - locked_frames + locked_runs) &&
+          held - held0 == uint64_t(900 + locked_frames - locked_runs) && other - other0 == 1);
     std::memcpy(sheep + 0x240, &one, 4);
 
     // Online versus: two consoles step the same simulated frames with their own frame times and stalls. In lockstep the
@@ -1186,7 +1239,7 @@ CFB_GUEST_ABI int MockPuzzleCommand(uintptr_t object, int command, uintptr_t dat
 }
 
 void TestPuzzleCommand(uint8_t* framework, uint8_t* stage, uint8_t* player, const CfbPuzzleTiming& puzzle) {
-    constexpr size_t size = 0x2c0000;
+    constexpr size_t size = kImageStandIn;
     auto* code = AllocateCode(size);
     CHECK(code);
     if (!code) return;
@@ -1402,6 +1455,7 @@ void TestEveryRatePlan() {
     constexpr uint64_t kConstants = kImageSize - CFB_TIMING_CONSTANT_BYTES;
     char error[256] = "";
     {
+        const int approved_start = g_failures;
         std::vector<uint8_t> approved = original, general = original;
         CfbPatchSet a{}, g{};
         const CfbTimingTarget target{60, kTickThunk, kConstants};
@@ -1419,8 +1473,11 @@ void TestEveryRatePlan() {
         const CfbTimingTarget actions{120, kTickThunk, kConstants};
         CHECK(!cfb_timing_plan_target(original.data(), original.size(), sites, CFB_TIMING_PLAYER_ACTIONS, &actions, &g,
                                       error, sizeof(error)) && Has(error, "60 Hz only"));
+        Cell(60, "patches", "synthetic", "the general entry is byte for byte the approved 60 FPS plan", approved_start);
     }
     for (const int hz : {61, 90, 120, 144, 150, 165, 240}) {
+        int mark = g_failures;
+        const int rate_start = mark;
         std::vector<uint8_t> image = original;
         std::vector<uint8_t> thunk(CFB_TIMING_TICK_THUNK_BYTES);
         CHECK(cfb_timing_build_thunks(thunk.data(), kTickThunk, image.data(), sites, 0x1000, hz));
@@ -1431,6 +1488,7 @@ void TestEveryRatePlan() {
         CHECK(planned && Apply(image, set));
         if (!planned) {
             std::printf("  %d Hz: %s\n", hz, error);
+            Cell(hz, "patches", "synthetic", "every group planned and applied from the verified image", rate_start);
             continue;
         }
         const int ratio = hz % 30 ? 0 : hz / 30;
@@ -1446,6 +1504,8 @@ void TestEveryRatePlan() {
               image[0xde6cc] == 0x90);
         CHECK(counter[11] == 0x3c && U32At(counter + 14) == uint32_t(hz) && U32At(counter + 22) == uint32_t(hz) &&
               U32At(counter + 56) == 0);
+        Cell(hz, "cadence", "synthetic", "step, easing and play-counter bytes and thunk", mark);
+        mark = g_failures;
         // SYNC: in place for 2, 3, 4, 5 and 8 frames a tick, else the thunk computes frames_ge(argument).
         if (ratio == 3 || ratio == 4 || ratio == 5 || ratio == 8) {
             int mismatches = 0;
@@ -1482,6 +1542,8 @@ void TestEveryRatePlan() {
         CHECK(Same(image, original, sites->event_fade + 0x29, sites->event_fade + 0x2c) &&
               Same(image, original, sites->frame_spin + 0x18, sites->frame_spin + 0x1b) &&
               Same(image, original, sites->event_sway + 0x26, sites->event_sway + 0x29));
+        Cell(hz, "script", "synthetic", "SYNC, script frame checks, input repeat, event durations and constants", mark);
+        mark = g_failures;
         // Block falls: frames_gt of each delay, in the compare's signed byte when it fits, else in its thunk.
         for (size_t k = 0; k < set.count; ++k) {
             const CfbPatch& p = set.items[k];
@@ -1499,6 +1561,8 @@ void TestEveryRatePlan() {
         }
         CHECK(JumpTarget(image, 0x1c1b16) == kTickThunk + CFB_TIMING_BLOCK_THUNK_OFFSET &&
               JumpTarget(image, 0x22a11c) == kTickThunk + CFB_TIMING_STAGE_THUNK_OFFSET);
+        Cell(hz, "block", "synthetic", "block move, stage timer and unsupported-block fall delay patches", mark);
+        Cell(hz, "patches", "synthetic", "every group planned and applied from the verified image", rate_start);
     }
 }
 
@@ -1533,6 +1597,304 @@ void TestLockstepAtEveryRate() {
     cfb_timing_set_lockstep(0);
     cfb_timing_set_engine_hz(60);
     cfb_timing_ticks_start(nullptr, nullptr);
+}
+
+// ---- Fractional cadence, thresholds, refusals and a host under the rate ----
+
+constexpr double kTickPeriod = 1.0 / CFB_TIMING_HZ;
+
+struct Ticks {
+    std::vector<int> frames;
+    long long count = 0;
+};
+
+Ticks RunClock(int hz, double seconds, double phase) {
+    Ticks out;
+    CfbTimingClock clock{phase, 1};
+    const long long frames = std::llround(hz * seconds);
+    for (long long frame = 0; frame < frames; ++frame) {
+        if (cfb_timing_clock_tick(&clock, 1.0f / float(hz))) {
+            ++out.count;
+            if (out.frames.size() < 4096) out.frames.push_back(int(frame));
+        }
+    }
+    return out;
+}
+
+// Whole windows of one second of frames starting at a tick hold exactly 30 ticks, and the gaps are the two the rate allows.
+bool SteadyCadence(const std::vector<int>& frames, int hz, size_t first_gap, int total_frames) {
+    const int low = hz / CFB_TIMING_HZ, high = (hz + CFB_TIMING_HZ - 1) / CFB_TIMING_HZ;
+    for (size_t i = std::max<size_t>(first_gap, 1); i + 1 < frames.size(); ++i) {
+        const int gap = frames[i + 1] - frames[i];
+        if (gap != low && gap != high) return false;
+    }
+    for (size_t i = 1; i < frames.size() && i < 30; ++i) {
+        if (frames[i] + hz > total_frames) break;
+        long long in_window = 0;
+        for (const int f : frames) in_window += f >= frames[i] && f < frames[i] + hz;
+        if (in_window != CFB_TIMING_HZ) return false;
+    }
+    return true;
+}
+
+void TestFractionalCadence() {
+    alignas(16) uint8_t framework[0x20] = {};
+    alignas(16) uint8_t vincent[0x300] = {};
+    int32_t one = 1;
+    std::memcpy(vincent + 0x240, &one, 4);
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        cfb_timing_set_engine_hz(hz);
+        // The clock path from every phase of the 30 Hz period: 300 or 301 ticks in 10 s (the first may come early),
+        // then the steady cadence, and no drift over an hour.
+        for (int p = 0; p < hz; ++p) {
+            const Ticks t = RunClock(hz, 10.0, p * kTickPeriod / hz);
+            CHECK(t.count == 300 || t.count == 301);
+            CHECK(SteadyCadence(t.frames, hz, 1, hz * 10));
+        }
+        for (const int p : {0, 1, hz / 3, hz / 2, hz - 1}) {
+            const Ticks t = RunClock(hz, 3600.0, p * kTickPeriod / hz);
+            CHECK(std::llabs(t.count - 30 * 3600) <= 1);
+        }
+        // A stall, a pause and a bad delta each restart the clock with one tick and no catch-up: a pause of an hour
+        // adds a single tick, then the cadence is the steady one.
+        for (const float pause : {5.0f, 3600.0f, 0.0f, -1.0f, std::numeric_limits<float>::quiet_NaN()}) {
+            CfbTimingClock clock{};
+            std::vector<int> frames;
+            for (int frame = 0; frame < hz * 3; ++frame) {
+                const float dt = frame == hz / 2 ? pause : 1.0f / float(hz);
+                if (cfb_timing_clock_tick(&clock, dt)) frames.push_back(frame);
+            }
+            CHECK(std::count(frames.begin(), frames.end(), hz / 2) == 1);
+            const auto restart = std::find(frames.begin(), frames.end(), hz / 2);
+            std::vector<int> after(restart, frames.end());
+            CHECK(SteadyCadence(after, hz, 0, hz * 3));
+            CHECK(std::llabs(std::ptrdiff_t(frames.size()) - 90) <= 3);
+        }
+        // The engine's own lockstep from every starting step: any hz consecutive frames hold exactly 30 ticks, so none
+        // is skipped or doubled, whatever frame the character starts on.
+        const int low = hz / CFB_TIMING_HZ, high = (hz + CFB_TIMING_HZ - 1) / CFB_TIMING_HZ;
+        for (int start = 0; start < hz; ++start) {
+            cfb_timing_set_lockstep(0);
+            cfb_timing_set_lockstep(1);
+            std::memset(framework, 0, sizeof(framework));
+            cfb_timing_ticks_start(framework, nullptr);
+            std::vector<uint8_t> ran;
+            for (int frame = 0; frame < start + hz * 10; ++frame) {
+                Store(framework, 4, Load<float>(framework, 4) + 1.0f / float(hz));
+                Store(framework, 8, 1.0f / float(hz));
+                Store(framework, 0xc, Load<uint32_t>(framework, 0xc) + 1);
+                const bool run = !cfb_timing_hold_action_step(vincent);
+                if (frame >= start) ran.push_back(run);
+            }
+            int window = 0, last = -1;
+            bool gaps_ok = true;
+            for (size_t f = 0; f < ran.size(); ++f) {
+                window += ran[f];
+                if (f >= size_t(hz)) window -= ran[f - size_t(hz)];
+                if (f + 1 >= size_t(hz) && window != CFB_TIMING_HZ) gaps_ok = false;
+                if (ran[f]) {
+                    if (last >= 0 && (int(f) - last != low && int(f) - last != high)) gaps_ok = false;
+                    last = int(f);
+                }
+            }
+            CHECK(gaps_ok);
+        }
+        cfb_timing_set_lockstep(0);
+        // The play counter's whole-second rate is the thunk's: 60 units of accumulator per frame against hz.
+        long long units = 0, accumulator = 0;
+        for (int frame = 0; frame < hz * 3600; ++frame) {
+            accumulator += 60;
+            if (accumulator >= hz) {
+                accumulator -= hz;
+                ++units;
+            }
+        }
+        CHECK(units == 60LL * 3600 && accumulator == 0);
+        Cell(hz, "cadence", "synthetic", "every start phase: 30 ticks a second, no drift over an hour, stall and reset", before);
+    }
+    cfb_timing_set_engine_hz(60);
+    cfb_timing_ticks_start(nullptr, nullptr);
+}
+
+// The original semantics at every rate for every threshold the patches convert: a count above n ticks is a frame
+// count that reaches (n + 1) ticks of time, and a count of at least n ticks the one that reaches n.
+void TestStrictThresholds() {
+    for (int hz = CFB_TIMING_MIN_HZ; hz <= CFB_TIMING_MAX_HZ; ++hz) {
+        const int before = g_failures;
+        long long wrong = 0;
+        for (uint32_t n = 0; n < 128; ++n) {
+            const uint32_t ge = cfb_timing_frames_ge(hz, n), gt = cfb_timing_frames_gt(hz, n);
+            for (uint32_t frames = 0; frames <= uint32_t(hz) * 5; ++frames) {
+                const bool reached = uint64_t(frames) * CFB_TIMING_HZ >= uint64_t(n) * hz;
+                const bool above = uint64_t(frames) * CFB_TIMING_HZ >= uint64_t(n + 1) * hz;
+                wrong += (frames >= ge) != reached;
+                wrong += (frames > gt) != above;
+            }
+        }
+        CHECK(wrong == 0);
+        if (IsMatrixRate(hz))
+            Cell(hz, "script", "synthetic", "frame thresholds equal the original ticks for every count to 127", before);
+    }
+}
+
+// In the engine's lockstep the block's frame count and the player's tick count share one time base: the frame of the
+// player's Nth tick is the first frame of the block's frames_ge(N), so a commit is never early.
+void TestBlockCommitFollowsPlayer() {
+    alignas(16) uint8_t framework[0x20] = {};
+    alignas(16) uint8_t vincent[0x300] = {};
+    int32_t one = 1;
+    std::memcpy(vincent + 0x240, &one, 4);
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        cfb_timing_set_engine_hz(hz);
+        cfb_timing_set_lockstep(0);
+        cfb_timing_set_lockstep(1);
+        cfb_timing_ticks_start(framework, nullptr);
+        std::vector<int> ticks;
+        for (int frame = 0; frame < hz * 12; ++frame) {
+            Store(framework, 4, Load<float>(framework, 4) + 1.0f / float(hz));
+            Store(framework, 8, 1.0f / float(hz));
+            Store(framework, 0xc, Load<uint32_t>(framework, 0xc) + 1);
+            if (!cfb_timing_hold_action_step(vincent)) ticks.push_back(frame);
+        }
+        for (uint32_t n = 1; n <= 300 && n < ticks.size(); ++n) {
+            CHECK(uint32_t(ticks[n] - ticks[0]) == cfb_timing_frames_ge(hz, n));
+            for (const uint32_t start : {7u, 31u, 101u})
+                if (start + n < ticks.size()) {
+                    const uint32_t d = uint32_t(ticks[start + n] - ticks[start]);
+                    CHECK(d == n * hz / 30 || d == (n * hz + 29) / 30);
+                    CHECK(cfb_timing_frames_ge(hz, n) >= d && cfb_timing_frames_ge(hz, n) - d <= 1);
+                }
+        }
+        Cell(hz, "block", "synthetic", "the commit's frame count never precedes the player's Nth tick", before);
+        cfb_timing_set_lockstep(0);
+    }
+    cfb_timing_set_engine_hz(60);
+    cfb_timing_ticks_start(nullptr, nullptr);
+}
+
+// A host that cannot sustain the rate: the frame-counted timers slow with it, so the 30 Hz ticks follow the frames
+// (the player and the block slow together, as the original under 30 FPS); on rate or just under it they follow the clock.
+void TestHostBelowRate() {
+    alignas(16) uint8_t framework[0x20] = {};
+    alignas(16) uint8_t vincent[0x300] = {};
+    int32_t one = 1;
+    std::memcpy(vincent + 0x240, &one, 4);
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        cfb_timing_set_engine_hz(hz);
+        cfb_timing_set_lockstep(0);
+        const auto play = [&](double host_fraction, double seconds, std::vector<int>* ticks, int* total_frames) {
+            const float dt = float(1.0 / (hz * host_fraction));
+            for (int frame = 0, frames = int(seconds * hz * host_fraction); frame < frames; ++frame, ++*total_frames) {
+                Store(framework, 4, Load<float>(framework, 4) + dt);
+                Store(framework, 8, dt);
+                Store(framework, 0xc, Load<uint32_t>(framework, 0xc) + 1);
+                if (!cfb_timing_hold_action_step(vincent) && ticks) ticks->push_back(*total_frames);
+            }
+        };
+        std::memset(framework, 0, sizeof(framework));
+        cfb_timing_ticks_start(framework, nullptr);
+        int frames = 0;
+        std::vector<int> ticks;
+        play(1.0, 4.0, &ticks, &frames);
+        CHECK(!cfb_timing_frame_locked() && std::llabs(std::ptrdiff_t(ticks.size()) - 120) <= 2);
+        ticks.clear();
+        play(0.92, 4.0, &ticks, &frames);
+        CHECK(!cfb_timing_frame_locked() && std::llabs(std::ptrdiff_t(ticks.size()) - 120) <= 2);
+        ticks.clear();
+        play(0.70, 2.0, nullptr, &frames);
+        CHECK(cfb_timing_frame_locked());
+        play(0.70, 4.0, &ticks, &frames);
+        const double expected = 30.0 * 0.70 * 4.0;
+        CHECK(cfb_timing_frame_locked() && std::abs(double(ticks.size()) - expected) <= 2.0);
+        const int low = hz / CFB_TIMING_HZ, high = (hz + CFB_TIMING_HZ - 1) / CFB_TIMING_HZ;
+        for (size_t i = 0; i + 1 < ticks.size(); ++i) CHECK(ticks[i + 1] - ticks[i] == low || ticks[i + 1] - ticks[i] == high);
+        for (uint32_t n = 1; n <= 40 && n < ticks.size(); ++n) {
+            const uint32_t d = uint32_t(ticks[n] - ticks[0]);
+            CHECK(cfb_timing_frames_ge(hz, n) >= d && cfb_timing_frames_ge(hz, n) - d <= 1);
+        }
+        ticks.clear();
+        play(1.0, 6.0, &ticks, &frames);
+        CHECK(!cfb_timing_frame_locked());
+        cfb_timing_ticks_start(nullptr, nullptr);
+        std::printf("LIMIT %d FPS: under the rate the player follows the frame-counted board at reduced speed; synchronized %s\n",
+                    hz, g_failures == before ? "yes" : "NO");
+    }
+    cfb_timing_set_engine_hz(60);
+    cfb_timing_ticks_start(nullptr, nullptr);
+}
+
+// Every verified instruction refuses the whole plan at every rate, an executable of another build gets no plan, and a
+// set that no longer finds its original bytes writes nothing.
+void TestPatchSafetyEveryRate() {
+    const CfbTimingSites* sites = cfb_timing_sites(kBuild);
+    const std::vector<uint8_t> original = SupportedImage();
+    constexpr uint64_t kConstants = kImageSize - CFB_TIMING_CONSTANT_BYTES;
+    char error[256] = "";
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        const CfbTimingTarget target{hz, kTickThunk, kConstants};
+        for (const uint64_t at : {uint64_t(0xddd36), uint64_t(0xde9e5), uint64_t(0xde6c6), uint64_t(0x334955),
+                                  uint64_t(0x33495f), uint64_t(0x334975), uint64_t(0xab5bb), uint64_t(0x8061a),
+                                  uint64_t(0xd29bf), uint64_t(0x19e7fa), uint64_t(0x18ea1f), uint64_t(0x1c1b18),
+                                  uint64_t(0x22a11e), uint64_t(0x22a2ed), uint64_t(0x22a476)}) {
+            std::vector<uint8_t> bad = original;
+            bad[at] ^= 0x01;
+            CfbPatchSet set{};
+            CHECK(!cfb_timing_plan_target(bad.data(), bad.size(), sites, CFB_TIMING_DEFAULT, &target, &set, error,
+                                          sizeof(error)) && set.count == 0);
+        }
+        CfbPatchSet none{};
+        CHECK(!cfb_timing_plan_target(original.data(), original.size(), cfb_timing_sites("CUSA15036-1.00"),
+                                      CFB_TIMING_DEFAULT, &target, &none, error, sizeof(error)) && none.count == 0);
+        std::vector<uint8_t> image = original;
+        CfbPatchSet plan{};
+        CHECK(cfb_timing_plan_target(image.data(), image.size(), sites, CFB_TIMING_DEFAULT, &target, &plan, error,
+                                     sizeof(error)) && plan.count > 1);
+        std::vector<uint8_t> drifted = original;
+        const CfbPatch& last = plan.items[plan.count - 1];
+        drifted[last.offset] ^= 0x01;
+        const std::vector<uint8_t> untouched = drifted;
+        CHECK(!Apply(drifted, plan) && drifted == untouched);
+        CHECK(Apply(image, plan));
+        Cell(hz, "patches", "synthetic", "damaged site refused, another build refused, a drifted image left untouched",
+             before);
+    }
+    for (const char* build : {"CUSA15036-1.00", "CUSA15036-1.01"}) {
+        CfbPatchSet none{};
+        const CfbTimingTarget target{120, kTickThunk, kConstants};
+        const bool refused = !cfb_timing_sites(build) &&
+                             !cfb_timing_plan_target(original.data(), original.size(), cfb_timing_sites(build),
+                                                     CFB_TIMING_DEFAULT, &target, &none, error, sizeof(error)) &&
+                             Has(error, "not a supported game build");
+        CHECK(refused);
+        std::printf("BUILD %s %s no timing sites: the frame rates above 30 FPS are refused and the game runs at 30 FPS\n",
+                    build, refused ? "REFUSED" : "FAIL");
+    }
+    std::printf("BUILD %s SUPPORTED timing sites verified on the synthetic image%s\n", kBuild,
+                std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "build" / "image" / kBuild / "boot.bin")
+                    ? " and the real boot image"
+                    : "; the real boot image is unavailable");
+}
+
+// 30 FPS is the original: no timing plan exists for it and every frame is an authored tick.
+void TestOriginalRate() {
+    const int before = g_failures;
+    const std::vector<uint8_t> original = SupportedImage();
+    CfbPatchSet set{};
+    char error[256] = "";
+    const CfbTimingTarget target{30, kTickThunk, kImageSize - CFB_TIMING_CONSTANT_BYTES};
+    CHECK(!cfb_timing_plan_target(original.data(), original.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT, &target,
+                                  &set, error, sizeof(error)) && set.count == 0);
+    CHECK(!cfb_timing_rate_supported(30) && cfb_timing_frames_ge(30, 14) == 0);
+    long long ticks = 0;
+    CfbTimingClock clock{};
+    for (int frame = 0; frame < 30 * 3600; ++frame) ticks += cfb_timing_clock_tick(&clock, 1.0f / 30.0f);
+    CHECK(ticks == 30 * 3600);
+    Cell(30, "patches", "synthetic", "no timing or flip-rate plan exists at 30 FPS", before);
+    Cell(30, "cadence", "synthetic", "every frame is one authored tick for an hour", before);
 }
 
 void TestWiring() {
@@ -1595,6 +1957,12 @@ int main() {
     TestRateConstants();
     TestEveryRatePlan();
     TestLockstepAtEveryRate();
+    TestOriginalRate();
+    TestFractionalCadence();
+    TestStrictThresholds();
+    TestBlockCommitFollowsPlayer();
+    TestHostBelowRate();
+    TestPatchSafetyEveryRate();
     TestWiring();
     std::printf("game timing tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

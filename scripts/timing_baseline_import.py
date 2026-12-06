@@ -332,12 +332,14 @@ def compare_episode(reference, session):
 def compare_sessions(reference_log, session_log):
     rbuild, rimage, rrate, references = parse_capture(str(reference_log) + '.puzzle.txt')
     sbuild, simage, srate, sessions = parse_capture(str(session_log) + '.puzzle.txt')
-    if rrate != 30:
-        raise ValueError('the reference is not a 30 FPS capture')
     if (rbuild, rimage) != (sbuild, simage):
         raise ValueError('the captures are of different builds or boot images')
-    lines = [f'CAPTURE COMPARISON | reference {Path(reference_log).name} (30 FPS) | session {Path(session_log).name} '
-             f'({srate} FPS) | build {sbuild}']
+    return compare_episodes(Path(reference_log).name, rrate, references, Path(session_log).name, srate, sessions, sbuild)
+
+
+def compare_episodes(reference_name, rrate, references, session_name, srate, sessions, build):
+    lines = [f'CAPTURE COMPARISON | reference {reference_name} ({rrate} FPS) | session {session_name} '
+             f'({srate} FPS) | build {build}']
     counts = {'sequence': int(len(references) != len(sessions)), 'elapsed': 0, 'player push/pull': {},
               'block commit': {}}
     for n, ((rkey, rsteps), (skey, ssteps)) in enumerate(zip(references, sessions), 1):

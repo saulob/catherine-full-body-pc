@@ -28,21 +28,37 @@
   frame checks, held-direction repeat), and the board's frame counters (block move commit and easing, stage timer,
   unsupported-block fall delays) for the original at 30 FPS and at each rate and the corrected bytes: the same
   instant at whole multiples of 30, under one engine frame later at 144 and 165.
+.PARAMETER HighRefresh
+  The automated validation of the 30, 60, 90, 120, 144, 165 and 240 FPS matrix and the refused Unlimited: builds only
+  the targets it needs that are out of date, then runs the native timing, patch-safety and frame pacing tests, the
+  Unicorn differential run of the original and production instructions at every rate, and the regression of the approved
+  Autoplay sessions 067, 068 (negative), 069 and 071 against tests\fixtures	iming_sessions.json (also against
+  build\logs when present). Every process is bounded in time. It prints the FPS matrix and the failed, skipped,
+  unsupported and runtime-only sections. A missing dependency, a stale binary or a skipped check is never a pass: the
+  exit code is 0 only when everything ran and passed (1 failed, 2 incomplete, 3 not started). No game, no window.
 .PARAMETER Jobs
-  Maximum concurrent build jobs.
+  Maximum concurrent build jobs; with 2 or more the Unicorn run overlaps the native tests (at most two Python processes).
 #>
 [CmdletBinding()]
 param(
     [switch]$TimingValidation,
     [switch]$Unicorn,
+    [switch]$HighRefresh,
     [ValidateRange(1, 4)][int]$Jobs = 1
 )
 
 . (Join-Path $PSScriptRoot '_common.ps1')
+. (Join-Path $PSScriptRoot '_high_refresh.ps1')
 $tc = Resolve-Toolchain 'auto'
 $env:PATH = "$($tc.Bin);$env:PATH"
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if (-not (Test-Path -LiteralPath (Join-Path $buildDir 'build.ninja'))) { Stop-Tool 'Run tools\build.ps1 first: it configures the build.' }
+if ($HighRefresh) {
+    Write-Step 'Running the high refresh orchestration tests (staleness, incremental build, build failure, timeout, failure reports; no game compiled)'
+    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\high_refresh_script_tests.ps1')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    exit (Invoke-HighRefresh $buildDir $Jobs $true)
+}
 if ($Unicorn) {
     $candidates = @(Get-Python) + @(Get-Command python -CommandType Application -All -ErrorAction SilentlyContinue |
         ForEach-Object { @{ Exe = $_.Source; Args = @() } })
@@ -107,6 +123,10 @@ if ($workerTests -ne 0) { exit $workerTests }
 
 Write-Step 'Running the tools\worker.ps1 tests (configuration checks, missing npx, working directory, arguments, exit code; a recording npx, nothing deployed)'
 & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\worker_script_tests.ps1')
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+Write-Step 'Running the high refresh orchestration tests (no game compiled)'
+& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\high_refresh_script_tests.ps1')
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Checking that tools\build.ps1 waits for boot-image preparation before checking for duplicate game processes'
@@ -209,6 +229,9 @@ foreach ($test in $tests.Keys) {
     & (Join-Path $buildDir "bin\$test.exe")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
+Write-Step 'Running the high refresh validation (the whole FPS matrix; the targets were just built)'
+$highRefresh = Invoke-HighRefresh $buildDir $Jobs $false
+if ($highRefresh -ne 0) { exit $highRefresh }
 Write-Step 'Running the timing baseline import self-test (a synthetic 30 FPS puzzle capture in a temporary folder)'
 if (-not (Get-Python)) { Stop-Tool 'Timing baseline import self-test NOT EXECUTED: Python 3 not found.' }
 if ((Invoke-Script 'timing_baseline_import.py' @('--self-test')) -ne 0) { exit 1 }

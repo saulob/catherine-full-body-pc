@@ -146,6 +146,8 @@ CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character);
 /* On while in an online room: both consoles run the same versus simulation, so a hold follows each character's own
    step count, never this console's clock. Any thread may call it. */
 void cfb_timing_set_lockstep(int on);
+/* 1 while the host runs under the engine rate and the 30 Hz ticks follow the engine frames instead of the clock. */
+int cfb_timing_frame_locked(void);
 /* DEBUG_SAULO: phases realigned on a new native action since the start. */
 uint64_t cfb_timing_lockstep_realigned(void);
 /* DEBUG_SAULO: action loops run and held since the start. */

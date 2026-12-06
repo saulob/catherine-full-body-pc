@@ -495,9 +495,16 @@ void TestProductionWiring() {
     CHECK(InOrder(FunctionBody(presenter, "void Presenter::PresentLoadingFrame()"), "CfbOverlay::Visible()",
                   "CfbOverlay::Render("));
 
-    CHECK(InOrder(driver, "const u32 vblank_hz = EmulatorSettings.GetVblankFrequency();",
+    // One timer, re-armed on the present thread only when the loader activates another engine rate.
+    const std::string present_thread = FunctionBody(driver, "void VideoOutDriver::PresentThread(");
+    CHECK(InOrder(present_thread, "u32 vblank_hz = EmulatorSettings.GetVblankFrequency();",
                   "Common::AccurateTimer timer{vblank_hz, 2};"));
-    CHECK(Count(driver, "AccurateTimer") == 1);
+    const std::size_t rearm = present_thread.find("active != engine_hz) {");
+    CHECK(rearm != std::string::npos &&
+          InOrder(present_thread.substr(rearm), "vblank_hz = EmulatorSettings.GetVblankFrequency();",
+                  "timer = Common::AccurateTimer{vblank_hz, 2};") &&
+          InOrder(present_thread.substr(rearm), "timer = Common::AccurateTimer{vblank_hz, 2};", "timer.Start();"));
+    CHECK(Count(driver, "AccurateTimer") == 2);
     CHECK(InOrder(driver, "void VideoOutDriver::Flip(", "RunPresenter("));
     const std::string timer = thread.substr(thread.find("AccurateTimer::AccurateTimer("));
     CHECK(timer.find("high_resolution_clock") == std::string::npos);
