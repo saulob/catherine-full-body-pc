@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 #include <inttypes.h>
+#include <stdatomic.h>
 #include "runtime.h"
 #include "cfbgpu.h"
 #include "cfb_gpu_probe.h"
@@ -24,6 +25,7 @@
 #include "engine_probe.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "puzzle_log.h"
 #include "jaguar_recip.h"
 #include "timing_validation.h"
 #include "render_resolution.h"
@@ -146,7 +148,7 @@ static void fail_running(const char *message) {
 static void log_ui(const char *line) { puts(line); }
 
 static unsigned timing_groups=CFB_TIMING_DEFAULT;
-/* Executable thunks: the timing thunks first, then the DEBUG_SAULO gameplay probe's. */
+/* Executable thunks: the timing thunks first, then the gameplay probe's. */
 static uint8_t *thunk_page;
 static uint8_t *probe_block;
 static int probe_planned;
@@ -154,13 +156,13 @@ static int morph_planned;
 static char probe_mode[160];
 static int validation_engine_target;
 static char timing_fingerprint[65];
-/* DEBUG_SAULO: CFB_DEV_TIMING_GROUPS ("default", "none", or group names from game_timing.h joined by +) isolates the
+/* CFB_DEV_TIMING_GROUPS ("default", "none", or group names from game_timing.h joined by +) isolates the
  * frame rate's timing corrections for a test run; read once at start-up, never offered in the launcher. */
 static unsigned dev_timing_groups(void) {
     const char *text=getenv("CFB_DEV_TIMING_GROUPS");
     unsigned groups=CFB_TIMING_DEFAULT;
     if (text && *text && !cfb_timing_groups_parse(text,&groups)) {
-        printf("DEBUG_SAULO Timing: CFB_DEV_TIMING_GROUPS=\"%s\" is not understood; the default corrections stay on\n",
+        printf("Timing: CFB_DEV_TIMING_GROUPS=\"%s\" is not understood; the default corrections stay on\n",
                text);
         groups=CFB_TIMING_DEFAULT;
     }
@@ -223,14 +225,14 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
         snprintf(probe_mode,sizeof(probe_mode),"%d FPS%s",engine_hz,engine_hz!=30 ? " " : "");
         if (engine_hz!=30) snprintf(probe_mode+strlen(probe_mode),sizeof(probe_mode)-strlen(probe_mode),"%s",
                                     cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
-        puts("DEBUG_SAULO Gameplay probe: entry counters verified");
+        puts("Gameplay probe: entry counters verified");
         if (engine_hz==30) {
             morph_planned = cfb_morph_plan(image,size,sites,probe_block+CFB_PROBE_BLOCK_BYTES,&set,error,sizeof(error)) &&
                             cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
                             cfb_patch_merge(patches,&set,error,sizeof(error));
             if (morph_planned)
                 FlushInstructionCache(GetCurrentProcess(),probe_block+CFB_PROBE_BLOCK_BYTES,CFB_MORPH_THUNK_BYTES);
-            if (!morph_planned) printf("DEBUG_SAULO Native morph probe: unavailable (%s)\n",error);
+            if (!morph_planned) printf("Native morph probe: unavailable (%s)\n",error);
         }
         return;
     } else if (!sites) snprintf(error,sizeof(error),"not a supported game build");
@@ -238,47 +240,156 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
     (void)image; (void)size; (void)build; (void)targets; (void)nr; (void)patches; (void)groups;
     snprintf(error,sizeof(error),"Windows only");
 #endif
-    printf("DEBUG_SAULO Gameplay probe: unavailable (%s)\n",error);
+    printf("Gameplay probe: unavailable (%s)\n",error);
 }
 
-static int write_capture(const char *suffix, const void *data, size_t size) {
-    const char *log=runtime_log_session_path();
-    char path[4300];
-    const int length=snprintf(path,sizeof(path),"%s%s",log,suffix);
-    FILE *file=*log && length>0 && (size_t)length<sizeof(path) ? fopen(path,"wbx") : NULL;
-    if (!file) return 0;
-    int saved=fwrite(data,1,size,file)==size;
-    if (fclose(file)) saved=0;
-    return saved;
+/* The puzzle capture goes into this log as sections (src/puzzle_log.h): each episode once its window closes, at the
+ * periodic report; everything at the end of the session or at a hang; a lock-free note at a crash. One writer at a
+ * time, each section in one write, so other threads' lines never land inside one. */
+static atomic_flag puzzle_writer=ATOMIC_FLAG_INIT;
+static unsigned puzzle_persisted;
+enum { kPuzzleSectionsMax = 16 };
+static int puzzle_started;
+static char puzzle_text[393216];
+static char puzzle_section[786432];
+static uint8_t puzzle_fixture[65536];
+static uint8_t puzzle_scratch[262144];
+
+static int puzzle_writer_take(unsigned long spins) {
+    for (unsigned long i=0; atomic_flag_test_and_set_explicit(&puzzle_writer,memory_order_acquire); ++i)
+        if (i==spins) return 0;
+    return 1;
+}
+static void puzzle_writer_drop(void) { atomic_flag_clear_explicit(&puzzle_writer,memory_order_release); }
+
+/* At a hang the stream's lock may be held by a stopped thread: the hang path skips it (stdout is unbuffered). */
+static void puzzle_emit(const char *text, size_t size, int at_hang) {
+    if (!size) return;
+#ifdef _WIN32
+    if (at_hang) {
+        _fwrite_nolock(text,1,size,stdout);
+        return;
+    }
+#else
+    (void)at_hang;
+#endif
+    fwrite(text,1,size,stdout);
+    fflush(stdout);
+}
+
+static void puzzle_note_start(int engine_hz) {
+    char layout[512];
+    if (!cfb_probe_capture_layout(layout,sizeof(layout))) return;
+    printf(CFB_PUZZLE_LOG_START "format %d | boot image SHA-256 %s | engine %d FPS | %s\n",CFB_PUZZLE_LOG_FORMAT,
+           timing_fingerprint[0] ? timing_fingerprint : "unknown",engine_hz,layout);
+    puzzle_started=1;
+}
+
+/* The writer is held. */
+static void persist_completed_episodes(int at_hang) {
+    unsigned completed=cfb_probe_capture_completed();
+    if (completed>kPuzzleSectionsMax) completed=kPuzzleSectionsMax;
+    while (puzzle_persisted<completed) {
+        const unsigned e=puzzle_persisted++;
+        const size_t text=cfb_probe_capture_episode_report(e,puzzle_text,sizeof(puzzle_text));
+        const size_t fixture=cfb_probe_capture_episode_fixture(e,puzzle_fixture,sizeof(puzzle_fixture));
+        size_t section=text && fixture ?
+            cfb_puzzle_log_section(puzzle_section,sizeof(puzzle_section),"episode",e+1,puzzle_text,text,puzzle_text,text,
+                                   puzzle_fixture,fixture,puzzle_scratch,sizeof(puzzle_scratch)) : 0;
+        if (!section) {
+            const int n=snprintf(puzzle_section,sizeof(puzzle_section),
+                                 "PUZZLE CAPTURE: episode %u is not in this log (dropped from the rolling history, capture busy or too large)\n",
+                                 e+1);
+            section=n>0 ? (size_t)n : 0;
+        }
+        puzzle_emit(puzzle_section,section,at_hang);
+    }
+}
+
+static void persist_puzzle_checkpoint(void) {
+    if (!puzzle_started || !puzzle_writer_take(0)) return;
+    persist_completed_episodes(0);
+    puzzle_writer_drop();
+}
+
+/* The whole capture: what a separate .puzzle.txt and .puzzle.bin held, losslessly, in the payload; the visible part
+ * shows the header and the episodes no checkpoint wrote yet. 0 when nothing was captured. */
+static size_t persist_whole_capture(const char *kind, unsigned index, int at_hang) {
+    int header=snprintf(puzzle_text,sizeof(puzzle_text),"Boot image SHA-256 %s | engine %d FPS\n",timing_fingerprint,
+                        validation_engine_target);
+    if (header<0 || (size_t)header>=sizeof(puzzle_text)) return 0;
+    const size_t report=cfb_probe_capture_report(puzzle_text+header,sizeof(puzzle_text)-(size_t)header);
+    if (!report) return 0;
+    const size_t text=(size_t)header+report;
+    const size_t fixture=cfb_probe_capture_fixture(puzzle_fixture,sizeof(puzzle_fixture));
+    /* The visible part is built after the payload text, in the free end of the same buffer. */
+    char *visible=puzzle_text+text+1;
+    const size_t room=sizeof(puzzle_text)-text-1;
+    size_t shown=cfb_probe_capture_header(visible,room);
+    if (puzzle_persisted && shown+1<room)
+        shown+=(size_t)snprintf(visible+shown,room-shown,"Episodes 1 to %u: in the episode sections above\n",puzzle_persisted);
+    const unsigned last=cfb_probe_capture_completed()+1;
+    for (unsigned e=puzzle_persisted; e<=last && shown+1<room; ++e)
+        shown+=cfb_probe_capture_episode_report(e,visible+shown,room-shown);
+    const size_t section=cfb_puzzle_log_section(puzzle_section,sizeof(puzzle_section),kind,index,visible,shown,
+                                                puzzle_text,text,puzzle_fixture,fixture,puzzle_scratch,
+                                                sizeof(puzzle_scratch));
+    puzzle_emit(puzzle_section,section,at_hang);
+    return section;
+}
+
+static void preserve_puzzle_at_hang(void) {
+    static unsigned hangs;
+    if (!puzzle_started || !puzzle_writer_take(1u<<24)) return;
+    persist_completed_episodes(1);
+    const size_t written=persist_whole_capture("hang",++hangs,1);
+    const int n=snprintf(puzzle_section,sizeof(puzzle_section),"PUZZLE CAPTURE: %s at hang report %u\n",
+                         written ? "the whole capture written to this log" :
+                                   "nothing written (nothing captured, or the capture stayed locked)",hangs);
+    puzzle_emit(puzzle_section,n>0 ? (size_t)n : 0,1);
+    puzzle_writer_drop();
+}
+
+/* Crash handler: no lock, allocation or compression; the episode sections already written stay valid. */
+static void note_puzzle_at_crash(void) {
+    static char note[16384], section[20480];
+    if (!puzzle_started) return;
+    const size_t length=cfb_probe_crash_note(puzzle_persisted,note,sizeof(note));
+    const size_t written=cfb_puzzle_log_plain_section(section,sizeof(section),"crash",1,note,length,
+                                                      "crash handler: the episodes above hold the encoded capture");
+    if (written) fputs(section,stderr);
 }
 
 static void report_timing_validation(void) {
     static char actions[65536];
-    static char capture[393216];
-    static uint8_t fixture[65536];
     char frame[2048], gameplay[1024];
     cfb_probe_stop();
-    if (!cfb_validation_finish(actions,sizeof(actions))) return;
+    const int writer=puzzle_started && puzzle_writer_take(1u<<24);
+    if (writer) persist_completed_episodes(0);
+    if (!cfb_validation_finish(actions,sizeof(actions))) {
+        if (writer) puzzle_writer_drop();
+        return;
+    }
     cfb_probe_session(gameplay,sizeof(gameplay));
     cfbgpu_timing_summary(frame,sizeof(frame),validation_engine_target);
     printf("\nTIMING VALIDATION\n%s\n%s\n%s",frame,gameplay,actions);
-    int header=snprintf(capture,sizeof(capture),"Boot image SHA-256 %s | engine %d FPS\n",timing_fingerprint,
-                        validation_engine_target);
-    if (header<0 || (size_t)header>=sizeof(capture)) header=0;
-    const size_t capture_size=cfb_probe_capture_report(capture+header,sizeof(capture)-(size_t)header);
-    if (capture_size) {
-        const size_t fixture_size=cfb_probe_capture_fixture(fixture,sizeof(fixture));
-        const int saved=write_capture(".puzzle.txt",capture,(size_t)header+capture_size);
-        const int replay=fixture_size && write_capture(".puzzle.bin",fixture,fixture_size);
-        printf("PUZZLE CAPTURE: %s; replay fixture %s; support and rendering unverified\n",
-               saved ? "saved beside this log (.puzzle.txt)" : "could not write the local snapshot",
-               replay ? "saved (.puzzle.bin)" : fixture_size ? "could not be written" : "unavailable");
-        runtime_log_keep();
+    if (writer) {
+        const size_t written=persist_whole_capture("final",puzzle_persisted,0);
+        if (written) {
+            printf("PUZZLE CAPTURE: embedded in this log (final section, %u episodes written as they completed); "
+                   "support and rendering unverified\n",puzzle_persisted);
+            runtime_log_keep();
+        } else if (puzzle_persisted) {
+            puts("PUZZLE CAPTURE: the final section could not be written; the episode sections above hold the capture");
+            runtime_log_keep();
+        }
+        puzzle_writer_drop();
     }
 }
 
 static int debug_report(double seconds, char *line, size_t size) {
     size_t at=0;
+    persist_puzzle_checkpoint();
     if (cfb_timing_active() && cfb_timing_report(seconds,line,size)) at=strlen(line);
     if (cfb_probe_active() && at+2<size) {
         if (at) line[at++]='\n';
@@ -709,6 +820,7 @@ static LONG fatal_exception(EXCEPTION_POINTERS *info, const char *reason) {
         fprintf(stderr,"  #%d %s\n",depth,where);
         rbp=frame[0];
     }
+    note_puzzle_at_crash();
     fputs(CRASH_REPORT_RULE,stderr);
     runtime_log_flush();
     runtime_log_write_direct(fatal);
@@ -1297,6 +1409,7 @@ int main(int argc, char **argv) {
     int engine_hz=30;
     const CfbResolution *render=plan_game_patches(image,size,known_build ? game_build.key : NULL,settings_file,relocs,nr,
                                                   &game_patches,&engine_hz);
+    if (!check_imports) runtime_msg_dialog_configure(image,(size_t)size);
     const int exit_planned=!cpu_only && !check_imports && known_build &&
                            plan_exit_game(image,size,game_build.key,settings_file,app0,relocs,nr,&game_patches);
     if (runtime_memory_prepare()) {
@@ -1327,7 +1440,7 @@ int main(int argc, char **argv) {
         const HangWatchdogConfig watchdog={cfbgpu_native_window(),log_folder,log_path[0] ? log_path : NULL,CFB_VERSION_STRING,
                                            crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location,
                                            engine_sites ? engine_progress : NULL,cfbgpu_vblank_count,
-                                           engine_sites ? engine_state : NULL,guest_state};
+                                           engine_sites ? engine_state : NULL,guest_state,preserve_puzzle_at_hang};
         hang_watchdog_start(&watchdog);
         if (engine_sites) cfbgpu_set_engine_probe(engine_sample);
 #endif
@@ -1399,10 +1512,11 @@ int main(int argc, char **argv) {
                 if (!cfb_probe_install_script(image,size,context.sites,error,sizeof(error)))
                     printf("Timing validation: script wait hooks unavailable (%s)\n",error);
                 cfb_probe_start(&context);
+                puzzle_note_start(engine_hz);
                 if (morph_planned) {
                     const CfbMorphSink sink = gpu_enabled && engine_sites ? cfbgpu_note_native_morph : NULL;
                     cfb_morph_start(probe_block+CFB_PROBE_BLOCK_BYTES,read_guest,sink);
-                    if (sink) puts("DEBUG_SAULO Native morph probe: Vulkan context sampling active");
+                    if (sink) puts("Native morph probe: Vulkan context sampling active");
                 }
             }
             if (probe_planned || engine_hz!=30) {
@@ -1442,6 +1556,7 @@ int main(int argc, char **argv) {
                              cfb_frame_rate_requested(settings_file),recip_estimates!=RECIP_HOST);
         runtime_log_set_final_report(report_timing_validation);
     }
+    if (!check_imports) runtime_online_start(engine_hz);
     if (exit_planned) apply_exit_game(image,size);
     if (known_build && cfb_text_language_is_pt_br(settings_file)) {
         char pt_err[256]="";

@@ -38,6 +38,7 @@
 #include "crash_session.h"
 #include "incident_report.h"
 #include "net/online_config.h"
+#include "puzzle_log.h"
 #include "report_history.h"
 #include "report_json.h"
 #include "report_pending.h"
@@ -340,16 +341,19 @@ bool WholeLines(const std::string& fitted, const std::string& original) {
     return true;
 }
 
+// The reduction is exercised at a budget the fixtures exceed; the production limit is checked in TestLargeLogs.
+constexpr size_t kReducedBudget = 64 * 1024;
+
 void TestFitLog() {
     bool clipped = true;
     const std::string small = "Launcher: opening\nRuntime: guest thread started\n";
-    CHECK(FitReportLog(small, kMostReportLogBytes, clipped) == small);
+    CHECK(FitReportLog(small, kReducedBudget, clipped) == small);
     CHECK(!clipped);
 
     const std::string big = "Launcher: version 0.1.0\nLauncher: GPU NVIDIA\n" + Filler(4000, "mid") + "Crash: the last line\n";
-    const std::string fitted = FitReportLog(big, kMostReportLogBytes, clipped);
+    const std::string fitted = FitReportLog(big, kReducedBudget, clipped);
     CHECK(clipped);
-    CHECK(fitted.size() <= kMostReportLogBytes);
+    CHECK(fitted.size() <= kReducedBudget);
     CHECK(fitted.rfind("Launcher: version 0.1.0\n", 0) == 0);
     CHECK(fitted.ends_with("Crash: the last line\n"));
     CHECK(Has(fitted, "lines left out here to fit the report ...]"));
@@ -357,9 +361,9 @@ void TestFitLog() {
 
     const std::string block = Joined(DiagnosticsBlock(120));
     const std::string with_block = "Launcher: version 0.1.0\n" + Filler(2000, "before") + block + Filler(2000, "after") + "Launcher: closed\n";
-    const std::string kept = FitReportLog(with_block, kMostReportLogBytes, clipped);
+    const std::string kept = FitReportLog(with_block, kReducedBudget, clipped);
     CHECK(clipped);
-    CHECK(kept.size() <= kMostReportLogBytes);
+    CHECK(kept.size() <= kReducedBudget);
     CHECK(Has(kept, block));
     CHECK(kept.rfind("Launcher: version 0.1.0\n", 0) == 0);
     CHECK(kept.ends_with("Launcher: closed\n"));
@@ -367,8 +371,8 @@ void TestFitLog() {
 
     const std::vector<std::string> huge_lines = DiagnosticsBlock(1500);
     const std::string huge = Filler(100, "before") + Joined(huge_lines) + Filler(100, "after");
-    const std::string reduced = FitReportLog(huge, kMostReportLogBytes, clipped);
-    CHECK(reduced.size() <= kMostReportLogBytes);
+    const std::string reduced = FitReportLog(huge, kReducedBudget, clipped);
+    CHECK(reduced.size() <= kReducedBudget);
     CHECK(Has(reduced, std::string(kDiagnosticsBegin) + "\nformat 1;"));
     const size_t summary = reduced.find("[SUMMARY]\n");
     CHECK(summary != std::string::npos);
@@ -383,9 +387,278 @@ void TestFitLog() {
     }
 
     const std::string partial = Joined(DiagnosticsBlock(10, true)) + Filler(3000, "after");
-    const std::string fitted_partial = FitReportLog(partial, kMostReportLogBytes, clipped);
+    const std::string fitted_partial = FitReportLog(partial, kReducedBudget, clipped);
     CHECK(Has(fitted_partial, Joined(DiagnosticsBlock(10, true))));
-    CHECK(fitted_partial.size() <= kMostReportLogBytes);
+    CHECK(fitted_partial.size() <= kReducedBudget);
+}
+
+// ---- The puzzle capture in a report ----------------------------------------------------------------------------------
+
+std::string PuzzleLogSection(const char* kind, unsigned index, const std::string& visible, const std::string& text,
+                             const std::string& fixture) {
+    std::vector<char> out(2 * (visible.size() + text.size() + fixture.size()) + 4096);
+    std::vector<uint8_t> scratch(text.size() + fixture.size() + 4096);
+    const size_t size = cfb_puzzle_log_section(out.data(), out.size(), kind, index, visible.data(), visible.size(), text.data(),
+                                               text.size(), reinterpret_cast<const uint8_t*>(fixture.data()), fixture.size(),
+                                               scratch.data(), scratch.size());
+    CHECK(size > 0);
+    return std::string(out.data(), size);
+}
+
+std::string EpisodeText(unsigned episode, size_t steps, const std::string& extra = "") {
+    std::string text = "EPISODE " + std::to_string(episode) +
+                       " | pull (action 3) | actor 1047de72a0 | stage 1 floor 1 difficulty 2 | steps 12 before, 90 after | events 4 "
+                       "(dropped 0)\n" + extra;
+    for (size_t i = 0; i < steps; ++i) {
+        char line[220];
+        std::snprintf(line, sizeof(line),
+                      "  after frame=%zu ns=%zu rendered=%zu action=3 tick=%zu state=%zx/0 grid=(%zu,18,13) target=(7,18,13) "
+                      "below_actor=1/104aaf0460/0/kind1\n",
+                      7000 + 2 * i + episode * 1000, 606245027319500 + i * 16666666, 6998 + 2 * i, i % 14, 0x2001 + i / 30, i % 8);
+        text += line;
+    }
+    return text;
+}
+
+std::string EpisodeFixture(unsigned episode, const std::string& extra = "") {
+    std::string bytes(4096, '\0');
+    for (size_t i = 0; i < bytes.size(); ++i) bytes[i] = char((i * 7 + episode * 13) % 251 < 40 ? (i * 31 + episode) & 0xff : 0);
+    return bytes + extra;
+}
+
+struct PuzzleLog {
+    std::string text, whole_text, whole_fixture, start;
+};
+
+// A gameplay session as the game writes it: episode sections as they complete, then TIMING VALIDATION and the final
+// section with the whole capture. `private_text` goes into episode 1 and so into the whole capture; `private_fixture`
+// into episode 2's fixture.
+PuzzleLog MakePuzzleLog(size_t steps, const std::string& private_text = "", const std::string& private_fixture = "") {
+    PuzzleLog log;
+    log.start = "PUZZLE CAPTURE START | format 1 | boot image SHA-256 b0a3b576c138dbf396bfba16fd03fe090cfeb9d62cc07e3863ec19cb0a541498 | "
+                "engine 60 FPS | build CUSA14836-1.00 | image base 0x800000000 | board owner RVA 0xb5ca48";
+    const std::string header = "PUZZLE CAPTURE | build CUSA14836-1.00 | grid: board owner RVA 0xb5ca48 +0x78260 verified | episodes 4 "
+                               "(pull 4, push 0) | pulls not stored 9\nCapture usable: yes\n";
+    log.text = "Launcher: version 0.1.0\nLauncher: build CUSA14836 1.00 USA: executable family CUSA14836-1.00\n"
+               "Launcher: closed, starting the game\n" + std::string(CFB_STARTUP_PREFIX) + "guest entry\n"
+               "Render resolution: requested 1440p\nFrame rate: 60 FPS\nWindow: Windowed\n" + Filler(100, "start") + log.start + "\n";
+    log.whole_text = "Boot image SHA-256 b0a3b576c138dbf396bfba16fd03fe090cfeb9d62cc07e3863ec19cb0a541498 | engine 60 FPS\n" + header;
+    for (unsigned e = 1; e <= 4; ++e) {
+        const std::string episode = EpisodeText(e, steps, e == 1 ? private_text : "");
+        const std::string fixture = EpisodeFixture(e, e == 2 ? private_fixture : "");
+        log.text += Filler(80, "play") + PuzzleLogSection("episode", e, episode, episode, fixture);
+        log.whole_text += episode;
+        log.whole_fixture += fixture;
+    }
+    log.text += "Session: ended normally\n\nTIMING VALIDATION\n"
+                "Requested FPS: 60 | Engine target: 60 FPS | Display refresh: 60.000000 | Effective VSync: off\n"
+                "Block occupancy: 14 push/pull moves | destination committed at the player's completion 14\n"
+                "Build: CUSA14836-1.00 | Gameplay: ps4-estimates.r1 | Baseline compatibility: compatible\n"
+                "Overall result: PARTIAL VALIDATION | Confirmed regressions: 0\n";
+    log.text += PuzzleLogSection("final", 4, header + "Episodes 1 to 4: in the episode sections above\n", log.whole_text, log.whole_fixture);
+    log.text += "PUZZLE CAPTURE: embedded in this log (final section, 4 episodes written as they completed); support and rendering "
+                "unverified\nSession: log kept (it holds diagnostics)\n";
+    return log;
+}
+
+// The PAYLOAD and DATA lines of the section whose BEGIN line starts with `begin`.
+std::string PayloadLines(const std::string& log, const std::string& begin) {
+    const size_t section = log.find(std::string(CFB_PUZZLE_LOG_BEGIN) + begin);
+    const size_t from = log.find("PUZZLE PAYLOAD | ", section);
+    const size_t to = log.find(CFB_PUZZLE_LOG_END, from);
+    return section == std::string::npos || from == std::string::npos || to == std::string::npos ? std::string("missing")
+                                                                                               : log.substr(from, to - from);
+}
+
+std::vector<std::string> LinesStarting(const std::string& text, std::string_view prefix) {
+    std::vector<std::string> found;
+    for (size_t at = 0; at < text.size();) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        if (std::string_view(text).substr(at, end - at).starts_with(prefix)) found.push_back(text.substr(at, end - at));
+        at = end + 1;
+    }
+    return found;
+}
+
+void TestPuzzleReport() {
+    const PuzzleLog log = MakePuzzleLog(260);
+    CHECK(log.text.size() > 2 * kReducedBudget);
+    bool clipped = false;
+    const std::string fitted = FitReportLog(log.text, kReducedBudget, clipped);
+    CHECK(clipped && fitted.size() <= kReducedBudget);
+    const std::string first = fitted.substr(0, fitted.find('\n'));
+    CHECK(first.rfind("Bug Report: left out to stay within 64 KiB: ", 0) == 0);
+    CHECK(Has(first, "the encoded captures of 4 earlier sections (the final 4 one holds the retained capture)"));
+    CHECK(Has(first, "puzzle step records (the encoded capture holds the retained ones)"));
+    CHECK(!Has(first, "TIMING VALIDATION") && !Has(first, "start record"));
+    const std::string rest = fitted.substr(first.size() + 1);
+    CHECK(rest.rfind("Launcher: version 0.1.0\n", 0) == 0 && rest.ends_with("Session: log kept (it holds diagnostics)\n"));
+    CHECK(WholeLines(rest, log.text));
+    CHECK(Has(fitted, log.start + "\n"));
+    for (std::string_view mark : {std::string_view(CFB_PUZZLE_LOG_BEGIN), std::string_view(CFB_PUZZLE_LOG_END), std::string_view("EPISODE "),
+                                  std::string_view("PUZZLE PAYLOAD | ")}) {
+        for (const std::string& line : LinesStarting(log.text, mark)) CHECK(Has(fitted, line + "\n"));
+    }
+    CHECK(Has(fitted, PayloadLines(log.text, "final 4")));
+    CHECK(Has(PayloadLines(log.text, "final 4"), "| text " + std::to_string(log.whole_text.size()) + " | fixture " +
+                                                     std::to_string(log.whole_fixture.size()) + " | "));
+    CHECK(Has(fitted, log.text.substr(log.text.find("TIMING VALIDATION\n"), log.text.find(CFB_PUZZLE_LOG_BEGIN "final") -
+                                                                             log.text.find("TIMING VALIDATION\n"))));
+    // What was kept still decodes to the whole capture: lengths and CRC-32 of the text and fixture match.
+    const ReportPuzzle kept = CheckPuzzleCapture(fitted, fitted, Facts());
+    CHECK(kept.text == fitted);
+    CHECK(kept.capture == "complete (final section, 4 episodes, 4 episode sections)");
+
+    // A budget too small for the whole capture names it instead of sending part of it.
+    const std::string small = FitReportLog(log.text, 12 * 1024, clipped);
+    CHECK(small.size() <= 12 * 1024 && Has(small, log.start + "\n"));
+    CHECK(Has(small.substr(0, small.find('\n')), "the encoded capture of final 4"));
+    CHECK(!Has(small, "PUZZLE DATA "));
+
+    // The privacy filter cannot see inside the encoding: a capture holding a private fact is never sent.
+    const PuzzleLog leaky = MakePuzzleLog(40, "  note: user Marisol\n", std::string("M\0A\0R\0I\0S\0O\0L\0", 14));
+    const std::string scrubbed = ScrubText(leaky.text, Facts());
+    CHECK(!Has(scrubbed, "Marisol"));
+    const ReportPuzzle filtered = CheckPuzzleCapture(leaky.text, scrubbed, Facts());
+    CHECK(Has(filtered.capture, "the encoded capture of final 4 was left out: it holds private details"));
+    CHECK(Has(filtered.capture, "the encoded capture of episode 1 was left out: it holds private details"));
+    CHECK(Has(filtered.capture, "the encoded capture of episode 2 was left out: it holds private details"));
+    CHECK(!Has(filtered.capture, "episode 3 was left out") && !Has(filtered.capture, "episode 4 was left out"));
+    CHECK(Has(filtered.text, PayloadLines(leaky.text, "episode 3")) && Has(filtered.text, PayloadLines(leaky.text, "episode 4")));
+    CHECK(!Has(filtered.text, PayloadLines(leaky.text, "final 4")));
+    CHECK(LinesStarting(filtered.text, "PUZZLE PAYLOAD | format 1 | none (left out by the Bug Report)").size() == 3);
+    CHECK(LinesStarting(filtered.text, CFB_PUZZLE_LOG_END).size() == 5);
+    const ReportPuzzle clean = CheckPuzzleCapture(log.text, log.text, PrivateFacts());
+    CHECK(clean.text == log.text);
+
+    // A damaged encoded line is left out; an encoded line the filter changed is sent as the game wrote it.
+    std::string damaged = log.text;
+    const size_t data = damaged.find("PUZZLE DATA ", damaged.find(CFB_PUZZLE_LOG_BEGIN "episode 3"));
+    damaged[data + 20] = damaged[data + 20] == 'A' ? 'B' : 'A';
+    CHECK(Has(CheckPuzzleCapture(damaged, damaged, PrivateFacts()).capture, "the encoded capture of episode 3 was left out: it is damaged"));
+    std::string mangled = log.text;
+    const size_t line_end = mangled.find('\n', data);
+    mangled.replace(data + 12, line_end - data - 12, "<user>");
+    const ReportPuzzle restored = CheckPuzzleCapture(log.text, mangled, PrivateFacts());
+    CHECK(restored.text == log.text && !Has(restored.capture, "left out"));
+
+    // Older logs and logs without a capture say so.
+    CHECK(CheckPuzzleCapture("a\nPUZZLE CAPTURE: saved beside this log (.puzzle.txt)\n", "a\nPUZZLE CAPTURE: saved beside this log (.puzzle.txt)\n",
+                             Facts()).capture == "in side files beside the log, not sent (older format)");
+    CHECK(CheckPuzzleCapture("Launcher: opening\n", "Launcher: opening\n", Facts()).capture == "none");
+    const std::string interrupted = log.text.substr(0, log.text.find("Session: ended normally"));
+    const ReportPuzzle partial = CheckPuzzleCapture(interrupted, interrupted, Facts());
+    CHECK(partial.capture == "incomplete (no final section, 4 episode sections)");
+
+    // The report's log is the gameplay session, not the launcher session it was sent from, and says what it holds.
+    const fs::path logs = Folder("puzzle-logs");
+    WriteLog(logs, 74, log.text, kBase - 600);
+    const fs::path running = WriteLog(logs, 75, "Launcher: opening\nBug report: the report service was not confirmed (service_not_found)\n", kBase);
+    const std::vector<ReportLog> found = FindReportLogs(logs, running);
+    CHECK(found.size() == 2);
+    if (found.size() != 2) return;
+    const size_t chosen = DefaultReportLog(found);
+    CHECK(found[chosen].name() == SessionLogName(74));
+    CHECK(Has(ReportSessionLine(found[chosen], log.text, "complete"),
+              "Bug Report session: " + SessionLogName(74) + " | Last gameplay | build CUSA14836-1.00 | frame rate requested 60 | Engine "
+              "target: 60 FPS | Display refresh: 60.000000 | Effective VSync: off | render 1440p | window Windowed | puzzle capture complete"));
+    const std::optional<ReportPackage> package =
+        BuildReportPackage("The block slid after I let go of the ledge", found[chosen], TestFacts(), Facts(), false);
+    CHECK(package.has_value());
+    if (!package) return;
+    const std::string& text = package->Value("log_text");
+    CHECK(text.size() <= kMostReportLogBytes && package->Value("log_clipped") == "no");
+    CHECK(text.rfind("Bug Report session: " + SessionLogName(74) + " | Last gameplay", 0) == 0);
+    CHECK(Has(text.substr(0, text.find('\n')), "| puzzle capture complete (final section, 4 episodes, 4 episode sections)"));
+    CHECK(Has(text, PayloadLines(log.text, "final 4")));
+    CHECK(Has(ReportPreviewText(*package), PayloadLines(log.text, "final 4")));
+}
+
+// ---- The log limit of the whole pipeline ----------------------------------------------------------------------------
+
+// A log of exactly `size` bytes: a first line, `unit` repeated, then one filler line to the size.
+std::string ExactLog(size_t size, const std::string& unit = "Runtime: heartbeat ok\n") {
+    std::string text = "Launcher: version 0.1.0\n";
+    while (text.size() + unit.size() + 80 < size) text += unit;
+    const size_t rest = size - text.size();
+    return text + "Runtime: " + std::string(rest - 10, 'x') + "\n";
+}
+
+std::optional<ReportPackage> LargeReportPackage(const fs::path& logs, unsigned number, const std::string& text) {
+    const fs::path path = WriteLog(logs, number, text);
+    const std::string name = SessionLogName(number);
+    for (const ReportLog& log : FindReportLogs(logs, path)) {
+        if (log.name() == name) return BuildReportPackage("The block slid after I let go of the ledge", log, TestFacts(), Facts(), false);
+    }
+    return std::nullopt;
+}
+
+void TestLargeLogs() {
+    CHECK(kMostReportLogBytes == 1048576);
+    CHECK(kMostReportRequestBytes == 2 * kMostReportLogBytes + 64 * 1024);
+    const fs::path logs = Folder("large-logs");
+    unsigned number = 200;
+    const std::optional<ReportPackage> probe = LargeReportPackage(logs, number++, ExactLog(1024));
+    CHECK(probe.has_value());
+    if (!probe) return;
+    const std::string session = probe->Value("log_text").substr(0, probe->Value("log_text").find('\n') + 1);
+
+    // A log that fits is sent whole: every line, nothing marked as left out.
+    for (const size_t size : {size_t(64) << 10, size_t(256) << 10, size_t(512) << 10}) {
+        const std::string log = ExactLog(size);
+        CHECK(ScrubText(log, Facts()) == log);
+        const std::optional<ReportPackage> package = LargeReportPackage(logs, number++, log);
+        CHECK(package.has_value());
+        if (!package) continue;
+        CHECK(package->Value("log_clipped") == "no" && package->Value("log_text") == session + log);
+    }
+
+    // Exactly the limit is whole; one byte more is reduced and says so.
+    const size_t room = kMostReportLogBytes - session.size();
+    const std::string exact = ExactLog(room);
+    const std::optional<ReportPackage> at_limit = LargeReportPackage(logs, number++, exact);
+    CHECK(at_limit.has_value());
+    if (at_limit) {
+        CHECK(at_limit->Value("log_text").size() == kMostReportLogBytes && at_limit->Value("log_clipped") == "no");
+        CHECK(at_limit->Value("log_text") == session + exact);
+    }
+    const std::optional<ReportPackage> over = LargeReportPackage(logs, number++, ExactLog(room + 1));
+    CHECK(over.has_value());
+    if (over) {
+        const std::string& text = over->Value("log_text");
+        CHECK(text.size() <= kMostReportLogBytes && over->Value("log_clipped") == "yes");
+        CHECK(text.rfind(session, 0) == 0 && Has(text, "Launcher: version 0.1.0\n") && Has(text, "lines left out here to fit the report ...]"));
+    }
+
+    // A capture of four episodes and the later play fits whole, payloads included, and keeps its integrity.
+    const PuzzleLog puzzle = MakePuzzleLog(260);
+    CHECK(puzzle.text.size() > 2 * kReducedBudget && puzzle.text.size() < kMostReportLogBytes / 2);
+    const std::optional<ReportPackage> whole = LargeReportPackage(logs, number++, puzzle.text);
+    CHECK(whole.has_value());
+    if (whole) {
+        const std::string& text = whole->Value("log_text");
+        CHECK(whole->Value("log_clipped") == "no" && text.size() < kMostReportLogBytes);
+        CHECK(text.substr(text.find('\n') + 1) == puzzle.text);
+        CHECK(!Has(text.substr(0, text.find('\n')), "left out"));
+        for (const char* section : {"episode 1", "episode 2", "episode 3", "episode 4", "final 4"}) {
+            CHECK(Has(text, PayloadLines(puzzle.text, section)));
+        }
+        CHECK(CheckPuzzleCapture(puzzle.text, puzzle.text, PrivateFacts()).text == puzzle.text);
+    }
+
+    // Multibyte text and the JSON escapes of quotes, tabs and newlines survive the request; the body stays within what the
+    // service accepts, also for a log made of nothing the JSON must escape.
+    std::string utf8 = "Launcher: version 0.1.0\n";
+    while (utf8.size() < 600 * 1024) utf8 += "Runtime: \xE2\x82\xAC \xC3\xB1 \xE6\x97\xA5\xE6\x9C\xAC \"quoted\" tab\there done\n";
+    for (const std::string& log : {utf8, ExactLog(room, std::string(63, '"') + "\n")}) {
+        const std::optional<ReportPackage> package = LargeReportPackage(logs, number++, log);
+        CHECK(package.has_value());
+        if (!package) continue;
+        const std::string body = ReportRequestBody(*package).dump();
+        CHECK(body.size() <= kMostReportRequestBytes);
+        const std::optional<Json> parsed = Json::parse(body, 8);
+        CHECK(parsed.has_value() && (*parsed)["log_text"].as_string() == package->Value("log_text"));
+    }
 }
 
 // ---- Logs, package, preview and attachment ---------------------------------------------------------------------------
@@ -723,7 +996,8 @@ void TestClient() {
     CHECK(ValidReportEndpoint("http://127.0.0.1:8080", true));
     CHECK(ConfiguredReportEndpoint().empty() == !ValidReportEndpoint(CFB_ONLINE_SERVICE_URL_FOR_TESTS));
     // One service for everything; the retired separate Workers are never a destination, whatever a build configured.
-    CHECK(ValidReportEndpoint("https://cfb-online.saulobenigno.workers.dev"));
+    CHECK(ValidReportEndpoint("https://cfb.saulobenigno.workers.dev"));
+    CHECK(!ValidReportEndpoint("https://cfb-online.saulobenigno.workers.dev"));
     CHECK(!ValidReportEndpoint("https://cfb-reports.saulobenigno.workers.dev"));
     CHECK(!ValidReportEndpoint("https://cfb-lobby.saulobenigno.workers.dev"));
     CHECK(ConfiguredReportEndpoint() == cfb::net::configured_service_url() || ConfiguredReportEndpoint().empty());
@@ -754,11 +1028,39 @@ void TestClient() {
     CHECK(lost.outcome == SendOutcome::kSent && lost.repeated && lost.ticket == "CFB-ABCDEF");
     CHECK(send({Timeout(), Timeout()}, 2).outcome == SendOutcome::kTimeout);
     CHECK(send({Unreachable(), Unreachable()}, 2).outcome == SendOutcome::kUnreachable);
-    CHECK(send({Status(503), Status(502)}, 2).outcome == SendOutcome::kServiceError);
+    CHECK(send({Status(503), Status(502)}, 2).outcome == SendOutcome::kServiceUnavailable);
     CHECK(send({Ok("not json"), Ok("{}")}, 2).outcome == SendOutcome::kServiceError);
     CHECK(send({Status(429)}, 1).outcome == SendOutcome::kRateLimited);
     CHECK(send({Status(413)}, 1).outcome == SendOutcome::kRefused);
-    CHECK(send({Status(404)}, 1).outcome == SendOutcome::kUnsupportedProtocol);
+    // Not deployed, or nothing at that path: never presented as an old launcher, and never repeated.
+    const SendResult missing = send({Status(404)}, 1);
+    CHECK(missing.outcome == SendOutcome::kServiceNotFound && missing.code == "service_not_found" && missing.ticket.empty());
+    CHECK(send({Status(405)}, 1).outcome == SendOutcome::kUnsupportedProtocol);
+    CHECK(send({Status(401)}, 1).outcome == SendOutcome::kUnauthorized);
+    CHECK(send({Status(403)}, 1).outcome == SendOutcome::kUnauthorized);
+    {
+        Scripted scripted;
+        scripted.identity = Status(404);
+        const ReportClient client("http://127.0.0.1:9", scripted.Post(), true);
+        const SendResult result = client.File(package, nullptr);
+        CHECK(result.outcome == SendOutcome::kServiceNotFound && scripted.calls.empty() && !client.verified());
+        scripted.identity = Status(503);
+        CHECK(client.File(package, nullptr).outcome == SendOutcome::kServiceUnavailable && scripted.calls.empty());
+        scripted.identity = Timeout();
+        CHECK(client.File(package, nullptr).outcome == SendOutcome::kTimeout && scripted.calls.empty());
+        scripted.identity = Unreachable();
+        CHECK(client.File(package, nullptr).outcome == SendOutcome::kUnreachable && scripted.calls.empty());
+        // Once the service is deployed the same client sends: a failure never left anything behind.
+        scripted.identity = Ok("{\"code\":\"ok\",\"proto\":1,\"service\":\"cfb-online\"}");
+        scripted.answers = {Ok(Filed())};
+        const SendResult sent = client.File(package, nullptr);
+        CHECK(sent.outcome == SendOutcome::kSent && sent.ticket == "CFB-ABCDEF" && scripted.calls.size() == 1);
+    }
+    for (SendOutcome outcome : {SendOutcome::kServiceUnavailable, SendOutcome::kServiceNotFound, SendOutcome::kUnauthorized}) {
+        CHECK(*SendOutcomeTitle(outcome) && *SendOutcomeAdvice(outcome));
+        CHECK(std::string(SendOutcomeTitle(outcome)) != SendOutcomeTitle(SendOutcome::kUnsupportedProtocol));
+    }
+    CHECK(Has(SendOutcomeAdvice(SendOutcome::kServiceNotFound), "HTTP 404"));
     CHECK(send({Ok("{\"code\":\"bad_request\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kRefused);
     CHECK(send({Ok("{\"code\":\"incident_hourly_limit\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kRecentLimit);
     CHECK(send({Ok("{\"code\":\"incident_daily_limit\",\"proto\":1,\"service\":\"cfb-online\"}")}, 1).outcome == SendOutcome::kDailyLimit);
@@ -1585,6 +1887,8 @@ int main() {
     }
     TestScrubber();
     TestFitLog();
+    TestPuzzleReport();
+    TestLargeLogs();
     TestLogsAndPackage();
     TestDumpAssociation();
     TestHistory();

@@ -170,7 +170,7 @@ test('overview cards carry their explanations and show them on hover and keyboar
   const env = makeLobby();
   const page = await dashboard(env, 7);
   const helps = page.cards.map((c) => c.getAttribute('data-help'));
-  assert.equal(helps.length, 8);
+  assert.equal(helps.length, 12);
   assert.deepEqual(helps, [
     'Players connected to the online service right now, counted once per connected account',
     'Players seated in a lobby whose match has not started',
@@ -180,8 +180,12 @@ test('overview cards carry their explanations and show them on hover and keyboar
     'Open lobbies entered only with their code or an invitation; never listed',
     'Matches started and not yet completed, abandoned or disputed',
     'Highest number of players online at the same time today',
+    'Connections that went online today (America/Sao_Paulo); a reconnect within ten minutes of a counted session is not counted again',
+    'Matches started today (America/Sao_Paulo), whatever their result',
+    'Joins into a lobby that succeeded today (America/Sao_Paulo)',
+    'Highest number of players online at the same time on any day of the selected range',
   ]);
-  assert.equal([...ADMIN_HTML.matchAll(/class="card" tabindex="0" data-help=/g)].length, 8);
+  assert.equal([...ADMIN_HTML.matchAll(/class="card" tabindex="0" data-help=/g)].length, 12);
   assert.ok(!/\son[a-z]+\s*=/i.test(ADMIN_HTML));
   assert.ok(ADMIN_HTML.includes('Waiting in a lobby'));
   for (const [i, card] of page.cards.entries()) {
@@ -357,7 +361,7 @@ test('live players per build and per protocol render from the summary, with a ba
 test('no party or character section remains and Dragon wording is gone', () => {
   assert.ok(!/Characters|parties|party_(size|report|composition|duplicate)|party-|Dragon|d-character|d-composition|composition/i.test(ADMIN_HTML + ADMIN_JS));
   assert.ok(!/Alienation|squad|Hardcore|world level/i.test(ADMIN_HTML + ADMIN_JS));
-  for (const heading of ['Players', 'Matches', 'Lobby health', 'Connection health', 'Room lifecycle', 'Relay usage', 'Friends',
+  for (const heading of ['Player statistics', 'Match statistics', 'Lobby health', 'Connection health', 'Room lifecycle', 'Relay usage', 'Friends',
     'Abuse protection']) {
     assert.ok(ADMIN_HTML.includes(`<h2 class="section">${heading}</h2>`), heading);
   }

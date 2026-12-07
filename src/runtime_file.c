@@ -404,9 +404,9 @@ static int64_t overlay_pread(const File *f,void *buffer,uint64_t size,int64_t of
         uint64_t hi=p->offset+p->size<(uint64_t)offset+size ? p->offset+p->size : (uint64_t)offset+size;
         if (lo>=hi) continue;
         memcpy((unsigned char *)buffer+(lo-(uint64_t)offset),p->data+(lo-p->offset),hi-lo);
-        /* DEBUG_SAULO: which replaced resources the game actually loads, once each. */
+        /* Which replaced resources the game actually loads, once each. */
         if (p->label && !__atomic_exchange_n(&((OverlayPatch *)p)->seen,1,__ATOMIC_RELAXED))
-            printf("DEBUG_SAULO File overlay: the game read %s from %s\n",p->label,o->guest);
+            printf("File overlay: the game read %s from %s\n",p->label,o->guest);
     }
     return (int64_t)size;
 }

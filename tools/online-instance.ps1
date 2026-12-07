@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Starts one isolated test instance of the game for online testing on a single PC: its own user folder (settings,
-  saves, caches, online identity), its own log folder and, with -Build, its own game build, on the cfb-online service.
+  saves, caches, online identity), its own log folder and, with -Build, its own game build, on the cfb service.
 .DESCRIPTION
   Instance "a" uses user\test-client-a and build\logs\test-client-a, instance "b" the same with "b", and so on. The first
   start copies cfb.ini and the saves from the main user folder (-CopyFrom) so both instances can play right away with the

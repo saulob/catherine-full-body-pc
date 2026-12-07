@@ -1,4 +1,4 @@
-// DEBUG_SAULO gameplay probe tests (src/gameplay_probe.c): the sites on the real executable when present; the counting
+// Gameplay probe tests (src/gameplay_probe.c): the sites on the real executable when present; the counting
 // thunks and the two host helpers executed on this CPU in front of stand-in functions with the game's own prologues;
 // the report on a model of the puzzle manager and its player. No game, no window, no device.
 #include <windows.h>
@@ -15,6 +15,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "cfb_boot_format.h"
@@ -27,7 +28,10 @@
 #include "native_morph.h"
 #include "native_scene.h"
 #include "native_text_ptbr.h"
+#include "puzzle_log.h"
 #include "timing_validation.h"
+
+#include <zlib.h>
 
 namespace {
 
@@ -1350,7 +1354,7 @@ void TestReport() {
     CHECK(!cfb_probe_report(10.0, out, sizeof(out))); // not started
     cfb_probe_start(&context);
     CHECK(cfb_probe_report(10.0, out, sizeof(out)) &&
-          Has(out, "DEBUG_SAULO Gameplay (10.0 s): 60 FPS test; no puzzle manager") &&
+          Has(out, "Gameplay (10.0 s): 60 FPS test; no puzzle manager") &&
           Has(out, "no measurement: the instrumented functions did not run"));
     g_model.manager_pointer = uint64_t(uintptr_t(g_model.manager));
     // A sheep ticks beside the character that the step thunk saw.
@@ -1450,7 +1454,7 @@ __attribute__((sysv_abi)) int Hold(const uint8_t*) { return g_hold_answer; }
 void TestTickThunk() {
     const CfbTimingSites* timing = cfb_timing_sites(kBuild);
     std::vector<uint8_t> real = RealImage();
-    const size_t span = 0x1a0000;
+    const size_t span = 0x22b000; // the thunks also read the block fall delay sites, up to 0x22a47c
     auto* image = static_cast<uint8_t*>(VirtualAlloc(nullptr, span, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     CHECK(image && page);
@@ -1503,6 +1507,121 @@ void TestTickThunk() {
     }
     VirtualFree(page, 0, MEM_RELEASE);
     VirtualFree(image, 0, MEM_RELEASE);
+}
+
+std::vector<uint8_t> DecodeBase64(const std::string& text) {
+    static const std::string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::vector<uint8_t> bytes;
+    uint32_t bits = 0;
+    int count = 0;
+    for (const char c : text) {
+        if (c == '=') break;
+        const size_t value = alphabet.find(c);
+        if (value == std::string::npos) return {};
+        bits = bits << 6 | uint32_t(value);
+        if ((count += 6) >= 8) bytes.push_back(uint8_t(bits >> (count -= 8)));
+    }
+    return bytes;
+}
+
+DWORD WINAPI ReadEpisodeRepeatedly(void* expected) {
+    const auto& piece = *static_cast<const std::string*>(expected);
+    static char copy[262144];
+    for (int i = 0; i < 200; ++i) {
+        const size_t size = cfb_probe_capture_episode_report(0, copy, sizeof(copy));
+        if (std::string(copy, size) != piece) return 1;
+    }
+    return 0;
+}
+
+// The pieces the session log persists must add up to the whole capture, and a section must give them back exactly.
+void TestCapturePieces(const char* report, size_t report_size, const uint8_t* fixture, size_t fixture_size,
+                       size_t episode_fixture_size) {
+    CHECK(cfb_probe_capture_completed() == 1);
+    static char header[8192], piece[262144];
+    const size_t header_size = cfb_probe_capture_header(header, sizeof(header));
+    const size_t piece_size = cfb_probe_capture_episode_report(0, piece, sizeof(piece));
+    CHECK(header_size && piece_size && header_size + piece_size == report_size &&
+          std::memcmp(report, header, header_size) == 0 && std::memcmp(report + header_size, piece, piece_size) == 0);
+    // The loader's episode buffer is larger than `piece`, so a full episode never reaches its clip at size - 1.
+    CHECK(piece_size + 1 < sizeof(piece) && !cfb_probe_capture_episode_report(1, piece, sizeof(piece)) &&
+          cfb_probe_capture_episode_report(0, piece, 16) == 15);
+    static uint8_t episode_fixture[65536];
+    const size_t episode_bytes = cfb_probe_capture_episode_fixture(0, episode_fixture, sizeof(episode_fixture));
+    CHECK(episode_bytes == episode_fixture_size && 44 + episode_bytes == fixture_size &&
+          std::memcmp(fixture + 44, episode_fixture, episode_bytes) == 0);
+    CHECK(!cfb_probe_capture_episode_fixture(1, episode_fixture, sizeof(episode_fixture)));
+
+    char layout[512];
+    CHECK(cfb_probe_capture_layout(layout, sizeof(layout)) && Has(layout, "build CUSA14836-1.00") &&
+          Has(layout, "board owner RVA 0xb5ca48 +0x78260") && Has(layout, "window 12 before, 90 after | newest episodes kept 6"));
+    static char note[65536];
+    const size_t note_size = cfb_probe_crash_note(1, note, sizeof(note));
+    CHECK(note_size && std::string(note, note_size).rfind("Crash during capture | episodes stored 1, persisted above 1, "
+                                                            "recording no", 0) == 0);
+
+    const std::string expected(piece, cfb_probe_capture_episode_report(0, piece, sizeof(piece)));
+    HANDLE reader = CreateThread(nullptr, 0, ReadEpisodeRepeatedly, const_cast<std::string*>(&expected), 0, nullptr);
+    CHECK(reader != nullptr);
+    static char whole[262144];
+    bool stable = true;
+    for (int i = 0; i < 200; ++i) stable = stable && cfb_probe_capture_report(whole, sizeof(whole)) == report_size;
+    DWORD reader_result = 1;
+    if (reader) {
+        CHECK(WaitForSingleObject(reader, 30000) == WAIT_OBJECT_0);
+        GetExitCodeThread(reader, &reader_result);
+        CloseHandle(reader);
+    }
+    CHECK(stable && reader_result == 0);
+
+    const std::string visible = std::string(header, header_size) + "EPISODE 1 summary";
+    static char section[1 << 20];
+    static uint8_t scratch[1 << 19];
+    CHECK(!cfb_puzzle_log_section(section, 256, "episode", 1, visible.data(), visible.size(), piece, piece_size,
+                                  episode_fixture, episode_bytes, scratch, sizeof(scratch)) &&
+          !section[0]);
+    const size_t section_size = cfb_puzzle_log_section(section, sizeof(section), "episode", 1, visible.data(),
+                                                       visible.size(), piece, piece_size, episode_fixture,
+                                                       episode_bytes, scratch, sizeof(scratch));
+    CHECK(section_size > 0);
+    std::istringstream lines(std::string(section, section_size));
+    std::string line, data, payload, end, body;
+    while (std::getline(lines, line)) {
+        if (line.rfind("PUZZLE DATA ", 0) == 0) {
+            CHECK(line.size() <= 12 + CFB_PUZZLE_LOG_DATA_CHARS);
+            data += line.substr(12);
+        } else if (line.rfind("PUZZLE PAYLOAD | ", 0) == 0) {
+            payload = line;
+        } else if (line.rfind(CFB_PUZZLE_LOG_END, 0) == 0) {
+            end = line;
+        } else if (line.rfind(CFB_PUZZLE_LOG_BEGIN, 0) != 0) {
+            body += line + "\n";
+        }
+        CHECK(line.find('\0') == std::string::npos && line.find('\r') == std::string::npos);
+    }
+    char crc_text[16];
+    std::snprintf(crc_text, sizeof(crc_text), "%08x", cfb_puzzle_log_crc32(0, (visible + "\n").data(), visible.size() + 1));
+    CHECK(std::string(section, section_size).rfind("=== CFB PUZZLE CAPTURE BEGIN | episode 1 | format 1 ===\n", 0) == 0 &&
+          end == std::string("=== CFB PUZZLE CAPTURE END | episode 1 | text crc32 ") + crc_text + " ===" &&
+          body == visible + "\n");
+    CHECK(Has(payload, "| zlib+base64 | text " + std::to_string(piece_size) + " | fixture " +
+                           std::to_string(episode_bytes) + " | ") &&
+          Has(payload, "| encoded " + std::to_string(data.size()) + " in "));
+
+    const std::vector<uint8_t> packed = DecodeBase64(data);
+    std::vector<uint8_t> unpacked(piece_size + episode_bytes + 1);
+    uLongf unpacked_size = uLongf(unpacked.size());
+    CHECK(!packed.empty() &&
+          uncompress(unpacked.data(), &unpacked_size, packed.data(), uLong(packed.size())) == Z_OK &&
+          unpacked_size == piece_size + episode_bytes && std::memcmp(unpacked.data(), piece, piece_size) == 0 &&
+          std::memcmp(unpacked.data() + piece_size, episode_fixture, episode_bytes) == 0);
+
+    char plain[4096];
+    const size_t note_line = std::string_view(note, note_size).find('\n') + 1;
+    const size_t plain_size = cfb_puzzle_log_plain_section(plain, sizeof(plain), "crash", 2, note, note_line, "crash handler");
+    CHECK(plain_size && Has(plain, "PUZZLE PAYLOAD | format 1 | none (crash handler)\n") &&
+          Has(plain, "=== CFB PUZZLE CAPTURE END | crash 2 | text crc32 ") &&
+          !cfb_puzzle_log_plain_section(plain, 64, "crash", 2, note, std::strlen(note), "crash handler") && !plain[0]);
 }
 
 // The pull capture on a model grid: the episode survives later steps, an empty cell is told from an unreadable one,
@@ -1607,6 +1726,7 @@ void TestPuzzleCapture() {
     CHECK(Load<uint32_t>(fixture, start + 48 + 0x900 + 22 * CFB_PUZZLE_CELL_BYTES + 0x10) == 1 &&
           Load<uint32_t>(fixture, 44) == 3 && Load<uint32_t>(fixture, 48) == 1);
     CHECK(!cfb_probe_capture_fixture(fixture, 100));
+    TestCapturePieces(out, written, fixture, fixture_size, 8 + 2 * kSnapshot);
 
     // No grid and an unreadable actor are reported as such, never as empty cells; a cell past the grid's edge is the
     // one the game's lookup wraps to, here (4,13,11) marked 0x40.
@@ -1637,6 +1757,33 @@ void TestPuzzleCapture() {
     cfb_probe_start(&context);
     cfb_probe_action_reset(actor, g_model.base + 0x1a4b45, 0);
     CHECK(cfb_probe_capture_report(out, sizeof(out)) && Has(out, "Capture usable: no (no pull observed)"));
+    cfb_probe_stop();
+
+    // Rolling history: the newest six of ten actions stay, numbered as in the session; an episode that overflowed its
+    // event list is an anomaly and outlives older plain ones; a late pull is still captured.
+    auto act = [&](uint32_t action, int steps, int extra_events) {
+        Store(actor, 0x178, action);
+        cfb_probe_action_reset(actor, g_model.base + 0x1a553e, 0);
+        for (int i = 0; i < extra_events; ++i) cfb_probe_action_reset(actor, g_model.base + 0x1a553e, 1);
+        for (int i = 0; i < steps; ++i) {
+            Frame(1.0f / 30.0f);
+            cfb_probe_observe_step(object);
+        }
+    };
+    cfb_probe_start(&context);
+    for (int i = 0; i < 10; ++i) act(i % 2 ? 2u : 3u, 100, i == 1 ? 40 : 0);
+    CHECK(cfb_probe_capture_completed() == 10);
+    CHECK(cfb_probe_capture_report(out, sizeof(out)) && Has(out, "earlier episodes dropped 4 of 10") &&
+          Has(out, "EPISODE 10 | push") && Has(out, "EPISODE 9 | pull") && Has(out, "EPISODE 2 | push") &&
+          !Has(out, "EPISODE 1 |") && !Has(out, "EPISODE 3 |") && !Has(out, "EPISODE 4 |") && !Has(out, "EPISODE 5 |"));
+    static char one[262144];
+    CHECK(cfb_probe_capture_episode_report(9, one, sizeof(one)) && !cfb_probe_capture_episode_report(0, one, sizeof(one)) &&
+          !cfb_probe_capture_episode_report(2, one, sizeof(one)));
+    const size_t rolled = cfb_probe_capture_fixture(fixture, sizeof(fixture));
+    CHECK(rolled == 44 + 6 * (8 + 2 * kSnapshot) && Load<uint32_t>(fixture, 20) == 6);
+    act(3u, 100, 0);
+    CHECK(cfb_probe_capture_completed() == 11 && cfb_probe_capture_report(out, sizeof(out)) &&
+          Has(out, "EPISODE 11 | pull") && Has(out, "EPISODE 2 | push") && !Has(out, "EPISODE 6 |"));
     cfb_probe_stop();
 }
 

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { PROTECTION } from '../../src/lobby/abuse.js';
-import { BACKEND_VERSION, GAME, LIMITS, RATING } from '../../src/lobby/lobby.js';
+import { BACKEND_VERSION, GAME, LIMITS, ONLINE_FPS, RATING, onlineRate } from '../../src/lobby/lobby.js';
 import { SAMPLE_MS } from '../../src/lobby/metrics.js';
 import { encodeRelayFrame, roomToken } from '../../src/lobby/relay.js';
 import { ROOM, makeLobby } from './harness.js';
@@ -107,6 +107,29 @@ test('without a key the build is the key: two builds never meet, and a different
   env.advance(SAMPLE_MS);
   const rejects = env.host.sql.all(`SELECT value FROM metrics_daily_dimensions WHERE dimension = 'reject' ORDER BY value`);
   assert.deepEqual(rejects.map((r) => r.value), ['compat', 'online_protocol']);
+});
+
+test('online play is 30 FPS only: a game at another rate gets no room, search or join, a launcher sees none joinable', () => {
+  const env = env0();
+  assert.equal(ONLINE_FPS, 30);
+  assert.deepEqual(['cusa14836-1-00-30-base', 'cusa14836-1-00-30-dlc', 'cfb-western-1', '', undefined].map(onlineRate),
+    [true, true, true, true, true]);
+  assert.deepEqual(['cusa14836-1-00-60-base', 'cusa15036-1-01-240-dlc', 'cusa14836-1-00-0-base'].map(onlineRate),
+    [false, false, false]);
+  const at30 = host(env, { build: USA, compat: 'cusa14836-1-00-30-base', client: 'game' });
+  assert.equal(greeted(env, { build: USA, compat: 'cusa14836-1-00-30-base', client: 'game' })
+    .call('room.join', { room: at30.room.id }).code, 'ok');
+  for (const rate of [60, 90, 120, 144, 165, 240]) {
+    const fast = greeted(env, { build: USA, compat: `cusa14836-1-00-${rate}-base`, client: 'game' });
+    assert.deepEqual([fast.call('room.create', ROOM).code, fast.call('room.search', { world: 1 }).code,
+      fast.call('room.join', { room: at30.room.id }).code], ['frame_rate', 'frame_rate', 'frame_rate']);
+  }
+  const open = host(env, { build: USA, compat: 'cusa14836-1-00-30-base', client: 'game' });
+  const launcher60 = greeted(env, { build: USA, compat: 'cusa14836-1-00-60-base' });
+  const launcher30 = greeted(env, { build: USA, compat: 'cusa14836-1-00-30-base' });
+  assert.deepEqual([launcher60.call('room.search', { world: 1 }).total, launcher30.call('room.search', { world: 1 }).total],
+    [0, 1]);
+  assert.ok(open.room.id);
 });
 
 // Catherine's Ranked search: attr 0x4c (tier) with operator 6 (>=) and 4 (<=), attr 0x4d (mode) with 1 (==).

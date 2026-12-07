@@ -19,7 +19,7 @@ int runtime_log_write_direct(const char *text) {
         if (length == 0 || length >= sizeof(module)) return 0;
         char *separator = strrchr(module, '\\');
         if (!separator) return 0;
-        snprintf(separator + 1, sizeof(module) - (size_t)(separator + 1 - module), "DEBUG_SAULO_startup.log");
+        snprintf(separator + 1, sizeof(module) - (size_t)(separator + 1 - module), "catherine_full_body_startup.log");
         snprintf(fallback, sizeof(fallback), "%s", module);
         path = fallback;
     }

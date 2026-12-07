@@ -256,6 +256,7 @@ static void write_report(const char *reason) {
             used += length + 1;
         }
     }
+    if (config.preserve) config.preserve();
     const DWORD window_thread = GetWindowThreadProcessId(window, NULL);
     for (unsigned i = 0; i < count; ++i) {
         char thread_name[64];

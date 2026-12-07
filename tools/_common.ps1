@@ -60,10 +60,69 @@ $script:Toolchains = [ordered]@{
     clang64 = @{ Dir = 'clang64'; Compiler = 'clang.exe'; Package = 'mingw-w64-clang-x86_64' }
 }
 # Needed to build the loader, runtime and video core.
-$script:BuildTools = @('clang.exe', 'cmake.exe', 'ninja.exe', 'pkgconf.exe', 'SDL3.dll', 'glslang.exe', 'vulkan-1.dll', 'libfreetype-6.dll', 'ffmpeg.exe')
-$script:Clang64Packages = 'mingw-w64-clang-x86_64-{toolchain,cmake,ninja,pkgconf,sdl3,freetype,ffmpeg} ' +
-    'mingw-w64-clang-x86_64-{vulkan-headers,vulkan-loader,vulkan-memory-allocator,glslang} ' +
-    'mingw-w64-clang-x86_64-{fmt,boost,robin-map,xxhash,libpng,zydis,spirv-tools,spirv-headers,spirv-cross}'
+$script:BuildTools = @('clang.exe', 'cmake.exe', 'ninja.exe', 'pkgconf.exe', 'SDL3.dll', 'glslang.exe', 'vulkan-1.dll', 'libfreetype-6.dll', 'nasm.exe')
+
+# Every MSYS2 package the build needs. A package that provides a tool is proved by that file; the others by pacman.
+$script:Msys2Requirements = @(
+    @{ Package = 'mingw-w64-clang-x86_64-toolchain'; File = 'clang64\bin\clang.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-cmake'; File = 'clang64\bin\cmake.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-ninja'; File = 'clang64\bin\ninja.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-pkgconf'; File = 'clang64\bin\pkgconf.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-sdl3'; File = 'clang64\bin\SDL3.dll' }
+    @{ Package = 'mingw-w64-clang-x86_64-freetype'; File = 'clang64\bin\libfreetype-6.dll' }
+    @{ Package = 'mingw-w64-clang-x86_64-nasm'; File = 'clang64\bin\nasm.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-glslang'; File = 'clang64\bin\glslang.exe' }
+    @{ Package = 'mingw-w64-clang-x86_64-vulkan-loader'; File = 'clang64\bin\vulkan-1.dll' }
+    @{ Package = 'make'; File = 'usr\bin\make.exe' }
+    @{ Package = 'curl'; File = 'usr\bin\curl.exe' }
+    @{ Package = 'tar'; File = 'usr\bin\tar.exe' }
+    @{ Package = 'xz'; File = 'usr\bin\xz.exe' }
+) + @('vulkan-headers', 'vulkan-memory-allocator', 'fmt', 'boost', 'robin-map', 'xxhash', 'libpng', 'zydis', 'spirv-tools',
+    'spirv-headers', 'spirv-cross') | ForEach-Object { if ($_ -is [string]) { @{ Package = "mingw-w64-clang-x86_64-$_"; File = $null } } else { $_ } }
+
+function Get-Msys2Missing([string]$Root, [string[]]$Installed) {
+    $missing = @()
+    foreach ($item in $script:Msys2Requirements) {
+        $present = if ($item.File) { Test-Path -LiteralPath (Join-Path $Root $item.File) } else { $Installed -contains $item.Package }
+        if (-not $present) { $missing += $item.Package }
+    }
+    return $missing
+}
+
+# A pacman killed mid-transaction leaves its database lock behind; it is removed only when no pacman is running.
+function Clear-StalePacmanLock([string]$Root, [scriptblock]$IsPacmanRunning = { [bool](Get-Process pacman -ErrorAction SilentlyContinue) }) {
+    $lock = Join-Path $Root 'var\lib\pacman\db.lck'
+    if (-not (Test-Path -LiteralPath $lock -PathType Leaf) -or (& $IsPacmanRunning)) { return }
+    Write-Warn 'removing the pacman lock left by an interrupted installation'
+    Remove-Item -LiteralPath $lock -Force
+}
+
+# Installs what the build needs and MSYS2 lacks. Nothing is touched when everything is there.
+function Sync-Msys2Packages([string]$Root = (Get-Msys2Root), [scriptblock]$Query = $null, [scriptblock]$Install = $null,
+    [scriptblock]$IsPacmanRunning = { [bool](Get-Process pacman -ErrorAction SilentlyContinue) }) {
+    if (-not $Root) { Stop-Tool 'MSYS2 not found: install it (winget install MSYS2.MSYS2, or set MSYS2_ROOT); the build installs everything else.' }
+    $pacman = Join-Path $Root 'usr\bin\pacman.exe'
+    if (-not $Query) {
+        $Query = { param($exe) $names = & $exe -Qq 2>&1; if ($LASTEXITCODE -ne 0) { throw "pacman -Qq failed: $names" }; @($names) }
+    }
+    if (-not $Install) {
+        $Install = {
+            param($exe, $packages)
+            $ErrorActionPreference = 'Continue'
+            & $exe -S --needed --noconfirm @packages 2>&1 | ForEach-Object { Write-Host "  $_" }
+            $LASTEXITCODE
+        }
+    }
+    try { $installed = @(& $Query $pacman) } catch { Stop-Tool "MSYS2 packages could not be listed: $($_.Exception.Message)" }
+    $missing = @(Get-Msys2Missing $Root $installed)
+    if ($missing.Count -eq 0) { Write-Ok 'MSYS2 packages: current'; return }
+    Write-Step "Installing $($missing.Count) missing MSYS2 package(s): $($missing -join ', ')"
+    Clear-StalePacmanLock $Root $IsPacmanRunning
+    $code = @(& $Install $pacman $missing) | Select-Object -Last 1
+    if ($code -ne 0) { Stop-Tool "pacman could not install the MSYS2 packages (exit code $code)" }
+    $still = @(Get-Msys2Missing $Root @(& $Query $pacman))
+    if ($still.Count -gt 0) { Stop-Tool "MSYS2 packages still missing after the installation: $($still -join ', ')" }
+}
 
 function Get-ToolchainStatus([string]$Name) {
     $info = $script:Toolchains[$Name]
@@ -82,14 +141,113 @@ function Get-ToolchainStatus([string]$Name) {
 function Resolve-Toolchain([string]$Requested) {
     if ($Requested -and $Requested -ne 'auto') {
         $status = Get-ToolchainStatus $Requested
-        if (-not $status.Ready) { Stop-Tool "Toolchain '$Requested' is incomplete (missing: $($status.Missing -join ', ')). Run tools\setup.ps1." }
+        if (-not $status.Ready) { Stop-Tool "Toolchain '$Requested' is incomplete (missing: $($status.Missing -join ', '))." }
         return $status
     }
     foreach ($name in $script:Toolchains.Keys) {
         $status = Get-ToolchainStatus $name
         if ($status.Ready) { return $status }
     }
-    Stop-Tool 'MSYS2 CLANG64 toolchain or libraries missing. Run tools\setup.ps1 for what to install.'
+    Stop-Tool 'MSYS2 CLANG64 toolchain or libraries missing (tools\build.ps1, tools\test.ps1 and tools\package.ps1 install them).'
+}
+
+# FFmpeg for libSceVideodec2 is built from gpu\ffmpeg.txt by tools\build-ffmpeg.sh (LGPL, the game's decoders only), never
+# taken from MSYS2, whose FFmpeg is GPL-3.0-or-later with dozens of codec libraries.
+function Read-FFmpegPin {
+    $pin = @{}
+    foreach ($line in Get-Content -LiteralPath (Join-Path $script:RepoRoot 'gpu\ffmpeg.txt')) {
+        if ($line -match '^\s*(#|$)') { continue }
+        $key, $value = $line -split '\s+', 2
+        $pin[$key] = $value
+    }
+    foreach ($key in 'version', 'url', 'sha256', 'configure') { if (-not $pin.ContainsKey($key)) { throw "gpu\ffmpeg.txt has no $key" } }
+    return $pin
+}
+
+function Get-FFmpegPrefix { Join-Path $script:RepoRoot "cache\deps\ffmpeg\$((Read-FFmpegPin).version)\clang64" }
+
+function Get-FFmpegBuildStamp {
+    $pin = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $script:RepoRoot 'gpu\ffmpeg.txt')).Hash.ToLowerInvariant()
+    $script = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $script:RepoRoot 'tools\build-ffmpeg.sh')).Hash.ToLowerInvariant()
+    return "$pin-$script"
+}
+
+# Why the prefix is not the finished LGPL build of the current pin and script (the checks of tools\build-ffmpeg.sh), or $null.
+function Get-FFmpegProblem([string]$Prefix) {
+    $licenses = Join-Path $Prefix 'share\licenses\ffmpeg'
+    foreach ($name in 'cfb-build.stamp', 'cfb-libs.sha256', 'BUILD.txt') {
+        if (-not (Test-Path -LiteralPath (Join-Path $licenses $name) -PathType Leaf)) { return "not built yet (no $name)" }
+    }
+    if ((Get-Content -Raw -LiteralPath (Join-Path $licenses 'cfb-build.stamp')) -cne (Get-FFmpegBuildStamp)) {
+        return 'built from another gpu\ffmpeg.txt or tools\build-ffmpeg.sh'
+    }
+    $version = (Read-FFmpegPin).version
+    if (-not (Get-Content -LiteralPath (Join-Path $licenses 'BUILD.txt') -TotalCount 1).StartsWith("FFmpeg $version,")) {
+        return "not FFmpeg $version"
+    }
+    foreach ($line in Get-Content -LiteralPath (Join-Path $licenses 'cfb-libs.sha256')) {
+        $hash, $relative = $line -split '\s+', 2
+        $file = Join-Path $Prefix $relative.TrimStart('*')
+        if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return "$relative is missing" }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash -ine $hash) { return "$relative changed since it was built" }
+    }
+    foreach ($library in 'avcodec', 'avutil', 'swscale') {
+        $dll = @(Get-ChildItem -LiteralPath (Join-Path $Prefix 'bin') -Filter "$library-*.dll" -File -ErrorAction SilentlyContinue)
+        if ($dll.Count -ne 1) { return "no single $library DLL" }
+        if (-not (Test-LgplFFmpegDll $dll[0].FullName)) { return "$($dll[0].Name) is not an LGPL build" }
+    }
+    return $null
+}
+
+function Invoke-FFmpegBuild([string]$Prefix, [string]$Work) {
+    $root = Get-Msys2Root
+    $bash = if ($root) { Join-Path $root 'usr\bin\bash.exe' } else { $null }
+    if (-not $bash -or -not (Test-Path -LiteralPath $bash)) { Stop-Tool 'MSYS2 bash is needed to build FFmpeg' }
+    $saved = @{ MSYSTEM = $env:MSYSTEM; CHERE_INVOKING = $env:CHERE_INVOKING }
+    $env:MSYSTEM = 'CLANG64'
+    $env:CHERE_INVOKING = '1'
+    Push-Location $script:RepoRoot
+    try {
+        $command = "bash tools/build-ffmpeg.sh '$($Prefix.Replace('\', '/'))' '$($Work.Replace('\', '/'))'"
+        $ErrorActionPreference = 'Continue'
+        & $bash -lc $command 2>&1 | ForEach-Object { Write-Host "  $_" }
+        return $LASTEXITCODE
+    } finally {
+        Pop-Location
+        foreach ($name in $saved.Keys) {
+            if ($null -eq $saved[$name]) { Remove-Item "env:$name" -ErrorAction SilentlyContinue } else { Set-Item "env:$name" $saved[$name] }
+        }
+    }
+}
+
+# Builds the pinned LGPL FFmpeg unless the prefix already holds it; returns the prefix. Never falls back to MSYS2's FFmpeg.
+function Sync-FFmpeg([string]$Prefix = (Get-FFmpegPrefix), [scriptblock]$Build = { param($prefix, $work) Invoke-FFmpegBuild $prefix $work }) {
+    $version = (Read-FFmpegPin).version
+    $problem = Get-FFmpegProblem $Prefix
+    if (-not $problem) { Write-Ok "FFmpeg $version (LGPL): current in $Prefix"; return $Prefix }
+    Write-Step "Building FFmpeg ${version}: $problem"
+    $code = @(& $Build $Prefix (Join-Path (Split-Path $Prefix -Parent) 'work')) | Select-Object -Last 1
+    if ($code -ne 0) { Stop-Tool "FFmpeg could not be built (tools\build-ffmpeg.sh, gpu\ffmpeg.txt; exit code $code)" }
+    $problem = Get-FFmpegProblem $Prefix
+    if ($problem) { Stop-Tool "FFmpeg in $Prefix is not usable after the build: $problem" }
+    return $Prefix
+}
+
+# An FFmpeg DLL is the LGPL build: its licence string says so and its configuration has no GPL or nonfree part.
+function Test-LgplFFmpegDll([string]$Path) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($Path))
+    return $text.Contains('LGPL version 2.1 or later') -and -not $text.Contains('--enable-gpl') -and -not $text.Contains('--enable-nonfree')
+}
+
+# The FFmpeg DLLs sit beside the program, as in a release, so Windows never loads MSYS2's from PATH.
+function Install-FFmpegRuntime([string]$Prefix, [string]$Directory) {
+    foreach ($dll in Get-ChildItem -LiteralPath (Join-Path $Prefix 'bin') -Filter '*.dll' -File) {
+        if (-not (Test-LgplFFmpegDll $dll.FullName)) { Stop-Tool "$($dll.Name) is not the LGPL FFmpeg of gpu\ffmpeg.txt" }
+        $target = Join-Path $Directory $dll.Name
+        if (-not (Test-Path -LiteralPath $target) -or (Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $dll.FullName).Hash) {
+            Copy-Item -LiteralPath $dll.FullName -Destination $target -Force
+        }
+    }
 }
 
 # Fetches the pinned sources in gpu\deps.txt that are missing or not at their commit, and returns their paths. A fetched
@@ -122,4 +280,35 @@ function Sync-GpuDependencies {
         $fetched += $path
     }
     return $fetched
+}
+
+# Configures the CMake build folder unless it already is the same configuration with the same FFmpeg; true when it did.
+function Initialize-CMakeBuild([string]$Config, [string]$BuildDir, [string]$FFmpegPrefix, [scriptblock]$Configure = $null) {
+    if (-not $Configure) { $Configure = { param($cmakeArguments) & cmake @cmakeArguments; $LASTEXITCODE } }
+    $ffmpeg = $FFmpegPrefix.Replace('\', '/')
+    $cache = Join-Path $BuildDir 'CMakeCache.txt'
+    $configured = (Test-Path -LiteralPath (Join-Path $BuildDir 'build.ninja')) -and (Test-Path -LiteralPath $cache) -and
+        (Select-String -LiteralPath $cache -SimpleMatch "CMAKE_BUILD_TYPE:STRING=$Config" -Quiet)
+    $sameFFmpeg = $configured -and (Select-String -LiteralPath $cache -SimpleMatch "CFB_FFMPEG_PREFIX:PATH=$ffmpeg" -Quiet)
+    if ($configured -and $sameFFmpeg) { return $false }
+    Write-Step 'Configuring'
+    $cmakeArguments = @('-S', $script:RepoRoot, '-B', $BuildDir, '-G', 'Ninja', "-DCMAKE_BUILD_TYPE=$Config", '-DCMAKE_C_COMPILER=clang', "-DCFB_FFMPEG_PREFIX=$ffmpeg")
+    if ($configured) { $cmakeArguments += '--fresh' }
+    $code = @(& $Configure $cmakeArguments) | Select-Object -Last 1
+    if ($code -ne 0) { Stop-Tool 'CMake configuration failed' }
+    return $true
+}
+
+# Everything the build, the tests and the package need, each step doing nothing when it is current: MSYS2 packages (NASM
+# included), the video core sources, and the LGPL FFmpeg. build.ps1, test.ps1 and package.ps1 all start here.
+function Initialize-BuildDependencies {
+    Write-Step 'MSYS2 packages'
+    Sync-Msys2Packages
+    $toolchain = Resolve-Toolchain 'auto'
+    $env:PATH = "$($toolchain.Bin);$env:PATH"
+    Write-Step "Toolchain clang64 ($($toolchain.Bin))"
+    $fetched = @(Sync-GpuDependencies)
+    if ($fetched.Count -eq 0) { Write-Step 'Pinned sources (gpu\deps.txt): current' }
+    Write-Step 'FFmpeg (gpu\ffmpeg.txt, LGPL)'
+    return @{ Toolchain = $toolchain; FFmpegPrefix = (Sync-FFmpeg) }
 }

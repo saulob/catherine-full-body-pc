@@ -1,6 +1,6 @@
-# Catherine: Full Body online service (cfb-online)
+# Catherine: Full Body online service (cfb)
 
-One Cloudflare Worker, `cfb-online`, serves everything online for the Catherine: Full Body PC port:
+One Cloudflare Worker, `cfb`, serves everything online for the Catherine: Full Body PC port:
 
 - **the lobby**: accounts, friend codes, friends, presence, two-seat rooms (lobbies), private rooms, invitations, the
   exchange of UDP endpoints, match results and the ranking. Game traffic goes directly between the two players; only a
@@ -11,8 +11,10 @@ One Cloudflare Worker, `cfb-online`, serves everything online for the Catherine:
 - **one private dashboard** at `/admin` for both, behind one token.
 
 Each service keeps its own SQLite-backed Durable Object: `CfbLobbyObject` (binding `LOBBY`, object named `global`) and
-`CfbReportsObject` (binding `REPORTS`, object named `cfb-reports`). Neither reads the other's storage. This replaces the two
-former Workers `cfb-lobby` (`server/lobby`) and `cfb-reports` (`server/reports`).
+`CfbReportsObject` (binding `REPORTS`, object named `cfb-reports`). Neither reads the other's storage.
+
+`cfb` replaces the Workers `cfb-online` (lobby and reports) and `cfb-reports` (reports), which replaced `cfb-lobby`. It
+starts with empty storage: nothing was transferred from them ("Deleting the former Workers" below).
 
 No dependencies are installed for either the tests or the local server.
 
@@ -20,13 +22,16 @@ No dependencies are installed for either the tests or the local server.
 
 | what | address |
 | --- | --- |
-| HTTPS endpoint (bug reports) | `https://cfb-online.saulobenigno.workers.dev` |
-| WebSocket lobby | `wss://cfb-online.saulobenigno.workers.dev` |
-| Dashboard | `https://cfb-online.saulobenigno.workers.dev/admin` |
+| HTTPS endpoint (bug reports) | `https://cfb.saulobenigno.workers.dev` |
+| WebSocket lobby | `wss://cfb.saulobenigno.workers.dev` |
+| Dashboard | `https://cfb.saulobenigno.workers.dev/admin` |
 
-Players and the launcher reach the lobby at `net::kDefaultLobbyUrl` (`src/net/online_config.h`) and the report service at
-the launcher's `CFB_REPORT_SERVICE_URL` (a CMake cache value). Both must name `cfb-online` for builds made after this
-change; launchers built for the old addresses keep using the old Workers (below).
+The launcher and the game take both from one value, CMake's `CFB_ONLINE_SERVICE_URL` (root `CMakeLists.txt`, default
+`https://cfb.saulobenigno.workers.dev`); the lobby is the same origin over `wss://` (`net::lobby_url_of`). Neither keeps
+an address in the player's settings. For development the environment variable `CFB_ONLINE_SERVICE_URL` overrides it. A
+build folder that kept the former default `https://cfb-online.saulobenigno.workers.dev` moves to `cfb` at its next
+configuration; any other address of `cfb-online`, `cfb-reports` or `cfb-lobby` stops the configuration, and the launcher
+and the game refuse those addresses whatever is configured (`net::obsolete_service_url`).
 
 ## Routes
 
@@ -71,7 +76,7 @@ socket (1008). The lobby refuses any client whose `hello` names another game (`w
 `hello`: `proto` (1), `game` (`CatherineFullBody`), `account`, `secret` (64 hex digits; stored salted and hashed),
 `name`, `presence`, `client` (`game` or `launcher`, default `launcher`), `online_protocol` (the gameplay protocol), `version`, `platform`, `build`, `compat`, `dlc`, `relay`,
 `lobby`. The answer carries `account`, `name`, `friend_code`, `ip`, `time`, `capabilities` and `backend`. The protocol is
-unchanged by the move to `cfb-online`.
+unchanged by the moves to `cfb-online` and to `cfb`.
 
 ### Builds and compatibility
 
@@ -284,6 +289,8 @@ Only the identity: the `service` member of every report answer (`/v1/service`, `
 `["online"]`, and the paths, request and answer shapes, the dump frame, the ticket format (`CFB-` and six characters) and
 the receipt hashing are unchanged, so every receipt a launcher holds keeps working wherever its report is stored. The
 launcher's expected service name (`kReportService`, `launcher/incident_report.h`) and its tests must say `cfb-online`.
+The `cfb` Worker keeps answering `"cfb-online"`: it is the protocol's name for this service, not the Worker's name, so
+launchers built before the move accept the new Worker's answers.
 The lobby's `hello` answer is unchanged. The lobby's old plain-HTTP answer on any path
 (`{"service":"cfb-lobby","proto":1,"backend":...}`) is gone: `GET /` now answers the report identity above and other
 paths 404; no client read it (the backend version is in the `hello` answer and on the dashboard).
@@ -329,8 +336,9 @@ Every protection is invisible to a client that behaves.
   buckets in memory turn floods away before storage is touched. A row goes only once its bucket has refilled, which is the
   same as having none. At most 20000 rows: when they are all active, a new address is refused rather than an active bucket
   dropped. The daily report quota is counted apart and kept a full day.
-- Sizes: description 500 characters, log 64 KiB, metadata 64 characters, message 500 characters, request 160 K
-  characters, dumps 32 B to 8 MiB.
+- Sizes: description 500 characters, log 1 MiB (1048576 bytes of UTF-8), metadata 64 characters, message 500 characters,
+  request 2 MiB + 64 KiB (the log's JSON escapes at most double it), dumps 32 B to 8 MiB. A report is one row of the
+  Durable Object's SQLite storage, whose rows, strings and BLOBs hold up to 2 MB, so a 1 MiB log needs no other storage.
 - Kept: the newest 500 reports and 5000 statuses (a status outlives its report), the newest 100 finished dumps;
   unfinished uploads take no more chunks after 24 hours (`no_dump`) and go at the next trim; a dump goes with its report.
   No address is stored with a report.
@@ -360,7 +368,7 @@ Tabs (all but Bug reports follow the Range selector; days in America/Sao_Paulo):
 | Connection failures | connection failures by reason; connection health (rooms with a guest, relay, direct-only) |
 | Disconnects | disconnects by reason |
 | Desyncs | desyncs by reason |
-| Bug reports | statistics of the kept reports (status, player feedback, session end, online mode, launcher version, last 24 hours and 7 days, crashes, minidumps); the list with search, filters (launcher version, game build, date, status, player feedback, crash, online), 50 per page; a report's facts, session end, online diagnostics, test request and answers, status form, log (Copy, Download), minidump download and deletion |
+| Bug reports | statistics of the kept reports (status, player feedback, session end, online mode, launcher version, last 24 hours and 7 days, crashes, minidumps); the list with search, filters (launcher version, game build, date, status, player feedback, crash, online), 50 per page; a report's facts, session end, online diagnostics, gameplay diagnostics (collapsible, read from the sent log: session, build, frame rate, capture completeness, episodes, encoded capture, detected anomalies, timing summary, block occupancy), test request and answers, status form, log (Copy, Download), minidump download and deletion |
 
 Only collected data is shown: a metric with nothing recorded shows zero or "No data yet". No tab shows a name, Friend Code,
 account, address, room or private code, endpoint, match id, receipt or token.
@@ -376,11 +384,10 @@ API (all `GET` unless stated):
 | `/admin/api/incidents/<ticket>/log` | the sanitized log as a download |
 | `/admin/api/incidents/<ticket>/dump` | the minidump as a download |
 | `/admin/api/incidents/<ticket>/status` (`POST`) | `{ status, fixed_version, player_message }` saved; answers the saved status |
-
 ```
-curl -H "Authorization: Bearer <token>" https://cfb-online.saulobenigno.workers.dev/admin/api/summary
-curl -H "Authorization: Bearer <token>" "https://cfb-online.saulobenigno.workers.dev/admin/api/history?days=90"
-curl -H "Authorization: Bearer <token>" https://cfb-online.saulobenigno.workers.dev/admin/api/incidents
+curl -H "Authorization: Bearer <token>" https://cfb.saulobenigno.workers.dev/admin/api/summary
+curl -H "Authorization: Bearer <token>" "https://cfb.saulobenigno.workers.dev/admin/api/history?days=90"
+curl -H "Authorization: Bearer <token>" https://cfb.saulobenigno.workers.dev/admin/api/incidents
 ```
 
 The lobby's statistics (`src/lobby/metrics.js`) are anonymous aggregate counts: sessions (per platform, version, build and
@@ -392,13 +399,14 @@ activity, connection reports and the abuse diagnostics are counted in memory and
 
 `wrangler.toml`:
 
-- `name = "cfb-online"`, `main = "src/worker.js"`, `compatibility_date = "2025-09-01"`.
-- Durable Objects: `LOBBY` -> `CfbLobbyObject`, `REPORTS` -> `CfbReportsObject`, both SQLite-backed, created by the one
-  migration `cfb-online-v1` (`new_sqlite_classes = ["CfbLobbyObject", "CfbReportsObject"]`). `cfb-online` is a new Worker
-  script, so its migrations start here.
-- Rate limit: `WS_UPGRADE_LIMITER`, `namespace_id = "2801"`, 30 per 60 s. The namespace id must be unique among the rate
-  limits of the Cloudflare account; Alienation's lobby uses 2701. The report routes need no rate-limit binding.
-- Secret: `CFB_DASHBOARD_TOKEN` (required for the dashboard API; nothing else reads it).
+- `name = "cfb"`, `main = "src/worker.js"`, `compatibility_date = "2025-09-01"`.
+- Durable Objects, all SQLite-backed: `LOBBY` -> `CfbLobbyObject` and `REPORTS` -> `CfbReportsObject`, both created by
+  the one migration, `cfb-v1` (`new_sqlite_classes`), on fresh storage.
+- Rate limit: `WS_UPGRADE_LIMITER`, `namespace_id = "2802"`, 30 per 60 s. The namespace id must be unique among the rate
+  limits of the Cloudflare account: `cfb-online` keeps 2801 while it exists, Alienation's lobby uses 2701. The report
+  routes need no rate-limit binding.
+- Secret: `CFB_DASHBOARD_TOKEN` (required for the dashboard API; nothing else reads it), set by `tools\worker.ps1`
+  after the first deployment ("Cloudflare deployment" below). The former Workers' tokens do not carry over.
 
 Storage: the lobby object holds `accounts`, `registrations`, `friends`, `friend_requests`, `invitations`, `rooms`,
 `members`, `matches`, `match_results`, `ratings`, `meta` and the `metrics_*` tables; the report object holds `incidents`,
@@ -417,7 +425,6 @@ request keys and sealed receipts are untouched, so every receipt and pending req
 | first (`cfb-reports-v1`) | tables `incidents`, `incident_tracking` (with the `feedback*` columns), `incident_requests` (with `gone`), `incident_quota`, `incident_dumps`, `incident_dump_chunks`, `rate_buckets`, `desk_meta` | – |
 | second | `ALTER TABLE incidents ADD COLUMN online TEXT NOT NULL DEFAULT ''` | no diagnostics |
 | second | `ALTER TABLE incidents ADD COLUMN session_end TEXT NOT NULL DEFAULT ''` | filled once from each row's own log (`none` when nothing is found), never `''` afterwards |
-| `cfb-online` | none: the same tables under the new Worker; its migration tag is `cfb-online-v1` | – |
 | lobby, invitations | `ALTER TABLE invitations ADD COLUMN gen INTEGER NOT NULL DEFAULT 0` (lobby object, meta `schema` = 1); meta `invite_gen` | `gen` 0; old rows end at the next sweep, silently unless still pending or accepted |
 
 `test/reports/compat.test.js` files reports, dumps, statuses, answers and a deletion through the code of the first release
@@ -459,68 +466,53 @@ node server/online/local/server.js --host 127.0.0.1 --port <p> --db :memory:    
 
 ## Cloudflare deployment (manual)
 
-Nothing in the repository logs in, stores a token or deploys by itself.
+Nothing in the repository logs in, stores a token or deploys by itself. `cfb` starts empty: nothing is transferred from
+the former Workers, and the `cfb-v1` migration creates both Durable Object classes (`new_sqlite_classes`) with fresh
+SQLite storage. Later versions keep it as it is and add tables and columns only, so deployed data is never reset.
 
-1. Node.js 22.15 or later and Wrangler installed (`npm install -g wrangler`), then `npx wrangler login` once.
-2. Check `wrangler.toml` (above): name `cfb-online`, both Durable Objects with the `cfb-online-v1` migration, and
-   `WS_UPGRADE_LIMITER` with `namespace_id` 2801.
-3. From the repository root: `.\tools\worker.ps1 -DryRun` runs `npx --no-install wrangler deploy --dry-run` in this folder
-   (bundles and checks, uploads nothing); `.\tools\worker.ps1` deploys. The script checks `wrangler.toml` (name
-   `cfb-online`, the `main` entry point inside this folder), uses the Wrangler already installed (`--no-install` never
-   downloads one), never logs in and keeps Wrangler's exit code. `tests\worker_script_tests.ps1` checks it with a
-   recording npx. Here, the same by hand: `npx wrangler deploy --dry-run`, then `npx wrangler deploy`.
-4. Here: `npx wrangler secret put CFB_DASHBOARD_TOKEN` and paste a long random token, for example from
-   `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))`. Secrets belong to one Worker:
-   the old Workers' tokens do not carry over.
-5. Check it: `Invoke-RestMethod https://cfb-online.saulobenigno.workers.dev/v1/service` shows `service: cfb-online`, and the
-   dashboard opens at https://cfb-online.saulobenigno.workers.dev/admin.
-6. Point the clients at it: `kDefaultLobbyUrl` = `wss://cfb-online.saulobenigno.workers.dev` (players must not need an
-   override), and the launcher's report endpoint, once per build folder (the value stays in that folder's
-   `CMakeCache.txt`; `-Clean` or a deleted folder forgets it, and `-Release` builds in a folder of its own):
-   - development: `cmake -B build\cmake\clang64 -DCFB_REPORT_SERVICE_URL=https://cfb-online.saulobenigno.workers.dev`,
-     then `.\tools\build.ps1`;
-   - release: `.\tools\build.ps1 -Release` once, then `cmake -B build\cmake\clang64-release
-     -DCFB_REPORT_SERVICE_URL=https://cfb-online.saulobenigno.workers.dev`, then `.\tools\build.ps1 -Release` again.
-   Before packaging, `cmake -L -N build\cmake\clang64-release | Select-String CFB_REPORT_SERVICE_URL` shows it. Only an
-   `https://` origin with nothing after it is taken.
+Configuration format: legacy `[[migrations]]`. Wrangler's newer declarative Durable Object `exports` are not used and
+must not be mixed in: a Worker that adopts them cannot return to `[[migrations]]`. Checked against Wrangler 4.160.1
+(`npx --no-install wrangler --version`); `.\tools\worker.ps1 -DryRun` bundles and checks the configuration without
+uploading anything.
 
-Later versions keep the `cfb-online-v1` migration and add tables and columns only, so deployed data is never reset.
+Wrangler must be installed and logged in (`npx wrangler login`, kept in Wrangler's own profile). From the repository root:
 
-## Migrating from the old cfb-reports Worker (optional)
-
-Durable Object storage belongs to the Worker script that defines the class. `cfb-online` is a new script, so it starts with
-**empty** report storage (and an empty lobby). Deploying it changes nothing in the old Workers: `cfb-reports` and its data
-stay untouched and readable at its own dashboard (its workers.dev address with `/admin`, presumably
-`https://cfb-reports.saulobenigno.workers.dev/admin`) with its own token, and `cfb-lobby` keeps running too. Launchers built for the old addresses keep using the old Workers until they are
-rebuilt for `cfb-online`; a report filed on the old Worker stays there, and its receipt works only there.
-
-Moving the old reports into `cfb-online` is possible with a Cloudflare transfer migration, applied by hand, once:
-
-```toml
-[[migrations]]
-tag = "cfb-online-v2"
-transferred_classes = [{ from = "CfbReportsObject", from_script = "cfb-reports", to = "CfbReportsObject" }]
+```
+.\tools\worker.ps1                    # deploys, sets the dashboard secret when missing, checks the service
+.\tools\worker.ps1 -ConfigureSecret   # only the secret and the check, for a Worker that is already deployed
+.\tools\worker.ps1 -DryRun            # bundles and checks, uploads nothing
 ```
 
-What it does and what to know before using it:
+The first deployment creates `cfb`. Right after it the script lists the Worker's secrets (`wrangler secret list --name
+cfb`) and, when `CFB_DASHBOARD_TOKEN` is missing, asks for it in PowerShell: masked, 16 characters or more without
+spaces, typed twice. The password goes to `npx --no-install wrangler secret put CFB_DASHBOARD_TOKEN --name cfb` on its
+standard input, which Wrangler reads when it has no terminal; it is never an argument, a file or output. Without a
+terminal (a wrapper that redirects input) the script reads the two lines from its standard input instead. A secret that
+exists is never asked for or replaced; to change it, run `npx wrangler secret put CFB_DASHBOARD_TOKEN --name cfb` in
+`server\online`. Until the secret exists every `/admin` request answers 503; the lobby and the report routes do not
+depend on it.
 
-- It **moves** the class and every object stored under it out of `cfb-reports` into `cfb-online`. Afterwards the old
-  Worker's `REPORTS` binding no longer has a class behind it: the old `/v1` routes and the old `/admin` stop working, and
-  the reports are read only through `cfb-online`. Old launchers that still point at `cfb-reports` can no longer send or
-  look up reports. It cannot be undone by deleting the migration.
-- The objects keep their ids: `cfb-online` still opens its report object by the name `cfb-reports` (`OBJECT_NAME`), so a
-  transferred object is the one the Worker uses, and every receipt keeps working (receipt hashing and the salt live in
-  that storage).
-- **Order matters.** Cloudflare's documentation says the destination class of a rename or transfer migration must not
-  exist yet: the migration creates it. The default `wrangler.toml` creates `CfbReportsObject` in `cfb-online-v1`, so once
-  that configuration has been deployed, a transfer into `CfbReportsObject` is expected to be refused as a conflict with the
-  existing class, whether or not a report was written. To transfer, do it on the **first** deployment of `cfb-online`,
-  before any report is written to it: in `cfb-online-v1` keep `new_sqlite_classes = ["CfbLobbyObject"]` only, add the
-  `cfb-online-v2` block above, run `.\tools\worker.ps1 -DryRun`, then deploy. If `cfb-online` was already deployed with the
-  default configuration, do not try to force it (deleting the new class would destroy whatever it holds); keep reading old
-  reports on the old Worker. This was not tried against a live account here: Wrangler's local dry run does not apply
-  migrations, so check the current Cloudflare documentation on Durable Object migrations (and whether transfers of
-  SQLite-backed classes are supported for your account) before running it, ideally with a throwaway pair of Workers first.
-- Secrets do not transfer: run `npx wrangler secret put CFB_DASHBOARD_TOKEN` for `cfb-online` in any case.
-- The lobby has nothing to migrate in this sense: accounts, friends and ratings of `cfb-lobby` stay there; a similar
-  `transferred_classes` entry for `CfbLobbyObject` (`from_script = "cfb-lobby"`) would follow the same rules.
+Last, the script checks the service named by `CFB_ONLINE_SERVICE_URL` in `CMakeLists.txt`: `/v1/service` must answer
+200 and `/admin/api/summary` 401 without a token. The exit code says what failed: Wrangler's own code for a failed
+deployment, list (including an authentication failure) or put; 2 when the secret is still missing; 4 when the service
+check fails. "Worker deployed and verified" is printed only when everything passed. The console is UTF-8 while the
+script runs, so Wrangler's banner shows correctly, and its previous encodings are restored afterwards.
+
+After the first deployment, check that `https://cfb.saulobenigno.workers.dev/v1/service` answers 200 and that
+`https://cfb.saulobenigno.workers.dev/admin/api/summary` answers 401 without a token.
+
+## Deleting the former Workers (manual)
+
+Not part of a deployment; nothing in the repository deletes anything. The data of `cfb-reports`, `cfb-online` and
+`cfb-lobby` is not moved: deleting a Worker deletes its Durable Object storage for good. Once `cfb` works (the steps
+above) and the owner no longer needs anything those Workers hold, from `server\online`:
+
+```
+npx wrangler delete cfb-reports --dry-run
+npx wrangler delete cfb-reports
+npx wrangler delete cfb-online --dry-run
+npx wrangler delete cfb-online
+```
+
+Each name is explicit and neither is `cfb`; check the name Wrangler prints before confirming. Builds, the launcher and
+the game already refuse those addresses.

@@ -75,7 +75,8 @@ bool valid_service_url(std::string_view url, bool allow_loopback_http) {
 
 bool obsolete_service_url(std::string_view url) {
     const std::string_view host = Host(url);
-    return host == "cfb-reports.saulobenigno.workers.dev" || host == "cfb-lobby.saulobenigno.workers.dev";
+    return host == "cfb-reports.saulobenigno.workers.dev" || host == "cfb-lobby.saulobenigno.workers.dev" ||
+           host == "cfb-online.saulobenigno.workers.dev";
 }
 
 std::string lobby_url_of(std::string_view service) {

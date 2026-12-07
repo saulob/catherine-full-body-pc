@@ -45,7 +45,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c)
 target_sources(cfb_game_patches PRIVATE src/timing_validation.cpp)
 target_compile_features(cfb_game_patches PRIVATE cxx_std_17)
 # The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
@@ -57,6 +57,7 @@ set_source_files_properties(src/native_text_ptbr.c PROPERTIES
     COMPILE_DEFINITIONS "CFB_NATIVE_TEXT_PTBR_PATH=\"${CFB_NATIVE_TEXT_PTBR}\"" OBJECT_DEPENDS "${CFB_NATIVE_TEXT_PTBR}")
 target_include_directories(cfb_game_patches PUBLIC src)
 target_compile_options(cfb_game_patches PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb_game_patches PUBLIC ZLIB::ZLIB)
 
 # Identity, lobby link, STUN, UPnP and peer transport for the launcher's Online page and the game's online play; nothing
 # in it runs unless Online play is on.
@@ -66,17 +67,23 @@ add_library(cfb_net STATIC src/net/addr.cpp src/net/connection_test.cpp src/net/
 target_include_directories(cfb_net PUBLIC src)
 # The one online service (server/online): an https:// origin; its lobby is the same origin over wss://. Empty builds
 # without online play and without report sending.
-set(CFB_ONLINE_SERVICE_URL "https://cfb-online.saulobenigno.workers.dev" CACHE STRING
-    "https:// origin of the Catherine online service Worker (cfb-online); empty disables online play and bug reports")
+set(CFB_ONLINE_SERVICE_URL "https://cfb.saulobenigno.workers.dev" CACHE STRING
+    "https:// origin of the Catherine online service Worker (cfb); empty disables online play and bug reports")
+# A build folder that kept the former default moves to the Worker that took over its data.
+if (CFB_ONLINE_SERVICE_URL STREQUAL "https://cfb-online.saulobenigno.workers.dev")
+    message(STATUS "CFB_ONLINE_SERVICE_URL: the former default cfb-online is replaced by https://cfb.saulobenigno.workers.dev")
+    set(CFB_ONLINE_SERVICE_URL "https://cfb.saulobenigno.workers.dev" CACHE STRING
+        "https:// origin of the Catherine online service Worker (cfb); empty disables online play and bug reports" FORCE)
+endif()
 # The separate report Worker's setting, kept in older build folders, must never send this build to the retired service.
 if (DEFINED CACHE{CFB_REPORT_SERVICE_URL})
     message(WARNING "CFB_REPORT_SERVICE_URL is obsolete and was removed from this build folder; the launcher uses "
         "CFB_ONLINE_SERVICE_URL (${CFB_ONLINE_SERVICE_URL}).")
     unset(CFB_REPORT_SERVICE_URL CACHE)
 endif()
-if (CFB_ONLINE_SERVICE_URL MATCHES "^[a-z]+://cfb-(reports|lobby)\\.")
+if (CFB_ONLINE_SERVICE_URL MATCHES "^[a-z]+://cfb-(reports|lobby|online)\\.")
     message(FATAL_ERROR "CFB_ONLINE_SERVICE_URL names a retired Worker (${CFB_ONLINE_SERVICE_URL}); use "
-        "https://cfb-online.saulobenigno.workers.dev or a development service.")
+        "https://cfb.saulobenigno.workers.dev or a development service.")
 endif()
 target_compile_definitions(cfb_net PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}" _WIN32_WINNT=0x0A00
     CFB_ONLINE_SERVICE_URL="${CFB_ONLINE_SERVICE_URL}")
@@ -154,7 +161,7 @@ target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startu
 # The launcher reads its images next to the executable; each copy is a build output, so an image-only change syncs.
 set(CFB_LAUNCHER_ASSET_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets/launcher")
 set(CFB_LAUNCHER_ASSET_COPIES)
-foreach(asset sponsor-heart.png)
+foreach(asset header-art.png sponsor-heart.png)
     set(asset_source "${CMAKE_CURRENT_SOURCE_DIR}/assets/launcher/${asset}")
     set(asset_copy "${CFB_LAUNCHER_ASSET_DIR}/${asset}")
     add_custom_command(OUTPUT "${asset_copy}"
@@ -212,7 +219,7 @@ set_target_properties(cfb-import-registry-tests PROPERTIES CXX_STANDARD 20 CXX_S
 target_include_directories(cfb-import-registry-tests PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
 target_compile_options(cfb-import-registry-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(cfb-import-registry-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-import-registry-tests PRIVATE cfb_launcher_core cfbgpu cfb_startup SDL3::SDL3 Freetype::Freetype
+target_link_libraries(cfb-import-registry-tests PRIVATE cfb_launcher_core cfbgpu cfb_startup cfb_game_patches SDL3::SDL3 Freetype::Freetype
     ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
 
 # Focused tests of the GPU tiling parameters and macro-tiled addresses (tools\test.ps1); not part of the default build.

@@ -423,10 +423,11 @@ typedef struct {
     int open;
 } CfbProbeInterval;
 
-/* Each pull or push of player 1 freezes the steps before it and records the steps after it; a later episode never
- * overwrites an earlier one. Cells carry their status: an unreadable or refused cell is never an empty one. */
+/* Each pull or push of player 1 freezes the steps before it and records the steps after it. The newest episodes are
+ * kept; when full, the oldest one without an anomaly is dropped first. Cells carry their status: an unreadable or
+ * refused cell is never an empty one. */
 enum {
-    kCaptureEpisodes = 4, kCaptureBefore = 12, kCaptureAfter = 90, kCaptureEvents = 24,
+    kCaptureEpisodes = 6, kCaptureBefore = 12, kCaptureAfter = 90, kCaptureEvents = 24,
     kActionPush = 2, kActionPull = 3, kActorBytes = 0x900, kSnapshotCells = 45,
 };
 typedef enum { kCellUnset, kCellValid, kCellNoBoard, kCellOutside, kCellUnreadable } CfbCellStatus;
@@ -464,8 +465,8 @@ typedef struct {
 typedef struct {
     uint64_t actor;
     uint32_t trigger;
-    unsigned before, after, event_count, events_dropped;
-    int transition_taken;
+    unsigned number, before, after, event_count, events_dropped;
+    int transition_taken, anomaly;
     CfbPuzzleFrame frames[kCaptureBefore + kCaptureAfter];
     CfbPuzzleEvent events[kCaptureEvents];
     CfbPuzzleSnapshot start, transition;
@@ -488,7 +489,7 @@ typedef struct {
 
 typedef struct {
     CfbPuzzleFrame history[kCaptureBefore];
-    unsigned history_count, episode_count, recording, pulls_missed;
+    unsigned history_count, episode_count, recording, started, evicted, evicted_pulls;
     CfbPuzzleEpisode episodes[kCaptureEpisodes];
 } CfbPuzzleCapture;
 
@@ -733,6 +734,30 @@ static CfbPuzzleEpisode *recording_episode(uint64_t object) {
     return c->recording && c->episodes[c->recording - 1].actor == object ? &c->episodes[c->recording - 1] : NULL;
 }
 
+/* The newest episode saw something the game should not do: it is dropped last. */
+static void capture_mark_anomaly(void) {
+    CfbPuzzleCapture *c = &g.capture;
+    if (c->episode_count) c->episodes[c->episode_count - 1].anomaly = 1;
+}
+
+/* Never the episode being recorded. */
+static void capture_make_room(void) {
+    CfbPuzzleCapture *c = &g.capture;
+    if (c->episode_count < kCaptureEpisodes) return;
+    unsigned victim = kCaptureEpisodes;
+    for (unsigned pass = 0; pass < 2 && victim == kCaptureEpisodes; ++pass)
+        for (unsigned i = 0; i < c->episode_count; ++i)
+            if (i + 1 != c->recording && (pass || !c->episodes[i].anomaly)) {
+                victim = i;
+                break;
+            }
+    ++c->evicted;
+    c->evicted_pulls += c->episodes[victim].trigger == kActionPull;
+    memmove(&c->episodes[victim], &c->episodes[victim + 1], (c->episode_count - victim - 1) * sizeof(c->episodes[0]));
+    --c->episode_count;
+    if (c->recording > victim + 1) --c->recording;
+}
+
 static void capture_reset(uint64_t object, uint64_t caller, uint64_t rax) {
     CfbPuzzleCapture *c = &g.capture;
     CfbPuzzleFrame frame;
@@ -741,14 +766,11 @@ static void capture_reset(uint64_t object, uint64_t caller, uint64_t rax) {
     const CfbPuzzleEvent event = {frame.point.frame, frame.action, in_image(caller) ? (uint32_t)(caller - g.ctx.base) : 0,
                                   rax};
     if (!episode && (frame.action == kActionPull || frame.action == kActionPush)) {
-        int pushes = 0;
-        for (unsigned i = 0; i < c->episode_count; ++i) pushes += c->episodes[i].trigger == kActionPush;
-        if (c->episode_count == kCaptureEpisodes || (frame.action == kActionPush && pushes)) {
-            c->pulls_missed += frame.action == kActionPull;
-            return;
-        }
+        if (c->recording) c->episodes[c->recording - 1].anomaly = 1;
+        capture_make_room();
         episode = &c->episodes[c->episode_count++];
         memset(episode, 0, sizeof(*episode));
+        episode->number = ++c->started;
         episode->actor = object;
         episode->trigger = frame.action;
         const unsigned kept = c->history_count < kCaptureBefore ? c->history_count : kCaptureBefore;
@@ -762,8 +784,12 @@ static void capture_reset(uint64_t object, uint64_t caller, uint64_t rax) {
         episode->transition_taken = 1;
     }
     if (!episode) return;
-    if (episode->event_count < kCaptureEvents) episode->events[episode->event_count++] = event;
-    else ++episode->events_dropped;
+    if (episode->event_count < kCaptureEvents) {
+        episode->events[episode->event_count++] = event;
+    } else {
+        ++episode->events_dropped;
+        episode->anomaly = 1;
+    }
 }
 
 static void capture_step_locked(uint64_t object) {
@@ -888,6 +914,7 @@ static void block_reject(CfbSampleReason reason) {
     } else {
         ++g.block_sync.unobserved;
     }
+    capture_mark_anomaly();
     m->open = 0;
 }
 
@@ -956,7 +983,9 @@ static void block_step(uint64_t object, const CfbActionPoint *point, int player_
     }
     read_cell(board, m->source[0], m->source[1], m->source[2], &source);
     CfbBlockSync *sync = &g.block_sync;
-    sync->source_cleared += source.status == kCellValid && source.primary != m->block && source.secondary != m->block;
+    const int cleared = source.status == kCellValid && source.primary != m->block && source.secondary != m->block;
+    sync->source_cleared += cleared;
+    if (cleared || !m->steps_after_player) capture_mark_anomaly();
     if (!m->steps_after_player) ++sync->premature;
     else if (m->steps_after_player == 1) ++sync->at_completion;
     else ++sync->late;
@@ -1154,45 +1183,96 @@ static const char *capture_unusable(const CfbPuzzleCapture *c) {
     return !pull ? "no pull observed" : !grid ? "puzzle grid unreadable" : "actor or cells unreadable";
 }
 
+/* Bounded, for the exports a hang report also calls: the game thread may be stopped while it holds the lock. */
+static int lock_for(unsigned long spins) {
+    for (unsigned long i = 0; atomic_flag_test_and_set_explicit(&g.lock, memory_order_acquire); ++i)
+        if (i == spins) return 0;
+    return 1;
+}
+enum { kExportSpins = 1u << 26 };
+
+static unsigned completed_episodes(const CfbPuzzleCapture *c) {
+    return c->started - (c->recording ? 1u : 0u);
+}
+
+/* Episodes are asked for by absolute index (number - 1); NULL once the ring has dropped one. */
+static const CfbPuzzleEpisode *episode_at(const CfbPuzzleCapture *c, unsigned index) {
+    for (unsigned i = 0; i < c->episode_count; ++i)
+        if (c->episodes[i].number == index + 1) return &c->episodes[i];
+    return NULL;
+}
+
+static void put_capture_header(char *out, size_t size, size_t *used, const CfbPuzzleCapture *c) {
+    unsigned pulls = 0;
+    for (unsigned e = 0; e < c->episode_count; ++e) pulls += c->episodes[e].trigger == kActionPull;
+    const unsigned pulls_held = pulls;
+    const char *unusable = capture_unusable(c);
+    put(out, size, used,
+        "PUZZLE CAPTURE | build %s | grid: board owner RVA 0x%x +0x%x, cell lookup RVA 0x%x, support check RVA 0x%x "
+        "verified | episodes %u (pull %u, push %u) | pulls not stored %u | earlier episodes dropped %u of %u\n"
+        "Capture usable: %s%s%s\n",
+        g.ctx.sites->build, g.ctx.sites->board_owner, (unsigned)kBoardGrid, g.ctx.sites->cell_lookup,
+        g.ctx.sites->support_check, c->episode_count, pulls_held, c->episode_count - pulls_held, c->evicted_pulls,
+        c->evicted, c->started, unusable ? "no (" : "yes", unusable ? unusable : "", unusable ? ")" : "");
+}
+
+static void put_episode(char *out, size_t size, size_t *used, const CfbPuzzleEpisode *episode) {
+    const CfbPuzzleFrame *start = &episode->frames[episode->before ? episode->before - 1 : 0];
+    put(out, size, used,
+        "EPISODE %u | %s (action %u) | actor %llx | stage %u floor %u difficulty %u | steps %u before, %u after%s"
+        " | events %u (dropped %u)\n  ",
+        episode->number, episode->trigger == kActionPull ? "pull" : "push", episode->trigger, (unsigned long long)episode->actor,
+        start->point.stage, start->point.floor, start->point.difficulty, episode->before, episode->after,
+        episode->after < kCaptureAfter ? " (window open at exit)" : "", episode->event_count, episode->events_dropped);
+    put_snapshot(out, size, used, "start snapshot:", &episode->start);
+    if (episode->transition_taken) put_snapshot(out, size, used, " | next action snapshot:", &episode->transition);
+    else put(out, size, used, " | next action snapshot: none (no action start within the window)");
+    put(out, size, used, "\n");
+    for (unsigned i = 0; i < episode->event_count; ++i) {
+        const CfbPuzzleEvent *v = &episode->events[i];
+        put(out, size, used, "  action start frame=%u action=%x caller=0x%x rax=%llx\n", v->frame, v->action, v->caller,
+            (unsigned long long)v->rax);
+    }
+    for (unsigned i = 0; i < episode->before + episode->after; ++i)
+        put_frame(out, size, used, &episode->frames[i], i < episode->before ? "before" : "after");
+}
+
 size_t cfb_probe_capture_report(char *out, size_t size) {
     if (!out || !size) return 0;
     out[0] = 0;
-    lock();
+    if (!lock_for(kExportSpins)) return 0;
     const CfbPuzzleCapture *c = &g.capture;
     size_t used = 0;
-    if (c->episode_count || c->pulls_missed) {
-        unsigned pulls = 0;
-        for (unsigned e = 0; e < c->episode_count; ++e) pulls += c->episodes[e].trigger == kActionPull;
-        const char *unusable = capture_unusable(c);
-        put(out, size, &used,
-            "PUZZLE CAPTURE | build %s | grid: board owner RVA 0x%x +0x%x, cell lookup RVA 0x%x, support check RVA 0x%x "
-            "verified | episodes %u (pull %u, push %u) | pulls not stored %u\nCapture usable: %s%s%s\n",
-            g.ctx.sites->build, g.ctx.sites->board_owner, (unsigned)kBoardGrid, g.ctx.sites->cell_lookup,
-            g.ctx.sites->support_check, c->episode_count, pulls, c->episode_count - pulls, c->pulls_missed,
-            unusable ? "no (" : "yes", unusable ? unusable : "", unusable ? ")" : "");
-    }
-    for (unsigned e = 0; e < c->episode_count; ++e) {
-        const CfbPuzzleEpisode *episode = &c->episodes[e];
-        const CfbPuzzleFrame *start = &episode->frames[episode->before ? episode->before - 1 : 0];
-        put(out, size, &used,
-            "EPISODE %u | %s (action %u) | actor %llx | stage %u floor %u difficulty %u | steps %u before, %u after%s"
-            " | events %u (dropped %u)\n  ",
-            e + 1, episode->trigger == kActionPull ? "pull" : "push", episode->trigger,
-            (unsigned long long)episode->actor, start->point.stage, start->point.floor, start->point.difficulty,
-            episode->before, episode->after, episode->after < kCaptureAfter ? " (window open at exit)" : "",
-            episode->event_count, episode->events_dropped);
-        put_snapshot(out, size, &used, "start snapshot:", &episode->start);
-        if (episode->transition_taken) put_snapshot(out, size, &used, " | next action snapshot:", &episode->transition);
-        else put(out, size, &used, " | next action snapshot: none (no action start within the window)");
-        put(out, size, &used, "\n");
-        for (unsigned i = 0; i < episode->event_count; ++i) {
-            const CfbPuzzleEvent *v = &episode->events[i];
-            put(out, size, &used, "  action start frame=%u action=%x caller=0x%x rax=%llx\n", v->frame, v->action,
-                v->caller, (unsigned long long)v->rax);
-        }
-        for (unsigned i = 0; i < episode->before + episode->after; ++i)
-            put_frame(out, size, &used, &episode->frames[i], i < episode->before ? "before" : "after");
-    }
+    if (c->started) put_capture_header(out, size, &used, c);
+    for (unsigned e = 0; e < c->episode_count; ++e) put_episode(out, size, &used, &c->episodes[e]);
+    unlock();
+    return used;
+}
+
+size_t cfb_probe_capture_header(char *out, size_t size) {
+    if (!out || !size) return 0;
+    out[0] = 0;
+    if (!lock_for(kExportSpins)) return 0;
+    size_t used = 0;
+    if (g.capture.started) put_capture_header(out, size, &used, &g.capture);
+    unlock();
+    return used;
+}
+
+unsigned cfb_probe_capture_completed(void) {
+    if (!lock_for(kExportSpins)) return 0;
+    const unsigned completed = completed_episodes(&g.capture);
+    unlock();
+    return completed;
+}
+
+size_t cfb_probe_capture_episode_report(unsigned episode, char *out, size_t size) {
+    if (!out || !size) return 0;
+    out[0] = 0;
+    if (!lock_for(kExportSpins)) return 0;
+    size_t used = 0;
+    const CfbPuzzleEpisode *held = episode_at(&g.capture, episode);
+    if (held) put_episode(out, size, &used, held);
     unlock();
     return used;
 }
@@ -1202,12 +1282,28 @@ static size_t put_bytes(uint8_t *out, size_t size, size_t at, const void *data, 
     return at + bytes;
 }
 
+static size_t put_episode_fixture(uint8_t *out, size_t size, size_t at, const CfbPuzzleEpisode *episode) {
+    const uint32_t flags[] = {episode->trigger, (uint32_t)episode->transition_taken};
+    at = put_bytes(out, size, at, flags, sizeof(flags));
+    const CfbPuzzleSnapshot *snapshots[] = {&episode->start, &episode->transition};
+    for (int k = 0; k < 2; ++k) {
+        const CfbPuzzleSnapshot *s = snapshots[k];
+        const uint64_t words[] = {s->actor, s->board, s->frame, s->cells_valid};
+        at = put_bytes(out, size, at, words, sizeof(words));
+        at = put_bytes(out, size, at, s->center, sizeof(s->center));
+        at = put_bytes(out, size, at, &s->actor_valid, sizeof(s->actor_valid));
+        at = put_bytes(out, size, at, s->actor_bytes, sizeof(s->actor_bytes));
+        at = put_bytes(out, size, at, s->cells, sizeof(s->cells));
+    }
+    return at;
+}
+
 /* "CFBPZL1\0", u64 image base, u32 version, episodes, board owner RVA, grid offset, cell bytes, actor bytes,
  * snapshot cells; per episode u32 trigger action, next-action flag, then the start and next-action snapshots:
  * u64 actor, grid, engine frame, valid cell mask, i32 center[3], u32 actor valid, actor bytes, cells (x fastest,
  * then z, then y from center-3). */
 size_t cfb_probe_capture_fixture(uint8_t *out, size_t size) {
-    lock();
+    if (!lock_for(kExportSpins)) return 0;
     const CfbPuzzleCapture *c = &g.capture;
     size_t at = 0;
     if (c->episode_count) {
@@ -1217,24 +1313,58 @@ size_t cfb_probe_capture_fixture(uint8_t *out, size_t size) {
         at = put_bytes(out, size, at, magic, sizeof(magic));
         at = put_bytes(out, size, at, &g.ctx.base, sizeof(g.ctx.base));
         at = put_bytes(out, size, at, header, sizeof(header));
-        for (unsigned e = 0; e < c->episode_count; ++e) {
-            const CfbPuzzleEpisode *episode = &c->episodes[e];
-            const uint32_t flags[] = {episode->trigger, (uint32_t)episode->transition_taken};
-            at = put_bytes(out, size, at, flags, sizeof(flags));
-            const CfbPuzzleSnapshot *snapshots[] = {&episode->start, &episode->transition};
-            for (int k = 0; k < 2; ++k) {
-                const CfbPuzzleSnapshot *s = snapshots[k];
-                const uint64_t words[] = {s->actor, s->board, s->frame, s->cells_valid};
-                at = put_bytes(out, size, at, words, sizeof(words));
-                at = put_bytes(out, size, at, s->center, sizeof(s->center));
-                at = put_bytes(out, size, at, &s->actor_valid, sizeof(s->actor_valid));
-                at = put_bytes(out, size, at, s->actor_bytes, sizeof(s->actor_bytes));
-                at = put_bytes(out, size, at, s->cells, sizeof(s->cells));
-            }
-        }
+        for (unsigned e = 0; e < c->episode_count; ++e) at = put_episode_fixture(out, size, at, &c->episodes[e]);
     }
     unlock();
     return at <= size ? at : 0;
+}
+
+size_t cfb_probe_capture_episode_fixture(unsigned episode, uint8_t *out, size_t size) {
+    if (!lock_for(kExportSpins)) return 0;
+    size_t at = 0;
+    const CfbPuzzleEpisode *held = episode_at(&g.capture, episode);
+    if (held) at = put_episode_fixture(out, size, 0, held);
+    unlock();
+    return at <= size ? at : 0;
+}
+
+size_t cfb_probe_capture_layout(char *out, size_t size) {
+    if (!out || !size || !g.ctx.sites) return 0;
+    size_t used = 0;
+    out[0] = 0;
+    put(out, size, &used,
+        "build %s | image base 0x%llx | board owner RVA 0x%x +0x%x | cell lookup RVA 0x%x | support check RVA 0x%x | "
+        "cell %u bytes | actor %u bytes | snapshot %u cells | window %u before, %u after | newest episodes kept %u",
+        g.ctx.sites->build, (unsigned long long)g.ctx.base, g.ctx.sites->board_owner, (unsigned)kBoardGrid,
+        g.ctx.sites->cell_lookup, g.ctx.sites->support_check, (unsigned)CFB_PUZZLE_CELL_BYTES, (unsigned)kActorBytes,
+        (unsigned)kSnapshotCells, (unsigned)kCaptureBefore, (unsigned)kCaptureAfter, (unsigned)kCaptureEpisodes);
+    return used + 1 < size ? used : 0;
+}
+
+/* The crash handler's view: no lock, no allocation. The game thread may be writing, so a frame can be torn; every
+ * value is copied, never followed. */
+size_t cfb_probe_crash_note(unsigned persisted, char *out, size_t size) {
+    if (!out || !size) return 0;
+    out[0] = 0;
+    if (!g.ctx.sites) return 0;
+    static CfbPuzzleFrame recent[kCaptureBefore];
+    const CfbPuzzleCapture *c = &g.capture;
+    const unsigned count = c->episode_count, recording = c->recording, history = c->history_count;
+    size_t used = 0;
+    put(out, size, &used,
+        "Crash during capture | episodes stored %u, persisted above %u, recording %s | pulls not stored %u | "
+        "recent action steps %u (rolling, last %u kept)\n",
+        count, persisted, recording ? "yes" : "no", c->evicted_pulls, history, (unsigned)kCaptureBefore);
+    if (recording && recording <= kCaptureEpisodes) {
+        const CfbPuzzleEpisode *e = &c->episodes[recording - 1];
+        put(out, size, &used, "Episode %u in progress | %s | %u of %u steps after its start | events %u (dropped %u)\n",
+            recording, e->trigger == kActionPull ? "pull" : "push", e->after, (unsigned)kCaptureAfter, e->event_count,
+            e->events_dropped);
+    }
+    const unsigned kept = history < kCaptureBefore ? history : kCaptureBefore;
+    for (unsigned i = 0; i < kept; ++i) recent[i] = c->history[(history - kept + i) % kCaptureBefore];
+    for (unsigned i = 0; i < kept; ++i) put_frame(out, size, &used, &recent[i], "recent");
+    return used;
 }
 
 typedef CFB_GUEST_ABI int (*ScriptCommand)(void);
@@ -1441,7 +1571,7 @@ size_t cfb_probe_report(double seconds, char *out, size_t size) {
         calls[e] = (double)(now - g.entry_last[e]);
         g.entry_last[e] = now;
     }
-    APPEND("DEBUG_SAULO Phases (%.1f s): task updates %.1f/s, game process dispatches %.1f/s, render preparations %.1f/s, "
+    APPEND("Phases (%.1f s): task updates %.1f/s, game process dispatches %.1f/s, render preparations %.1f/s, "
            "scene draws %.1f/s, animation evaluations %.1f/s, final render jobs %.1f/s",
            seconds, calls[CFB_PROBE_TASK_UPDATE] / seconds, calls[CFB_PROBE_PROCESS] / seconds,
            calls[CFB_PROBE_RENDER] / seconds, calls[CFB_PROBE_SCENE_DRAW] / seconds, calls[CFB_PROBE_ANIMATION] / seconds,
@@ -1465,7 +1595,7 @@ size_t cfb_probe_report(double seconds, char *out, size_t size) {
                                g.characters[busiest].ticks + g.characters[busiest].resets)
             busiest = i;
     const uint64_t stepped = entry_last_rdi(CFB_PROBE_STEP);
-    APPEND("DEBUG_SAULO Gameplay (%.1f s): %s; ", seconds, g.ctx.mode ? g.ctx.mode : "");
+    APPEND("Gameplay (%.1f s): %s; ", seconds, g.ctx.mode ? g.ctx.mode : "");
     append_manager(out, size, &at, stepped);
     APPEND("; engine %.1f frames/s; action step %.2f a frame (%.1f/s), character update %.1f/s, completion check "
            "%.1f/s, motion length %.1f/s",

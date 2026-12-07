@@ -7,8 +7,6 @@ import { DUMP_FRAME, INCIDENT, isTicket } from './incidents.js';
 import { PROTOCOL, ReportDesk, SERVICE } from './desk.js';
 
 export { PROTOCOL, SERVICE };
-// The object's name stays the one the cfb-reports Worker used, so a transferred namespace (README.md) opens the same
-// object and its data.
 export const OBJECT_NAME = 'cfb-reports';
 export const ADDRESS_HEADER = 'X-CFB-Client-Address';
 export const INCIDENT_PATH = '/v1/incident';
@@ -75,7 +73,7 @@ export class CfbReportsObject extends DurableObject {
     const { pathname } = new URL(request.url);
     const address = request.headers.get(ADDRESS_HEADER) ?? '';
     if (request.method === 'POST' && pathname === INCIDENT_PATH) {
-      const bytes = await boundedBody(request, INCIDENT.requestChars * 4);
+      const bytes = await boundedBody(request, INCIDENT.requestBytes);
       if (!bytes) return answer({ code: 'too_large', proto: PROTOCOL, service: SERVICE }, 413);
       let text;
       try {
@@ -139,7 +137,7 @@ export async function routeReports(request, env) {
     const dump = pathname === DUMP_PATH;
     const wanted = dump ? 'application/octet-stream' : 'application/json';
     if (typeOf(request) !== wanted) return answer({ code: 'bad_request', proto: PROTOCOL, service: SERVICE, detail: 'content type' }, 415);
-    const body = await boundedBody(request, dump ? DUMP_REQUEST_BYTES : INCIDENT.requestChars * 4);
+    const body = await boundedBody(request, dump ? DUMP_REQUEST_BYTES : INCIDENT.requestBytes);
     if (!body) return answer({ code: 'too_large', proto: PROTOCOL, service: SERVICE }, 413);
     const headers = new Headers({ 'Content-Type': wanted });
     headers.set(ADDRESS_HEADER, request.headers.get('CF-Connecting-IP') ?? '');

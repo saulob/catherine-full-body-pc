@@ -23,6 +23,8 @@ typedef struct {
     uint64_t (*vblanks)(void);
     size_t (*engine_state)(char *out, size_t size);
     size_t (*guest_state)(char *out, size_t size);
+    /* Optional: writes the gameplay capture into the session log, before any thread is suspended. */
+    void (*preserve)(void);
 } HangWatchdogConfig;
 
 /* Windows only. Writes a hang report (hang_report.h) when the game window stops answering for 5 s, when no frame is

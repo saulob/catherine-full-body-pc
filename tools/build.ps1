@@ -2,8 +2,9 @@
 .SYNOPSIS
   Builds catherine_full_body.exe incrementally (MSYS2 CLANG64, CMake + Ninja). -Run launches it.
 .DESCRIPTION
-  Reuses what is current and updates only what is stale: the video core dependencies (gpu\deps.txt), the CMake
-  configuration and, once the game is installed, the boot image of the active prepared build. The development
+  Reuses what is current and updates only what is stale: the MSYS2 packages (missing ones, NASM included, are installed),
+  the video core dependencies (gpu\deps.txt), the LGPL FFmpeg (gpu\ffmpeg.txt: downloaded, verified, built once into
+  cache\deps), the CMake configuration and, once the game is installed, the boot image of the active prepared build. The development
   configuration is RelWithDebInfo (-O2 -g -DNDEBUG) in build\cmake\clang64; -Release builds CMake's Release
   configuration in build\cmake\clang64-release. The game is installed from the
   launcher (Play page, Install game...), as in a release.
@@ -83,30 +84,21 @@ function Get-ImageProblem {
     return $null
 }
 
-$tc = Resolve-Toolchain 'auto'
-$env:PATH = "$($tc.Bin);$env:PATH"
-Write-Step "Toolchain clang64 ($($tc.Bin)), $config"
-
-$fetched = @(Sync-GpuDependencies)
-if ($fetched.Count -eq 0) { Write-Step 'Pinned sources (gpu\deps.txt): current' }
+$dependencies = Initialize-BuildDependencies
+$ffmpegPrefix = $dependencies.FFmpegPrefix
 
 if ($Clean -and (Test-Path -LiteralPath $buildDir)) {
     Write-Step "Cleaning $buildDir"
     Remove-Item -LiteralPath $buildDir -Recurse -Force
 }
-$cache = Join-Path $buildDir 'CMakeCache.txt'
-$configured = (Test-Path -LiteralPath (Join-Path $buildDir 'build.ninja')) -and (Test-Path -LiteralPath $cache) -and
-    (Select-String -Path $cache -SimpleMatch "CMAKE_BUILD_TYPE:STRING=$config" -Quiet)
-if (-not $configured) {
-    Write-Step 'Configuring'
-    & cmake -S $root -B $buildDir -G Ninja "-DCMAKE_BUILD_TYPE=$config" '-DCMAKE_C_COMPILER=clang'
-    if ($LASTEXITCODE -ne 0) { Stop-Tool 'CMake configuration failed' }
-}
+Write-Step "Configuration $config"
+$null = Initialize-CMakeBuild $config $buildDir $ffmpegPrefix
 # Ninja re-runs CMake first when a CMake input changed (CMakeLists, gpu\deps.txt, a fetched commit, a patch).
 Write-Step 'Building incrementally'
 & ninja -C $buildDir catherine_full_body
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Build failed' }
 if (-not (Test-Path -LiteralPath $loader)) { Stop-Tool "Missing $loader" }
+Install-FFmpegRuntime $ffmpegPrefix (Split-Path $loader -Parent)
 
 $imageProblem = if (Test-Path -LiteralPath $marker) { Get-ImageProblem } else { $null }
 if (-not (Test-Path -LiteralPath $marker)) {

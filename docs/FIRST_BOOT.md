@@ -10,8 +10,10 @@ From a PowerShell prompt in the repository:
 .\tools\test.ps1
 ```
 
-`build.ps1` fetches the pinned dependencies (`gpu\deps.txt`), configures CMake once and builds
-`build\cmake\clang64\bin\catherine_full_body.exe`. `test.ps1` builds and runs the focused tests; none opens a window.
+`build.ps1` installs the MSYS2 packages that are missing (NASM included), fetches the pinned dependencies
+(`gpu\deps.txt`), builds the LGPL FFmpeg once, configures CMake once and builds
+`build\cmake\clang64\bin\catherine_full_body.exe`. `test.ps1` and `package-release.ps1` prepare the same way on their own;
+`test.ps1` builds and runs the focused tests, none of which opens a window. `setup.ps1` only reports what is missing.
 
 ## Installing the game
 
@@ -68,5 +70,5 @@ The boot path reports these stages in order. The first one missing is where to l
 ## Movies
 
 The game's movies are H.264 USM files decoded through `libSceVideodec2` (`gpu/shadps4/core/libraries/videodec`, from
-shadPS4, with the MSYS2 FFmpeg libraries, as in the other PS4 ports). Output is NV12 with the picture info after the frame.
+shadPS4, with the LGPL FFmpeg of `gpu/ffmpeg.txt`, as in the other PS4 ports). Output is NV12 with the picture info after the frame.
 Return the log from the first run past the first movie; the `STOP:` or `CRASH REPORT` line is the next gap.

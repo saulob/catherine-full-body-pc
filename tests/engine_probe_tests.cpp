@@ -469,11 +469,14 @@ void TestWiring() {
     // The state blocks are written before any thread is suspended.
     CHECK(InOrder(watchdog, {"static void write_report(", "VideoOut vblanks: %llu", "config.engine_state, config.guest_state",
                              "const unsigned depth = capture("}));
+    CHECK(InOrder(watchdog, {"config.engine_state, config.guest_state", "if (config.preserve) config.preserve();",
+                             "const unsigned depth = capture("}));
     CHECK(Has(watchdog, "the engine finished a frame again after %.1f s"));
     const std::string loader = ReadSource("src/loader.c");
     CHECK(InOrder(loader, {"crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location,",
                            "engine_sites ? engine_progress : NULL,cfbgpu_vblank_count,",
-                           "engine_sites ? engine_state : NULL,guest_state};", "hang_watchdog_start(&watchdog);",
+                           "engine_sites ? engine_state : NULL,guest_state,preserve_puzzle_at_hang};",
+                           "hang_watchdog_start(&watchdog);",
                            "if (engine_sites) cfbgpu_set_engine_probe(engine_sample);"}));
     CHECK(InOrder(loader, {"static int read_guest(", "ReadProcessMemory("}));
     CHECK(InOrder(loader, {"engine_sites=NULL;", "if (cfb_engine_check(image,size,cfb_engine_sites(build),error,"

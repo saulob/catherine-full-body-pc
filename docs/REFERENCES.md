@@ -25,7 +25,7 @@ Game-specific or out of scope for the first boot:
 
 - Odin: render resolution and aspect ratio patch sites, Skip intro, Xbox controller prompts (CPK patching), local
   trophies and the Trophies page, menu/subtitle language selection, the self-updater and release packaging, Linux and
-  AppImage packaging, the launcher header art (the header is a gradient only), and render resolution. The video core's presentation (letterbox or
+  AppImage packaging, the launcher header art (the Catherine header art is its own picture, cropped and faded by `launcher/header_art.cpp`, after the Odin and 13 Sentinels `header_art`), and render resolution. The video core's presentation (letterbox or
   stretch), FSR 1, RCAS, SMAA, texture filtering, frame counter and title readouts are read from `cfb.ini` again since
   the launcher modernization, all off by default.
 - Dragon: cheats, ultrawide hooks and capture, voice and startup-save hooks, guest hooks, arachnophobia mode, AMD water

@@ -615,7 +615,7 @@ uint32_t Issue(Pending p, const std::string& op, Json body) {
     }
     const uint32_t seq = g.link->request(op, std::move(body));
     p.issued_ms = net::now_ms();
-    std::printf("DEBUG_SAULO Matching2: request 0x%04x #%u -> %s\n", p.event, p.request, op.c_str());
+    std::printf("Matching2: request 0x%04x #%u -> %s\n", p.event, p.request, op.c_str());
     g.pending[seq] = p;
     return p.request;
 }
@@ -629,7 +629,7 @@ void ExpireRequests(uint64_t now) {
     for (auto it = g.pending.begin(); it != g.pending.end();) {
         const Pending& p = it->second;
         if (p.kind == Kind::kLeave && p.cancel_ms && now >= p.cancel_ms) {
-            std::printf("DEBUG_SAULO Matching2: leave request #%u answered locally; the lobby did not confirm it\n", p.request);
+            std::printf("Matching2: leave request #%u answered locally; the lobby did not confirm it\n", p.request);
             Complete(p, 0);
             it = g.pending.erase(it);
             continue;
@@ -638,7 +638,7 @@ void ExpireRequests(uint64_t now) {
             ++it;
             continue;
         }
-        std::printf("DEBUG_SAULO Matching2: request 0x%04x #%u timed out after %llu ms\n", p.event, p.request,
+        std::printf("Matching2: request 0x%04x #%u timed out after %llu ms\n", p.event, p.request,
                     (unsigned long long)(now - p.issued_ms));
         Complete(p, kErrTimedOut);
         it = g.pending.erase(it);
@@ -670,7 +670,7 @@ void PublishActivity(uint64_t now) {
     Json body = Json::Object();
     body.set("state", g.activity_sent);
     Internal("presence.game", std::move(body));
-    if (changed) std::printf("DEBUG_SAULO Online: activity=%s invitations=%s\n", g.activity_sent.c_str(),
+    if (changed) std::printf("Online: activity=%s invitations=%s\n", g.activity_sent.c_str(),
                              Invitable(activity) ? "available" : "blocked");
     if (became_invitable) Internal("invite.list", Json::Object(), Kind::kInviteList);
 }
@@ -698,14 +698,14 @@ void PushContextEvent(uint16_t event, int32_t error) {
     void* arg = g.context_arg;
     g.calls.emplace_back([=] { cb(kContextId, event, 0, error, arg); });
 }
-// DEBUG_SAULO: room and match transitions, stamped with the monotonic clock both instances' logs share.
+// Room and match transitions, stamped with the monotonic clock both instances' logs share.
 __attribute__((format(printf, 1, 2))) void DebugLog(const char* format, ...) {
     char text[256];
     va_list args;
     va_start(args, format);
     std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms, room %llu]: %s\n", (unsigned long long)net::now_ms(),
+    std::printf("Matching2 [t=%llu ms, room %llu]: %s\n", (unsigned long long)net::now_ms(),
                 (unsigned long long)g.room, text);
 }
 void NetReport(const char* kind, const char* reason) {
@@ -740,7 +740,7 @@ bool SendScore(const NativeMatch& match, const PendingScore& publication) {
         [board = publication.board, generation = match.generation, done = publication.done]
         (std::string code, Json reply) {
             const std::string state = reply["state"].as_string();
-            std::printf("DEBUG_SAULO Score: board=%u generation=%llu Worker acknowledgment=%s state=%s\n", board,
+            std::printf("Score: board=%u generation=%llu Worker acknowledgment=%s state=%s\n", board,
                         (unsigned long long)generation, code.c_str(), state.c_str());
             if (done) done(std::move(code), std::move(reply));
         });
@@ -841,7 +841,7 @@ void ClearRoom() {
 // same link, and any late answer or event of the old room is ignored.
 void DropPreviousRoom(const char* next) {
     if (!g.room) return;
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: room %llu still held before %s; leaving it first\n",
+    std::printf("Matching2 [t=%llu ms]: room %llu still held before %s; leaving it first\n",
                 (unsigned long long)net::now_ms(), (unsigned long long)g.room, next);
     FinishMatch(true);
     if (LinkUsable()) {
@@ -989,18 +989,6 @@ void RoomGone(uint16_t event, uint8_t cause, int32_t error = 0) {
     PushRoomEvent(event, block, data);
     ClearRoom();
 }
-// DEBUG_SAULO: member attributes as id:size and their first bytes, to find the game's ready and start values.
-std::string AttrSummary(const Json& bin) {
-    std::string out;
-    for (const Json& pair : bin.items()) {
-        const std::string hex = pair.items().size() > 1 ? pair.items()[1].as_string() : std::string();
-        char head[48];
-        std::snprintf(head, sizeof(head), "%s0x%llx:%zu %s", out.empty() ? "" : ", ",
-                      (unsigned long long)pair.items()[0].as_int(), hex.size() / 2, hex.substr(0, 16).c_str());
-        out += head;
-    }
-    return out.empty() ? "none" : out;
-}
 // Catherine creates its rooms without OWNER_AUTO_GRANT, so on PSN the room ends with its owner. The game relies on it:
 // its per-frame member copy (0x150260) reads the first `count` member slots, and a departed owner leaves slot 0 empty.
 void OwnerLeft(uint16_t id, const std::string& why) {
@@ -1081,7 +1069,7 @@ void SendInviteNow(const std::string& account, const std::string& name, int mode
     intent.room = room;
     g.inv.intent = std::move(intent);
     Internal("invite.send", std::move(body), Kind::kInviteSend);
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation intent for %s (%s) %s\n",
+    std::printf("Matching2 [t=%llu ms]: invitation intent for %s (%s) %s\n",
                 (unsigned long long)net::now_ms(), name.c_str(), ModeTitle(mode),
                 room ? "in room" : "pre-match (no room yet)");
 }
@@ -1097,7 +1085,7 @@ void CancelIntent(const char* why) {
         body.set("invitation", g.inv.intent->invitation);
         Internal("invite.cancel", std::move(body));
     }
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation intent for %s cancelled (%s)\n",
+    std::printf("Matching2 [t=%llu ms]: invitation intent for %s cancelled (%s)\n",
                 (unsigned long long)net::now_ms(), name.c_str(), why);
     g.inv.intent.reset();
     g.inv.sent_invitation.clear();
@@ -1131,7 +1119,7 @@ void RetargetIntent() {
     body.set("room", net::u64_text(g.room));
     g.inv.intent->room = g.room;
     Internal("invite.retarget", std::move(body));
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation destination moved to room %llu\n",
+    std::printf("Matching2 [t=%llu ms]: invitation destination moved to room %llu\n",
                 (unsigned long long)net::now_ms(), (unsigned long long)g.room);
 }
 void MaybeInviteForRoom() {
@@ -1293,7 +1281,7 @@ uint8_t* UserInfoResponse(Block& b, const Json& body, const std::vector<uint64_t
     }
     Wr<uint8_t*>(response, 0, head);
     Wr<uint64_t>(response, 8, n);
-    std::printf("DEBUG_SAULO Matching2: GetUserInfoListA answered: %llu of %llu friend(s) in a room to join\n",
+    std::printf("Matching2: GetUserInfoListA answered: %llu of %llu friend(s) in a room to join\n",
                 (unsigned long long)rooms, (unsigned long long)n);
     return response;
 }
@@ -1353,7 +1341,7 @@ void OnResponse(const net::LobbyMessage& m) {
                 g.inv.intent->until_ms = net::now_ms() + 60000;
             }
             Note(g.inv.sent_name + " invited");
-            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation %s created for %s (%s)\n",
+            std::printf("Matching2 [t=%llu ms]: invitation %s created for %s (%s)\n",
                         (unsigned long long)net::now_ms(), g.inv.sent_invitation.c_str(), g.inv.sent_name.c_str(),
                         ModeTitle(g.inv.sent_mode));
         } else {
@@ -1382,7 +1370,7 @@ void OnResponse(const net::LobbyMessage& m) {
         if (g.inv.joining->mode < 0)
             g.inv.joining->mode = mode == "versus_ranked" ? 0 : mode == "versus_casual" ? 1 : mode == "versus_private" ? 2 : -1;
         Note("Joining " + answered.name + "'s " + ModeTitle(g.inv.joining->mode));
-        std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invitation %s accepted%s (%s)\n",
+        std::printf("Matching2 [t=%llu ms]: invitation %s accepted%s (%s)\n",
                     (unsigned long long)net::now_ms(), invitation.c_str(),
                     m.body["waiting"].as_bool() ? ", waiting for its room" : "", ModeTitle(g.inv.joining->mode));
         return;
@@ -1418,7 +1406,7 @@ void OnResponse(const net::LobbyMessage& m) {
         if (p.kind == Kind::kWorlds) data = WorldsResponse(*block, m.body);
         if (p.kind == Kind::kRoomsExternal) {
             data = RoomsExternalResponse(*block, m.body);
-            std::printf("DEBUG_SAULO Matching2: room data for %llu room(s)\n", (unsigned long long)Rd<uint64_t>(data, 8));
+            std::printf("Matching2: room data for %llu room(s)\n", (unsigned long long)Rd<uint64_t>(data, 8));
         }
         if (p.kind == Kind::kUserInfo) {
             ReadFriends(m.body);
@@ -1430,7 +1418,7 @@ void OnResponse(const net::LobbyMessage& m) {
             const long long filtered = (long long)m.body["filtered"].as_int();
             const long long full = (long long)m.body["full"].as_int();
             if (filtered || full)
-                std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: search left out %lld room(s) by predicates or visibility, "
+                std::printf("Matching2 [t=%llu ms]: search left out %lld room(s) by predicates or visibility, "
                             "%lld full or reserved\n",
                             (unsigned long long)net::now_ms(), filtered, full);
         }
@@ -1454,7 +1442,7 @@ void OnResponse(const net::LobbyMessage& m) {
                         p.event == kEvJoinA || p.joined ? "joined" : "created", (unsigned long long)g.room, g.me,
                         g.owner, g.members.size(), g.slots);
             if (g.members.size() >= 2) {
-                std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
+                std::printf("Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
                             "invitation no longer eligible\n",
                             (unsigned long long)net::now_ms(), (unsigned long long)g.room, g.members.size());
             }
@@ -1594,7 +1582,7 @@ void OnEvent(const net::LobbyMessage& m) {
         g.members[joined.id] = joined;
         std::printf("Matching2: member 0x%x joined (DLC %s)\n", joined.id, joined.dlc ? "on" : "off");
         if (g.members.size() >= 2) {
-            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
+            std::printf("Matching2 [t=%llu ms]: opponent connected (room %llu, members %zu), "
                         "invitation no longer eligible\n",
                         (unsigned long long)net::now_ms(), (unsigned long long)g.room, g.members.size());
         }
@@ -1626,7 +1614,6 @@ void OnEvent(const net::LobbyMessage& m) {
         const Member updated = MemberOf(b["member"]);
         const auto roster = g.members.find(updated.id);
         if (updated.id == g.me || roster == g.members.end() || roster->second.account != updated.account) return;
-        DebugLog("member 0x%x data updated: %s", updated.id, AttrSummary(b["member"]["bin"]).c_str());
         g.members[updated.id] = updated;
         PushMemberUpdated(updated);
     } else if (m.event == "room.internal") {
@@ -1989,7 +1976,7 @@ CFB_SYSV int32_t m2_create_join_room(uint16_t context, const uint8_t* request, c
     body.set("bin_int", BinAttrs(Rd<const uint8_t*>(request, 0x60), Rd<uint64_t>(request, 0x68)));
     body.set("bin_ext", BinAttrs(Rd<const uint8_t*>(request, 0x90), Rd<uint64_t>(request, 0x98)));
     body.set("member_bin", BinAttrs(Rd<const uint8_t*>(request, 0xa0), Rd<uint64_t>(request, 0xa8)));
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: Make: create a public room (slots %u, flags 0x%x, mode %d, ints %s)\n",
+    std::printf("Matching2 [t=%llu ms]: Make: create a public room (slots %u, flags 0x%x, mode %d, ints %s)\n",
                 (unsigned long long)net::now_ms(), wanted, Rd<uint32_t>(request, 8), mode, ints.dump().c_str());
     if (g.inv.intent && g.inv.intent->mode != mode) CancelIntent("mode changed");
     if (g.inv.staged && g.inv.staged->mode != mode) g.inv.staged.reset();
@@ -2028,7 +2015,7 @@ CFB_SYSV int32_t m2_create_join_room(uint16_t context, const uint8_t* request, c
                      (unsigned long long)g.inv.joining->room);
         } else {
             g.deferred_join = DeferredJoin{std::move(p), std::move(join), net::now_ms() + 5000};
-            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: invited guest waits for the intended room\n",
+            std::printf("Matching2 [t=%llu ms]: invited guest waits for the intended room\n",
                         (unsigned long long)net::now_ms());
         }
         if (id) *id = request_id;
@@ -2128,7 +2115,7 @@ CFB_SYSV int32_t m2_search_room(uint16_t context, const uint8_t* request, const 
         predicates += one;
     }
     if (predicates.empty()) predicates = "none";
-    std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: search world %u from %u flags 0x%x/0x%x: %s\n",
+    std::printf("Matching2 [t=%llu ms]: search world %u from %u flags 0x%x/0x%x: %s\n",
                 (unsigned long long)net::now_ms(), Rd<uint32_t>(request, 4), start, Rd<uint32_t>(request, 0x18),
                 Rd<uint32_t>(request, 0x1c), predicates.c_str());
     body.set("filters", std::move(filters));
@@ -2213,7 +2200,6 @@ CFB_SYSV int32_t m2_set_member_internal(uint16_t context, const uint8_t* request
     body.set("member", int64_t(member ? member : g.me));
     const Json bin = BinAttrs(Rd<const uint8_t*>(request, 0x18), Rd<uint64_t>(request, 0x20));
     body.set("member_bin", bin);
-    DebugLog("own member data set: %s", AttrSummary(bin).c_str());
     if (g.members.count(g.me)) MergeAttrs(g.members[g.me].bin, bin);
     const uint32_t r = Issue(Kind::kGame, "room.set_member", std::move(body), opt, kEvSetMember);
     if (id) *id = r;
@@ -2255,7 +2241,7 @@ CFB_SYSV int32_t m2_get_user_info_list(uint16_t context, const uint8_t* request,
     Pending p = GamePending(Kind::kUserInfo, opt, kEvUserInfoA);
     const uint64_t* ids = Rd<const uint64_t*>(request, 8);
     for (uint64_t i = 0; ids && i < Rd<uint64_t>(request, 0x10) && i < 8; ++i) p.accounts.push_back(ids[i]);
-    std::printf("DEBUG_SAULO Matching2: GetUserInfoListA for %zu friend(s)\n", p.accounts.size());
+    std::printf("Matching2: GetUserInfoListA for %zu friend(s)\n", p.accounts.size());
     const uint32_t r = Issue(p, "friends.list", Json::Object());
     if (id) *id = r;
     return 0;
@@ -2277,12 +2263,12 @@ CFB_SYSV int32_t friend_dialog_open(const uint8_t* param) {
         g.inv.dialog_picked = true;
         g.inv.dialog_account = g.inv.joining->account;
         g.inv.dialog_name = g.inv.joining->name;
-        std::printf("DEBUG_SAULO Matching2: Search: the accepted invitation picks %s\n", g.inv.dialog_name.c_str());
+        std::printf("Matching2: Search: the accepted invitation picks %s\n", g.inv.dialog_name.c_str());
         return 0;
     }
     g.inv.dialog = Invites::Dialog::kRunning;
     g.inv.friends_at = 0;
-    std::printf("DEBUG_SAULO Matching2: Search: friend list opened\n");
+    std::printf("Matching2: Search: friend list opened\n");
     return 0;
 }
 CFB_SYSV int32_t friend_dialog_status() {
@@ -2304,7 +2290,7 @@ CFB_SYSV int32_t friend_dialog_result(uint8_t* result) {
         WriteOnlineId(result + 8, g.inv.dialog_name);
         Wr<uint64_t>(result, 0x20, std::strtoull(g.inv.dialog_account.c_str(), nullptr, 10));
     }
-    std::printf("DEBUG_SAULO Matching2: Search: friend list %s\n", g.inv.dialog_picked ? "picked a friend" : "cancelled");
+    std::printf("Matching2: Search: friend list %s\n", g.inv.dialog_picked ? "picked a friend" : "cancelled");
     g.inv.dialog = Invites::Dialog::kNone;
     return 0;
 }

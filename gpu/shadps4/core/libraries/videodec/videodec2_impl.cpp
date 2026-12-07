@@ -258,11 +258,11 @@ s32 VdecDecoder::WriteOutput(AVFramePtr frame, OrbisVideodec2FrameBuffer& frame_
                  u32(frame->height), frame->pts);
     }
 
-    // DEBUG_SAULO: a movie's decoded size, when it changes.
+    // A movie's decoded size, when it changes.
     static std::atomic<u32> logged_size{0};
     const u32 decoded_size = u32(frame->width) << 16 | u32(frame->height & 0xffff);
     if (logged_size.exchange(decoded_size) != decoded_size) {
-        std::fprintf(stderr, "DEBUG_SAULO Movie: decoded %dx%d, drawn by the game in its 1920x1080 UI canvas\n",
+        std::fprintf(stderr, "Movie: decoded %dx%d, drawn by the game in its 1920x1080 UI canvas\n",
                      frame->width, frame->height);
     }
 

@@ -280,7 +280,7 @@ int cfb_ui_half_size(float width, float height, float half[2]) {
     return canvas;
 }
 
-/* DEBUG_SAULO: each distinct target size once, for the next gameplay test. */
+/* Each distinct target size once. */
 static void log_target(float width, float height, int canvas) {
     if (!canvas_log || width < 1.0f || height < 1.0f || width > MAX_SIDE || height > MAX_SIDE) return;
     const uint32_t key = (uint32_t)width << 16 | (uint32_t)height;
@@ -289,7 +289,7 @@ static void log_target(float width, float height, int canvas) {
         if (seen == key) return;
         if (!seen && atomic_compare_exchange_strong(&logged_sizes[i], &seen, key)) {
             char line[160];
-            snprintf(line, sizeof(line), "DEBUG_SAULO UI: target %ux%u, viewport %ux%u, 2D drawn %s", (unsigned)width,
+            snprintf(line, sizeof(line), "UI: target %ux%u, viewport %ux%u, 2D drawn %s", (unsigned)width,
                      (unsigned)height, (unsigned)width, (unsigned)height,
                      canvas ? "from the 1920x1080 canvas" : "in its own pixels");
             canvas_log(line);

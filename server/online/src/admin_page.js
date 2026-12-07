@@ -8,7 +8,7 @@ export const ADMIN_HTML = String.raw`<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<title>Catherine: Full Body Online Admin</title>
+<title>Catherine: Full Body PC · Online Admin</title>
 <link rel="stylesheet" href="/admin/app.css">
 </head>
 <body>
@@ -36,19 +36,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
   </form>
   <section id="dash" hidden>
     <nav class="tabs" role="tablist" aria-label="Admin sections">
-      <button id="tab-overview" type="button" role="tab" aria-selected="true" aria-controls="view-overview">Overview</button>
-      <button id="tab-players" type="button" role="tab" aria-selected="false" aria-controls="view-players">Online players</button>
-      <button id="tab-lobbies" type="button" role="tab" aria-selected="false" aria-controls="view-lobbies">Active lobbies</button>
-      <button id="tab-matches" type="button" role="tab" aria-selected="false" aria-controls="view-matches">Active matches</button>
-      <button id="tab-player-stats" type="button" role="tab" aria-selected="false" aria-controls="view-player-stats">Player statistics</button>
-      <button id="tab-match-stats" type="button" role="tab" aria-selected="false" aria-controls="view-match-stats">Match statistics</button>
-      <button id="tab-versions" type="button" role="tab" aria-selected="false" aria-controls="view-versions">Client versions</button>
-      <button id="tab-builds" type="button" role="tab" aria-selected="false" aria-controls="view-builds">Regional builds</button>
-      <button id="tab-failures" type="button" role="tab" aria-selected="false" aria-controls="view-failures">Connection failures</button>
-      <button id="tab-disconnects" type="button" role="tab" aria-selected="false" aria-controls="view-disconnects">Disconnects</button>
-      <button id="tab-desyncs" type="button" role="tab" aria-selected="false" aria-controls="view-desyncs">Desyncs</button>
-      <button id="tab-bugs" type="button" role="tab" aria-selected="false" aria-controls="view-bugs">Bug reports <span id="bug-new-count" class="tab-count" title="Reports with status New">–</span></button>
+      <button id="tab-dashboard" type="button" role="tab" aria-selected="true" aria-controls="view-dashboard">Dashboard</button>
+      <button id="tab-bugs" type="button" role="tab" aria-selected="false" aria-controls="view-bugs">Bugs <span id="bug-new-count" class="tab-count" title="Reports with status New">–</span></button>
     </nav>
+    <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
     <div id="metrics-toolbar" class="toolbar">
       <label for="range">Range</label>
       <select id="range">
@@ -60,7 +51,6 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <button id="refresh" type="button">Refresh</button>
       <span id="status" class="muted" role="status"></span>
     </div>
-    <div id="view-overview" role="tabpanel" aria-labelledby="tab-overview">
     <div class="cards">
       <div class="card" tabindex="0" data-help="Players connected to the online service right now, counted once per connected account"><span class="label">Online now</span><span id="c-online" class="value">–</span></div>
       <div class="card" tabindex="0" data-help="Players seated in a lobby whose match has not started"><span class="label">Waiting in a lobby</span><span id="c-waiting" class="value">–</span></div>
@@ -70,11 +60,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <div class="card" tabindex="0" data-help="Open lobbies entered only with their code or an invitation; never listed"><span class="label">Private lobbies</span><span id="c-private" class="value">–</span></div>
       <div class="card" tabindex="0" data-help="Matches started and not yet completed, abandoned or disputed"><span class="label">Active matches</span><span id="c-matches" class="value">–</span></div>
       <div class="card" tabindex="0" data-help="Highest number of players online at the same time today"><span class="label">Peak today</span><span id="c-peak" class="value">–</span></div>
-    </div>
-    <h2 class="section">Connection problems</h2>
-    <div class="panel">
-      <p class="muted">Connection failures, disconnects and desyncs as clients reported them in the selected range; counts only. Each has its own tab with the reasons.</p>
-      <div class="cards" id="net-cards"></div>
+      <div class="card" tabindex="0" data-help="Connections that went online today (America/Sao_Paulo); a reconnect within ten minutes of a counted session is not counted again"><span class="label">Sessions today</span><span id="c-sessions-today" class="value">–</span></div>
+      <div class="card" tabindex="0" data-help="Matches started today (America/Sao_Paulo), whatever their result"><span class="label">Matches today</span><span id="c-matches-today" class="value">–</span></div>
+      <div class="card" tabindex="0" data-help="Joins into a lobby that succeeded today (America/Sao_Paulo)"><span class="label">Successful joins today</span><span id="c-joins-today" class="value">–</span></div>
+      <div class="card" tabindex="0" data-help="Highest number of players online at the same time on any day of the selected range"><span class="label">Peak online, range</span><span id="c-peak-range" class="value">–</span></div>
     </div>
     <h2 class="section">Period comparison</h2>
     <div class="panel">
@@ -98,33 +87,8 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <h2>Daily totals</h2>
       <div class="scroll"><table id="daily"></table></div>
     </div>
-    <h2 class="section">Abuse protection</h2>
-    <details class="panel">
-      <summary>Protection counters</summary>
-      <div id="abuse"></div>
-    </details>
-    <div class="panel notes">
-      <h2>How to read this</h2>
-      <ul>
-        <li>A session is one connection of a launcher or game that went online. A reconnect within ten minutes of a counted
-          session does not count again. Unique players are accounts, counted once however many sessions they had.</li>
-        <li>A lobby is a two-seat room. Waiting players sit in a lobby without an active match; players in matches sit in a
-          lobby whose match the owner started.</li>
-        <li>A match is completed only when both players report results that agree (a win against a loss, or a draw both ways);
-          results that disagree make it disputed. Leaving or losing the connection past the 30-second grace before
-          reporting abandons it, and a match still open after two hours is abandoned.</li>
-        <li>Country comes from Cloudflare and is stored only as a daily count. Unknown: Cloudflare did not say.</li>
-        <li>A lobby is counted when its last seat is gone; lifetime runs from creation to that moment and includes the seat grace.</li>
-        <li>Relay rooms are rooms in which the relay forwarded at least one frame; the lobby cannot see peer-to-peer traffic itself.</li>
-        <li>Period comparison sets the selected range (including today so far) against the same number of days before it.
-          No percentage is shown when the earlier period has nothing to compare with.</li>
-        <li>The statistics store no names, Friend Codes, accounts, addresses, room codes, endpoints or tokens. Bug reports
-          hold what a player chose to send, never an address; the newest 500 are kept.</li>
-      </ul>
-    </div>
-    </div>
-    <div id="view-players" role="tabpanel" aria-labelledby="tab-players" hidden>
-    <h2 class="section">Players online now</h2>
+    <section id="section-players" class="dash-group" aria-label="Online players">
+    <h2 class="section">Online players</h2>
     <div class="panel">
       <p class="muted">Accounts with an open connection right now, counted once each.</p>
       <div class="cards" id="online-cards"></div>
@@ -134,9 +98,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <div class="panel"><h2>Platform</h2><div id="d-platform"></div></div>
       <div class="panel"><h2>Country</h2><div id="d-country"></div></div>
     </div>
-    </div>
-    <div id="view-lobbies" role="tabpanel" aria-labelledby="tab-lobbies" hidden>
-    <h2 class="section">Open lobbies</h2>
+    </section>
+    <section id="section-lobbies" class="dash-group" aria-label="Active lobbies">
+    <h2 class="section">Active lobbies</h2>
     <div class="panel">
       <p class="muted">Two-seat rooms open now. Private lobbies are counted only: never listed, and their codes are never stored or shown.</p>
       <div class="cards" id="lobby-live-cards"></div>
@@ -163,8 +127,8 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <p id="relay-note" class="muted"></p>
       <div class="cards" id="relay-cards"></div>
     </div>
-    </div>
-    <div id="view-matches" role="tabpanel" aria-labelledby="tab-matches" hidden>
+    </section>
+    <section id="section-matches" class="dash-group" aria-label="Active matches">
     <h2 class="section">Active matches</h2>
     <div class="panel">
       <p class="muted">Matches started and not yet completed, abandoned or disputed, and the 20 most recent matches. No player, room or match id is shown.</p>
@@ -172,9 +136,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <div class="dist"><h3>Recent matches</h3></div>
       <div id="recent" class="scroll"></div>
     </div>
-    </div>
-    <div id="view-player-stats" role="tabpanel" aria-labelledby="tab-player-stats" hidden>
-    <h2 class="section">Players</h2>
+    </section>
+    <section id="section-player-stats" class="dash-group" aria-label="Player statistics">
+    <h2 class="section">Player statistics</h2>
     <div class="panel">
       <p class="muted">Unique players count accounts, not sessions: an account seen in the window, or connected now.</p>
       <div class="cards" id="players-cards"></div>
@@ -184,9 +148,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <p id="friends-note" class="muted"></p>
       <div class="cards" id="friend-cards"></div>
     </div>
-    </div>
-    <div id="view-match-stats" role="tabpanel" aria-labelledby="tab-match-stats" hidden>
-    <h2 class="section">Matches</h2>
+    </section>
+    <section id="section-match-stats" class="dash-group" aria-label="Match statistics">
+    <h2 class="section">Match statistics</h2>
     <div class="panel">
       <p id="matches-note" class="muted"></p>
       <div class="cards" id="matches-cards"></div>
@@ -195,8 +159,10 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       </div>
     </div>
     <div class="panel"><h2>Matches started by day</h2><div id="h-matches" class="chart"></div></div>
-    </div>
-    <div id="view-versions" role="tabpanel" aria-labelledby="tab-versions" hidden>
+    </section>
+    <section id="section-versions" class="dash-group" aria-label="Client versions">
+    <h2 class="section">Client versions</h2>
+    <div class="panel"><div id="d-version"></div></div>
     <h2 class="section">Lobby health</h2>
     <div class="panel">
       <p class="muted">Sessions and who is connected now. They describe the service, not players.</p>
@@ -205,11 +171,9 @@ export const ADMIN_HTML = String.raw`<!doctype html>
         <div id="d-protocol"></div>
       </div>
     </div>
-    <h2 class="section">Port versions</h2>
-    <div class="panel"><div id="d-version"></div></div>
-    </div>
-    <div id="view-builds" role="tabpanel" aria-labelledby="tab-builds" hidden>
-    <h2 class="section">Game builds</h2>
+    </section>
+    <section id="section-builds" class="dash-group" aria-label="Regional builds">
+    <h2 class="section">Regional builds</h2>
     <div class="panel">
       <p class="muted">The regional builds players run (CUSA14836 and CUSA15036), the compatibility keys that let builds meet, and the DLC.</p>
       <div class="grid">
@@ -221,8 +185,13 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       </div>
       <div id="rejects"></div>
     </div>
+    </section>
+    <h2 class="section">Connection problems</h2>
+    <div class="panel">
+      <p class="muted">Connection failures, disconnects and desyncs as clients reported them in the selected range; counts only. Their reasons follow in the sections below.</p>
+      <div class="cards" id="net-cards"></div>
     </div>
-    <div id="view-failures" role="tabpanel" aria-labelledby="tab-failures" hidden>
+    <section id="section-failures" class="dash-group" aria-label="Connection failures">
     <h2 class="section">Connection failures</h2>
     <div class="panel">
       <p class="muted">Connections between two players that never started, by the reason the client reported; counts only.</p>
@@ -233,19 +202,44 @@ export const ADMIN_HTML = String.raw`<!doctype html>
       <p id="health-note" class="muted"></p>
       <div class="cards" id="health"></div>
     </div>
-    </div>
-    <div id="view-disconnects" role="tabpanel" aria-labelledby="tab-disconnects" hidden>
+    </section>
+    <section id="section-disconnects" class="dash-group" aria-label="Disconnects">
     <h2 class="section">Disconnects</h2>
     <div class="panel">
       <p class="muted">Connections between two players that ended early, by the reason the client reported; counts only.</p>
       <div id="net-disconnect"></div>
     </div>
-    </div>
-    <div id="view-desyncs" role="tabpanel" aria-labelledby="tab-desyncs" hidden>
+    </section>
+    <section id="section-desyncs" class="dash-group" aria-label="Desyncs">
     <h2 class="section">Desyncs</h2>
     <div class="panel">
       <p class="muted">Matches whose two simulations disagreed, by the reason the client reported; counts only.</p>
       <div id="net-desync"></div>
+    </div>
+    </section>
+    <h2 class="section">Abuse protection</h2>
+    <details class="panel">
+      <summary>Protection counters</summary>
+      <div id="abuse"></div>
+    </details>
+    <div class="panel notes">
+      <h2>How to read this</h2>
+      <ul>
+        <li>A session is one connection of a launcher or game that went online. A reconnect within ten minutes of a counted
+          session does not count again. Unique players are accounts, counted once however many sessions they had.</li>
+        <li>A lobby is a two-seat room. Waiting players sit in a lobby without an active match; players in matches sit in a
+          lobby whose match the owner started.</li>
+        <li>A match is completed only when both players report results that agree (a win against a loss, or a draw both ways);
+          results that disagree make it disputed. Leaving or losing the connection past the 30-second grace before
+          reporting abandons it, and a match still open after two hours is abandoned.</li>
+        <li>Country comes from Cloudflare and is stored only as a daily count. Unknown: Cloudflare did not say.</li>
+        <li>A lobby is counted when its last seat is gone; lifetime runs from creation to that moment and includes the seat grace.</li>
+        <li>Relay rooms are rooms in which the relay forwarded at least one frame; the lobby cannot see peer-to-peer traffic itself.</li>
+        <li>Period comparison sets the selected range (including today so far) against the same number of days before it.
+          No percentage is shown when the earlier period has nothing to compare with.</li>
+        <li>The statistics store no names, Friend Codes, accounts, addresses, room codes, endpoints or tokens. Bug reports
+          hold what a player chose to send, never an address; the newest 500 are kept.</li>
+      </ul>
     </div>
     </div>
     <div id="view-bugs" role="tabpanel" aria-labelledby="tab-bugs" hidden>
@@ -326,6 +320,14 @@ export const ADMIN_HTML = String.raw`<!doctype html>
           <p class="muted">Sent by the launcher with the report: states and counters only, never addresses, codes or packets.</p>
           <dl id="bug-online-facts" class="bug-facts"></dl>
         </div>
+        <details id="bug-gameplay" class="bug-gameplay" hidden open>
+          <summary>Gameplay diagnostics</summary>
+          <p class="muted">Read from the sent log: its session line, puzzle capture sections and TIMING VALIDATION. The encoded capture stays in the downloaded log (scripts/puzzle_capture.py --verify reads it).</p>
+          <dl id="bug-gameplay-facts" class="bug-facts"></dl>
+          <details id="bug-anomalies-part" class="bug-part"><summary id="bug-anomalies-title">Detected anomalies</summary><pre id="bug-anomalies" class="bug-log"></pre></details>
+          <details class="bug-part"><summary>Timing summary</summary><pre id="bug-timing" class="bug-log"></pre></details>
+          <details class="bug-part"><summary>Block occupancy</summary><pre id="bug-occupancy" class="bug-log"></pre></details>
+        </details>
         <h3>Report status</h3>
         <div class="bug-status-form">
           <label for="bug-status">Status</label>
@@ -604,6 +606,12 @@ details summary { cursor: pointer; font-weight: 600; }
 .feedback-badge.not_fixed { border-color: var(--error); font-weight: 600; }
 .feedback-badge.not_fixed::before { background: var(--error); }
 .bug-online { margin: 0 0 24px; }
+.bug-gameplay { margin: 0 0 24px; }
+.bug-gameplay > summary { font-weight: 600; cursor: pointer; margin: 0 0 8px; }
+.bug-gameplay .bug-facts { margin: 0 0 8px; }
+.bug-part { margin: 0 0 8px; }
+.bug-part > summary { cursor: pointer; color: var(--text-secondary); }
+.bug-part .bug-log { max-height: 240px; }
 .bug-online .muted { margin: 0 0 8px; }
 .bug-online .bug-facts { margin: 0; }
 .bug-detail h2 { margin: 0; }
@@ -688,8 +696,7 @@ export const ADMIN_JS = String.raw`(function () {
   'use strict';
   var KEY = 'cfb-dashboard-token';
   var VIEW_KEY = 'cfb-dashboard-view';
-  var VIEWS = ['overview', 'players', 'lobbies', 'matches', 'player-stats', 'match-stats', 'versions', 'builds', 'failures',
-    'disconnects', 'desyncs', 'bugs'];
+  var VIEWS = ['dashboard', 'bugs'];
   var ZONE = 'America/Sao_Paulo';
   var SVG = 'http://www.w3.org/2000/svg';
   var PAGE_SIZE = 50;
@@ -699,7 +706,7 @@ export const ADMIN_JS = String.raw`(function () {
   var timer = null;
   var deleteTicket = '';
   var deleting = false;
-  var view = 'overview';
+  var view = 'dashboard';
   var $ = function (id) { return document.getElementById(id); };
   var regionNames = null;
   try { regionNames = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { regionNames = null; }
@@ -1294,7 +1301,7 @@ export const ADMIN_JS = String.raw`(function () {
     }));
   }
 
-  // Each kind of connection report has its own tab: a total, then its reasons in a fixed order.
+  // Each kind of connection report has its own section: a total, then its reasons in a fixed order.
   var NET_VIEWS = { connect_failed: 'net-connect', disconnect: 'net-disconnect', desync: 'net-desync' };
 
   function netHealth(history) {
@@ -1345,6 +1352,12 @@ export const ADMIN_JS = String.raw`(function () {
     $('c-private').textContent = fmt(now.private_rooms);
     $('c-matches').textContent = fmt(now.active_matches);
     $('c-peak').textContent = fmt(summary.today.peak_online);
+    $('c-sessions-today').textContent = fmt(summary.today.sessions);
+    $('c-matches-today').textContent = fmt(summary.today.matches_started);
+    $('c-joins-today').textContent = fmt(summary.today.room_joins);
+    $('c-peak-range').textContent = fmt((history.daily || []).reduce(function (most, day) {
+      return Math.max(most, Number(day.peak_online || 0));
+    }, Number(summary.today.peak_online || 0)));
     live(summary);
     comparison(history);
     players(summary, history);
@@ -1372,15 +1385,25 @@ export const ADMIN_JS = String.raw`(function () {
     $('status').textContent = 'Updated ' + timeLabel.format(summary.generated) + ' (Sao Paulo)';
   }
 
+  // One load at a time; a failed load keeps the numbers of the last one that worked and says so.
+  var loading = null;
+  var loadAgain = false;
   function load() {
+    if (loading) { loadAgain = true; return loading; }
     var days = $('range').value;
     $('status').textContent = 'Loading…';
-    return Promise.all([api('/admin/api/summary'), api('/admin/api/history?days=' + encodeURIComponent(days))])
+    loading = Promise.all([api('/admin/api/summary'), api('/admin/api/history?days=' + encodeURIComponent(days))])
       .then(function (r) { render(r[0], r[1]); })
       .catch(function (error) {
         if (error instanceof AuthError) { signOut('The token was not accepted.'); return; }
-        $('status').textContent = error && error.message ? error.message : 'Could not load the metrics.';
+        $('status').textContent = (error && error.message ? error.message : 'Could not load the metrics.') + ' The numbers shown are from the last load.';
+      })
+      .then(function () {
+        loading = null;
+        if (loadAgain && token) { loadAgain = false; return load(); }
+        loadAgain = false;
       });
+    return loading;
   }
 
   var bugReports = [];
@@ -1583,6 +1606,110 @@ export const ADMIN_JS = String.raw`(function () {
     return name ? name + ': ' + r.session_end_line : 'No crash or stop line in the sent log';
   }
 
+  // What the launcher's Bug Report wrote into the log: its session line, the puzzle capture sections and TIMING
+  // VALIDATION. Only reads lines; null when the log holds none of them.
+  function gameplayDiagnostics(text) {
+    var lines = String(text || '').split('\n');
+    var out = { facts: [], timing: [], occupancy: [], anomalies: [] };
+    var sections = [];
+    var section = null;
+    var episodes = [];
+    var timing = -1;
+    var dropped = 0;
+    var any = false;
+    lines.forEach(function (line, i) {
+      if (line.indexOf('Bug Report session: ') === 0) {
+        any = true;
+        var names = [['build ', 'Build'], ['frame rate ', 'Frame rate'], ['render ', 'Render resolution'], ['window ', 'Window'],
+          ['puzzle capture ', 'Capture completeness']];
+        var last = null;
+        line.slice(20).split(' | ').forEach(function (part, n) {
+          var name = names.filter(function (pair) { return part.indexOf(pair[0]) === 0; })[0];
+          if (n < 2 || name) {
+            last = n === 0 ? ['Session', part] : n === 1 ? ['Session role', part] : [name[1], part.slice(name[0].length)];
+            out.facts.push(last);
+          } else if (last) {
+            last[1] += ' | ' + part;
+          }
+        });
+      } else if (line.indexOf('Bug Report: left out ') === 0) {
+        any = true;
+        out.facts.push(['Left out by the Bug Report', line.slice(12)]);
+      } else if (line.indexOf('=== CFB PUZZLE CAPTURE BEGIN | ') === 0) {
+        any = true;
+        section = { name: line.slice(31).split(' |')[0], payload: '', data: 0, end: false };
+        sections.push(section);
+      } else if (line.indexOf('=== CFB PUZZLE CAPTURE END | ') === 0) {
+        if (section) section.end = true;
+        section = null;
+      } else if (section && line.indexOf('PUZZLE PAYLOAD | ') === 0) {
+        section.payload = line.slice(17);
+      } else if (section && line.indexOf('PUZZLE DATA ') === 0) {
+        section.data += 1;
+      } else if (line.indexOf('EPISODE ') === 0) {
+        episodes.push(line);
+        var count = /\(dropped (\d+)\)/.exec(line);
+        if (count) dropped += Number(count[1]);
+      } else if (line.indexOf('PUZZLE CAPTURE START | ') === 0) {
+        any = true;
+        out.facts.push(['Capture start', line.slice(23)]);
+      } else if (line === 'TIMING VALIDATION') {
+        any = true;
+        timing = i;
+        out.timing = [];
+        out.occupancy = [];
+      } else if (timing >= 0 && (line === '' || line.indexOf('=== CFB PUZZLE') === 0 || line.indexOf('PUZZLE CAPTURE: ') === 0)) {
+        timing = -1;
+      } else if (timing >= 0 && line.indexOf('  ') !== 0 && out.timing.length < 60) {
+        out.timing.push(line);
+      }
+      if (/^Block (occupancy|movement|collapse)/.test(line) && out.occupancy.length < 40) out.occupancy.push(line);
+      if (out.anomalies.length < 40 && (/: (TOO FAST|TOO SLOW|INCONSISTENT)\b|TIMING REGRESSION OBSERVED|^Capture usable: no|^Hang:|^CRASH REPORT/.test(line) ||
+          /before it [1-9]\d* \(premature\)|rejected after reservation [1-9]|\(dropped [1-9]/.test(line))) {
+        out.anomalies.push(line);
+      }
+    });
+    if (!any) return null;
+    if (episodes.length) {
+      var places = {};
+      episodes.forEach(function (e) {
+        var where = /stage \d+ floor \d+ difficulty \d+/.exec(e);
+        if (where) places[where[0]] = true;
+      });
+      out.facts.push(['Episodes', episodes.length + ' shown' + (Object.keys(places).length ? ' · ' + Object.keys(places).join(', ') : '') +
+        ' · dropped events ' + dropped]);
+    }
+    var whole = null;
+    sections.forEach(function (s) {
+      if (/^(final|hang) /.test(s.name) && s.end && s.data) whole = s;
+    });
+    out.facts.push(['Capture sections', sections.length ? sections.map(function (s) {
+      return s.name + (s.end ? '' : ' (no end line)');
+    }).join(', ') : 'none']);
+    if (whole) {
+      var wanted = /in (\d+) lines/.exec(whole.payload);
+      var complete = wanted && Number(wanted[1]) === whole.data;
+      out.facts.push(['Encoded capture', whole.name + ': ' + whole.data + (wanted ? ' of ' + wanted[1] : '') + ' lines' +
+        (complete ? ', all present' : ', incomplete')]);
+    } else {
+      out.facts.push(['Encoded capture', 'not in the sent log']);
+    }
+    return out;
+  }
+
+  function showGameplayDiagnostics(text) {
+    var found = gameplayDiagnostics(text);
+    $('bug-gameplay').hidden = !found;
+    var list = $('bug-gameplay-facts');
+    clear(list);
+    if (!found) return;
+    found.facts.forEach(function (pair) { bugFact(list, pair[0], pair[1]); });
+    $('bug-anomalies-title').textContent = 'Detected anomalies (' + found.anomalies.length + ')';
+    $('bug-anomalies').textContent = found.anomalies.length ? found.anomalies.join('\n') : 'None in the sent log.';
+    $('bug-timing').textContent = found.timing.length ? found.timing.join('\n') : 'No TIMING VALIDATION block in the sent log.';
+    $('bug-occupancy').textContent = found.occupancy.length ? found.occupancy.join('\n') : 'No block occupancy lines in the sent log.';
+  }
+
   function bugDetail(r) {
     bugTicket = r.ticket;
     bugLoadingTicket = '';
@@ -1610,6 +1737,7 @@ export const ADMIN_JS = String.raw`(function () {
     bugFact(facts, 'Crash report', bugDumpLabel(r));
     if (r.dump_status !== 'none') bugFact(facts, 'Crash report SHA-256', r.dump_sha256);
     bugOnlineFacts(r.online);
+    showGameplayDiagnostics(r.log_text);
     $('bug-download-dump').hidden = r.dump_status !== 'stored';
     $('bug-log').textContent = bugLogText;
     $('bug-note').textContent = '';
@@ -1646,6 +1774,7 @@ export const ADMIN_JS = String.raw`(function () {
     bugLogText = '';
     bugOrigin = null;
     $('bug-log').textContent = '';
+    $('bug-gameplay').hidden = true;
     $('bug-detail').hidden = true;
   }
 
@@ -1902,15 +2031,15 @@ export const ADMIN_JS = String.raw`(function () {
     });
   }
 
-  // Every tab but Bug reports shows the lobby's metrics, read for the range in the toolbar; Bug reports is wider.
+  // Dashboard shows the lobby's metrics for the range in its toolbar; Bugs is wider. A view an older page remembered
+  // (one of its separate lobby tabs) opens the Dashboard.
   function showView(name) {
-    view = VIEWS.indexOf(name) >= 0 ? name : 'overview';
-    if (kept) writeStored(VIEW_KEY, view === 'overview' ? '' : view);
+    view = VIEWS.indexOf(name) >= 0 ? name : 'dashboard';
+    if (kept) writeStored(VIEW_KEY, view === 'dashboard' ? '' : view);
     VIEWS.forEach(function (v) {
       $('view-' + v).hidden = v !== view;
       $('tab-' + v).setAttribute('aria-selected', String(v === view));
     });
-    $('metrics-toolbar').hidden = view === 'bugs';
     $('top').className = view === 'bugs' ? 'top wide' : 'top';
     $('main').className = view === 'bugs' ? 'wide' : '';
   }
@@ -1958,7 +2087,7 @@ export const ADMIN_JS = String.raw`(function () {
     renderStats();
     setBugSaving(false);
     forgetBugReport();
-    showView('overview');
+    showView('dashboard');
     setMenu(false);
     $('session').hidden = true;
     $('dash').hidden = true;
@@ -2030,7 +2159,7 @@ export const ADMIN_JS = String.raw`(function () {
   if (token) {
     kept = true;
     $('remember').checked = true;
-    showView(readStored(VIEW_KEY) || 'overview');
+    showView(readStored(VIEW_KEY) || 'dashboard');
     showDashboard();
   }
 }());

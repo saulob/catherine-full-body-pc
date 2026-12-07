@@ -97,9 +97,11 @@ void GraphicsRows(trg::Ui& ui) {
 }
 
 void GameplayRows(trg::Ui& ui, bool separate_process_available) {
+    // An unavailable choice is listed only while an older settings file still holds it, so it shows by name.
+    const std::string current_rate = ui.settings().Get(kFrameRateKey, frame_rate::kDefault.id);
     std::vector<trg::Option> frame_rates;
     for (const frame_rate::Choice& choice : frame_rate::kChoices) {
-        frame_rates.push_back({choice.id, choice.label});
+        if (choice.available || current_rate == choice.id) frame_rates.push_back({choice.id, choice.label});
     }
     ui.Combo("Frame rate", frame_rate::kHelp, kFrameRateKey, frame_rate::kDefault.id, frame_rates);
     std::vector<trg::Option> languages;

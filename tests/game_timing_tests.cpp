@@ -1,7 +1,7 @@
 // Focused tests of the timing corrections above 30 FPS (src/game_timing.c): the verified sites on a synthetic
 // image and, when the prepared boot image is present, on the real executable (read only); each correction group on
 // its own; every supported rate, 60 Hz byte for byte the approved plan; the SYNC bytes run by a tiny interpreter; the
-// DEBUG_SAULO telemetry on a model of guest memory. No game, no window, no device.
+// Timing telemetry on a model of guest memory. No game, no window, no device.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -1010,7 +1010,7 @@ void TestTelemetry() {
     Store(g_guest.script, 0x18, 0x31u);
     CHECK(cfb_timing_report(10.0, line, sizeof(line)));
     const int reported = g_failures;
-    CHECK(Has(line, "DEBUG_SAULO Timing (10.0 s): groups step+easing+counter+script-waits+player-actions+script-timers+"
+    CHECK(Has(line, "Timing (10.0 s): groups step+easing+counter+script-waits+player-actions+script-timers+"
                     "native-60+event-frames+player-ticks+input-repeat+puzzle-frames; engine 60.0 frames/s") &&
           Has(line, "game clock +10.00 s over 10.00 s of engine time (1.00x; 1.00x its 600 stepped frames), step 16.67 "
                     "ms (base 16.67 ms)") &&

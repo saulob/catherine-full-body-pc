@@ -52,7 +52,7 @@ test('report requests need their content type and size; answers are JSON and nev
   assert.equal((await ok.json()).code, 'ok');
   const wrongType = await fetch('/v1/incident', { method: 'POST', body: JSON.stringify(report()), headers: { 'Content-Type': 'text/plain' } });
   assert.equal(wrongType.status, 415);
-  const huge = await fetch('/v1/incident', { method: 'POST', body: 'x'.repeat(INCIDENT.requestChars * 4 + 1), headers: { 'Content-Type': 'application/json' } });
+  const huge = await fetch('/v1/incident', { method: 'POST', body: 'x'.repeat(INCIDENT.requestBytes + 1), headers: { 'Content-Type': 'application/json' } });
   assert.equal(huge.status, 413);
   const badUtf8 = await fetch('/v1/incident', { method: 'POST', body: new Uint8Array([0x7b, 0xff, 0x7d]), headers: { 'Content-Type': 'application/json' } });
   assert.equal((await badUtf8.json()).code, 'bad_request');
@@ -204,15 +204,21 @@ test('the dashboard script renders report content as text and keeps the token ou
   assert.ok(columns.indexOf("'Status'") < columns.indexOf("'Player feedback'") && columns.indexOf("'Player feedback'") < columns.indexOf("'Submitted'"));
 });
 
-test('the Worker configuration is Catherine\'s own: its name, binding, class and migration, no secret', () => {
-  const config = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8');
-  assert.match(config, /^name = "cfb-online"$/m);
+test('the Worker configuration is Catherine\'s own: one fresh SQLite migration, two bindings, no secret, no transfer', () => {
+  const config = readFileSync(new URL('../../wrangler.toml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(config, /^name = "cfb"$/m);
   assert.match(config, /^main = "src\/worker\.js"$/m);
+  assert.match(config, /^compatibility_date = "2025-09-01"$/m);
+  assert.match(config, /namespace_id = "2802"/);
+  assert.match(config, /name = "LOBBY"\nclass_name = "CfbLobbyObject"/);
   assert.match(config, /name = "REPORTS"\nclass_name = "CfbReportsObject"/);
-  assert.match(config, /tag = "cfb-online-v1"\nnew_sqlite_classes = \["CfbLobbyObject", "CfbReportsObject"\]/);
+  assert.match(config, /tag = "cfb-v1"\nnew_sqlite_classes = \["CfbLobbyObject", "CfbReportsObject"\]/);
   assert.equal([...config.matchAll(/^\[\[migrations\]\]$/gm)].length, 1);
-  assert.ok(!/dcp|DASHBOARD_TOKEN|account_id|route|zone|transferred_classes|deleted_classes|renamed_classes/i.test(config.replace(/^#.*$/gm, '')));
+  assert.equal([...config.matchAll(/^\[\[durable_objects\.bindings\]\]$/gm)].length, 2);
+  const body = config.replace(/^#.*$/gm, '');
+  assert.ok(!/dcp|DASHBOARD_TOKEN|account_id|route|zone|transferred_classes|from_script|deleted_classes|renamed_classes|exports|ARCHIVE|cfb-online|cfb-reports/i.test(body));
   assert.equal(worker.OBJECT_NAME, 'cfb-reports');
+  assert.equal(worker.CfbOnlineReportsObject, undefined);
 });
 
 test('the development server serves /v1 and /admin to loopback clients only and runs the same Worker', async () => {

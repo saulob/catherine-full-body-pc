@@ -16,12 +16,16 @@ import json
 from pathlib import Path
 import re
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import timing_baseline_import as tbi
+import puzzle_capture  # noqa: E402
+import timing_baseline_import as tbi  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'timing_sessions.json'
 SESSIONS = ('067', '068', '069', '071')
+# Checked from the live logs only: 074 (60 FPS, the session the 075 Bug Report attempt was about).
+LIVE_ONLY = ('074',)
 KEPT_STEPS = 130
 REPORT = {
     'repeated': re.compile(r'Repeated FPS: [\d.]+ \((\d+)\)'),
@@ -89,7 +93,7 @@ def build_fixture(logs, target):
     sessions = {}
     for number in SESSIONS:
         log = logs / log_name(number)
-        build, fingerprint, rate, episodes = tbi.parse_capture(str(log) + '.puzzle.txt')
+        build, fingerprint, rate, episodes = tbi.capture_of(log)
         sessions[number] = {'rate': rate, 'episodes': compact(episodes), 'report': report_facts(log)}
     sessions['070'] = {'launcher_only': True}
     for number in SESSIONS:
@@ -166,11 +170,10 @@ def check(fixture, logs=None):
         return results
     for number in SESSIONS:
         log = logs / log_name(number)
-        capture = Path(str(log) + '.puzzle.txt')
-        if not log.is_file() or not capture.is_file():
+        if not log.is_file() or puzzle_capture.load(log) is None:
             results.add('SKIP', f'live log {number}', f'{log.name} or its puzzle capture is not available')
             continue
-        _, _, rate, episodes = tbi.parse_capture(str(capture))
+        _, _, rate, episodes = tbi.capture_of(log)
         same = compact(episodes) == fixture['sessions'][number]['episodes'] and rate == fixture['sessions'][number]['rate']
         facts = report_facts(log)
         same_report = facts == fixture['sessions'][number]['report']
@@ -181,11 +184,53 @@ def check(fixture, logs=None):
     if not log.is_file():
         results.add('SKIP', 'live log 070', f'{log.name} is not available')
     else:
-        launcher = not Path(str(log) + '.puzzle.txt').exists()
+        launcher = puzzle_capture.load(log) is None
         results.add('PASS' if launcher else 'FAIL', 'live log 070',
                     'a launcher-only session without a puzzle capture: not a gameplay validation' if launcher else
                     'it has a puzzle capture: classify it')
+    unified_checks(logs, results)
     return results
+
+
+def unified_checks(logs, results):
+    """The legacy captures of 067 to 074 written as one session log each (src/puzzle_log.h), in a temporary folder:
+    they must read back byte for byte, compare as their legacy files do, and 068 must still be rejected."""
+    with tempfile.TemporaryDirectory(prefix='cfb-unified-') as folder:
+        folder = Path(folder).resolve()
+        converted = {}
+        for number in SESSIONS + LIVE_ONLY:
+            log = logs / log_name(number)
+            legacy = puzzle_capture.load(log) if log.is_file() else None
+            if legacy is None or legacy.source != 'legacy' or not legacy.fixture:
+                results.add('SKIP', f'unified log {number}', f'{log.name} with its legacy capture files is not available')
+                continue
+            unified = folder / log.name
+            text = puzzle_capture.embed_legacy(log.read_text(encoding='utf-8', errors='surrogateescape'), legacy.text,
+                                               legacy.fixture, persisted=max(0, len(re.findall(r'(?m)^EPISODE ', legacy.text)) - 1))
+            unified.write_text(text, encoding='utf-8', errors='surrogateescape', newline='\n')
+            read = puzzle_capture.load(unified)
+            same = read is not None and read.source == 'final' and read.complete and read.text == legacy.text and \
+                read.fixture == legacy.fixture and not read.notes
+            same = same and compact(tbi.capture_of(unified)[3]) == compact(tbi.capture_of(log)[3])
+            results.add('PASS' if same else 'FAIL', f'unified log {number}',
+                        'one log, capture text and fixture identical to the legacy files' if same else
+                        f'differs from the legacy capture ({read and read.notes})')
+            converted[number] = unified
+        if '067' in converted and '068' in converted:
+            lines, failures = tbi.compare_sessions(converted['067'], converted['068'])
+            rejected = failures > 0 and 'block commit: 1 TOO FAST' in lines[-1] and \
+                'block commit: reference 467.10 ms / 14 ticks, session 233.22 ms / 7 ticks: TOO FAST' in lines[1]
+            results.add('PASS' if rejected else 'FAIL', 'unified 067 -> 068 negative regression',
+                        'the premature block commit is still rejected from unified logs' if rejected else lines[-1])
+        if '074' in converted:
+            build, _, rate, episodes = tbi.capture_of(converted['074'])
+            ok = build == 'CUSA14836-1.00' and rate == 60 and len(episodes) == 4 and all(steps for _, steps in episodes)
+            results.add('PASS' if ok else 'FAIL', 'unified log 074', f'{rate} FPS, {len(episodes)} episodes with steps')
+    log = logs / log_name('075')
+    if log.is_file():
+        launcher = puzzle_capture.load(log) is None and 'Launcher: closed' in log.read_text(encoding='utf-8', errors='replace')
+        results.add('PASS' if launcher else 'FAIL', 'live log 075',
+                    'a launcher-only session (the Bug Report attempt): no capture' if launcher else 'it has a capture')
 
 
 def main():

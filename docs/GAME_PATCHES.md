@@ -124,7 +124,7 @@ upscales only when the window is larger than that picture. The title readout sho
 presents.
 
 **Log.** The log names the requested and effective size, the changes applied or why a feature was left off. Temporarily
-(`DEBUG_SAULO`), it also prints each distinct render target size once (at most 16), with its viewport and whether 2D
+(`UI:` lines), it also prints each distinct render target size once (at most 16), with its viewport and whether 2D
 is drawn from the canvas, and each movie's decoded size when it changes.
 
 **Needs testing in the running game:** every preset in the puzzles, the story scenes, movies, menus and fades. The
@@ -367,7 +367,7 @@ threshold is doubled by its comparison (`< N` to `< 2N`, `> N` to `> 2N+1`, `== 
 one 30 Hz frame fires on one 60 Hz frame at the same time) and the length scale becomes 60.0. The counter's readers are
 only these comparisons and `0x234e70`; nothing converts it to a position. Session 018 still played too fast with this
 group on, and its vblank sampler never saw a completed action, so whether this path moves the controlled Vincent is not
-known: the DEBUG_SAULO gameplay probe (`src/gameplay_probe.c`) measures it where it runs.
+known: the gameplay probe (`src/gameplay_probe.c`) measures it where it runs.
 
 Animation does follow real time: the task manager passes the frame's measured time (`0x3a9ab0`, framework `+0x8`) to
 the scene update (`0x3a99f0` -> `0x3e3230`, times the scene's scale `+0x148`, set only to constants), which reaches every
@@ -454,12 +454,25 @@ first divergence of each episode and exits 1 on any finding.
 
 On USA 1.00, each pull (and the first push) starts a bounded `PUZZLE CAPTURE` episode: the 12 action steps
 before it, up to 90 after it, every action start in between, and a snapshot of the actor and the 3x5x3 board
-cells around it at the start and at the next action change. Up to four episodes are kept; later pulls are counted,
-never overwrite earlier ones. Cells are read from the board the native support check uses, at the address its cell
+cells around it at the start and at the next action change. The newest six pulls and pushes are kept in memory; when full, the oldest one without an anomaly (event overflow, a block
+that moved out of step, a window cut short) is dropped first, and the header counts what was dropped. The first sixteen
+episodes are also written to the log as they complete. Cells are read from the board the native support check uses, at the address its cell
 lookup (`0x228310`) gives: the board is a ring on every axis (x and z by 16, y by 48), so a coordinate past an edge
-is the cell the game itself reads. An unreadable cell or a missing board is reported as such, never as empty. Exit normally after the transition: the readable
-`.puzzle.txt` and the replay fixture `.puzzle.bin` are written beside the session log. The capture leaves support
+is the cell the game itself reads. An unreadable cell or a missing board is reported as such, never as empty. The capture leaves support
 selection and the final rendered position unverified.
+
+The capture lives in the session log itself; no file is written beside it. A `PUZZLE CAPTURE START` line names the
+build, image base, layout and engine rate. Each episode is written as an `episode` section once it completes, at the
+next periodic report. At a normal exit, after `TIMING VALIDATION`, a `final` section holds the whole capture. A hang
+writes a `hang` section before any thread is suspended, and a crash writes a `crash` note without allocating,
+compressing or locking. Each section is delimited by `=== CFB PUZZLE CAPTURE BEGIN | <kind> <n> | format 1 ===` and an
+END line that holds the CRC-32 of its readable text. Its `PUZZLE PAYLOAD` line and the `PUZZLE DATA` lines after it
+encode, losslessly, the exact bytes of the former `.puzzle.txt` and `.puzzle.bin`. The encoding is zlib, then base64
+in 96-character lines, with the sizes and the CRC-32 given on the `PUZZLE PAYLOAD` line.
+
+`scripts/puzzle_capture.py --verify <log>` checks every section. `--extract <log> <folder>` writes the two legacy
+files into a new folder and never overwrites. The importer and the session regression read both the embedded form and
+the side files of older sessions (067 to 074), and leave those logs unchanged.
 
 **Simulation and rendering boundaries.** The main loop (`0x414790`) runs, in order:
 1. the task manager's update phase (`0x3a9ab0` -> `0x3f22f0`, each task's `+0x30`), unless paused;
@@ -494,7 +507,7 @@ Gameplay stays at its original speed only while the host sustains the rate. The 
 
 ## Engine probe (`src/engine_probe.c`)
 
-Hang reports and the `DEBUG_SAULO Engine` line read the engine's own state without hooks: the frame count, flags, render
+Hang reports and the `Engine` line read the engine's own state without hooks: the frame count, flags, render
 buffer, frame heap, both GPU contexts' labels, the three job queues (`0xba3c70`: read `+0x54`, write `+0x58`, capacity
 `+0x50`) and the fiber list (`0xba3e90 + 0x6e8`, next `+0x128`). Ten patterns verify every offset it reads. Without them
 the reports keep the thread stacks only. The watchdog also writes a report when the frame count stays the same for 5 s

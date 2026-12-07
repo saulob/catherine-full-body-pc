@@ -83,7 +83,7 @@ uint32_t g_socket_diagnostics = 0;
 void LogSocketOnce(uint32_t bit, const char* operation, int32_t socket, const char* detail) {
     if (g_socket_diagnostics & bit) return;
     g_socket_diagnostics |= bit;
-    std::printf("DEBUG_SAULO Net: %s fd=%d active=%d generation=%llu: %s\n", operation, socket, g_bound,
+    std::printf("Net: %s fd=%d active=%d generation=%llu: %s\n", operation, socket, g_bound,
                 (unsigned long long)g_generation, detail);
 }
 
@@ -115,7 +115,7 @@ int Link(uint16_t id, Member& m) {
     if (!g_peer || m.ended) return -1;
     const uint64_t now = net::now_ms();
     if (m.link >= 0 && g_peer->state(m.link) == net::LinkState::kClosed && g_peer->ended_by_peer(m.link)) {
-        std::printf("DEBUG_SAULO P2P: member 0x%x ended link %d; not linking again (t=%llu ms)\n", id, m.link,
+        std::printf("P2P: member 0x%x ended link %d; not linking again (t=%llu ms)\n", id, m.link,
                     (unsigned long long)now);
         m.ended = true;
         return m.link;
@@ -234,7 +234,7 @@ CFB_SYSV int32_t net_bind(int32_t s, const uint8_t* address, uint32_t size) {
         // The guest may replace its socket after a room ends without closing the old descriptor; each room generation
         // owns the transport in turn, so only one socket sends or receives.
         if (it->second.bound || port != old.port || vport != old.vport || old.generation == g_generation) {
-            std::printf("DEBUG_SAULO Net: bind rejected fd=%d active=%d generation=%llu port=%u vport=%u\n",
+            std::printf("Net: bind rejected fd=%d active=%d generation=%llu port=%u vport=%u\n",
                         s, previous, (unsigned long long)g_generation, port, vport);
             return kEAddrInUse;
         }
@@ -264,7 +264,7 @@ CFB_SYSV int32_t net_bind(int32_t s, const uint8_t* address, uint32_t size) {
     g_socket_diagnostics = 0;
     std::printf("Net: P2P socket %d bound (game port %u, vport %u) to UDP %u\n", s, port, vport, g_peer->port());
     if (previous)
-        std::printf("DEBUG_SAULO Net: socket ownership %d -> %d generation=%llu\n", previous, s,
+        std::printf("Net: socket ownership %d -> %d generation=%llu\n", previous, s,
                     (unsigned long long)g_generation);
     for (auto& [id, m] : g_members) Link(id, m);
     return 0;
@@ -371,7 +371,7 @@ CFB_SYSV int32_t net_socket_close(int32_t s) {
         std::lock_guard<std::mutex> lock(g_mutex);
         if (!g_sockets.erase(s)) return kEBadF;
         if (s != g_bound) {
-            std::printf("DEBUG_SAULO Net: closed inactive socket %d (active %d)\n", s, g_bound);
+            std::printf("Net: closed inactive socket %d (active %d)\n", s, g_bound);
             return 0;
         }
         for (auto& [id, m] : g_members) ReleaseMember(id, m, "closed with the socket");
@@ -528,7 +528,7 @@ void p2p_begin_room(uint64_t room) {
     std::lock_guard<std::mutex> lock(g_mutex);
     g_totals = P2pTotals{};
     g_socket_diagnostics = 0;
-    std::printf("DEBUG_SAULO Net: room=%llu generation=%llu active=%d\n", (unsigned long long)room,
+    std::printf("Net: room=%llu generation=%llu active=%d\n", (unsigned long long)room,
                 (unsigned long long)g_generation, g_bound);
 }
 

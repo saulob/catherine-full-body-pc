@@ -1373,7 +1373,7 @@ u64 Rasterizer::Flush() {
     const u64 current_tick = scheduler.CurrentTick();
     // The next flush covers the label and prior draws even if some draws flushed earlier.
     native_context_probe.RetireOnFlush(scheduler, [](const CfbNativeContext::Observation& sample, u64 tick) {
-        std::printf("DEBUG_SAULO Native context %u frame %u: label %llx; completed Vulkan tick %llu; "
+        std::printf("Native context %u frame %u: label %llx; completed Vulkan tick %llu; "
                     "morph %llx output %llx/%llu binding %llx; %s %llx/%llu (%s), index %llx/%llu (%s)\n",
                     sample.context, sample.engine_frame, static_cast<unsigned long long>(sample.label),
                     static_cast<unsigned long long>(tick), static_cast<unsigned long long>(sample.morph.descriptor),

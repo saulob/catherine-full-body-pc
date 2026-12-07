@@ -10,6 +10,7 @@ extern "C" {
 #include <cstdio>
 #include <string>
 
+#include "cfb_frame_rate.h"
 #include "net/addr.h"
 #include "net/identity.h"
 #include "net/online_config.h"
@@ -44,6 +45,12 @@ extern "C" void runtime_online_configure(const char* settings_file, const char* 
         std::printf("Online: not available for an unknown game build; playing offline\n");
         return;
     }
+    if (const int requested = engine_hz > 0 ? engine_hz : frame_rate::kOnlineFps; !frame_rate::OnlineAllowed(requested)) {
+        std::printf("Online: multiplayer requires 30 FPS; Frame rate is %d FPS, so the game plays offline. Choose "
+                    "Gameplay > Frame rate > 30 FPS (Original) in the launcher and restart to play online\n",
+                    requested);
+        return;
+    }
     s.identity = net::load_identity(user_dir ? user_dir : "user");
     if (!s.identity.ok()) {
         std::printf("Online: no online identity (%s); playing offline\n", s.identity.error.c_str());
@@ -59,10 +66,23 @@ extern "C" void runtime_online_configure(const char* settings_file, const char* 
     if (!ip) ip = 0x7f000001;
     runtime_np_configure(1, s.identity.account, s.online_id.c_str(), ip);
     runtime_np_set_pump(runtime_online_pump);
+}
+
+// Online is on only at 30 FPS; should the effective rate ever differ, the key carries it and the lobby refuses it.
+extern "C" void runtime_online_start(int engine_hz) {
+    online::Settings& s = online::g_settings;
+    if (!s.enabled) return;
+    const int actual = engine_hz > 0 ? engine_hz : 30;
+    if (actual != s.engine_hz) {
+        std::printf("Online: gameplay runs at %d FPS instead of the requested %d FPS; matching uses %d FPS\n", actual,
+                    s.engine_hz, actual);
+        s.engine_hz = actual;
+        s.compat = net::compat_key(s.build, s.engine_hz, s.dlc);
+    }
     online::start_presence();
     std::printf("Online: on as %s, build %s, gameplay %d FPS, DLC %s, protocol %d, lobby %s, UDP port %s, "
                 "UPnP %s\n",
-                s.online_id.c_str(), build, s.engine_hz, s.dlc ? "on" : "off",
+                s.online_id.c_str(), s.build.c_str(), s.engine_hz, s.dlc ? "on" : "off",
                 net::kOnlineProtocolVersion, s.config.lobby.empty() ? "not set" : s.config.lobby.c_str(),
                 s.config.udp_port ? std::to_string(s.config.udp_port).c_str() : "3658 or any free one",
                 s.config.upnp ? "on" : "off");

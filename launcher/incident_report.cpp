@@ -1,6 +1,9 @@
 #include "incident_report.h"
 
+#include <zlib.h>
+
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -13,6 +16,7 @@
 #include "crypto.h"
 #include "localization/ui_text.h"
 #include "net/online_config.h"
+#include "puzzle_log.h"
 #include "session_diagnostics.h"
 #include "trg/download.h"
 #include "trg/platform.h"
@@ -179,16 +183,28 @@ class LineBudget {
 public:
     LineBudget(const std::vector<std::string_view>& lines, size_t budget) : lines_(lines), keep_(lines.size(), false), left_(budget) {}
 
-    // True when the line was kept: it fits after room for the omission lines.
+    // True when the line was kept: it fits after room for the omission lines. A line that starts a new run of kept lines
+    // pays for the omission line that can come before it.
     bool Keep(size_t index) {
         if (keep_[index]) return true;
-        const size_t cost = lines_[index].size() + 1;
+        const bool alone = (index == 0 || !keep_[index - 1]) && (index + 1 == lines_.size() || !keep_[index + 1]);
+        const size_t cost = lines_[index].size() + 1 + (alone ? kMarkerRoom : 0);
         if (cost > left_) return false;
         keep_[index] = true;
         left_ -= cost;
         return true;
     }
     size_t left() const { return left_; }
+    bool kept(size_t index) const { return keep_[index]; }
+    // At most what keeping `group` (ascending) costs, omission lines included.
+    size_t Cost(const std::vector<size_t>& group) const {
+        size_t cost = 0;
+        for (size_t n = 0; n < group.size(); ++n) {
+            const size_t i = group[n];
+            if (!keep_[i]) cost += lines_[i].size() + 1 + (n == 0 || group[n - 1] + 1 != i ? kMarkerRoom : 0);
+        }
+        return cost;
+    }
 
     std::string Assemble(bool trailing_newline) const {
         std::string out;
@@ -276,6 +292,270 @@ ReportPackage SentReportOf(const Json& report) {
     ReportPackage package;
     for (const FieldName& name : kFieldNames) package.fields.push_back({name.key, name.label, report[name.key].as_string()});
     return package;
+}
+
+constexpr std::string_view kPuzzleBegin = CFB_PUZZLE_LOG_BEGIN;
+constexpr std::string_view kPuzzleEnd = CFB_PUZZLE_LOG_END;
+constexpr std::string_view kPuzzleStart = CFB_PUZZLE_LOG_START;
+constexpr std::string_view kPuzzlePayload = "PUZZLE PAYLOAD | ";
+constexpr std::string_view kPuzzleData = "PUZZLE DATA ";
+constexpr std::string_view kPuzzleTrailer = "PUZZLE CAPTURE: ";
+constexpr std::string_view kTimingValidation = "TIMING VALIDATION";
+constexpr uint64_t kMostPuzzlePayloadBytes = 16ull << 20;
+constexpr size_t kMostTimingLines = 400;
+// The "left out" line and the session line.
+constexpr size_t kNoteRoom = 512;
+
+struct PuzzleSection {
+    size_t begin = 0, end = 0;
+    size_t payload = 0, data_end = 0; // the PAYLOAD line and the DATA lines after it; payload 0: none
+    std::string_view kind;
+    bool complete = false;
+};
+
+std::vector<PuzzleSection> PuzzleSections(const std::vector<std::string_view>& lines) {
+    std::vector<PuzzleSection> found;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (!lines[i].starts_with(kPuzzleBegin)) continue;
+        PuzzleSection section;
+        section.begin = i;
+        const std::string_view rest = lines[i].substr(kPuzzleBegin.size());
+        section.kind = rest.substr(0, rest.find(' '));
+        size_t j = i + 1;
+        for (; j < lines.size() && !lines[j].starts_with(kPuzzleBegin); ++j) {
+            if (lines[j].starts_with(kPuzzleEnd)) {
+                section.complete = true;
+                break;
+            }
+            if (lines[j].starts_with(kPuzzlePayload)) {
+                section.payload = j;
+                section.data_end = j + 1;
+            } else if (section.payload && section.data_end == j && lines[j].starts_with(kPuzzleData)) {
+                section.data_end = j + 1;
+            }
+        }
+        section.end = section.complete ? j : j - 1;
+        found.push_back(section);
+        i = section.end;
+    }
+    return found;
+}
+
+bool HasPayloadData(const PuzzleSection& section) { return section.payload && section.data_end > section.payload + 1; }
+
+// The section that holds the whole capture: the last final one, else the last hang one.
+const PuzzleSection* WholeCaptureSection(const std::vector<PuzzleSection>& sections) {
+    for (std::string_view kind : {"final", "hang"}) {
+        for (size_t i = sections.size(); i-- > 0;) {
+            if (sections[i].kind == kind && sections[i].complete && HasPayloadData(sections[i])) return &sections[i];
+        }
+    }
+    return nullptr;
+}
+
+std::optional<uint64_t> NumberAfter(std::string_view line, std::string_view key, int base = 10) {
+    const size_t at = line.find(key);
+    if (at == std::string_view::npos) return std::nullopt;
+    uint64_t value = 0;
+    size_t digits = 0;
+    for (size_t i = at + key.size(); i < line.size() && digits < 16; ++i, ++digits) {
+        const char c = line[i];
+        int digit = c >= '0' && c <= '9' ? c - '0' : base == 16 && c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (digit < 0) break;
+        value = value * uint64_t(base) + uint64_t(digit);
+    }
+    if (!digits) return std::nullopt;
+    return value;
+}
+
+struct PayloadFacts {
+    uint64_t text = 0, fixture = 0, encoded = 0, lines = 0;
+    uint32_t crc = 0;
+};
+
+std::optional<PayloadFacts> PayloadFactsOf(std::string_view line) {
+    if (line.find(" | zlib+base64 | ") == std::string_view::npos) return std::nullopt;
+    const auto text = NumberAfter(line, " | text "), fixture = NumberAfter(line, " | fixture "), crc = NumberAfter(line, " | crc32 ", 16),
+               encoded = NumberAfter(line, " | encoded "), count = NumberAfter(line, " in ");
+    if (!text || !fixture || !crc || !encoded || !count || *text + *fixture > kMostPuzzlePayloadBytes) return std::nullopt;
+    return PayloadFacts{*text, *fixture, *encoded, *count, uint32_t(*crc)};
+}
+
+std::optional<std::string> DecodeBase64Lines(const std::vector<std::string_view>& lines, size_t from, size_t to, uint64_t encoded) {
+    std::string out;
+    uint32_t bits = 0;
+    int held = 0;
+    uint64_t characters = 0;
+    bool padded = false;
+    for (size_t i = from; i < to; ++i) {
+        for (const char c : lines[i].substr(kPuzzleData.size())) {
+            ++characters;
+            if (c == '=') {
+                padded = true;
+                continue;
+            }
+            int value = c >= 'A' && c <= 'Z' ? c - 'A' : c >= 'a' && c <= 'z' ? c - 'a' + 26 : c >= '0' && c <= '9' ? c - '0' + 52
+                      : c == '+' ? 62 : c == '/' ? 63 : -1;
+            if (value < 0 || padded) return std::nullopt;
+            bits = bits << 6 | uint32_t(value);
+            held += 6;
+            if (held >= 8) {
+                held -= 8;
+                out.push_back(char(bits >> held & 0xff));
+            }
+        }
+    }
+    if (characters != encoded || characters % 4) return std::nullopt;
+    return out;
+}
+
+std::string LowerAscii(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) c = char(std::tolower(static_cast<unsigned char>(c)));
+    return out;
+}
+
+// Whether the replay fixture's raw guest memory holds a private fact, as UTF-8 or UTF-16.
+bool HoldsPrivateFact(std::string_view bytes, const PrivateFacts& facts) {
+    const std::string lower = LowerAscii(bytes);
+    for (const auto* list : {&facts.user_names, &facts.machine_names, &facts.profile_folders, &facts.install_folders, &facts.secrets}) {
+        for (const std::string& fact : *list) {
+            if (fact.size() < 3) continue;
+            const std::string wanted = LowerAscii(fact);
+            std::string wide;
+            for (const char c : wanted) {
+                wide += c;
+                wide += '\0';
+            }
+            if (lower.find(wanted) != std::string::npos || lower.find(wide) != std::string::npos) return true;
+        }
+    }
+    return false;
+}
+
+// Why a section's payload cannot be sent, or empty when it is intact and holds nothing private.
+std::string PayloadProblem(const std::vector<std::string_view>& lines, const PuzzleSection& section, const PrivateFacts& facts) {
+    const std::optional<PayloadFacts> payload = PayloadFactsOf(lines[section.payload]);
+    if (!payload || section.data_end - section.payload - 1 != payload->lines) return "it is incomplete";
+    const std::optional<std::string> packed = DecodeBase64Lines(lines, section.payload + 1, section.data_end, payload->encoded);
+    if (!packed) return "it is damaged";
+    std::string whole(size_t(payload->text + payload->fixture), '\0');
+    uLongf size = uLongf(whole.size());
+    if (uncompress(reinterpret_cast<Bytef*>(whole.data()), &size, reinterpret_cast<const Bytef*>(packed->data()), uLong(packed->size())) != Z_OK ||
+        size != whole.size() || crc32(0, reinterpret_cast<const Bytef*>(whole.data()), uInt(whole.size())) != payload->crc) {
+        return "it is damaged";
+    }
+    const std::string_view text(whole.data(), size_t(payload->text));
+    if (ScrubText(text, facts) != text || HoldsPrivateFact(std::string_view(whole).substr(size_t(payload->text)), facts)) {
+        return "it holds private details";
+    }
+    return {};
+}
+
+bool IsPuzzleSummaryLine(std::string_view line) {
+    for (std::string_view mark : {"PUZZLE CAPTURE | ", "Capture usable", "EPISODE ", "Episodes ", "Boot image SHA-256 "}) {
+        if (line.starts_with(mark)) return true;
+    }
+    return false;
+}
+
+// The TIMING VALIDATION block: from its title to a blank line, a puzzle section or the capture line.
+std::pair<size_t, size_t> TimingBlock(const std::vector<std::string_view>& lines) {
+    for (size_t i = lines.size(); i-- > 0;) {
+        if (lines[i] != kTimingValidation) continue;
+        size_t end = i + 1;
+        while (end < lines.size() && end - i < kMostTimingLines && !lines[end].empty() && !lines[end].starts_with(kPuzzleBegin) &&
+               !lines[end].starts_with(kPuzzleTrailer)) {
+            ++end;
+        }
+        return {i, end};
+    }
+    return {0, 0};
+}
+
+std::string JoinedNames(const std::vector<std::string>& names) {
+    std::string out;
+    for (const std::string& name : names) out += (out.empty() ? "" : ", ") + name;
+    return out;
+}
+
+std::string_view SectionName(std::string_view begin_line) {
+    const std::string_view rest = begin_line.substr(kPuzzleBegin.size());
+    return rest.substr(0, rest.find(" |"));
+}
+
+// Keeps the puzzle capture's records in priority order, within `most` bytes; returns what did not fit.
+std::vector<std::string> KeepPuzzleRecords(const std::vector<std::string_view>& lines, const std::vector<PuzzleSection>& sections,
+                                           LineBudget& kept, size_t most) {
+    struct Group {
+        std::vector<size_t> lines;
+        std::string name;
+    };
+    std::vector<Group> groups;
+    Group start{{}, "the puzzle capture start record"};
+    for (size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].starts_with(kPuzzleStart) || lines[i].starts_with(kPuzzleTrailer)) start.lines.push_back(i);
+    }
+    groups.push_back(std::move(start));
+    Group summary{{}, "puzzle section summaries"};
+    for (const PuzzleSection& s : sections) {
+        for (size_t i = s.begin; i <= s.end; ++i) {
+            const bool data = s.payload && i > s.payload && i < s.data_end;
+            if (i == s.begin || (s.complete && i == s.end) || (s.payload && i == s.payload) || (!data && IsPuzzleSummaryLine(lines[i])))
+                summary.lines.push_back(i);
+        }
+    }
+    groups.push_back(std::move(summary));
+    const auto [timing_begin, timing_end] = TimingBlock(lines);
+    Group timing{{}, "the TIMING VALIDATION block"};
+    for (size_t i = timing_begin; i < timing_end; ++i) timing.lines.push_back(i);
+    groups.push_back(std::move(timing));
+    for (const PuzzleSection& s : sections) {
+        if (s.kind != "crash") continue;
+        Group crash{{}, "the crash puzzle note"};
+        for (size_t i = s.begin; i <= s.end; ++i) crash.lines.push_back(i);
+        groups.push_back(std::move(crash));
+    }
+    const PuzzleSection* whole = WholeCaptureSection(sections);
+    for (const PuzzleSection& s : sections) {
+        if (!HasPayloadData(s) || (whole && &s != whole)) continue;
+        Group payload{{}, "the encoded capture of " + std::string(SectionName(lines[s.begin]))};
+        for (size_t i = s.payload + 1; i < s.data_end; ++i) payload.lines.push_back(i);
+        groups.push_back(std::move(payload));
+    }
+
+    std::vector<std::string> omitted;
+    size_t used = 0;
+    for (const Group& group : groups) {
+        if (group.lines.empty()) continue;
+        const size_t cost = kept.Cost(group.lines);
+        if (used + cost > most) {
+            omitted.push_back(group.name);
+            continue;
+        }
+        for (size_t i : group.lines) kept.Keep(i);
+        used += cost;
+    }
+    if (whole) {
+        const size_t others = size_t(std::count_if(sections.begin(), sections.end(), [&](const PuzzleSection& s) {
+            return &s != whole && HasPayloadData(s);
+        }));
+        if (others) {
+            omitted.push_back("the encoded captures of " + std::to_string(others) + " earlier sections (the " +
+                              std::string(SectionName(lines[whole->begin])) + " one holds the retained capture)");
+        }
+    }
+    const bool steps_left_out = std::any_of(sections.begin(), sections.end(), [&](const PuzzleSection& s) {
+        for (size_t i = s.begin; i <= s.end; ++i) {
+            if (!kept.kept(i) && !(s.payload && i > s.payload && i < s.data_end)) return true;
+        }
+        return false;
+    });
+    if (steps_left_out) {
+        omitted.push_back(whole && kept.kept(whole->payload + 1) ? "puzzle step records (the encoded capture holds the retained ones)"
+                                                                  : "puzzle step records (only the full log holds them)");
+    }
+    return omitted;
 }
 
 } // namespace
@@ -397,8 +677,14 @@ std::string FitReportLog(std::string_view scrubbed, size_t budget, bool& clipped
     if (!clipped) return std::string(scrubbed);
     const std::vector<std::string_view> lines = SplitLines(scrubbed);
     const bool trailing_newline = scrubbed.ends_with('\n');
+    const std::vector<PuzzleSection> sections = PuzzleSections(lines);
+    const size_t reserved = 4 * kMarkerRoom + (sections.empty() ? 0 : kNoteRoom);
     // Room for every omission line there can be: before, inside and after the block, and between start and end.
-    LineBudget kept(lines, budget > 4 * kMarkerRoom ? budget - 4 * kMarkerRoom : 0);
+    const size_t room = budget > reserved ? budget - reserved : 0;
+    LineBudget kept(lines, room);
+    // At least a fifth stays for the log's start and end, where versions, errors and crashes are.
+    std::vector<std::string> omitted;
+    if (!sections.empty()) omitted = KeepPuzzleRecords(lines, sections, kept, room - room / 5);
     const std::optional<Block> block = LastDiagnosticsBlock(lines);
     size_t head_limit = lines.size(), tail_from = 0;
     if (block) {
@@ -430,6 +716,11 @@ std::string FitReportLog(std::string_view scrubbed, size_t budget, bool& clipped
         if (!kept.Keep(i)) break;
     }
     std::string text = kept.Assemble(trailing_newline);
+    if (!omitted.empty()) {
+        std::string note = "Bug Report: left out to stay within " + std::to_string(budget / 1024) + " KiB: " + JoinedNames(omitted);
+        if (note.size() >= kNoteRoom) note.resize(kNoteRoom - 4);
+        text = note + "\n" + text;
+    }
     if (text.size() > budget) {
         const size_t line = text.rfind('\n', budget - 1);
         text.erase(line == std::string::npos ? 0 : line + 1);
@@ -487,6 +778,103 @@ std::optional<Json> OnlineDiagnostics(std::string_view log_text) {
     return online;
 }
 
+ReportPuzzle CheckPuzzleCapture(std::string_view raw, std::string_view scrubbed, const PrivateFacts& facts) {
+    ReportPuzzle out;
+    const std::vector<std::string_view> lines = SplitLines(scrubbed);
+    std::vector<std::string_view> raw_lines = SplitLines(raw);
+    for (std::string_view& line : raw_lines) {
+        if (line.ends_with('\r')) line.remove_suffix(1);
+    }
+    const std::vector<PuzzleSection> sections = PuzzleSections(lines);
+    if (sections.empty()) {
+        out.text = std::string(scrubbed);
+        if (scrubbed.find("PUZZLE CAPTURE: saved beside this log") != std::string_view::npos) {
+            out.capture = "in side files beside the log, not sent (older format)";
+        } else {
+            out.capture = scrubbed.find(kPuzzleStart) != std::string_view::npos ? "started, no episode completed" : "none";
+        }
+        return out;
+    }
+    // The filter works on text and may change encoded lines it mistakes for names or secrets: each encoded capture is
+    // checked, and sent, as the raw log holds it. The filter keeps every line, so both have the same lines.
+    const bool same_lines = raw_lines.size() == lines.size();
+    std::vector<std::string> dropped;
+    std::vector<bool> drop(sections.size(), false);
+    bool changed = false;
+    for (size_t n = 0; n < sections.size(); ++n) {
+        const PuzzleSection& s = sections[n];
+        if (!HasPayloadData(s)) continue;
+        bool aligned = same_lines;
+        for (size_t i = s.payload; aligned && i < s.data_end; ++i) aligned = raw_lines[i].starts_with(i == s.payload ? kPuzzlePayload : kPuzzleData);
+        const std::string why = aligned ? PayloadProblem(raw_lines, s, facts) : "it could not be read back";
+        if (why.empty()) {
+            for (size_t i = s.payload; i < s.data_end; ++i) changed = changed || raw_lines[i] != lines[i];
+            continue;
+        }
+        drop[n] = true;
+        changed = true;
+        dropped.push_back("the encoded capture of " + std::string(SectionName(lines[s.begin])) + " was left out: " + why);
+    }
+    size_t next = 0;
+    if (!changed) out.text = std::string(scrubbed);
+    for (size_t i = 0; i < lines.size() && changed; ++i) {
+        while (next < sections.size() && sections[next].end < i) ++next;
+        const bool encoded = next < sections.size() && HasPayloadData(sections[next]) && i >= sections[next].payload && i < sections[next].data_end;
+        if (encoded && drop[next]) {
+            if (i == sections[next].payload) out.text += std::string(kPuzzlePayload) + "format 1 | none (left out by the Bug Report)\n";
+            continue;
+        }
+        out.text += std::string(encoded ? raw_lines[i] : lines[i]) + "\n";
+    }
+    if (changed && !scrubbed.ends_with('\n') && !out.text.empty()) out.text.pop_back();
+
+    const PuzzleSection* whole = WholeCaptureSection(sections);
+    std::optional<uint64_t> episodes;
+    if (whole) {
+        for (size_t i = whole->begin; i < whole->end && !episodes; ++i) {
+            if (lines[i].starts_with("PUZZLE CAPTURE | ")) episodes = NumberAfter(lines[i], "| episodes ");
+        }
+    }
+    const size_t episode_sections = size_t(std::count_if(sections.begin(), sections.end(), [](const PuzzleSection& s) { return s.kind == "episode"; }));
+    const bool crash = std::any_of(sections.begin(), sections.end(), [](const PuzzleSection& s) { return s.kind == "crash"; });
+    if (whole && whole->kind == "final") {
+        out.capture = "complete (final section";
+    } else if (whole) {
+        out.capture = "incomplete (hang section, written when the game stopped responding";
+    } else {
+        out.capture = "incomplete (no final section";
+    }
+    if (episodes) out.capture += ", " + std::to_string(*episodes) + " episodes";
+    out.capture += ", " + std::to_string(episode_sections) + " episode sections" + (crash ? ", crash note" : "") + ")";
+    for (const std::string& why : dropped) out.capture += "; " + why;
+    return out;
+}
+
+std::string ReportSessionLine(const ReportLog& log, std::string_view scrubbed, std::string_view capture) {
+    std::string build, frame_rate, requested, resolution, window;
+    for (std::string_view line : SplitLines(scrubbed)) {
+        const auto take = [&](std::string& into, std::string_view prefix, std::string_view end, bool last) {
+            if (!line.starts_with(prefix) || (!last && !into.empty())) return;
+            const std::string_view value = line.substr(prefix.size());
+            into = std::string(value.substr(0, std::min<size_t>(value.find(end), 120)));
+        };
+        take(build, "Build: ", " |", true);
+        if (build.empty()) take(build, "Launcher: build ", ":", false);
+        if (line.size() < 40) take(frame_rate, "Frame rate: ", "\n", false);
+        take(requested, "Requested FPS: ", "\n", true);
+        take(resolution, "Render resolution: requested ", "\n", false);
+        if (line.size() < 40) take(window, "Window: ", "\n", false);
+    }
+    const char* role = LogRoleText(log.role);
+    std::string out = "Bug Report session: " + log.name() + " | " + (role ? role : "Session") + (log.running ? " (still running)" : "");
+    out += " | build " + (build.empty() ? std::string("unknown") : build);
+    out += " | frame rate " + (requested.empty() ? (frame_rate.empty() ? std::string("unknown") : frame_rate) : "requested " + requested);
+    if (!resolution.empty()) out += " | render " + resolution;
+    if (!window.empty()) out += " | window " + window;
+    out += " | puzzle capture " + std::string(capture);
+    return out;
+}
+
 std::optional<ReportPackage> BuildReportPackage(std::string_view description, const ReportLog& log, const ReportFacts& facts,
                                                 const PrivateFacts& private_facts, bool attach_crash_dump, std::string* failure) {
     const auto fail = [&](const char* why) {
@@ -497,9 +885,12 @@ std::optional<ReportPackage> BuildReportPackage(std::string_view description, co
     const std::optional<std::string> raw = ReadLog(log.path(), read_shortened);
     if (!raw) return fail("The selected log could not be read.");
     const std::string scrubbed = ScrubText(*raw, private_facts);
+    if (scrubbed.find_first_not_of(" \t\n") == std::string::npos) return fail("The selected log is empty.");
+    const ReportPuzzle puzzle = CheckPuzzleCapture(*raw, scrubbed, private_facts);
+    std::string session = ScrubText(ReportSessionLine(log, puzzle.text, puzzle.capture), private_facts);
+    while (session.size() >= kNoteRoom) session.erase(session.rfind(" | "));
     bool clipped = false;
-    std::string text = FitReportLog(scrubbed, kMostReportLogBytes, clipped);
-    if (text.find_first_not_of(" \t\n") == std::string::npos) return fail("The selected log is empty.");
+    std::string text = session + "\n" + FitReportLog(puzzle.text, kMostReportLogBytes - session.size() - 1, clipped);
 
     std::string summary = ScrubText(TrimmedDescription(description), private_facts);
     summary.resize(BytesOfCharacters(summary, kMostDescriptionCharacters));
@@ -616,6 +1007,9 @@ const char* SendOutcomeTitle(SendOutcome outcome) {
     case SendOutcome::kTimeout: return "The report service did not answer in time";
     case SendOutcome::kRefused: return "The report was not accepted";
     case SendOutcome::kServiceError: return "The report service could not take the report";
+    case SendOutcome::kServiceUnavailable: return "The report service is unavailable";
+    case SendOutcome::kServiceNotFound: return "The report service was not found";
+    case SendOutcome::kUnauthorized: return "The report service refused this launcher";
     case SendOutcome::kUnsupportedProtocol: return "This launcher cannot talk to the report service";
     case SendOutcome::kNotConfigured: return "Online bug reports are not available in this build";
     case SendOutcome::kCancelled: return "Sending was cancelled";
@@ -635,7 +1029,12 @@ const char* SendOutcomeAdvice(SendOutcome outcome) {
     case SendOutcome::kTimeout:
         return "Check your connection and press Send report again: the same report is sent, and the service never makes it twice.";
     case SendOutcome::kRefused: return "Change the description or choose another log, then preview and send it again.";
-    case SendOutcome::kServiceError: return "This is not your fault. Try again in a few minutes; your text is kept.";
+    case SendOutcome::kServiceError:
+    case SendOutcome::kServiceUnavailable: return "This is not your fault. Try again in a few minutes; your text is kept.";
+    case SendOutcome::kServiceNotFound:
+        return "The service is not running at its address (HTTP 404). Nothing was sent; your text is kept. Try again later, or open the "
+               "logs folder to share the log another way.";
+    case SendOutcome::kUnauthorized: return "Nothing was sent; your text is kept. Update the launcher, then try again.";
     case SendOutcome::kUnsupportedProtocol: return "Update the launcher, then try again.";
     case SendOutcome::kNotConfigured: return "Nothing was sent. Open the logs folder to share the log another way.";
     case SendOutcome::kCancelled: return "Nothing more was sent. Press Send report to try again.";
@@ -690,7 +1089,9 @@ ReportClient::Reply ReplyOf(const HttpAnswer& answer) {
     if (answer.status == 429) return {"limit", {}};
     if (answer.status == 413) return {"too_large", {}};
     if (answer.status == 415 || answer.status == 400) return {"bad_request", {}};
-    if (answer.status == 404 || answer.status == 405) return {"unsupported_protocol", {}};
+    if (answer.status == 404) return {"service_not_found", {}};
+    if (answer.status == 401 || answer.status == 403) return {"unauthorized", {}};
+    if (answer.status == 405) return {"unsupported_protocol", {}};
     if (answer.status >= 500) return {"service_unavailable", {}};
     if (answer.status != 0 && answer.status != 200) return {"http_error", {}};
     if (!answer.error.empty()) return {"unreachable", {}};
@@ -702,7 +1103,8 @@ ReportClient::Reply ReplyOf(const HttpAnswer& answer) {
 }
 
 bool ForgetsIdentity(const std::string& code) {
-    return code == "wrong_service" || code == "unsupported_protocol" || code == "malformed_reply" || code == "refused_locally";
+    return code == "wrong_service" || code == "unsupported_protocol" || code == "malformed_reply" || code == "refused_locally" ||
+           code == "service_not_found";
 }
 
 } // namespace
@@ -783,6 +1185,9 @@ SendOutcome SendOutcomeOf(const std::string& code) {
     }
     if (code == "busy") return SendOutcome::kBusy;
     if (code == "report_deleted") return SendOutcome::kDeleted;
+    if (code == "service_unavailable") return SendOutcome::kServiceUnavailable;
+    if (code == "service_not_found") return SendOutcome::kServiceNotFound;
+    if (code == "unauthorized") return SendOutcome::kUnauthorized;
     return SendOutcome::kServiceError;
 }
 

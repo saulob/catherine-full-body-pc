@@ -449,8 +449,9 @@ Could not save the settings.	Não foi possível salvar as configurações.
 Confirm	Confirmar
 30 FPS (Original)	30 FPS (original)
 Unlimited	Ilimitado
-Select the rendering frame rate. Gameplay retains its original speed. 30 FPS is the original PS4 game. Higher choices run and draw the whole game that many times a second, with its timing converted to the original 30 Hz steps; a display with a lower refresh shows fewer of the frames. Unlimited is not available yet. Applies at the next game start.	Selecione a taxa de quadros da renderização. A jogabilidade mantém a velocidade original. 30 FPS é o jogo original do PS4. As opções acima executam e desenham o jogo inteiro essa quantidade de vezes por segundo, com o tempo convertido para os passos originais de 30 Hz; uma tela com taxa de atualização menor mostra menos quadros. Ilimitado ainda não está disponível. Aplicado na próxima inicialização do jogo.
+Select the rendering frame rate. Gameplay retains its original speed. 30 FPS is the original PS4 game. Higher choices run and draw the whole game that many times a second, with its timing converted to the original 30 Hz steps; a display with a lower refresh shows fewer of the frames. Applies at the next game start.	Selecione a taxa de quadros da renderização. A jogabilidade mantém a velocidade original. 30 FPS é o jogo original do PS4. As opções acima executam e desenham o jogo inteiro essa quantidade de vezes por segundo, com o tempo convertido para os passos originais de 30 Hz; uma tela com taxa de atualização menor mostra menos quadros. Aplicado na próxima inicialização do jogo.
 Unlimited is not available yet: the game's timing corrections need a fixed frame rate. Choose a frame rate in Gameplay.	Ilimitado ainda não está disponível: as correções de tempo do jogo precisam de uma taxa de quadros fixa. Escolha uma taxa de quadros em Jogabilidade.
+Online multiplayer requires 30 FPS in this version. Choose Gameplay > Frame rate > 30 FPS (Original) and restart the game to play online. Bug Report keeps working at any frame rate.	O multijogador online exige 30 FPS nesta versão. Escolha Jogabilidade > Taxa de quadros > 30 FPS (original) e reinicie o jogo para jogar online. Relatar erro continua funcionando em qualquer taxa de quadros.
 Native (1920x1080)	Nativa (1920x1080)
 480p (854x480)	480p (854x480)
 720p (1280x720)	720p (1280x720)
@@ -643,6 +644,11 @@ Cannot reach the report service	Não foi possível acessar o serviço de relató
 The report service did not answer in time	O serviço de relatórios não respondeu a tempo
 The report was not accepted	O relatório não foi aceito
 The report service could not take the report	O serviço de relatórios não conseguiu receber o relatório
+The report service is unavailable	O serviço de relatórios está indisponível
+The report service was not found	O serviço de relatórios não foi encontrado
+The report service refused this launcher	O serviço de relatórios recusou este inicializador
+The service is not running at its address (HTTP 404). Nothing was sent; your text is kept. Try again later, or open the logs folder to share the log another way.	O serviço não está em execução no endereço (HTTP 404). Nada foi enviado; seu texto foi mantido. Tente novamente mais tarde ou abra a pasta de logs para compartilhar o log de outra forma.
+Nothing was sent; your text is kept. Update the launcher, then try again.	Nada foi enviado; seu texto foi mantido. Atualize o inicializador e tente novamente.
 This launcher cannot talk to the report service	Este inicializador não consegue se comunicar com o serviço de relatórios
 Sending was cancelled	O envio foi cancelado
 Another launcher window is sending a report	Outra janela do inicializador está enviando um relatório

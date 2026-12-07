@@ -66,7 +66,7 @@ const CfbLocator *cfb_timing_locators(size_t *count);
 
 /* "step+easing+...+event-frames", or "none". */
 const char *cfb_timing_groups_text(unsigned groups, char *out, size_t size);
-/* DEBUG_SAULO developer control: "default", "none" or names joined by '+' or ','; 0 for an unknown name. */
+/* Developer control: "default", "none" or names joined by '+' or ','; 0 for an unknown name. */
 int cfb_timing_groups_parse(const char *text, unsigned *groups);
 
 /* The corrections in `groups`, on top of a verified original frame timing; 0 with a message and `out` empty
@@ -148,9 +148,9 @@ CFB_GUEST_ABI int cfb_timing_hold_action_step(const uint8_t *character);
 void cfb_timing_set_lockstep(int on);
 /* 1 while the host runs under the engine rate and the 30 Hz ticks follow the engine frames instead of the clock. */
 int cfb_timing_frame_locked(void);
-/* DEBUG_SAULO: phases realigned on a new native action since the start. */
+/* Phases realigned on a new native action since the start. */
 uint64_t cfb_timing_lockstep_realigned(void);
-/* DEBUG_SAULO: action loops run and held since the start. */
+/* Action loops run and held since the start. */
 void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_steps);
 
 uint64_t cfb_timing_idle_passes(void);
@@ -161,7 +161,7 @@ typedef struct {
     uint8_t delay_records, fault;
 } CfbOnlineTimingSample;
 
-/* DEBUG_SAULO: the native versus input cursors and consecutive out-of-tolerance position checks. */
+/* The native versus input cursors and consecutive out-of-tolerance position checks. */
 uint32_t cfb_timing_online_state_rva(const uint8_t *image, uint64_t size, const char *build);
 int cfb_timing_online_sample(uint64_t state_slot, CfbTimingRead read, void *context, CfbOnlineTimingSample *out);
 

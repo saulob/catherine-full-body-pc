@@ -44,7 +44,7 @@ int32_t *runtime_errno(void);
 uintptr_t runtime_sema_resolve(const char *name);
 uintptr_t runtime_fiber_resolve(const char *name);
 void runtime_fiber_report(void);
-uint64_t runtime_fiber_switch_count(void); /* DEBUG_SAULO; any thread */
+uint64_t runtime_fiber_switch_count(void); /* any thread */
 uintptr_t runtime_audio_resolve(const char *name);
 void runtime_audio_report(void);
 uintptr_t runtime_platform_resolve(const char *name);
@@ -59,6 +59,8 @@ uintptr_t runtime_extra_resolve(const char *name);
 /* Online play for this process (runtime_online.cpp): reads the settings, the profile's online identity, the game build
  * folder and the gameplay configuration that decides who can play together. */
 void runtime_online_configure(const char *settings_file, const char *user_dir, const char *build, int engine_hz, int dlc);
+/* Starts presence once the game patches are applied, with the engine rate actually in effect. */
+void runtime_online_start(int engine_hz);
 int runtime_online_active(void);
 /* The game is ending: leaves the room and closes the lobby link so the seat and the presence go at once. */
 void runtime_online_leave(void);
@@ -94,6 +96,9 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
 uintptr_t runtime_kernel_resolve(const char *name);
 uintptr_t runtime_file_resolve(const char *name);
 uintptr_t runtime_services_resolve(const char *name);
+/* Locates the start-up network check in the executable (src/msg_dialog.h); when it is not found uniquely every confirmation is refused. */
+void runtime_msg_dialog_configure(const unsigned char *image, uint64_t size);
+void runtime_msg_dialog_set_flow(const void *flow, const unsigned char *base); /* a CfbMsgDialogFlow in guest memory `base`; tests */
 void runtime_file_report(void);
 void runtime_file_configure(const char *app0, const char *user);
 /* Told the guest and host path of each host file the guest opens (any thread, after the open succeeded). */

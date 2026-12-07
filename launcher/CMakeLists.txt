@@ -28,7 +28,7 @@ add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp contro
     crash_session.cpp crypto_win.cpp dlc_content.cpp exit_game_art.cpp game_translation.cpp prompt_archive.cpp prompt_texture.cpp
     title_screen_art.cpp artwork_text.cpp rapunzel_font.cpp
     localization/ui_text.cpp localization/pt_br_ui_text.cpp
-    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp incident_report.cpp online_client.cpp
+    file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp header_art.cpp incident_report.cpp online_client.cpp
     online_settings.cpp online_view.cpp options.cpp pad_capture.cpp page_icons.cpp paths.cpp pkg_extract.cpp
     report_history.cpp report_json.cpp report_pending.cpp report_scrubber.cpp session_diagnostics.cpp settings.cpp
     game_process.cpp trophy_content.cpp

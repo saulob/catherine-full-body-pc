@@ -13,7 +13,7 @@ struct Choice {
     const char* id; ///< the stored value
     int fps;        ///< frames a second the whole engine runs and renders; 0 is Unlimited
     const char* label;
-    bool available = true; ///< Unlimited is listed but cannot start the game yet (kUnlimitedUnavailable)
+    bool available = true; ///< Unlimited is kept only to read older settings; it is not offered (kUnlimitedUnavailable)
 };
 
 inline constexpr Choice kChoices[] = {
@@ -26,8 +26,7 @@ inline constexpr const Choice& kDefault = kChoices[0];
 inline constexpr char kHelp[] =
     "Select the rendering frame rate. Gameplay retains its original speed. 30 FPS is the original PS4 game. Higher "
     "choices run and draw the whole game that many times a second, with its timing converted to the original 30 Hz "
-    "steps; a display with a lower refresh shows fewer of the frames. Unlimited is not available yet. Applies at the "
-    "next game start.";
+    "steps; a display with a lower refresh shows fewer of the frames. Applies at the next game start.";
 
 inline constexpr char kUnlimitedUnavailable[] =
     "Unlimited is not available yet: the game's timing corrections need a fixed frame rate. Choose a frame rate in "
@@ -52,5 +51,15 @@ constexpr const Choice& Parse(std::string_view id) {
 constexpr int EngineHz(const Choice& choice) {
     return choice.available ? choice.fps : 0;
 }
+
+// Online multiplayer runs only at the original rate in this version; the lobby refuses any other.
+inline constexpr int kOnlineFps = 30;
+constexpr bool OnlineAllowed(int engine_hz) {
+    return engine_hz == kOnlineFps;
+}
+
+inline constexpr char kOnlineRequires30[] =
+    "Online multiplayer requires 30 FPS in this version. Choose Gameplay > Frame rate > 30 FPS (Original) and restart "
+    "the game to play online. Bug Report keeps working at any frame rate.";
 
 } // namespace cfb::frame_rate

@@ -3,7 +3,11 @@
  *   <user>/savedata/<user id>/<title id>/<dir name>.sce_sys/ param.bin, icon0.png
  *   <user>/savedata/<user id>/<title id>.memory/memory.dat  SaveDataMemory
  * A mounted directory appears to the guest as /savedata0../savedata15.
- * Metadata lives beside the directory so the guest's own files are untouched. */
+ * Metadata lives beside the directory so the guest's own files are untouched.
+ *
+ * As on the console, a writable mount is committed when it is unmounted: the guest works on <dir>.cfb-work, and the
+ * unmount swaps it in. <dir>.cfb-commit marks a work copy as complete, so an interrupted swap finishes at the next
+ * mount, and a work copy without it (the game stopped before unmounting) is dropped. */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include <stddef.h>
@@ -14,9 +18,12 @@
 #include <time.h>
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <ftw.h>
 #endif
 
@@ -37,6 +44,10 @@
 #define MODE_COPY_ICON 16
 #define MODE_CREATE2 32
 #define SLOTS 16
+#define WORK_SUFFIX ".cfb-work"
+#define OLD_SUFFIX ".cfb-old"
+#define COMMIT_SUFFIX ".cfb-commit"
+#define TEMP_SUFFIX ".cfb-tmp"
 
 typedef struct { char data[10]; char pad[6]; } TitleId;
 typedef struct { char data[32]; } DirName;
@@ -71,10 +82,10 @@ _Static_assert(sizeof(SearchCond)==64 && sizeof(SearchResult)==56,"dir name sear
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static int initialized;
 static char title_id[16]="UNKNOWN";
-static struct { int used; char host[700], meta[700]; uint64_t blocks; } slots[SLOTS];
+static struct { int used, writable; char host[700], work[720], meta[700], name[33]; uint64_t blocks; } slots[SLOTS];
 static char memory_path[720];
 static uint64_t memory_size;
-static size_t mounts_done, memory_writes, missing_probes, failed_mounts;
+static size_t mounts_done, commits_done, failed_commits, memory_writes, missing_probes, failed_mounts;
 #define MAX_LOGGED_FAILURES 32
 
 void runtime_savedata_configure(const char *title) {
@@ -96,11 +107,6 @@ static int valid_name(const char *name, size_t max) {
     for (size_t i=0;i<n;++i) if (name[i]=='/' || name[i]=='\\' || (name[i]=='.' && (i==0 || name[i-1]=='.'))) return 0;
     return 1;
 }
-static void write_param(const char *meta, const Param *p) {
-    char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
-    FILE *f=fopen(path,"wb");
-    if (f) { Param copy=*p; copy.mtime=time(NULL); fwrite(&copy,sizeof(copy),1,f); fclose(f); }
-}
 static int read_param(const char *meta, Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
     memset(p,0,sizeof(*p));
@@ -111,14 +117,154 @@ static int read_param(const char *meta, Param *p) {
     if (!stat(path,&st)) p->mtime=st.st_mtime;
     return n==1 ? 0 : -1;
 }
+static int is_dir(const char *path) { struct stat st; return !stat(path,&st) && S_ISDIR(st.st_mode); }
+static int is_file(const char *path) { struct stat st; return !stat(path,&st) && S_ISREG(st.st_mode); }
+static int ends_with(const char *s, const char *suffix) {
+    size_t n=strlen(s), k=strlen(suffix);
+    return n>=k && !strcmp(s+n-k,suffix);
+}
+static int internal_name(const char *name) {
+    return ends_with(name,WORK_SUFFIX) || ends_with(name,OLD_SUFFIX) || ends_with(name,COMMIT_SUFFIX) ||
+           ends_with(name,TEMP_SUFFIX);
+}
 #ifdef _WIN32
 static void remove_tree(const char *path) { compat_remove_tree(path); }
+static int replace_file(const char *from, const char *to) {
+    return MoveFileExA(from,to,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH) ? 0 : -1;
+}
+static void sync_dir(const char *path) { (void)path; } /* MOVEFILE_WRITE_THROUGH flushes the rename */
 #else
 static int remove_entry(const char *path, const struct stat *st, int flag, struct FTW *ftw) {
     (void)st; (void)flag; (void)ftw; return remove(path);
 }
 static void remove_tree(const char *path) { nftw(path,remove_entry,16,FTW_DEPTH|FTW_PHYS); }
+static int replace_file(const char *from, const char *to) { return rename(from,to); }
+static void sync_dir(const char *path) {
+    int fd=open(path,O_RDONLY);
+    if (fd>=0) { fsync(fd); close(fd); }
+}
 #endif
+static void parent_of(const char *path, char *out, size_t size) {
+    snprintf(out,size,"%s",path);
+    char *slash=strrchr(out,'/');
+    if (slash && slash!=out) *slash=0;
+}
+static int sync_file(const char *path) {
+    int fd=open(path,O_RDWR);
+    if (fd<0) return errno==EACCES ? 0 : -1; /* a read-only file was copied, not written */
+    int r=fsync(fd);
+    close(fd);
+    return r;
+}
+/* Temporary file, flushed to disk, then renamed over `path`: a reader sees the old file or the new one. */
+static int write_file_atomic(const char *path, const void *data, size_t size) {
+    char temp[760], dir[760];
+    snprintf(temp,sizeof(temp),"%s" TEMP_SUFFIX,path);
+    FILE *f=fopen(temp,"wb");
+    if (!f) return -1;
+    int ok=fwrite(data,1,size,f)==size && !fflush(f) && !fsync(fileno(f));
+    ok&=!fclose(f);
+    if (!ok || replace_file(temp,path)) { remove(temp); return -1; }
+    parent_of(path,dir,sizeof(dir));
+    sync_dir(dir);
+    return 0;
+}
+static int write_param(const char *meta, const Param *p) {
+    char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
+    Param copy=*p; copy.mtime=time(NULL);
+    return write_file_atomic(path,&copy,sizeof(copy));
+}
+static int copy_file(const char *from, const char *to) {
+    FILE *in=fopen(from,"rb");
+    if (!in) return -1;
+    FILE *out=fopen(to,"wb");
+    if (!out) { fclose(in); return -1; }
+    char buffer[65536];
+    size_t n;
+    int ok=1;
+    while (ok && (n=fread(buffer,1,sizeof(buffer),in))>0) ok=fwrite(buffer,1,n,out)==n;
+    ok&=!ferror(in);
+    fclose(in);
+    ok&=!fflush(out) && !fsync(fileno(out));
+    ok&=!fclose(out);
+    return ok ? 0 : -1;
+}
+static int copy_tree(const char *from, const char *to) {
+    if (make_dirs(to)) return -1;
+    DIR *d=opendir(from);
+    if (!d) return -1;
+    int r=0;
+    for (struct dirent *e;!r && (e=readdir(d));) {
+        if (!strcmp(e->d_name,".") || !strcmp(e->d_name,"..")) continue;
+        char a[1100], b[1100];
+        snprintf(a,sizeof(a),"%s/%s",from,e->d_name);
+        snprintf(b,sizeof(b),"%s/%s",to,e->d_name);
+        r=is_dir(a) ? copy_tree(a,b) : copy_file(a,b);
+    }
+    closedir(d);
+    return r;
+}
+static int sync_tree(const char *path) {
+    DIR *d=opendir(path);
+    if (!d) return -1;
+    int r=0;
+    for (struct dirent *e;!r && (e=readdir(d));) {
+        if (!strcmp(e->d_name,".") || !strcmp(e->d_name,"..")) continue;
+        char child[1100];
+        snprintf(child,sizeof(child),"%s/%s",path,e->d_name);
+        r=is_dir(child) ? sync_tree(child) : sync_file(child);
+    }
+    closedir(d);
+    sync_dir(path);
+    return r;
+}
+static void sibling(const char *host, const char *suffix, char *out, size_t size) { snprintf(out,size,"%s%s",host,suffix); }
+static const char *leaf(const char *path) { const char *slash=strrchr(path,'/'); return slash ? slash+1 : path; }
+
+/* Finishes a committed swap or drops an uncommitted work copy left by a stopped process. -1: the save is not back in
+ * place yet (folder in use) and must not be used. */
+static int recover(const char *host) {
+    char work[720], old[720], marker[720];
+    sibling(host,WORK_SUFFIX,work,sizeof(work));
+    sibling(host,OLD_SUFFIX,old,sizeof(old));
+    sibling(host,COMMIT_SUFFIX,marker,sizeof(marker));
+    if (is_file(marker)) {
+        if (is_dir(work)) {
+            if (is_dir(host)) {
+                if (is_dir(old)) remove_tree(old);
+                if (rename(host,old)) return -1;
+            }
+            if (rename(work,host)) { if (!is_dir(host) && is_dir(old)) rename(old,host); return -1; }
+            printf("Runtime: save data '%s': finished an interrupted save\n",leaf(host));
+        } else if (!is_dir(host) && is_dir(old) && rename(old,host)) return -1;
+        remove(marker);
+        if (is_dir(old) && is_dir(host)) remove_tree(old);
+        return 0;
+    }
+    if (is_dir(work)) {
+        remove_tree(work);
+        printf("Runtime: save data '%s': dropped unsaved changes (the game stopped before saving)\n",leaf(host));
+    }
+    /* `old` may be the only copy left: it is removed only once the save is in place. */
+    if (is_dir(old)) { if (is_dir(host)) remove_tree(old); else if (rename(old,host)) return -1; }
+    return 0;
+}
+/* The work copy is flushed, marked complete, then renamed in place of the save. 0: done; 1: complete but not swapped
+ * in yet (the next mount finishes it); -1: nothing saved, the previous save stays. */
+static int commit(const char *host, const char *work) {
+    char old[720], marker[720], dir[720];
+    sibling(host,OLD_SUFFIX,old,sizeof(old));
+    sibling(host,COMMIT_SUFFIX,marker,sizeof(marker));
+    parent_of(host,dir,sizeof(dir));
+    if (sync_tree(work) || write_file_atomic(marker,"",0)) { remove(marker); remove_tree(work); return -1; }
+    if (is_dir(old)) remove_tree(old);
+    if (is_dir(host) && rename(host,old)) return 1;
+    if (rename(work,host)) { rename(old,host); return 1; }
+    sync_dir(dir);
+    remove(marker);
+    remove_tree(old);
+    return 0;
+}
 
 /* A save's param (title, subtitle, date) for the save dialog; 0 when it exists. */
 int runtime_savedata_param(int32_t user, const char *dir, void *param) {
@@ -158,16 +304,14 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
                      MountFailure *why) {
     if (!initialized) return mount_failed(why,ERR_NOT_INITIALIZED,"save data is not initialized",0);
     if (user<0) return mount_failed(why,ERR_INVALID_USER,"invalid user",0);
-    if (!dir || !result || !valid_name(dir->data,sizeof(dir->data)))
+    if (!dir || !result || !valid_name(dir->data,sizeof(dir->data)) || internal_name(dir->data))
         return mount_failed(why,ERR_PARAMETER,"invalid request or directory name",0);
-    char base[600], host[640], meta[680];
+    char base[600], host[640], meta[680], work[720];
     root(user,title,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
-    struct stat st;
-    int exists=!stat(host,&st) && S_ISDIR(st.st_mode);
-    if ((mode & MODE_CREATE) && exists) return mount_failed(why,ERR_EXISTS,"it already exists",0);
-    if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) return mount_failed(why,ERR_NOT_FOUND,"it does not exist",0);
+    sibling(host,WORK_SUFFIX,work,sizeof(work));
+    const int writable=!(mode & MODE_RDONLY);
     pthread_mutex_lock(&lock);
     int slot=-1;
     for (int i=0;i<SLOTS;++i) {
@@ -178,26 +322,50 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
         if (!slots[i].used && slot<0) slot=i;
     }
     if (slot<0) { pthread_mutex_unlock(&lock); return mount_failed(why,ERR_MOUNT_FULL,"every mount point is in use",0); }
+    if (recover(host)) {
+        const int e=errno;
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_INTERNAL,"its last save is still being swapped in (folder in use)",e);
+    }
+    const int exists=is_dir(host);
+    if ((mode & MODE_CREATE) && exists) { pthread_mutex_unlock(&lock); return mount_failed(why,ERR_EXISTS,"it already exists",0); }
+    if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) {
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_NOT_FOUND,"it does not exist",0);
+    }
     if (!exists && (make_dirs(host) || make_dirs(meta))) {
         const int e=errno;
         pthread_mutex_unlock(&lock);
         return mount_failed(why,ERR_INTERNAL,"cannot create its folder",e);
     }
     if (!exists) { Param empty={0}; write_param(meta,&empty); }
-    slots[slot].used=1;
-    slots[slot].blocks=blocks;
-    snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
-    snprintf(slots[slot].meta,sizeof(slots[slot].meta),"%s",meta);
+    if (writable && copy_tree(host,work)) {
+        const int e=errno;
+        remove_tree(work);
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_INTERNAL,"cannot prepare it for writing",e);
+    }
     memset(result,0,sizeof(*result));
     char point[32];
     snprintf(point,sizeof(point),"/savedata%d",slot&15);
     memcpy(result->point.data,point,strlen(point)+1);
     result->status=exists ? 0 : 1; /* CREATED */
-    runtime_file_mount(result->point.data,host);
+    if (runtime_file_mount(result->point.data,writable ? work : host)) {
+        if (writable) remove_tree(work);
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_INTERNAL,"cannot map its folder (path too long or too many mounts)",0);
+    }
+    slots[slot].used=1;
+    slots[slot].writable=writable;
+    slots[slot].blocks=blocks;
+    snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
+    snprintf(slots[slot].work,sizeof(slots[slot].work),"%s",writable ? work : host);
+    snprintf(slots[slot].meta,sizeof(slots[slot].meta),"%s",meta);
+    snprintf(slots[slot].name,sizeof(slots[slot].name),"%s",dir->data);
     ++mounts_done;
     pthread_mutex_unlock(&lock);
     printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
-           exists ? "existing" : "created",(mode & MODE_RDONLY) ? ", read-only" : "");
+           exists ? "existing" : "created",writable ? "" : ", read-only");
     return 0;
 }
 /* The guest's name is logged only when it is a valid save name, and only as printable ASCII. */
@@ -250,9 +418,24 @@ static ABI int32_t save_umount(const MountPoint *point) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
-    if (slot>=0) { runtime_file_unmount(point->data); slots[slot].used=0; }
+    if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_FOUND; }
+    runtime_file_unmount(point->data);
+    int committed=0;
+    if (slots[slot].writable) {
+        committed=commit(slots[slot].host,slots[slot].work);
+        if (committed<0) {
+            ++failed_commits;
+            printf("Runtime: save data '%s' could not be saved; the previous save is kept\n",slots[slot].name);
+        } else {
+            ++commits_done;
+            if (committed>0)
+                printf("Runtime: save data '%s' saved; it replaces the previous save at its next mount (folder in use)\n",
+                       slots[slot].name);
+        }
+    }
+    slots[slot].used=0;
     pthread_mutex_unlock(&lock);
-    return slot>=0 ? 0 : ERR_NOT_FOUND;
+    return committed<0 ? ERR_INTERNAL : 0;
 }
 #define BLOCK_SIZE 32768
 static uint64_t used_blocks(const char *dir) {
@@ -273,7 +456,7 @@ static ABI int32_t save_get_mount_info(const MountPoint *point, SearchInfo *info
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
     if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_MOUNTED; }
-    uint64_t used=used_blocks(slots[slot].host), total=slots[slot].blocks>used ? slots[slot].blocks : used;
+    uint64_t used=used_blocks(slots[slot].work), total=slots[slot].blocks>used ? slots[slot].blocks : used;
     pthread_mutex_unlock(&lock);
     memset(info,0,sizeof(*info));
     info->blocks=total; info->free_blocks=total-used;
@@ -324,7 +507,8 @@ static ABI int32_t save_get_param(const MountPoint *point, uint32_t type, void *
     if (got) *got=length;
     return 0;
 }
-/* No backups are kept: unmounting with a backup only unmounts, and there is never one to check or restore. */
+/* No separate backups are kept: unmounting with a backup commits like an unmount, and there is never one to check or
+ * restore. */
 static ABI int32_t save_umount_with_backup(const MountPoint *point) { return save_umount(point); }
 static ABI int32_t save_no_backup(const void *check) {
     if (!initialized) return ERR_NOT_INITIALIZED;
@@ -348,8 +532,8 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
 }
 static ABI int32_t save_delete(const Delete *d) {
     if (!initialized) return ERR_NOT_INITIALIZED;
-    if (!d || !d->dir || !valid_name(d->dir->data,sizeof(d->dir->data))) return ERR_PARAMETER;
-    char base[600], host[640], meta[680];
+    if (!d || !d->dir || !valid_name(d->dir->data,sizeof(d->dir->data)) || internal_name(d->dir->data)) return ERR_PARAMETER;
+    char base[600], host[640], meta[680], extra[720];
     root(d->user,d->title ? d->title->data : NULL,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,d->dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,d->dir->data);
@@ -357,6 +541,9 @@ static ABI int32_t save_delete(const Delete *d) {
     if (stat(host,&st)) return ERR_NOT_FOUND;
     remove_tree(host);
     remove_tree(meta);
+    sibling(host,WORK_SUFFIX,extra,sizeof(extra)); remove_tree(extra);
+    sibling(host,OLD_SUFFIX,extra,sizeof(extra)); remove_tree(extra);
+    sibling(host,COMMIT_SUFFIX,extra,sizeof(extra)); remove(extra);
     printf("Runtime: save data '%s' deleted\n",d->dir->data);
     return 0;
 }
@@ -384,7 +571,7 @@ static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
     DIR *d=opendir(base);
     for (struct dirent *e; d && (e=readdir(d));) {
         size_t n=strlen(e->d_name);
-        if (e->d_name[0]=='.' || n>=32 || (n>8 && !strcmp(e->d_name+n-8,".sce_sys"))) continue;
+        if (e->d_name[0]=='.' || n>=32 || (n>8 && !strcmp(e->d_name+n-8,".sce_sys")) || internal_name(e->d_name)) continue;
         if (cond->dir && cond->dir->data[0] && !like(e->d_name,cond->dir->data)) continue;
         if (count==capacity) { capacity=capacity ? capacity*2 : 16; entries=realloc(entries,capacity*sizeof(*entries)); }
         snprintf(entries[count].name,32,"%s",e->d_name);
@@ -463,6 +650,6 @@ static const RuntimeExport exports[]={
 };
 uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_savedata_report(void) {
-    printf("Runtime: save data mounts=%zu, memory writes=%zu, not-found probes=%zu, failed mounts=%zu\n",mounts_done,
-           memory_writes,__atomic_load_n(&missing_probes,__ATOMIC_RELAXED),__atomic_load_n(&failed_mounts,__ATOMIC_RELAXED));
+    printf("Runtime: save data mounts=%zu, commits=%zu, failed commits=%zu, memory writes=%zu, not-found probes=%zu, "
+           "failed mounts=%zu\n",mounts_done,commits_done,failed_commits,memory_writes,__atomic_load_n(&missing_probes,__ATOMIC_RELAXED),__atomic_load_n(&failed_mounts,__ATOMIC_RELAXED));
 }

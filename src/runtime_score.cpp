@@ -328,7 +328,7 @@ CFB_GUEST_ABI int32_t score_record(int32_t request, uint32_t board, int64_t scor
     const uint64_t base = cfb_guest_image_base();
     const uint64_t size = cfb_guest_image_size ? cfb_guest_image_size() : 0;
     const uint64_t offset = caller >= base && caller - base < size ? caller - base : 0;
-    std::printf("DEBUG_SAULO Score [t=%llu ms]: RecordScore board %u score %lld caller image+0x%llx%s\n", NowMs(),
+    std::printf("Score [t=%llu ms]: RecordScore board %u score %lld caller image+0x%llx%s\n", NowMs(),
                 board, static_cast<long long>(score), static_cast<unsigned long long>(offset),
                 RankedBoard(board) ? "" : " outside supported online boards");
     uint64_t generation = 0;
@@ -352,7 +352,7 @@ CFB_GUEST_ABI int32_t score_record(int32_t request, uint32_t board, int64_t scor
 }
 
 CFB_GUEST_ABI int32_t score_record_game_data(int32_t request) {
-    std::printf("DEBUG_SAULO Score [t=%llu ms]: RecordGameData has no upload service\n", NowMs());
+    std::printf("Score [t=%llu ms]: RecordGameData has no upload service\n", NowMs());
     return ImmediateResult(request, 0);
 }
 
@@ -433,7 +433,7 @@ int32_t DispatchRead(int32_t request, Json query, ScoreOutput output, bool async
     std::string scope = query["scope"].as_string();
     const uint32_t start = ReadU32(query["from"]);
     const uint32_t count = ReadU32(query["count"]);
-    std::printf("DEBUG_SAULO Score [t=%llu ms]: ranking board %u %s from %u count %u\n", NowMs(), board,
+    std::printf("Score [t=%llu ms]: ranking board %u %s from %u count %u\n", NowMs(), board,
                 scope.c_str(), start, count);
     const std::string key = RankingKey(query);
     Json cached_reply;
@@ -476,18 +476,18 @@ int32_t DispatchRead(int32_t request, Json query, ScoreOutput output, bool async
             }
         }
         if (cached_reply.is_null() && start > 1)
-            std::printf("DEBUG_SAULO Score [t=%llu ms]: ranking board %u %s from %u cache miss (have_total=%d total=%u)\n",
+            std::printf("Score [t=%llu ms]: ranking board %u %s from %u cache miss (have_total=%d total=%u)\n",
                         NowMs(), board, scope.c_str(), start, have_total ? 1 : 0, known_total);
     }
     if (!cached_reply.is_null()) {
-        std::printf("DEBUG_SAULO Score [t=%llu ms]: ranking board %u %s from %u served from snapshot (total %u)\n",
+        std::printf("Score [t=%llu ms]: ranking board %u %s from %u served from snapshot (total %u)\n",
                     NowMs(), board, scope.c_str(), start, ReadU32(cached_reply["total"]));
         CompleteReply(request, generation, std::move(output))("ok", std::move(cached_reply));
         return ReturnResult(request, asynchronous);
     }
     auto done = CompleteReply(request, generation, std::move(output));
     auto response = [done, board, scope, key, cache](std::string code, Json reply) {
-        std::printf("DEBUG_SAULO Score [t=%llu ms]: ranking board %u %s response %s rows %zu total %u\n", NowMs(),
+        std::printf("Score [t=%llu ms]: ranking board %u %s response %s rows %zu total %u\n", NowMs(),
                     board, scope.c_str(), code.c_str(), reply["rows"].size(), ReadU32(reply["total"]));
         if (cache && code == "ok") {
             auto& state = Requests();
@@ -622,7 +622,7 @@ CFB_GUEST_ABI void RecordRankedProfile(int32_t delta) {
     if (local_wins < 0 || local_wins > 2 || remote_wins < 0 || remote_wins > 2 ||
         (local_wins == 2) == (remote_wins == 2)) return;
     const int32_t points = ReadGuest<int32_t>(profile + 0x1778);
-    std::printf("DEBUG_SAULO Score [t=%llu ms]: native Ranked result %d-%d delta %d points %d\n",
+    std::printf("Score [t=%llu ms]: native Ranked result %d-%d delta %d points %d\n",
                 NowMs(), local_wins, remote_wins, delta, points);
     runtime_online_native_ranked_completed(local_wins == 2, points);
 }
@@ -634,7 +634,7 @@ void InstallScoreHook() {
     if (settings().build != "CUSA14836-1.00" || !image || size < kGamePointer + sizeof(uint64_t) ||
         std::memcmp(image + kRankedResultsCall, kResultOriginal, sizeof(kResultOriginal)) != 0 ||
         std::memcmp(image + kRankedProfileUpdate, kProfileOriginal, sizeof(kProfileOriginal)) != 0) {
-        std::printf("DEBUG_SAULO Score: native Ranked result hook unavailable for %s\n", settings().build.c_str());
+        std::printf("Score: native Ranked result hook unavailable for %s\n", settings().build.c_str());
         return;
     }
 
@@ -653,7 +653,7 @@ void InstallScoreHook() {
     if (thunk == MAP_FAILED) thunk = nullptr;
 #endif
     if (!thunk) {
-        std::printf("DEBUG_SAULO Score: no memory for Ranked result hook\n");
+        std::printf("Score: no memory for Ranked result hook\n");
         return;
     }
     const uint64_t continuation = base + kRankedResultsCall + sizeof(kResultOriginal);
@@ -677,10 +677,10 @@ void InstallScoreHook() {
         cfb_patch_add(&patches, "Ranked profile result", kRankedResultsCall, kResultOriginal, replacement,
                       sizeof(replacement), error, sizeof(error)) &&
         cfb_patch_apply(image, size, &patches, error, sizeof(error))) {
-        std::printf("DEBUG_SAULO Score: native Ranked result hook active\n");
+        std::printf("Score: native Ranked result hook active\n");
         return;
     }
-    std::printf("DEBUG_SAULO Score: native Ranked result hook refused (%s)\n",
+    std::printf("Score: native Ranked result hook refused (%s)\n",
                 executable ? error : "thunk protection failed");
 #ifdef _WIN32
     VirtualFree(thunk, 0, MEM_RELEASE);

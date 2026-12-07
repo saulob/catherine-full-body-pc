@@ -20,8 +20,17 @@ The build copies it beside the executable (`assets/launcher/`); without it the b
 
 ## Header
 
-The header is the launcher's own gradient with the title, version and author. It draws no picture: no artwork ships
-with the port and none is read from the installed game.
+The header is the launcher's gradient with `header-art.png` over it and the title, version and author on top. The
+picture is abstract magenta hearts and waves (2172x724, no characters or logos); nothing is read from the installed game.
+
+The launcher reads it from `assets/launcher/` beside the executable and builds it at the header's size in pixels
+(`launcher/header_art.cpp`): the largest part with the header's shape is cropped, never stretched, taken from near
+the top of the picture where the hearts and waves are, and area-averaged down because the launcher's software renderer
+samples without filtering. It is darkened to the plum of the palette and fades from faint under the title to full on
+the right, and slightly towards the bottom edge, so the title, version and links stay readable. It is drawn in 128 px strips, which that renderer needs for
+wide textures. Replace the PNG with any picture of the same shape; without the file the header keeps its gradient.
+
+The build copies it beside the executable and `tools\package.ps1` ships it with the sponsor heart.
 
 ## Palette
 

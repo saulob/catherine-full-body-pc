@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Development server: the cfb-online Worker (src/worker.js) on one port over node:http and node:sqlite, without Cloudflare.
+// Development server: the cfb Worker (src/worker.js) on one port over node:http and node:sqlite, without Cloudflare.
 //   node server/online/local/server.js [--host 127.0.0.1] [--port 8790] [--db <file>|:memory:] [--unlimited] [--verbose]
 //                                      [--seed-friends <identity.ini> --seed-friends <identity.ini>]
 //                                      [--test-observed-address] [--test-admin]

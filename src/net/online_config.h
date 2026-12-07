@@ -21,7 +21,7 @@ inline constexpr char kDefaultOnlineName[] = "Player";
 const std::string& configured_service_url();
 // "https://host[:port]" with nothing after it; plain http only to 127.0.0.1 when `allow_loopback_http` (tests).
 bool valid_service_url(std::string_view url, bool allow_loopback_http = false);
-// The retired separate Workers (cfb-reports, cfb-lobby): never contacted by this build, whatever is configured.
+// The retired Workers (cfb-reports, cfb-lobby, cfb-online): never contacted by this build, whatever is configured.
 bool obsolete_service_url(std::string_view url);
 // The lobby WebSocket of a service origin: https://host -> wss://host/, http://127.0.0.1:p -> ws://127.0.0.1:p/; a
 // ws:// or wss:// address is kept. Empty for anything else or an obsolete service.

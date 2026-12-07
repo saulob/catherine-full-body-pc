@@ -1,4 +1,4 @@
-/* DEBUG_SAULO: native frame-phase and puzzle action measurements. */
+/* Native frame-phase and puzzle action measurements. */
 #ifndef CFB_GAMEPLAY_PROBE_H
 #define CFB_GAMEPLAY_PROBE_H
 
@@ -90,6 +90,17 @@ size_t cfb_probe_session(char *out, size_t size);
 size_t cfb_probe_capture_report(char *out, size_t size);
 /* The bounded replay fixture of the captured pull episodes ("CFBPZL" format, see gameplay_probe.c). */
 size_t cfb_probe_capture_fixture(uint8_t *out, size_t size);
+/* The pieces the session log persists as episodes complete: the report is the header, then each episode's text; the
+ * fixture is its header, then each episode's bytes. Episodes complete in order and never change afterwards. Every
+ * export gives up (returns 0) when the capture stays locked, as when a hang stopped the game thread inside it. */
+unsigned cfb_probe_capture_completed(void);
+size_t cfb_probe_capture_header(char *out, size_t size);
+size_t cfb_probe_capture_episode_report(unsigned episode, char *out, size_t size);
+size_t cfb_probe_capture_episode_fixture(unsigned episode, uint8_t *out, size_t size);
+/* One line: the build, image base and the grid and fixture layout the episodes are read with. */
+size_t cfb_probe_capture_layout(char *out, size_t size);
+/* The crash handler's summary and the rolling recent action steps: no lock, no allocation. */
+size_t cfb_probe_crash_note(unsigned persisted, char *out, size_t size);
 /* The action step observer: a character's state after the native step returned. */
 void cfb_probe_observe_step(uint64_t character);
 /* The validation behavior of an authored puzzle state of player 1, or -1. */
@@ -100,7 +111,7 @@ CFB_GUEST_ABI void cfb_probe_action_reset(const uint8_t *character, uint64_t cal
 CFB_GUEST_ABI void cfb_probe_action_tick(const uint8_t *character, uint64_t caller);
 CFB_GUEST_ABI void cfb_probe_action_step(uint8_t *character, uint8_t *busy);
 
-/* One "DEBUG_SAULO Gameplay" block for the window since the previous call. Any one thread. */
+/* One "Gameplay" block for the window since the previous call. Any one thread. */
 size_t cfb_probe_report(double seconds, char *out, size_t size);
 
 #ifdef __cplusplus

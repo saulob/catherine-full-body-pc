@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "cfb_frame_rate.h"
 #include "net/connection_test.h"
 #include "net/crypto.h"
 #include "net/identity.h"
@@ -242,6 +243,21 @@ void StatusFromTest() {
     CHECK(ConnectionTestRunningNote(true) != nullptr && ConnectionTestRunningNote(false) == nullptr);
 }
 
+// Online play is 30 FPS only: above it the page explains why the game plays offline and PLAY needs no test.
+void OnlineFrameRate() {
+    CHECK(frame_rate::OnlineAllowed(30) && frame_rate::kOnlineFps == frame_rate::kGameplayFps);
+    for (const frame_rate::Choice& choice : frame_rate::kChoices) {
+        const int hz = frame_rate::EngineHz(choice);
+        CHECK(frame_rate::OnlineAllowed(hz) == (hz == 30));
+        CHECK(OnlineFrameRateNotice(false, hz) == nullptr);
+        CHECK((OnlineFrameRateNotice(true, hz) == nullptr) == (hz == 30));
+    }
+    const char* notice = OnlineFrameRateNotice(true, 60);
+    CHECK(notice && std::string(notice).find("requires 30 FPS") != std::string::npos &&
+          std::string(notice).find("30 FPS (Original)") != std::string::npos &&
+          std::string(notice).find("restart") != std::string::npos && std::string(notice).find("Bug Report") != std::string::npos);
+}
+
 void FactsCodec() {
     net::ConnectionFacts f = ReadyFacts();
     f.router = net::ConnectionFacts::Router::kMappedBehindNat;
@@ -346,22 +362,24 @@ void OldMatchCodeIgnored() {
 // retired separate Workers never used, whatever is configured or set in the environment.
 void ServiceEndpoints() {
     const std::string& service = net::configured_service_url();
-    CHECK(service.empty() || service == "https://cfb-online.saulobenigno.workers.dev" || net::valid_service_url(service));
+    CHECK(service.empty() || service == "https://cfb.saulobenigno.workers.dev" || net::valid_service_url(service));
     CHECK(net::OnlineConfig{}.lobby == net::lobby_url_of(service));
-    CHECK(net::lobby_url_of("https://cfb-online.saulobenigno.workers.dev") == "wss://cfb-online.saulobenigno.workers.dev/");
+    CHECK(net::lobby_url_of("https://cfb.saulobenigno.workers.dev") == "wss://cfb.saulobenigno.workers.dev/");
     CHECK(net::lobby_url_of("http://127.0.0.1:8790") == "ws://127.0.0.1:8790/");
     CHECK(net::lobby_url_of("ws://192.168.1.20:8790/") == "ws://192.168.1.20:8790/");
     CHECK(net::lobby_url_of("https://cfb-lobby.saulobenigno.workers.dev").empty());
     CHECK(net::lobby_url_of("wss://cfb-lobby.saulobenigno.workers.dev").empty());
     CHECK(net::lobby_url_of("https://cfb-reports.saulobenigno.workers.dev").empty());
+    CHECK(net::lobby_url_of("https://cfb-online.saulobenigno.workers.dev").empty());
     CHECK(net::lobby_url_of("ftp://example.com").empty() && net::lobby_url_of("").empty());
-    CHECK(net::valid_service_url("https://cfb-online.saulobenigno.workers.dev"));
-    CHECK(!net::valid_service_url("https://cfb-online.saulobenigno.workers.dev/") &&
-          !net::valid_service_url("http://cfb-online.saulobenigno.workers.dev") &&
+    CHECK(net::valid_service_url("https://cfb.saulobenigno.workers.dev"));
+    CHECK(!net::valid_service_url("https://cfb.saulobenigno.workers.dev/") &&
+          !net::valid_service_url("http://cfb.saulobenigno.workers.dev") &&
           !net::valid_service_url("http://127.0.0.1:8790") && net::valid_service_url("http://127.0.0.1:8790", true));
     CHECK(net::obsolete_service_url("https://cfb-reports.saulobenigno.workers.dev") &&
           net::obsolete_service_url("wss://cfb-lobby.saulobenigno.workers.dev/") &&
-          !net::obsolete_service_url("https://cfb-online.saulobenigno.workers.dev"));
+          net::obsolete_service_url("https://cfb-online.saulobenigno.workers.dev") &&
+          !net::obsolete_service_url("https://cfb.saulobenigno.workers.dev"));
     net::OnlineConfig config;
     SetEnv("CFB_ONLINE_SERVICE_URL", "http://127.0.0.1:8790");
     net::apply_environment(config);
@@ -487,6 +505,7 @@ int main() {
     StatusOffline();
     StatusWithoutTest();
     StatusFromTest();
+    OnlineFrameRate();
     FactsCodec();
     StoredTest();
     Friends();

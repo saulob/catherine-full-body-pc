@@ -40,6 +40,7 @@
 #include "game_process.h"
 #include "gpu_probe_process.h"
 #include "graphics_cards.h"
+#include "header_art.h"
 #include "host.h"
 #include "launcher_pages.h"
 #include "launcher_quit.h"
@@ -147,9 +148,24 @@ trg::Theme LauncherTheme() {
     return theme;
 }
 
-trg::HeaderPainter LauncherHeader() {
-    return trg::headers::Gradient(Col32(palette::kHeaderEdge), Col32(palette::kHeaderGlow), Col32(palette::kHeaderMid),
-                                  Col32(palette::kHeaderBottom));
+// The gradient with the header art over it; `art` returns the picture for a size in pixels, or none.
+trg::HeaderPainter LauncherHeader(std::function<ImTextureID(int, int)> art) {
+    const trg::HeaderPainter gradient = trg::headers::Gradient(
+        Col32(palette::kHeaderEdge), Col32(palette::kHeaderGlow), Col32(palette::kHeaderMid), Col32(palette::kHeaderBottom));
+    return [gradient, art = std::move(art)](const trg::HeaderContext& c) {
+        gradient(c);
+        const HeaderArtRect rect{c.min.x, c.min.y, c.max.x, c.max.y};
+        const float framebuffer = std::max(ImGui::GetIO().DisplayFramebufferScale.x, 1.0f);
+        const ImTextureID texture = art(static_cast<int>((rect.max_x - rect.min_x) * framebuffer + 0.5f),
+                                        static_cast<int>((rect.max_y - rect.min_y) * framebuffer + 0.5f));
+        if (texture == ImTextureID{}) {
+            return;
+        }
+        for (const HeaderArtStrip& strip : SplitHeaderArt(rect)) {
+            c.draw->AddImage(ImTextureRef(texture), ImVec2(strip.min_x, rect.min_y), ImVec2(strip.max_x, rect.max_y),
+                             ImVec2(strip.min_u, 0.0f), ImVec2(strip.max_u, 1.0f));
+        }
+    };
 }
 
 __attribute__((format(printf, 1, 2))) void Log(const char* format, ...) {
@@ -343,6 +359,7 @@ private:
         ImGui::GetStyle().DisabledAlpha = palette::kDisabledAlpha;
         host.StartupReached(LauncherStage::kFonts, fonts_.regular ? "system=1" : "system=0");
         sponsor_icon_ = LoadSponsorIcon(host);
+        LoadLauncherImage("header-art.png", header_art_image_);
         host.StartupReached(LauncherStage::kTextures, sponsor_icon_ != ImTextureID{} ? "sponsor=1" : "sponsor=0");
         trophy_page_ = std::make_unique<TrophyPage>(host, UserDir());
         localization::SetActiveLanguage(settings_.Get(kTextLanguageKey, kDefaultTextLanguage));
@@ -361,8 +378,27 @@ private:
         trophy_page_.reset();
         // The attempt's textures go with its renderer.
         sponsor_icon_ = {};
+        header_art_ = {};
+        header_art_width_ = header_art_height_ = 0;
+        header_art_image_ = {};
         page_icons_.clear();
         fonts_ = {};
+    }
+
+    // Made again whenever the header's size changes; none when the picture is missing.
+    ImTextureID HeaderArtTexture(int width, int height) {
+        if (header_art_image_.rgba.empty() || width <= 0 || height <= 0) {
+            return ImTextureID{};
+        }
+        if (width != header_art_width_ || height != header_art_height_) {
+            header_art_width_ = width;
+            header_art_height_ = height;
+            host_.DestroyTexture(header_art_);
+            const std::vector<uint8_t> rgba = BuildHeaderArt(header_art_image_.rgba.data(), header_art_image_.width,
+                                                             header_art_image_.height, width, height);
+            header_art_ = rgba.empty() ? ImTextureID{} : host_.CreateTexture(rgba.data(), width, height);
+        }
+        return header_art_;
     }
 
     // Rasterized once per page and pixel size; a size the sidebar no longer uses keeps its texture until the renderer goes.
@@ -637,7 +673,7 @@ private:
             {"v" CFB_PORT_VERSION "   \xC2\xB7   ", ""},
             {"BY SAULOB", kAuthorUrl},
         };
-        c.branding.background = LauncherHeader();
+        c.branding.background = LauncherHeader([this](int width, int height) { return HeaderArtTexture(width, height); });
         c.sponsor = {"Sponsor on GitHub", kSponsorUrl, sponsor_icon_};
         c.hints = "Enter  Play     Alt+F4  Quit     Ctrl+S  Save";
         c.note = "Play applies the changes. Save keeps them without starting.";
@@ -1134,6 +1170,10 @@ private:
     bool play_check_noted_ = false;
     trg::Fonts fonts_;
     ImTextureID sponsor_icon_{};
+    CfbPng::Image header_art_image_;
+    ImTextureID header_art_{};
+    int header_art_width_ = 0;
+    int header_art_height_ = 0;
     std::map<std::pair<PageId, int>, ImTextureID> page_icons_;
     std::unique_ptr<TrophyPage> trophy_page_;
     std::unique_ptr<trg::Launcher> launcher_;

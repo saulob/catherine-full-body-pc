@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -38,6 +39,7 @@
 #include "cfb_accent.h"
 #include "cfb_launcher.h"
 #include "game_process.h"
+#include "header_art.h"
 #include "launcher_pages.h"
 #include "launcher_theme.h"
 
@@ -2131,26 +2133,113 @@ std::string DotEscape() {
     return backslash + "xC2" + backslash + "xB7";
 }
 
-// The header is the launcher's own gradient, title, version and author: no picture of any kind is loaded for it.
+// The header art as the program draws it: shaded and cropped without stretching, never needed to start.
+void TestHeaderArtImage() {
+    // The crop keeps the target's shape and is centred on the focus, inside the picture.
+    const HeaderArtCrop wide = CoverHeaderArt(2172, 724, 1200, 150, 0.46f);
+    CHECK(wide.x == 0 && wide.width == 2172 && wide.height == 272 && wide.y + wide.height <= 724 && wide.y >= 0);
+    CHECK(std::abs((wide.y + wide.height / 2) - int(0.46f * 724)) <= 1);
+    const HeaderArtCrop tall = CoverHeaderArt(2172, 724, 300, 300, 0.5f);
+    CHECK(tall.height == 724 && tall.width == 724 && tall.x == (2172 - 724) / 2 && tall.y == 0);
+    CHECK(CoverHeaderArt(2172, 724, 1200, 150, 0.0f).y == 0 && CoverHeaderArt(2172, 724, 1200, 150, 1.0f).y == 724 - 272);
+    CHECK(CoverHeaderArt(0, 724, 10, 10, 0.5f).width == 0 && CoverHeaderArt(10, 10, 0, 10, 0.5f).width == 0);
+
+    // The art is faint under the title, full on the right, and never brighter than the picture.
+    const float left = HeaderArtOpacity(0.05f, 0.4f), middle = HeaderArtOpacity(0.5f, 0.4f), right = HeaderArtOpacity(0.95f, 0.4f);
+    CHECK(left <= 0.35f && left < middle && middle < right && right <= 1.0f && right > 0.8f);
+    CHECK(HeaderArtOpacity(0.9f, 1.0f) < HeaderArtOpacity(0.9f, 0.0f));
+    for (float x = 0.0f; x <= 1.0f; x += 0.05f) {
+        for (float y = 0.0f; y <= 1.0f; y += 0.1f) {
+            CHECK(HeaderArtOpacity(x, y) >= 0.0f && HeaderArtOpacity(x, y) <= 1.0f);
+        }
+    }
+
+    // Scaling a crop averages only the crop's pixels: left half red, right half blue, cropped to the right half.
+    std::vector<uint8_t> halves(8 * 4 * 4);
+    for (size_t i = 0; i < halves.size(); i += 4) {
+        const bool blue = (i / 4) % 8 >= 4;
+        halves[i] = blue ? 0 : 255;
+        halves[i + 2] = blue ? 255 : 0;
+        halves[i + 3] = 255;
+    }
+    const std::vector<uint8_t> right_half = ScaleArtRgba(halves.data(), 8, 4, {4, 0, 4, 4}, 2, 2);
+    CHECK(right_half.size() == 2 * 2 * 4);
+    for (size_t i = 0; i + 3 < right_half.size(); i += 4) {
+        CHECK(right_half[i] == 0 && right_half[i + 2] == 255 && right_half[i + 3] == 255);
+    }
+    CHECK(ScaleArtRgba(halves.data(), 8, 4, {0, 0, 4, 4}, 8, 4).size() == 8 * 4 * 4);
+    CHECK(ScaleArtRgba(nullptr, 8, 4, {0, 0, 4, 4}, 2, 2).empty() && ScaleArtRgba(halves.data(), 8, 4, {6, 0, 4, 4}, 2, 2).empty());
+    CHECK(ScaleArtRgba(halves.data(), 8, 4, {0, 0, 4, 4}, 0, 2).empty() && ScaleArtRgba(halves.data(), 8, 4, {0, 0, 0, 4}, 2, 2).empty());
+
+    // Strips cover the header exactly, none wider than the software renderer's limit.
+    for (const float width : {1.0f, 127.0f, 128.0f, 129.0f, 1250.0f}) {
+        const std::vector<HeaderArtStrip> strips = SplitHeaderArt({0.0f, 0.0f, width, 100.0f});
+        CHECK(!strips.empty() && strips.front().min_x == 0.0f && strips.front().min_u == 0.0f);
+        CHECK(strips.back().max_x == width && strips.back().max_u == 1.0f);
+        for (size_t i = 0; i < strips.size(); ++i) {
+            CHECK(strips[i].max_x - strips[i].min_x <= float(kHeaderArtStripWidth) && strips[i].max_x > strips[i].min_x);
+            if (i > 0) CHECK(strips[i].min_x == strips[i - 1].max_x && strips[i].min_u == strips[i - 1].max_u);
+        }
+    }
+
+    // The shipped picture: a PNG of the size the crop is made for, built into every size the header takes at 100 to 225 percent.
+    const std::filesystem::path file = std::filesystem::path(CFB_SOURCE_DIR) / "assets" / "launcher" / "header-art.png";
+    std::ifstream in(file, std::ios::binary);
+    const std::string png((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(png.size() > 24 && png.compare(0, 4, "\x89PNG") == 0);
+    const auto be32 = [&](size_t at) {
+        return (uint32_t(uint8_t(png[at])) << 24) | (uint32_t(uint8_t(png[at + 1])) << 16) | (uint32_t(uint8_t(png[at + 2])) << 8) |
+               uint32_t(uint8_t(png[at + 3]));
+    };
+    CHECK(png.size() > 24 && be32(16) == 2172 && be32(20) == 724);
+    const std::vector<uint8_t> flat(2172 * 724 * 4, 200);
+    for (const int scale : {100, 150, 225}) {
+        const int width = 1000 * scale / 100, height = 150 * scale / 100;
+        const std::vector<uint8_t> art = BuildHeaderArt(flat.data(), 2172, 724, width, height);
+        CHECK(art.size() == size_t(width) * size_t(height) * 4);
+        if (art.size() != size_t(width) * size_t(height) * 4) continue;
+        const auto alpha = [&](int x, int y) { return art[(size_t(y) * size_t(width) + size_t(x)) * 4 + 3]; };
+        CHECK(alpha(width / 20, height / 2) < alpha(width * 19 / 20, height / 2));
+        CHECK(alpha(width * 19 / 20, height - 1) < alpha(width * 19 / 20, 0));
+        CHECK(art[0] < 200 && art[0] > 100);
+    }
+    CHECK(BuildHeaderArt(nullptr, 2172, 724, 100, 100).empty() && BuildHeaderArt(flat.data(), 2172, 724, 0, 100).empty());
+}
+
+// The header is the launcher's gradient with the header art over it, in strips, and the title, version and author on top.
 void TestGradientHeader() {
+    TestHeaderArtImage();
     const std::string app = ReadSource("launcher/launcher.cpp");
-    const std::string header = Between(app, "trg::HeaderPainter LauncherHeader() {", "__attribute__((format(printf");
-    CHECK(Contains(header, "return trg::headers::Gradient(") && !Contains(header, "AddImage") && !Contains(header, "texture"));
-    CHECK(Contains(app, "c.branding.background = LauncherHeader();") && !Contains(app, "branding.icon"));
+    const std::string header = Between(app, "trg::HeaderPainter LauncherHeader(", "__attribute__((format(printf");
+    CHECK(InOrder(header, {"trg::headers::Gradient(", "gradient(c);", "SplitHeaderArt(rect)", "c.draw->AddImage("}));
+    CHECK(Contains(header, "if (texture == ImTextureID{}) {") && !Contains(header, "std::async"));
+    CHECK(Contains(app, "LauncherHeader([this](int width, int height) { return HeaderArtTexture(width, height); });") &&
+          !Contains(app, "branding.icon"));
+    // The picture is read beside the executable, made at the header's size once per size, replaced rather than piled up, and
+    // goes with its renderer attempt; without it the gradient stays.
+    CHECK(Contains(app, "LoadLauncherImage(\"header-art.png\", header_art_image_);"));
+    CHECK(InOrder(Between(app, "ImTextureID HeaderArtTexture(int width, int height) {", "ImTextureID PageIconTexture("),
+                  {"header_art_image_.rgba.empty()", "if (width != header_art_width_ || height != header_art_height_) {",
+                   "host_.DestroyTexture(header_art_);", "BuildHeaderArt(", "host_.CreateTexture("}));
+    CHECK(InOrder(Between(app, "void UnloadContent() {", "ImTextureID HeaderArtTexture("),
+                  {"launcher_.reset();", "sponsor_icon_ = {};", "header_art_ = {};", "header_art_image_ = {};"}));
     const std::string port = "{\"PC PORT   " + DotEscape() + "   \", \"\"},";
     const std::string version = "{\"v\" CFB_PORT_VERSION \"   " + DotEscape() + "   \", \"\"},";
     CHECK(InOrder(app, {"c.branding.title = \"CATHERINE: FULL BODY\";", port.c_str(), version.c_str(),
                         "{\"BY SAULOB\", kAuthorUrl},"}));
+    // No game artwork is read for the header, and the program's own picture is built, shipped and checked with the images.
     for (const char* source : {"launcher/launcher.cpp", "launcher/launcher_pages.cpp", "launcher/host.cpp", "CMakeLists.txt",
-                               "launcher/CMakeLists.txt"}) {
+                               "launcher/CMakeLists.txt", "launcher/header_art.cpp"}) {
         const std::string text = ReadSource(source);
-        for (const char* art : {"pic0.png", "pic1.png", "icon0.png", "header-art", "header_art", "std::async"}) {
+        for (const char* art : {"pic0.png", "pic1.png", "icon0.png", "std::async"}) {
             CHECK(!Contains(text, art));
         }
     }
-    CHECK(!std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "header_art.h"));
-    CHECK(!std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "assets" / "launcher" / "header-art.png"));
-    CHECK(Contains(ReadSource("CMakeLists.txt"), "foreach(asset sponsor-heart.png)"));
+    CHECK(Contains(ReadSource("CMakeLists.txt"), "foreach(asset header-art.png sponsor-heart.png)"));
+    CHECK(Contains(ReadSource("launcher/CMakeLists.txt"), "game_profile.cpp header_art.cpp incident_report.cpp"));
+    CHECK(Contains(ReadSource("tools/package.ps1"), "foreach ($file in @('header-art.png', 'sponsor-heart.png'))"));
+    CHECK(Contains(ReadSource("tools/check-release-folder.ps1"),
+                   "$AssetFiles = @('assets\\launcher\\header-art.png', 'assets\\launcher\\sponsor-heart.png')"));
 
     // Icons are made once per page and size, and every cache goes with its renderer attempt.
     CHECK(InOrder(Between(app, "ImTextureID PageIconTexture(PageId page, int pixels) {", "Outcome Frame() {"),
@@ -2587,7 +2676,8 @@ void TestFrameRateReadByVideoCore() {
     CHECK(settings.Save() && core_rate() == 0);
     settings.ResetToDefaults();
     CHECK(settings.Save() && core_rate() == 30 && LauncherSettings(file).Get(kFrameRateKey, "") == "30");
-    // Unlimited is listed but Play refuses it with the reason and points at Gameplay; the game start refuses it too.
+    // Unlimited is not offered; an older setting holding it makes Play refuse with the reason and point at Gameplay,
+    // and the game start refuses it too.
     const std::string app = ReadSource("launcher/launcher.cpp");
     CHECK(InOrder(app, {"c.can_play = [this] {", "The game files are not ready",
                         "frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey, frame_rate::kDefault.id))) == 0",

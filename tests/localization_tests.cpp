@@ -701,6 +701,7 @@ void TestUiTextCoverage() {
     // Labels that come from the settings tables rather than from a literal at the call.
     for (const frame_rate::Choice& choice : frame_rate::kChoices) coverage.required.push_back({"frame rate", choice.label});
     coverage.required.push_back({"frame rate", frame_rate::kHelp});
+    coverage.required.push_back({"frame rate", frame_rate::kOnlineRequires30});
     for (const CfbResolution& resolution : cfb_resolutions) coverage.required.push_back({"render resolution", resolution.name});
     for (int action = 0; action < CFB_PAD_COUNT; ++action) coverage.required.push_back({"pad bindings", cfb_pad_actions[action].label});
     for (PageId page : kPageOrder) coverage.required.push_back({"pages", PageName(page)});

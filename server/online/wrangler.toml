@@ -1,4 +1,4 @@
-name = "cfb-online"
+name = "cfb"
 main = "src/worker.js"
 compatibility_date = "2025-09-01"
 
@@ -10,14 +10,12 @@ class_name = "CfbLobbyObject"
 name = "REPORTS"
 class_name = "CfbReportsObject"
 
-# A new Worker script: both classes start here with empty storage. Moving the old cfb-reports data in is optional and
-# manual (README.md, "Migrating from the old cfb-reports Worker").
 [[migrations]]
-tag = "cfb-online-v1"
+tag = "cfb-v1"
 new_sqlite_classes = ["CfbLobbyObject", "CfbReportsObject"]
 
 # namespace_id must be unique among the rate limits of the Cloudflare account (README.md).
 [[ratelimits]]
 name = "WS_UPGRADE_LIMITER"
-namespace_id = "2801"
+namespace_id = "2802"
 simple = { limit = 30, period = 60 }

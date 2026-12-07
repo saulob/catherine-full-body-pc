@@ -24,6 +24,9 @@ import sys
 import tempfile
 import time
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import puzzle_capture  # noqa: E402
+
 FORMAT = 'CFB-TIMING-4'
 GAMEPLAY = 'ps4-estimates.r1'
 SAMPLES, LIMIT, MAX_AGE = 24, 64, 90 * 24 * 3600
@@ -64,15 +67,27 @@ def step_cells(line):
 
 
 def parse_capture(path):
-    """The build, boot image fingerprint, engine rate and episodes of a puzzle capture (.puzzle.txt)."""
-    capture = Path(path).read_text(encoding='utf-8').splitlines()
+    """The build, boot image fingerprint, engine rate and episodes of a legacy puzzle capture file (.puzzle.txt)."""
+    return parse_capture_text(Path(path).read_text(encoding='utf-8'), Path(path).name)
+
+
+def capture_of(log):
+    """The same for a session log, whichever way it holds its capture (scripts/puzzle_capture.py)."""
+    capture = puzzle_capture.load(log)
+    if capture is None or capture.source == 'none':
+        raise ValueError(f'{Path(log).name}: no puzzle capture (neither embedded nor beside the log)')
+    return parse_capture_text(capture.text, Path(log).name)
+
+
+def parse_capture_text(text, name):
+    capture = text.splitlines()
     head = re.match(r'^Boot image SHA-256 ([0-9a-f]{64}) \| engine (\d+) FPS$', capture[0] if capture else '')
     build = re.match(r'^PUZZLE CAPTURE \| build (\S+) \|', capture[1] if len(capture) > 1 else '')
     if not head or not build or build.group(1) not in PLAYER_CLASS:
-        raise ValueError(f'{Path(path).name}: not a puzzle capture of a supported build')
+        raise ValueError(f'{name}: not a puzzle capture of a supported build')
     rate = int(head.group(2))
     if rate != 30 and not 60 <= rate <= 240:
-        raise ValueError(f'{Path(path).name}: engine rate {rate} FPS is not a supported frame rate')
+        raise ValueError(f'{name}: engine rate {rate} FPS is not a supported frame rate')
     episodes, steps = [], None
     for line in capture[2:]:
         episode = EPISODE.match(line)
@@ -94,7 +109,7 @@ def read_capture(log):
     text = log.read_text(encoding='utf-8', errors='replace')
     if '| Original 30 FPS capture' not in text or not any(line in text for line in PS4_ESTIMATES):
         raise ValueError('not a 30 FPS session with the PS4 RSQRTPS/RCPPS results')
-    build, fingerprint, rate, episodes = parse_capture(str(log) + '.puzzle.txt')
+    build, fingerprint, rate, episodes = capture_of(log)
     if rate != 30:
         raise ValueError('not a 30 FPS puzzle capture')
     return build, fingerprint, episodes
@@ -330,8 +345,8 @@ def compare_episode(reference, session):
 
 
 def compare_sessions(reference_log, session_log):
-    rbuild, rimage, rrate, references = parse_capture(str(reference_log) + '.puzzle.txt')
-    sbuild, simage, srate, sessions = parse_capture(str(session_log) + '.puzzle.txt')
+    rbuild, rimage, rrate, references = capture_of(reference_log)
+    sbuild, simage, srate, sessions = capture_of(session_log)
     if (rbuild, rimage) != (sbuild, simage):
         raise ValueError('the captures are of different builds or boot images')
     return compare_episodes(Path(reference_log).name, rrate, references, Path(session_log).name, srate, sessions, sbuild)
@@ -388,6 +403,14 @@ def compare_self_test(root):
         lines, failures = compare_sessions(reference, write(f'good{rate}.log', rate, 15))
         assert failures == 0 and 'Result: PASS' in lines[-1] and f'({rate} FPS)' in lines[0], lines
         assert 'block commit: reference 466.67 ms / 14 ticks, session 466.67 ms / 14 ticks: PASS' in lines[1], lines
+    # The same sessions with the capture embedded in the log (one session log, no side files) compare the same.
+    for name in ('good60.log', 'early.log'):
+        legacy = root / name
+        unified = root / ('unified-' + name)
+        text = Path(str(legacy) + '.puzzle.txt').read_text(encoding='utf-8')
+        unified.write_text('session\n' + puzzle_capture.section_text('final', 0, text, text, b''), encoding='utf-8')
+        assert not Path(str(unified) + '.puzzle.txt').exists()
+        assert compare_sessions(reference, unified)[1] == compare_sessions(reference, legacy)[1], name
     try:
         compare_sessions(reference, write('fast.log', 300, 15))
         raise AssertionError('an unsupported engine rate was compared')

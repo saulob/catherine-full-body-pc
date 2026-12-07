@@ -240,3 +240,67 @@ test('dashboard: the page knows every status, session end and diagnostics field 
   const columns = /BUG_COLUMNS = \[([^\]]+)\]/.exec(ADMIN_JS)[1].split(', ').length;
   assert.equal(/BUG_COLUMN_CLASSES = \[([^\]]+)\]/.exec(ADMIN_JS)[1].split(', ').length, columns);
 });
+
+const GAMEPLAY_LOG = [
+  'Bug Report session: catherine_full_body_074.log | Last gameplay | build CUSA14836-1.00 | frame rate requested 60 | Engine target: 60 FPS'
+    + ' | Effective VSync: off | render 1440p | window Windowed | puzzle capture complete (final section, 4 episodes, 4 episode sections)',
+  'Bug Report: left out to stay within 64 KiB: puzzle step records (the encoded capture holds them all)',
+  'Launcher: version 0.1.0',
+  'PUZZLE CAPTURE START | format 1 | boot image SHA-256 b0a3 | engine 60 FPS | build CUSA14836-1.00',
+  '=== CFB PUZZLE CAPTURE BEGIN | episode 1 | format 1 ===',
+  'EPISODE 1 | pull (action 3) | actor 1047de72a0 | stage 1 floor 1 difficulty 2 | steps 12 before, 90 after | events 6 (dropped 2)',
+  '[... 110 lines left out here to fit the report ...]',
+  'PUZZLE PAYLOAD | format 1 | zlib+base64 | text 38000 | fixture 8300 | crc32 0badf00d | encoded 5000 in 53 lines',
+  '=== CFB PUZZLE CAPTURE END | episode 1 | text crc32 12345678 ===',
+  'TIMING VALIDATION',
+  'Requested FPS: 60 | Engine target: 60 FPS | Display refresh: 60.000000 | Effective VSync: off',
+  "Block occupancy: 14 push/pull moves | destination committed at the player's completion 13, before it 1 (premature), after it 0",
+  'Pulling: TOO FAST | Stage 1/1 | difficulty 2 | action 0x3',
+  '  Latest completion: actor 0x1047de72a0',
+  'Overall result: TIMING REGRESSION OBSERVED | Confirmed regressions: 1',
+  '=== CFB PUZZLE CAPTURE BEGIN | final 1 | format 1 ===',
+  'PUZZLE CAPTURE | build CUSA14836-1.00 | episodes 1 (pull 1, push 0)',
+  'PUZZLE PAYLOAD | format 1 | zlib+base64 | text 40000 | fixture 8300 | crc32 0badf00d | encoded 192 in 2 lines',
+  `PUZZLE DATA ${'A'.repeat(96)}`,
+  `PUZZLE DATA ${'B'.repeat(96)}`,
+  '=== CFB PUZZLE CAPTURE END | final 1 | text crc32 87654321 ===',
+  'PUZZLE CAPTURE: embedded in this log (final section, 1 episodes written as they completed)',
+  'Session: log kept (it holds diagnostics)',
+  '',
+].join('\n');
+
+test('dashboard: a report with gameplay diagnostics shows its summaries, anomalies and capture completeness; others hide the panel', async () => {
+  const svc = service();
+  const gameplay = svc.file({ log_text: GAMEPLAY_LOG });
+  const plain = svc.file({ log_text: 'Launcher: opening\nLauncher: closed\n' });
+  assert.equal(gameplay.code, 'ok');
+  assert.equal(plain.code, 'ok');
+  const page = await signedIn(svc);
+  await open(page, gameplay.ticket);
+  assert.equal(page.get('bug-gameplay').hidden, false);
+  const found = facts(page, 'bug-gameplay-facts');
+  assert.equal(found.Session, 'catherine_full_body_074.log');
+  assert.equal(found['Session role'], 'Last gameplay');
+  assert.equal(found.Build, 'CUSA14836-1.00');
+  assert.equal(found['Frame rate'], 'requested 60 | Engine target: 60 FPS | Effective VSync: off');
+  assert.equal(found['Render resolution'], '1440p');
+  assert.equal(found['Capture completeness'], 'complete (final section, 4 episodes, 4 episode sections)');
+  assert.equal(found['Left out by the Bug Report'], 'left out to stay within 64 KiB: puzzle step records (the encoded capture holds them all)');
+  assert.equal(found.Episodes, '1 shown · stage 1 floor 1 difficulty 2 · dropped events 2');
+  assert.equal(found['Capture sections'], 'episode 1, final 1');
+  assert.equal(found['Encoded capture'], 'final 1: 2 of 2 lines, all present');
+  const anomalies = page.get('bug-anomalies').textContent;
+  assert.equal(page.get('bug-anomalies-title').textContent, 'Detected anomalies (4)');
+  for (const part of ['(dropped 2)', 'before it 1 (premature)', 'Pulling: TOO FAST', 'TIMING REGRESSION OBSERVED']) assert.ok(anomalies.includes(part), part);
+  assert.ok(page.get('bug-timing').textContent.startsWith('Requested FPS: 60'));
+  assert.ok(!page.get('bug-timing').textContent.includes('Latest completion'));
+  assert.ok(page.get('bug-occupancy').textContent.startsWith('Block occupancy: 14 push/pull moves'));
+  assert.equal(page.get('bug-log').textContent, GAMEPLAY_LOG);
+  assert.ok(!page.get('bug-log').textContent.includes('\r'));
+
+  await open(page, plain.ticket);
+  assert.equal(page.get('bug-gameplay').hidden, true);
+  page.get('bug-close').fire('click');
+  assert.equal(page.get('bug-gameplay').hidden, true);
+  assert.equal(ADMIN_HTML.match(/role="tab"/g).length, 2);
+});

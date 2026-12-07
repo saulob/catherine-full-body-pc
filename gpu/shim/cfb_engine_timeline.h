@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// DEBUG_SAULO: the engine's own frame state sampled on every vblank (src/engine_probe.h), beside the guest flips,
+// The engine's own frame state sampled on every vblank (src/engine_probe.h), beside the guest flips,
 // presents and draws of the same vblank. Progress is measured by the vblank clock, so an engine that stops completing
 // frames still shows as a gap.
 #pragma once
@@ -75,14 +75,14 @@ public:
         }
     }
 
-    // DEBUG_SAULO line for the window since the previous call, then a new window.
+    // The Engine line for the window since the previous call, then a new window.
     std::string Report(Clock::time_point now, double seconds) {
         const double idle = seen_ ? Ms(now - changed_at_) : 0.0;
         const double longest = std::max(window_.longest_gap_ms, idle);
         char text[512];
         int at = std::snprintf(
             text, sizeof(text),
-            "DEBUG_SAULO Engine (%.1f s): %.1f frames/s by its own count, longest time without a new frame %.0f ms, "
+            "Engine (%.1f s): %.1f frames/s by its own count, longest time without a new frame %.0f ms, "
             "now %.0f ms; gaps over %.0f ms %u, a frame on the same render buffer %u, vblanks with both GPU contexts "
             "unfinished %u of %u, unreadable %u; last frame count %u, flags 0x%x, buffer %u",
             seconds, seconds > 0.0 ? window_.frames / seconds : 0.0, longest, idle, kGapAnomalyMs, window_.gaps,

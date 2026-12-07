@@ -32,9 +32,6 @@ uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *n
     for (size_t i = 0; i < count; ++i) if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;
     return 0;
 }
-#ifdef _WIN32
-int compat_remove_tree(const char *path) { (void)path; return 0; }
-#endif
 
 typedef int32_t (ABI *InitializeFn)(const void *);
 typedef int32_t (ABI *TerminateFn)(void);
@@ -69,8 +66,6 @@ static void tree_mkdir(const char *path) {
     for (char *p = buffer + 1; *p; ++p) if (*p == '/') { *p = 0; mkdir(buffer, 0755); *p = '/'; }
     mkdir(buffer, 0755);
 }
-static int is_dir(const char *path) { struct stat st; return !stat(path, &st) && S_ISDIR(st.st_mode); }
-static int is_file(const char *path) { struct stat st; return !stat(path, &st) && S_ISREG(st.st_mode); }
 static void write_text(const char *path, const char *text) {
     FILE *f = fopen(path, "wb");
     if (f) { fputs(text, f); fclose(f); }
@@ -132,6 +127,17 @@ static int removable(const char *path) {
     return test_root[0] && path_starts_with(path, test_root) && !strstr(path, "/..") &&
            !strstr(path, "/.git") && !strstr(path, "/.claude");
 }
+#ifdef _WIN32
+/* The commit swap removes work and old copies; here only inside the isolated test folder. */
+int compat_remove_tree(const char *path) {
+    char normalized[1100];
+    snprintf(normalized, sizeof(normalized), "%s", path);
+    normalize(normalized);
+    if (!removable(normalized) || !strcmp(normalized, test_root)) return -1;
+    wipe(normalized);
+    return 0;
+}
+#endif
 static void remove_test_root(void) {
     const char *base = strrchr(test_root, '/');
     if (!removable(test_root) || !base || strncmp(base + 1, "cfb-savedata-tests-", 19)) return;
@@ -196,16 +202,21 @@ static void test_first_run_probe_then_create(void) {
     CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &created) == 0);
     CHECK(created.status == 1);
     CHECK(!strcmp(created.point.data, "/savedata0") && created.required_blocks == 0);
-    CHECK(!strcmp(mounted_guest, "/savedata0") && !strcmp(mounted_host, save));
-    CHECK(is_dir(save) && is_dir(meta) && is_file(param));
+    char work[1300];
+    snprintf(work, sizeof(work), "%s.cfb-work", save);
+    CHECK(!strcmp(mounted_guest, "/savedata0") && !strcmp(mounted_host, work));
+    CHECK(is_dir(save) && is_dir(work) && is_dir(meta) && is_file(param));
     for (size_t i = 0; i < sizeof(created.reserved); ++i) CHECK(created.reserved[i] == 0);
     CHECK(created.unused == 0 && created.pad == 0);
     CHECK(runtime_savedata_active_mounts() == 1);
 
-    char file[1300];
+    char file[1300], working[1400];
     snprintf(file, sizeof(file), "%s/SAVE.DAT", save);
-    write_text(file, "data");
+    snprintf(working, sizeof(working), "%s/SAVE.DAT", mounted_host);
+    write_text(working, "data");
+    CHECK(!is_file(file));
     CHECK(unmount_save(&created) == 0 && unmount_calls == 1);
+    CHECK(is_file(file) && !is_dir(work));
     CHECK(runtime_savedata_active_mounts() == 0);
     CHECK(unmount_save(&created) == ERR_NOT_FOUND);
     CHECK(runtime_savedata_active_mounts() == 0);
@@ -217,6 +228,7 @@ static void test_first_run_probe_then_create(void) {
     CHECK(read_text(file, text, sizeof(text)) && !strcmp(text, "data"));
     CHECK(unmount_save(&existing) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &existing) == 0 && existing.status == 0);
+    CHECK(!strcmp(mounted_host, save) && !is_dir(work));
     CHECK(unmount_save(&existing) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &existing) == ERR_EXISTS);
     CHECK(read_text(file, text, sizeof(text)) && !strcmp(text, "data"));
@@ -410,10 +422,290 @@ static void test_mount_failure_diagnostics(void) {
     log = capture_end();
     CHECK(occurrences(log, " failed (") == MAX_LOGGED_FAILURES);
     CHECK(occurrences(log, "Runtime: further save data mount failures are only counted\n") == 1);
-    CHECK(strstr(log, "not-found probes=3, failed mounts=40\n") != NULL);
+    CHECK(strstr(log, "not-found probes=3, failed mounts=40\n") != NULL && strstr(log, "failed commits=0") != NULL);
     CHECK(unmount_save(&mounted) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0 && mounted.status == 0);
     CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
+/* A save is replaced only when the game unmounts it: a process that stops while it is mounted leaves the previous save,
+ * and a commit whose swap was interrupted after its work copy was marked complete is finished at the next mount. */
+static void test_commit_and_recovery(void) {
+    begin("commit");
+    char save[1200], work[1300], old[1300], marker[1300], file[1400], text[16];
+    save_path(save, sizeof(save), "SAVEDATA00");
+    snprintf(work, sizeof(work), "%s.cfb-work", save);
+    snprintf(old, sizeof(old), "%s.cfb-old", save);
+    snprintf(marker, sizeof(marker), "%s.cfb-commit", save);
+    snprintf(file, sizeof(file), "%s/SYSTEM.DAT", save);
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &mounted) == 0);
+    char working[1400];
+    snprintf(working, sizeof(working), "%s/SYSTEM.DAT", mounted_host);
+    write_text(working, "first");
+    CHECK(unmount_save(&mounted) == 0 && read_text(file, text, sizeof(text)) && !strcmp(text, "first"));
+
+    /* Stopped while writing: the half-written work copy has no marker and is dropped. */
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == 0);
+    snprintf(working, sizeof(working), "%s/SYSTEM.DAT", mounted_host);
+    write_text(working, "trunc");
+    slots[0].used = 0;
+    CHECK(read_text(file, text, sizeof(text)) && !strcmp(text, "first"));
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(!is_dir(work) && read_text(file, text, sizeof(text)) && !strcmp(text, "first"));
+    CHECK(unmount_save(&mounted) == 0);
+
+    /* Stopped after the marker, before the swap: the complete work copy becomes the save. */
+    tree_mkdir(work);
+    snprintf(working, sizeof(working), "%s/SYSTEM.DAT", work);
+    write_text(working, "second");
+    write_text(marker, "");
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(!is_dir(work) && !is_file(marker) && !is_dir(old));
+    CHECK(read_text(file, text, sizeof(text)) && !strcmp(text, "second"));
+    CHECK(unmount_save(&mounted) == 0);
+
+    /* Stopped mid-swap: the save was moved aside and the marked work copy not yet renamed in. */
+    tree_mkdir(work);
+    write_text(working, "third");
+    write_text(marker, "");
+    CHECK(rename(save, old) == 0 && !is_dir(save));
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == 0 && mounted.status == 0);
+    CHECK(!is_dir(old) && !is_file(marker) && read_text(file, text, sizeof(text)) && !strcmp(text, "third"));
+    CHECK(unmount_save(&mounted) == 0);
+
+    /* A swap aside without a marker is undone: the previous save comes back. */
+    CHECK(rename(save, old) == 0);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(is_dir(save) && !is_dir(old) && read_text(file, text, sizeof(text)) && !strcmp(text, "third"));
+    CHECK(unmount_save(&mounted) == 0);
+    CHECK(commits_done >= 3 && failed_commits == 0);
+    end();
+}
+
+static int has_text(const char *path, const char *expected) {
+    char text[32];
+    return read_text(path, text, sizeof(text)) && !strcmp(text, expected);
+}
+static int32_t save_text(const char *dir, uint32_t mode, const char *text) {
+    MountResult mounted;
+    const int32_t r = mount_save(dir, mode, &mounted);
+    if (r) return r;
+    char working[1400];
+    snprintf(working, sizeof(working), "%s/SYSTEM.DAT", mounted_host);
+    write_text(working, text);
+    return unmount_save(&mounted);
+}
+
+/* The previous save stays until a complete one is in place: a leftover copy is removed only after the save is back, and
+ * a swap that cannot be finished refuses the mount instead of dropping anything. */
+static void test_last_copy_is_never_removed(void) {
+    begin("last_copy");
+    char save[1200], work[1300], old[1300], marker[1300], file[1400], old_file[1400], work_file[1400];
+    save_path(save, sizeof(save), "SAVEDATA00");
+    snprintf(work, sizeof(work), "%s.cfb-work", save);
+    snprintf(old, sizeof(old), "%s.cfb-old", save);
+    snprintf(marker, sizeof(marker), "%s.cfb-commit", save);
+    snprintf(file, sizeof(file), "%s/SYSTEM.DAT", save);
+    snprintf(old_file, sizeof(old_file), "%s/SYSTEM.DAT", old);
+    snprintf(work_file, sizeof(work_file), "%s/SYSTEM.DAT", work);
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "first") == 0 && has_text(file, "first"));
+    MountResult mounted;
+
+    /* Marker left with the save moved aside and no work copy: the moved copy is the only one and comes back. */
+    CHECK(rename(save, old) == 0);
+    write_text(marker, "");
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(has_text(file, "first") && !is_dir(old) && !is_file(marker));
+    CHECK(unmount_save(&mounted) == 0);
+
+    /* Swapped in, stopped before the cleanup: the new save stays, the previous copy goes. */
+    tree_mkdir(old);
+    write_text(old_file, "first");
+    write_text(marker, "");
+    CHECK(save_text("SAVEDATA00", GAME_PROBE_MODE, "second") == 0);
+    CHECK(has_text(file, "second") && !is_dir(old) && !is_file(marker));
+
+    /* The moved copy cannot be put back (a file holds its name): the mount is refused and the copy kept, with or
+     * without the marker, until the way is clear. */
+    for (int with_marker = 0; with_marker < 2; ++with_marker) {
+        CHECK(rename(save, old) == 0);
+        write_text(save, "blocker");
+        if (with_marker) write_text(marker, "");
+        CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == ERR_INTERNAL);
+        CHECK(has_text(old_file, "second") && is_file(save) && !is_dir(work));
+        CHECK(is_file(marker) == with_marker);
+        CHECK(unlink(save) == 0);
+        CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+        CHECK(has_text(file, "second") && !is_dir(old) && !is_file(marker));
+        CHECK(unmount_save(&mounted) == 0);
+    }
+
+    /* A marked work copy that cannot be swapped in: the save and the work copy both stay, the mount is refused. */
+    tree_mkdir(work);
+    write_text(work_file, "third");
+    write_text(marker, "");
+    write_text(old, "blocker");
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == ERR_INTERNAL);
+    CHECK(has_text(file, "second") && has_text(work_file, "third") && is_file(marker));
+    CHECK(unlink(old) == 0);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(has_text(file, "third") && !is_dir(work) && !is_dir(old) && !is_file(marker));
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
+/* A commit whose swap fails keeps the previous save in place and the complete work copy marked, and the next mount that
+ * can swap finishes it; a save the game never unmounted is never swapped in. */
+static void test_failed_replacement(void) {
+    begin("failed_replacement");
+    char save[1200], work[1300], old[1300], marker[1300], file[1400];
+    save_path(save, sizeof(save), "SAVEDATA00");
+    snprintf(work, sizeof(work), "%s.cfb-work", save);
+    snprintf(old, sizeof(old), "%s.cfb-old", save);
+    snprintf(marker, sizeof(marker), "%s.cfb-commit", save);
+    snprintf(file, sizeof(file), "%s/SYSTEM.DAT", save);
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "first") == 0);
+    const size_t failed_before = failed_commits;
+
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == 0);
+    char working[1400];
+    snprintf(working, sizeof(working), "%s/SYSTEM.DAT", mounted_host);
+    write_text(working, "second");
+    write_text(old, "blocker");
+    capture_begin();
+    CHECK(unmount_save(&mounted) == 0);
+    const char *log = capture_end();
+    CHECK(strstr(log, "'SAVEDATA00' saved; it replaces the previous save at its next mount") != NULL);
+    CHECK(has_text(file, "first") && is_file(marker) && is_dir(work) && failed_commits == failed_before);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == ERR_INTERNAL && has_text(file, "first"));
+    CHECK(unlink(old) == 0);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(has_text(file, "second") && !is_file(marker) && !is_dir(work) && !is_dir(old));
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
+/* Repeated autosaves each replace the save completely and leave none of the commit's folders or files behind; a
+ * read-only load maps the save itself and never commits. */
+static void test_autosave_cycles_and_read_only(void) {
+    begin("autosave");
+    char save[1200], file[1400], title_dir[1300];
+    save_path(save, sizeof(save), "SAVEDATA00");
+    snprintf(file, sizeof(file), "%s/SYSTEM.DAT", save);
+    snprintf(title_dir, sizeof(title_dir), "%s/savedata/1/%s", user_dir, TITLE);
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "save0") == 0);
+    for (int i = 1; i <= 5; ++i) {
+        char text[16];
+        snprintf(text, sizeof(text), "save%d", i);
+        CHECK(save_text("SAVEDATA00", GAME_PROBE_MODE, text) == 0 && has_text(file, text));
+        CHECK(count_entries(title_dir) == 2);
+    }
+    const size_t commits = commits_done;
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    CHECK(!strcmp(mounted_host, save) && count_entries(title_dir) == 2);
+    CHECK(unmount_save(&mounted) == 0 && commits_done == commits && has_text(file, "save5"));
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
+    MountResult again;
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &again) == ERR_BAD_MOUNTED);
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
+/* Two saves mounted at once have their own work copies and commit independently. */
+static void test_concurrent_mounts(void) {
+    begin("concurrent");
+    char a_file[1500], b_file[1500], a_host[1024], b_host[1024], path[1400];
+    save_path(path, sizeof(path), "SAVEDATA00");
+    snprintf(a_file, sizeof(a_file), "%s/SYSTEM.DAT", path);
+    save_path(path, sizeof(path), "SAVEDATA01");
+    snprintf(b_file, sizeof(b_file), "%s/SYSTEM.DAT", path);
+    MountResult a, b;
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &a) == 0);
+    snprintf(a_host, sizeof(a_host), "%s", mounted_host);
+    CHECK(mount_save("SAVEDATA01", GAME_CREATE_MODE, &b) == 0);
+    snprintf(b_host, sizeof(b_host), "%s", mounted_host);
+    CHECK(strcmp(a_host, b_host) && strcmp(a.point.data, b.point.data));
+    snprintf(path, sizeof(path), "%s/SYSTEM.DAT", a_host);
+    write_text(path, "a");
+    snprintf(path, sizeof(path), "%s/SYSTEM.DAT", b_host);
+    write_text(path, "b");
+    CHECK(runtime_savedata_active_mounts() == 2);
+    CHECK(unmount_save(&b) == 0 && has_text(b_file, "b") && !is_file(a_file));
+    CHECK(unmount_save(&a) == 0 && has_text(a_file, "a") && has_text(b_file, "b"));
+    CHECK(runtime_savedata_active_mounts() == 0);
+    end();
+}
+
+/* USA (CUSA14836) and Europe (CUSA15036) keep their saves apart, and a new runtime over the same user folder (a
+ * reinstall or an update of the game files) finds the save as it was. */
+static void test_region_isolation_and_reinstall(void) {
+    begin("regions");
+    char usa[1400], eu[1400];
+    snprintf(usa, sizeof(usa), "%s/savedata/1/CUSA14836/SAVEDATA00/SYSTEM.DAT", user_dir);
+    snprintf(eu, sizeof(eu), "%s/savedata/1/CUSA15036/SAVEDATA00/SYSTEM.DAT", user_dir);
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "usa") == 0 && has_text(usa, "usa"));
+    end();
+
+    runtime_savedata_configure("CUSA15036");
+    ((InitializeFn)guest("sceSaveDataInitialize3"))(NULL);
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == ERR_NOT_FOUND);
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "eu") == 0);
+    CHECK(has_text(eu, "eu") && has_text(usa, "usa"));
+    DirName dir;
+    memset(&dir, 0, sizeof(dir));
+    snprintf(dir.data, sizeof(dir.data), "SAVEDATA00");
+    CHECK(mount1_save("CUSA14836", &dir, GAME_LOAD_MODE, &mounted) == 0);
+    char usa_dir[1300];
+    snprintf(usa_dir, sizeof(usa_dir), "%s/savedata/1/CUSA14836/SAVEDATA00", user_dir);
+    CHECK(!strcmp(mounted_host, usa_dir));
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+
+    runtime_savedata_configure(TITLE);
+    ((InitializeFn)guest("sceSaveDataInitialize3"))(NULL);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0 && mounted.status == 0 && has_text(usa, "usa"));
+    CHECK(unmount_save(&mounted) == 0);
+    end();
+}
+
+/* The commit's own folders never reach the game: not listed, not mountable, not deletable by name. */
+static void test_internal_folders_are_hidden(void) {
+    begin("internal");
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &mounted) == 0);
+    MountResult refused;
+    CHECK(mount_save("SAVEDATA00.cfb-work", GAME_LOAD_MODE, &refused) == ERR_PARAMETER);
+    DirName names[8];
+    memset(names, 0, sizeof(names));
+    SearchCond cond;
+    memset(&cond, 0, sizeof(cond));
+    cond.user = 1;
+    SearchResult found;
+    memset(&found, 0, sizeof(found));
+    found.names = names;
+    found.names_capacity = 8;
+    typedef int32_t (ABI *SearchFn)(const SearchCond *, SearchResult *);
+    CHECK(((SearchFn)guest("sceSaveDataDirNameSearch"))(&cond, &found) == 0);
+    CHECK(found.hits == 1 && !strcmp(names[0].data, "SAVEDATA00"));
+    CHECK(unmount_save(&mounted) == 0);
+    TitleId id;
+    memset(&id, 0, sizeof(id));
+    snprintf(id.data, sizeof(id.data), "%s", TITLE);
+    DirName internal;
+    memset(&internal, 0, sizeof(internal));
+    snprintf(internal.data, sizeof(internal.data), "SAVEDATA00.cfb-old");
+    Delete request;
+    memset(&request, 0, sizeof(request));
+    request.user = 1;
+    request.title = &id;
+    request.dir = &internal;
+    typedef int32_t (ABI *DeleteFn)(const Delete *);
+    CHECK(((DeleteFn)guest("sceSaveDataDelete"))(&request) == ERR_PARAMETER);
     end();
 }
 
@@ -427,6 +719,13 @@ int main(void) {
     test_names_slots_and_state();
     test_create_failure_propagates();
     test_mount_failure_diagnostics();
+    test_commit_and_recovery();
+    test_last_copy_is_never_removed();
+    test_failed_replacement();
+    test_autosave_cycles_and_read_only();
+    test_concurrent_mounts();
+    test_region_isolation_and_reinstall();
+    test_internal_folders_are_hidden();
     remove_test_root();
     CHECK(!is_dir(test_root));
     printf("%s (%d checks, %d failures)\n", failures ? "FAILED" : "OK", checks, failures);

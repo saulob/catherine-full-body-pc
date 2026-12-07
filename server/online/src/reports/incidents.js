@@ -3,10 +3,16 @@
 // day. A report's receipt is stored only as a salted hash.
 import { digestsMatch, sha256, sha256Hex, toHex } from '../shared/sha256.js';
 
+const LOG_BYTES = 1024 * 1024;
+// A report is JSON: the log field is at most LOG_BYTES of UTF-8 and the JSON escapes of newline, quote, backslash and tab
+// at most double it; the other fields and the envelope fit in the margin. Raw UTF-8 is never wider than its bytes.
+const REQUEST_BYTES = 2 * LOG_BYTES + 64 * 1024;
+
 export const INCIDENT = {
-  requestChars: 160 * 1024,
+  requestChars: REQUEST_BYTES,
+  requestBytes: REQUEST_BYTES,
   descriptionChars: 500,
-  logBytes: 64 * 1024,
+  logBytes: LOG_BYTES,
   metadataChars: 64,
   previewChars: 140,
   perAddressPerHour: 2,

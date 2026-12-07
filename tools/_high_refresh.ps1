@@ -232,7 +232,7 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         Write-Host ("  {0} {1}: image {2}; {3}" -f $script:HrBuilds[$id], $id, $(if ($present[$id]) { 'present' } else { 'NOT available here' }), $state)
     }
     Write-Host '  Linux above 30 FPS: the executable thunk page is Windows-only, the game falls back to 30 FPS'
-    Write-Host '  Unlimited: unsupported, listed unavailable and refused'
+    Write-Host '  Unlimited: unsupported, not offered; an older setting holding it is refused'
     Write-Host 'Coverage notes'
     foreach ($line in ($coverage | Select-Object -Unique)) { Write-Host "  $line" }
     Write-Host 'Runtime-only limitations (NOT proven by this automated validation)'

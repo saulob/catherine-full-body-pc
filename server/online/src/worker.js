@@ -1,4 +1,4 @@
-// The cfb-online Worker (README.md): Catherine: Full Body PC's lobby and its bug report service, one SQLite-backed
+// The cfb Worker (README.md): Catherine: Full Body PC's lobby and its bug report service, one SQLite-backed
 // Durable Object each, and one private dashboard for both. Routes:
 //   WebSocket upgrade, any path except /admin     -> the lobby object (through the edge's rate limit)
 //   /admin, /admin/*                              -> the dashboard (page and API, one token)

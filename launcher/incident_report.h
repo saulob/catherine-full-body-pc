@@ -30,7 +30,9 @@ inline constexpr size_t kMostReportLogs = 8;
 inline constexpr size_t kFewestDescriptionCharacters = 10;
 inline constexpr size_t kMostDescriptionCharacters = 500;
 // server/online/src/reports/incidents.js INCIDENT.logBytes.
-inline constexpr size_t kMostReportLogBytes = 64 * 1024;
+inline constexpr size_t kMostReportLogBytes = 1024 * 1024;
+// server/online/src/reports/incidents.js INCIDENT.requestBytes: the JSON escapes of the log at most double it.
+inline constexpr size_t kMostReportRequestBytes = 2 * kMostReportLogBytes + 64 * 1024;
 // The start of a log (versions, system and game identity) kept when the rest does not fit.
 inline constexpr size_t kReportLogHeadBytes = 8 * 1024;
 inline constexpr int kDumpUploadAttempts = 3;
@@ -118,7 +120,21 @@ std::optional<Json> OnlineDiagnostics(std::string_view log_text);
 // The whole of `scrubbed` when it fits in `budget` bytes; else its start, an unsupported-build diagnostics block whole
 // (or its beginning, summary and end when even that is too long) and its end, on whole lines, with a line saying how
 // many lines were left out wherever some were. `clipped` says whether anything was left out.
+// A log with puzzle capture sections keeps, within four fifths of `budget`: the capture start record, each section's
+// delimiters and summary lines, the TIMING VALIDATION block, a crash note and the encoded whole capture; a first line
+// names what did not fit.
 std::string FitReportLog(std::string_view scrubbed, size_t budget, bool& clipped);
+
+struct ReportPuzzle {
+    std::string text;    // the log, with any encoded capture that may not be sent replaced by a "none" payload line
+    std::string capture; // how complete the log's puzzle capture is, and what was left out
+};
+// Decodes and checks every encoded capture of `raw`, the log `scrubbed` was filtered from: one that is damaged, or whose
+// text or replay fixture holds a private fact, is left out (the filter cannot see inside the encoding); the others are
+// sent exactly as `raw` holds them.
+ReportPuzzle CheckPuzzleCapture(std::string_view raw, std::string_view scrubbed, const PrivateFacts& facts);
+// The first line of a report's log: the session, its role, build, frame rate settings and puzzle capture.
+std::string ReportSessionLine(const ReportLog& log, std::string_view scrubbed, std::string_view capture);
 
 // Reads and filters the log, bounds it and prepares the attachment the player asked for. nullopt (and why) when the log
 // cannot be read or holds nothing.
@@ -151,6 +167,9 @@ enum class SendOutcome {
     kTimeout,
     kRefused,
     kServiceError,
+    kServiceUnavailable, // a 5xx answer
+    kServiceNotFound,    // 404: nothing answers at this address, as when the service is not deployed
+    kUnauthorized,       // 401 or 403
     kUnsupportedProtocol,
     kNotConfigured,
     kCancelled,

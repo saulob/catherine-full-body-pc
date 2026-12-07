@@ -163,8 +163,8 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
             runtime_file_overlay_truncate(before);
             return install_failed(archive.guest + " could not be overlaid");
         }
-        // DEBUG_SAULO: the archives the Xbox set replaced entries of.
-        std::printf("DEBUG_SAULO Controller prompts: %s overlaid, %zu patches, %" PRIu64 " bytes\n", archive.guest.c_str(),
+        // The archives the Xbox set replaced entries of.
+        std::printf("Controller prompts: %s overlaid, %zu patches, %" PRIu64 " bytes\n", archive.guest.c_str(),
                     archive.overlay.patches.size(), archive.overlay.length);
     }
     installed = std::make_unique<prompts::Installation>(std::move(*installation));

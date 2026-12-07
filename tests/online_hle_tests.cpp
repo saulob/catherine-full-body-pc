@@ -118,7 +118,7 @@ template <class F> F Fn(const char* name) {
 constexpr char kUsa[] = "CUSA14836-1.00";
 constexpr char kCompat60[] = "cusa14836-1-00-60-base";
 constexpr char kCompat30[] = "cusa14836-1-00-30-base";
-constexpr char kCompatDlc[] = "cusa14836-1-00-60-dlc";
+constexpr char kCompatDlc[] = "cusa14836-1-00-30-dlc";
 constexpr uint32_t kClosed = 0x40000000;
 constexpr int32_t kEAgain = int32_t(0x80410123);
 constexpr uint16_t kVport = 12345;
@@ -358,7 +358,7 @@ struct Player {
         };
         return o;
     }
-    Player(const std::string& url, const fs::path& dir, const char* name, const char* compat = kCompat60)
+    Player(const std::string& url, const fs::path& dir, const char* name, const char* compat = kCompat30)
         : id(net::load_identity(dir)), link(Options(url, id, name, compat)) {
         link.start();
         Next([](const net::LobbyMessage& m) { return m.kind == net::LobbyMessage::Kind::kUp; });
@@ -797,7 +797,7 @@ int main() {
 
     // Builds, gameplay rates and DLC settings each give their own key; only identical keys meet.
     CHECK(net::compat_key(kUsa, 60, false) == kCompat60 && net::compat_key(kUsa, 30, false) == kCompat30 &&
-          net::compat_key(kUsa, 60, true) == kCompatDlc && net::compat_key(kUsa, 0, false) == kCompat30);
+          net::compat_key(kUsa, 30, true) == kCompatDlc && net::compat_key(kUsa, 0, false) == kCompat30);
     CHECK(net::compat_key("CUSA15036-1.01", 60, false) == "cusa15036-1-01-60-base");
     CHECK(net::compat_key("CUSA14836-1.00", 120, false) == "cusa14836-1-00-120-base" &&
           net::compat_key(kUsa, 144, false) != kCompat60);
@@ -806,8 +806,8 @@ int main() {
     g_settings.enabled = true;
     g_settings.game = net::kOnlineGame;
     g_settings.build = kUsa;
-    g_settings.compat = kCompat60;
-    g_settings.engine_hz = 60;
+    g_settings.compat = kCompat30;
+    g_settings.engine_hz = 30;
     g_settings.identity = net::load_identity(base / "alpha");
     g_settings.online_id = "Alpha";
     g_settings.config.enabled = true;
@@ -935,14 +935,17 @@ int main() {
     if (!room || room->error) return 1;
     const uint64_t room_id = room->room;
 
-    // A player whose gameplay rate differs (30 FPS against 60 FPS) and one with other DLC content never see the room.
+    // Online play is 30 FPS only: a game at 60 FPS is refused by the lobby; one with other DLC content never sees the room.
     {
-        Player slow(url, base / "slow", "Slow30", kCompat30), dlc(url, base / "dlc", "DlcOn", kCompatDlc);
+        Player fast(url, base / "fast", "Fast60", kCompat60), dlc(url, base / "dlc", "DlcOn", kCompatDlc);
         net::Json search = net::Json::Object();
         search.set("world", 1);
-        net::Json found = slow.Call("room.search", search);
+        std::string code;
+        fast.Call("room.search", search, &code);
+        CHECK(code == "frame_rate");
+        CHECK(fast.Join(room_id) == "frame_rate");
+        net::Json found = dlc.Call("room.search", search);
         CHECK(found["total"].as_int() == 0 && found["incompatible"].as_int() >= 1);
-        CHECK(slow.Join(room_id) == "incompatible");
         CHECK(dlc.Join(room_id) == "incompatible");
     }
 

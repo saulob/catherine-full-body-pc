@@ -77,8 +77,8 @@ size_t runtime_content_enable_builtin(void) {
 
 static void debug_call(const char *what, const char *label, int32_t result) {
     if (debug_calls>=DEBUG_CALLS) return;
-    if (++debug_calls==DEBUG_CALLS) puts("DEBUG_SAULO AppContent: further calls are not logged");
-    else printf("DEBUG_SAULO AppContent: %s%s%s -> 0x%x\n",what,label ? " " : "",label ? label : "",(unsigned)result);
+    if (++debug_calls==DEBUG_CALLS) puts("AppContent: further calls are not logged");
+    else printf("AppContent: %s%s%s -> 0x%x\n",what,label ? " " : "",label ? label : "",(unsigned)result);
 }
 
 static ABI int32_t content_init(const unsigned char *init, unsigned char *boot) {

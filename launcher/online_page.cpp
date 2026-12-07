@@ -10,6 +10,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include "cfb_frame_rate.h"
 #include "net/online_version.h"
 #include "online_settings.h"
 #include "localization/ui_text.h"
@@ -34,6 +35,10 @@ const char* kLobbyShownHelp = "Other Catherine: Full Body players can see your O
 constexpr float kLobbyListMinHeight = 180.0f;
 
 bool OnWindows() { return net::host_platform() == "Windows"; }
+
+int EngineHzOf(const trg::SettingsStore& settings) {
+    return frame_rate::EngineHz(frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)));
+}
 
 ImVec4 StateColor(const trg::Theme& t, ConnectionState state) {
     switch (state) {
@@ -125,6 +130,7 @@ ConnectionStatus OnlinePage::Status() const {
 
 bool OnlinePage::PlayNeedsTest(const trg::SettingsStore& settings) const {
     const net::OnlineConfig config = ConfigOf(settings);
+    if (OnlineFrameRateNotice(config.enabled, EngineHzOf(settings))) return false;
     return ConnectionTestNeeded(settings, config.enabled, testing_, net::connection_test_port(config));
 }
 
@@ -197,6 +203,12 @@ void OnlinePage::Draw(trg::Ui& ui) {
 
 void OnlinePage::DrawOnlinePlay(trg::Ui& ui, bool on) {
     ui.Toggle("Online play", on ? kOnlineHelp : kOfflineHelp, kOnlineEnabledKey, false);
+    if (const char* notice = OnlineFrameRateNotice(on, EngineHzOf(ui.settings()))) {
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextColored(ui.theme().accent, "%s", Verbatim(notice));
+        ImGui::PopTextWrapPos();
+        ui.Spacer(4);
+    }
 }
 
 // Plain buttons so keyboard navigation and its highlight work as anywhere else on the page.

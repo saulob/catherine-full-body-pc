@@ -73,7 +73,7 @@ typedef struct CfbGpuMorphSample {
     uint64_t descriptor, vertices, written_bytes, binding;
 } CfbGpuMorphSample;
 int cfbgpu_note_native_morph(const CfbGpuMorphSample *sample);
-/* Above 30 FPS: the DEBUG_SAULO timing line the present thread logs every 10 seconds. */
+/* Above 30 FPS: the Timing line the present thread logs every 10 seconds. */
 void cfbgpu_set_timing_report(int (*report)(double seconds, char *line, size_t size));
 #ifdef __cplusplus
 }

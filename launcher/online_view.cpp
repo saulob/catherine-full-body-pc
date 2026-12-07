@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "cfb_frame_rate.h"
 #include "localization/ui_text.h"
 #include "net/online_config.h"
 #include "net/online_version.h"
@@ -147,6 +148,10 @@ std::string TestedAgoText(int64_t seconds) {
 
 ConnectionTestLook ConnectionTestLookOf(bool required) {
     return required ? ConnectionTestLook{true, true, Tr("Connection test required")} : ConnectionTestLook{};
+}
+
+const char* OnlineFrameRateNotice(bool online_on, int engine_hz) {
+    return online_on && !frame_rate::OnlineAllowed(engine_hz) ? Tr(frame_rate::kOnlineRequires30) : nullptr;
 }
 
 float ConnectionTestEmphasis(double seconds_since_blocked) {

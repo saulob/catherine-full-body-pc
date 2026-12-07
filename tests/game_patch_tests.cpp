@@ -639,7 +639,7 @@ void TestEveryVblank() {
             CHECK(cfb_timing_plan_with(patched.data(), patched.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT,
                                        0x7ff000, &part, error, sizeof(error)) &&
                   cfb_patch_merge(&all, &part, error, sizeof(error)));
-            // The DEBUG_SAULO gameplay probe fits beside every preset, Skip Intro and every timing correction.
+            // The gameplay probe fits beside every preset, Skip Intro and every timing correction.
             const CfbProbeHooks probe{0x1111222233334444, 0x5555666677778888, 0x10000, 0};
             error[0] = 0;
             const bool probed = cfb_probe_plan(patched.data(), patched.size(), cfb_probe_sites(kBuild), &probe, &part,

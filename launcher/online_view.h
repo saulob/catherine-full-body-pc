@@ -38,6 +38,10 @@ std::vector<OnlineSection> OnlinePageSections(bool on, OnlineTab tab, size_t fri
 
 inline constexpr char kConnectionTestRequired[] = "Run the Connection test on the Online page before playing online.";
 
+// Online play on with a Frame rate above 30 FPS: the game starts offline, so the page says why and PLAY needs no
+// Connection test. Null when there is nothing to say.
+const char* OnlineFrameRateNotice(bool online_on, int engine_hz);
+
 // What the Online page says about the connection: the Lobby row is the launcher's link as it is now; Public, Direct,
 // Router and Relay come from the last finished Connection test, never assumed.
 enum class ConnectionState { kOffline, kConnecting, kConnected, kLimited, kNotReady };

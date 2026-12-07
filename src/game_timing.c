@@ -1326,7 +1326,7 @@ void cfb_timing_ticks_counts(uint64_t *run, uint64_t *held, uint64_t *other_step
     *other_steps = atomic_load_explicit(&g_loops_other, memory_order_relaxed);
 }
 
-/* ---- DEBUG_SAULO telemetry ---- */
+/* ---- Telemetry ---- */
 
 enum {
     kOnlineFault = 0x107d, kOnlineDelayRecords = 0x1088, kOnlinePad0Stamp = 0x10c0, kOnlinePad1Stamp = 0x1110,
@@ -1460,7 +1460,7 @@ size_t cfb_timing_format(const CfbTimingSample *before, const CfbTimingSample *a
                  frames > 0.0 ? counter / frames : 0.0, counter_expected);
     const int n = snprintf(
         line, size,
-        "DEBUG_SAULO Timing (%.1f s): groups %s; engine %.1f frames/s; game clock %+.2f s over %.2f s of engine time "
+        "Timing (%.1f s): groups %s; engine %.1f frames/s; game clock %+.2f s over %.2f s of engine time "
         "(%.2fx%s%s; %.2fx its %.0f stepped frames), step %.2f ms (base %.2f ms); play counter %s; script frames "
         "%.1f/s (%.2f a frame%s)%s; fiber switches %.1f/s (%.2f a frame); anomaly: %s",
         seconds, cfb_timing_groups_text(groups, names, sizeof(names)), frames / seconds, clock, engine_time,

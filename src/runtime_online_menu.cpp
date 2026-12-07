@@ -140,7 +140,7 @@ void ObserveFrom(Source source, Activity activity, int state = -1, int cursor = 
                              cursor, mode) ||
                          (source == Source::kSelection && g_native_menu.state != state);
     if (changed) {
-        std::printf("DEBUG_SAULO Online menu [t=%llu ms]: %s state %d cursor %d mode %d\n",
+        std::printf("Online menu [t=%llu ms]: %s state %d cursor %d mode %d\n",
                     (unsigned long long)now, ActivityToken(activity), state, cursor, mode);
     }
     g_native_menu.activity = activity;
@@ -215,12 +215,6 @@ CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* tabl
 CFB_GUEST_ABI void MatchingUpdateHook(void* screen) {
     if (screen) {
         const int state = ReadNative<int>(screen, 4);
-        static int s_last_raw_state = -999;
-        if (state != s_last_raw_state) {
-            s_last_raw_state = state;
-            std::printf("DEBUG_SAULO Matching2 [t=%llu ms]: matchingTask raw state %d (task=%d)\n",
-                        (unsigned long long)NowMs(), state, HasTask(0x621b18) ? 1 : 0);
-        }
         if (state >= 4 && state <= 7) {
             g_matchmaking_mode = state < 6 ? state - 4 : 2;
             ObserveFrom(Source::kMatching, Activity::Waiting, state, -1, g_matchmaking_mode);
@@ -254,20 +248,20 @@ CFB_GUEST_ABI bool PuzzleSettingUpdateHook(void* setting) {
             const uint64_t now = NowMs();
             if (prev_screen == cfb::online::SelectionScreen::kStageSelect &&
                 cur_screen == cfb::online::SelectionScreen::kWaiting) {
-                std::printf("DEBUG_SAULO Selection [t=%llu ms]: stage_select confirmed -> waiting "
+                std::printf("Selection [t=%llu ms]: stage_select confirmed -> waiting "
                             "(rva=0x1720c0, state=%d, mode=%d, invite_eligible=%d)\n",
                             (unsigned long long)now, state, committed_mode, eligible ? 1 : 0);
             } else if (prev_screen == cfb::online::SelectionScreen::kStageSelect &&
                        cur_screen == cfb::online::SelectionScreen::kCharacterSelect) {
-                std::printf("DEBUG_SAULO Selection [t=%llu ms]: returned to character_select "
+                std::printf("Selection [t=%llu ms]: returned to character_select "
                             "(rva=0x1720c0, state=%d, mode=%d, invite_eligible=%d)\n",
                             (unsigned long long)now, state, committed_mode, eligible ? 1 : 0);
             } else if (state == cfb::online::NativeSelectionState::kStateCancel) {
-                std::printf("DEBUG_SAULO Selection [t=%llu ms]: cancelled -> online_menu "
+                std::printf("Selection [t=%llu ms]: cancelled -> online_menu "
                             "(rva=0x1720c0, state=%d, invite_eligible=0)\n",
                             (unsigned long long)now, state);
             } else {
-                std::printf("DEBUG_SAULO Selection [t=%llu ms]: %s entered "
+                std::printf("Selection [t=%llu ms]: %s entered "
                             "(rva=0x1720c0, state=%d, raw_mode=%d, committed_mode=%d, invite_eligible=%d)\n",
                             (unsigned long long)now, cfb::online::SelectionScreenName(cur_screen), state, mode,
                             committed_mode, eligible ? 1 : 0);
@@ -406,7 +400,7 @@ void TraceBattleTiming(const void* battle, int round, int local) {
     if (!first_mismatch && !first_fault) return;
     saw_mismatch |= first_mismatch;
     saw_fault |= first_fault;
-    std::printf("DEBUG_SAULO Online timing: round=%d local_slot=%d pad_stamps=%u,%u delay_records=%u delay_us=%u "
+    std::printf("Online timing: round=%d local_slot=%d pad_stamps=%u,%u delay_records=%u delay_us=%u "
                 "position_mismatches=%u fault=%u first_mismatch=%d first_fault=%d\n",
                 round, local, sample.pad_stamp[0], sample.pad_stamp[1], unsigned(sample.delay_records), sample.delay_us,
                 sample.position_checks, unsigned(sample.fault), int(first_mismatch), int(first_fault));
@@ -541,7 +535,7 @@ extern "C" void runtime_online_native_menu_init(void) {
     const auto& build = cfb::online::settings().build;
     const bool full = build == "CUSA14836-1.00";
     if (!full && build != "CUSA15036-1.00" && build != "CUSA15036-1.01") {
-        std::printf("DEBUG_SAULO Online menu: native activity and automatic join unavailable for %s\n", build.c_str());
+        std::printf("Online menu: native activity and automatic join unavailable for %s\n", build.c_str());
         return;
     }
     g_image_base = cfb_guest_image_base();
@@ -564,7 +558,7 @@ extern "C" void runtime_online_native_menu_init(void) {
                                                 0x49, 0x8d, 0xbf, 0x10, 0x01, 0x00, 0x00, 0xbe, 0x05, 0x00, 0x00, 0x00};
     static const uint8_t friend_room_dispatch[] = {0xc7, 0x02, 0xb5, 0xff};
     if (full && std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x41076, save_branch, sizeof(save_branch)) != 0) {
-        std::printf("DEBUG_SAULO Online menu: options save branch not verified\n");
+        std::printf("Online menu: options save branch not verified\n");
         FreePage(page);
         return;
     }
@@ -578,7 +572,7 @@ extern "C" void runtime_online_native_menu_init(void) {
         std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x172383, friend_room_case,
                     sizeof(friend_room_case)) == 0;
     if (!puzzle_setting_ok) {
-        std::printf("DEBUG_SAULO Online menu: puzzleSettingTask RVA 0x1720c0 fingerprint mismatch\n");
+        std::printf("Online menu: puzzleSettingTask RVA 0x1720c0 fingerprint mismatch\n");
         FreePage(page);
         return;
     }
@@ -602,7 +596,7 @@ extern "C" void runtime_online_native_menu_init(void) {
         AddHook(set, page + 384, 0x30f3e0, "coliseum ranking", dispatcher, &RankingUpdateHook, g_ranking_update, error, sizeof(error)));
     if (!selection_hook || !full_hooks ||
         !cfb_patch_apply(reinterpret_cast<uint8_t*>(g_image_base), size, &set, error, sizeof(error))) {
-        std::printf("DEBUG_SAULO Online menu: native hooks refused (%s)\n", error);
+        std::printf("Online menu: native hooks refused (%s)\n", error);
         FreePage(page);
         return;
     }
@@ -621,13 +615,13 @@ extern "C" void runtime_online_native_menu_init(void) {
                                                           build.c_str());
         if (state) {
             g_online_timing_state = g_image_base + state;
-            std::printf("DEBUG_SAULO Online timing: native position check observer active\n");
+            std::printf("Online timing: native position check observer active\n");
         } else {
-            std::printf("DEBUG_SAULO Online timing: native position check fingerprint differs\n");
+            std::printf("Online timing: native position check fingerprint differs\n");
         }
     }
 #endif
-    std::printf("DEBUG_SAULO Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
+    std::printf("Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
                 "battle hooks active [rev E19C7A42 %s %s]\n",
                 __DATE__, __TIME__);
 }

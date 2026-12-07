@@ -243,14 +243,25 @@ function clientOf(v) {
   return { version: v?.version ?? '', platform: v?.platform ?? '' };
 }
 
+// Online play is 30 FPS only: a game's key ends in its engine rate and DLC setting (compat_key in
+// src/net/online_version.cpp). A key without them names no rate.
+const KEY_RATE = /-(\d+)-(?:dlc|base)$/;
+export const ONLINE_FPS = 30;
+export function onlineRate(compat) {
+  const rate = KEY_RATE.exec(compat ?? '');
+  return !rate || Number(rate[1]) === ONLINE_FPS;
+}
+
 // Players meet only with the same online protocol (a client that sent none has 0) and the same compatibility key, which
-// is the build unless the client names a key shared by builds that play together.
+// is the build unless the client names a key shared by builds that play together, and only at the online rate.
 function compatible(att, room) {
-  return (att.online_protocol ?? 0) === room.online_protocol && (att.compat ?? '') === room.compat;
+  return (att.online_protocol ?? 0) === room.online_protocol && (att.compat ?? '') === room.compat &&
+    onlineRate(att.compat) && onlineRate(room.compat);
 }
 
 function requireBuild(att) {
   if (!att.build) fail('bad_request', 'build');
+  if (att.client === 'game' && !onlineRate(att.compat)) fail('frame_rate');
 }
 
 // What a room search of the game finds: public, not closed or hidden.

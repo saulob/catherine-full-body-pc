@@ -112,7 +112,7 @@ void TestChoices() {
         CHECK(std::string(choice.id) == ids[i] && std::string(choice.label) == labels[i] && choice.fps == fps[i]);
         CHECK(Choice::Find(choice.id) == &choice && &Choice::Parse(choice.id) == &choice);
         CHECK(NamesNoOldMode(choice.label));
-        // Every fixed rate starts the game at that engine rate; Unlimited is listed but cannot start it.
+        // Every fixed rate starts the game at that engine rate; Unlimited is kept only to read older settings.
         CHECK(choice.available == (choice.fps != 0) && Choice::EngineHz(choice) == choice.fps);
     }
     CHECK(Choice::kGameplayFps == 30 && Choice::kPlayCounterHz == 60 && &Choice::kDefault == &Choice::kChoices[0] &&
@@ -122,7 +122,7 @@ void TestChoices() {
     }
     const std::string help = Choice::kHelp;
     CHECK(help.find("Select the rendering frame rate. Gameplay retains its original speed.") == 0);
-    CHECK(NamesNoOldMode(help) && help.find("Unlimited is not available yet.") != std::string::npos &&
+    CHECK(NamesNoOldMode(help) && help.find("Unlimited") == std::string::npos &&
           help.find("Applies at the next game start.") != std::string::npos);
     const std::string unavailable = Choice::kUnlimitedUnavailable;
     CHECK(unavailable.find("Unlimited is not available yet") == 0 && NamesNoOldMode(unavailable));
@@ -568,6 +568,11 @@ void TestUnlimitedRefused() {
     for (const Choice::Choice& choice : Choice::kChoices) CHECK(choice.available == (choice.fps != 0));
     CHECK(Pacing::VblankHz(0) == 60 && !Pacing::CoalescePresents(Pacing::VblankHz(0)));
     const std::string launcher = ReadSource("launcher/launcher.cpp"), loader = ReadSource("src/loader.c");
+    // The Frame rate row offers fixed rates only; an older Unlimited setting is shown by name until changed.
+    CHECK(InOrder(ReadSource("launcher/launcher_pages.cpp"),
+                  {"void GameplayRows(", "for (const frame_rate::Choice& choice : frame_rate::kChoices) {",
+                   "if (choice.available || current_rate == choice.id) frame_rates.push_back(",
+                   "ui.Combo(\"Frame rate\""}));
     CHECK(InOrder(launcher, {"frame_rate::EngineHz(frame_rate::Parse(settings_.Get(kFrameRateKey,", ") == 0)",
                              "return trg::PlayCheck{false, frame_rate::kUnlimitedUnavailable,"}));
     CHECK(InOrder(loader, {"if (!requested) {", "Frame rate: Unlimited is not available", "at the original 30 FPS",
@@ -575,7 +580,7 @@ void TestUnlimitedRefused() {
     Report::SessionTelemetry report;
     report.Configure(0, 30, 144.0, true);
     CHECK(Contains(report.Report(30, 0, 0, 0), "Unlimited unavailable, the original 30 FPS ran"));
-    std::printf("MATRIX 0 refused %s synthetic Unlimited listed unavailable, Play blocked, the loader runs 30 FPS and says so\n",
+    std::printf("MATRIX 0 refused %s synthetic Unlimited not offered, an older setting blocks Play, the loader runs 30 FPS and says so\n",
                 g_failures == before ? "PASS" : "FAIL");
 }
 

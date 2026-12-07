@@ -51,10 +51,11 @@ if (-not $root) {
         $version = (& (Join-Path $status.Bin 'clang.exe') --version | Select-Object -First 1)
         Write-Ok "clang, CMake, Ninja, pkgconf, SDL3, FreeType, Vulkan loader, glslang ($($status.Bin)): $version"
     } else {
-        Write-Bad "CLANG64 incomplete, missing: $($status.Missing -join ', ')"; $problems++
-        Write-Host '         Install from an "MSYS2 CLANG64" shell:'
-        Write-Host "         pacman -S --needed $script:Clang64Packages"
+        Write-Warn "CLANG64 incomplete, missing: $($status.Missing -join ', ') (tools\build.ps1, tools\test.ps1 and tools\package.ps1 install them)"
     }
+    $installed = @(& (Join-Path $root 'usr\bin\pacman.exe') -Qq)
+    $missing = @(Get-Msys2Missing $root $installed)
+    if ($missing.Count -gt 0) { Write-Warn "MSYS2 packages to install on the next build: $($missing -join ', ')" }
 }
 
 Write-Step 'Game package (optional, never modified)'

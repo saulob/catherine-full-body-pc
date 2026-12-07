@@ -339,7 +339,7 @@ int VideoOutDriver::ChangeBufferAttribute(VideoOutPort* port, s32 attributeIndex
 }
 
 namespace {
-// DEBUG_SAULO: what the completed guest flips of a 10 s window showed. Present thread only, but the request count.
+// What the completed guest flips of a 10 s window showed. Present thread only, but the request count.
 struct DebugFlips {
     u64 flips = 0, blank = 0, no_draw = 0, draws_min = ~0ull, draws_max = 0, draws_sum = 0, draws_at_flip = 0;
     u64 last_address = 0;
@@ -715,7 +715,7 @@ public:
     }
 
 private:
-    // DEBUG_SAULO: every 10 s, the engine's own progress sampled each vblank and what the guest and the window saw in
+    // Every 10 s, the engine's own progress sampled each vblank and what the guest and the window saw in
     // the same window. Runs only with the engine probe.
     void DebugSimulation(std::chrono::steady_clock::time_point now, int flip_rate) {
         CfbGpuEngineSample engine{};
@@ -752,7 +752,7 @@ private:
         DebugFlips& flips = DebugFlipWindow();
         const u64 requests = g_debug_flip_requests.exchange(0, std::memory_order_relaxed);
         const u64 submissions = CfbStats::submissions.load(std::memory_order_relaxed);
-        std::printf("DEBUG_SAULO VideoOut (%.1f s): vblank %.1f/s, guest flips (rendered frames) %.1f/s, presents "
+        std::printf("VideoOut (%.1f s): vblank %.1f/s, guest flips (rendered frames) %.1f/s, presents "
                     "%.1f/s (repeats %.1f/s), engine %.1f frames/s, guest flip rate %d; flip requests %.1f/s, "
                     "buffers shown 0x%x, last buffer %d at 0x%llx, blank flips %llu; draws between flips %llu/%.0f/%llu "
                     "(min/mean/max), flips with no draw %llu; guest graphics submissions processed %llu\n",
@@ -770,7 +770,7 @@ private:
         const auto copy_retirements = targets.retired - target_retired_;
         const auto copy_rejections = targets.rejected - target_rejected_;
         if (copy_submissions || copy_retirements || copy_rejections) {
-            std::printf("DEBUG_SAULO VideoOut source targets (%.1f s): %llu copies tracked, %llu retired, "
+            std::printf("VideoOut source targets (%.1f s): %llu copies tracked, %llu retired, "
                         "%llu pending, %llu unmatched labels\n",
                         seconds, static_cast<unsigned long long>(copy_submissions),
                         static_cast<unsigned long long>(copy_retirements),

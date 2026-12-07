@@ -2,7 +2,7 @@
 
 Catherine: Full Body's own online versus code runs unchanged: the port answers the console services it calls (NpManager
 "A" sign-in, NetCtl, Matching2 "A" rooms and signaling, the DGRAM_P2P socket of libSceNet and the online NpScore boards).
-Players meet through the Catherine online service (`server/online`, Worker `cfb-online`, which also takes the bug
+Players meet through the Catherine online service (`server/online`, Worker `cfb`, which also takes the bug
 reports); game traffic goes directly between their
 PCs over UDP, and through the lobby's relay only for a pair that cannot reach each other. Nothing in the game executable
 is patched for online play, and with Online play off every import keeps its offline behaviour.
@@ -63,14 +63,17 @@ reaches the game.
 ## Who plays together
 
 Players meet only when the lobby's compatibility key is identical: game build, gameplay rate and DLC setting
-(`net::compat_key`, for example `cusa14836-1-00-60-base`), plus the online protocol (`net::kOnlineProtocolVersion`).
+(`net::compat_key`, for example `cusa14836-1-00-30-base`), plus the online protocol (`net::kOnlineProtocolVersion`).
 
 - **Build.** USA 1.00, EU 1.00 and EU 1.01 share the patched executable family, but their eboots differ and the game
   carries no version in its traffic, so each build meets only itself until a cross-region match is verified.
-- **Gameplay rate.** The pad records follow the engine tick. Players at different frame rates never meet: the
-  compatibility key carries the engine rate (`-30-`, `-60-`, `-120-`...), so the game's room search never finds a room
-  of another rate. Above 30 FPS the engine runs at the chosen rate and the action gate targets 30 Hz. Online
-  synchronization is validated at 30 FPS only; matches above 30 FPS are not validated.
+- **Gameplay rate.** Online multiplayer is 30 FPS (Original) only in 0.1.0: the pad records follow the engine tick and
+  online synchronization is validated at 30 FPS alone. With a higher Frame rate `runtime_online_configure` leaves online
+  play off before the game's imports are bound (the game sees an offline PSN), the log and the launcher's Online page
+  say that online requires 30 FPS, and PLAY needs no Connection test. The compatibility key still carries the engine
+  rate (`-30-`, `-60-`, ...): the lobby refuses `room.create`, `room.search`, `room.join` and the other room requests
+  from a game whose key names another rate (`frame_rate`), and never pairs or lists such keys. The launcher's link,
+  friends and Bug Report are not affected. Single player keeps every Frame rate.
 - **DLC.** Enable DLC Content changes which characters and content the game can choose, so both players must have the
   same setting; nothing is ever enabled on the other player's PC.
 - Language, controller prompts, render resolution and the other display settings never matter.
@@ -196,7 +199,7 @@ made; a lobby that cannot be reached never stops the game from starting.
 ## Diagnostics and bug reports
 
 For a timing comparison on the USA build, set `CFB_DEV_GAMEPLAY_PROBE=1` before starting both clients. The
-`DEBUG_SAULO Online timing` line reports the first observed out-of-tolerance position check and the first observed
+`Online timing` line reports the first observed out-of-tolerance position check and the first observed
 native fault flag in each round, with both consumed pad-record timestamps and the native input delay in records and
 microseconds. It samples after a native battle update.
 Use the round and timestamps to compare the two logs. The game can diverge before its position check reaches the
@@ -219,7 +222,7 @@ tools\test.ps1      # everything, with a loopback lobby for cfb-online-hle-tests
 
 `cfb-online-hle-tests` drives the game's entry points as `cvPS4Network` does against a real loopback lobby while other
 players use the lobby protocol and their own peer sockets: an unreachable lobby, context start, worlds, a casual room
-hosted with the game's attributes, a 30 FPS and a DLC player kept apart, a third player refused, signaling to the
+hosted with the game's attributes, a 60 FPS game refused by the lobby and a DLC player kept apart, a third player refused, signaling to the
 member's own address, 1600-byte datagrams both ways with `MSG_PEEK`, member data updates, Ranked and Casual invitations
 before matchmaking and while waiting, an invitation following a replaced temporary room, a Friend Match host inviting
 from its room and the guest joining it, an invited guest's native Make joining the intended room directly with no
@@ -267,7 +270,7 @@ A match:
 
 1. Run both commands, each in its own terminal; each opens its launcher. Run the Connection test in each, then Play.
 2. In `a`: online versus, create a casual room. In `b`: online versus, casual search, join `SauloA`'s room.
-3. The dashboard (`https://cfb-online.saulobenigno.workers.dev/admin`) shows two players online, then one active match.
+3. The dashboard (`https://cfb.saulobenigno.workers.dev/admin`) shows two players online, then one active match.
 4. Choose characters and a stage and play the match to its end; the dashboard then counts a completed match.
 5. Close either window: the other keeps running and its log shows `Matching2: member 0x.. left`; how its game reacts
    to the partner leaving is the game's own. Close the other when done.
@@ -281,7 +284,7 @@ check NAT traversal: that needs two PCs on unrelated Internet connections.
 
 1. Deploy the service (below) or run `node server\online\local\server.js --host 0.0.0.0` on a LAN PC and set
    `CFB_ONLINE_SERVICE_URL=http://<that PC>:8790` on both players.
-2. On both PCs: same game build, same Frame rate, same Enable DLC Content; Online play on; different Online names;
+2. On both PCs: same game build, Frame rate 30 FPS (Original), same Enable DLC Content; Online play on; different Online names;
    Connection test.
 3. PC A: Play, online versus, create a casual room. PC B: Play, online versus, casual search, join.
 4. Choose characters and a stage, play the match to its end, then a rematch, then leave.
@@ -293,15 +296,21 @@ check NAT traversal: that needs two PCs on unrelated Internet connections.
 
 ## Deploying
 
-One Worker, `cfb-online` (`server/online`), serves the lobby (`wss://cfb-online.saulobenigno.workers.dev`), the bug
-reports (`https://cfb-online.saulobenigno.workers.dev/v1/...`) and one dashboard (`/admin`, secret
-`CFB_DASHBOARD_TOKEN`). `server/online/README.md` has the bindings, the manual deployment (`.\tools\worker.ps1 -DryRun`,
-then `.\tools\worker.ps1`) and the optional migration of the reports kept by the retired `cfb-reports` Worker.
+One Worker, `cfb` (`server/online`), serves the lobby (`wss://cfb.saulobenigno.workers.dev`), the bug reports
+(`https://cfb.saulobenigno.workers.dev/v1/...`) and one dashboard (`/admin`, secret `CFB_DASHBOARD_TOKEN`). It replaces
+the `cfb-online` and `cfb-reports` Workers and starts empty: nothing is transferred from them.
+`server/online/README.md` has the bindings, the deployment and the deletion of the former Workers. The deployment
+commands are:
+- `.\tools\worker.ps1 -DryRun`: bundles and checks the Worker, uploads nothing;
+- `.\tools\worker.ps1`: the first deployment and every later one; when `cfb` has no `CFB_DASHBOARD_TOKEN` yet, the
+  script asks for it (masked, typed twice) and passes it to Wrangler on its standard input;
+- `.\tools\worker.ps1 -ConfigureSecret`: only the missing secret, without deploying again.
 
-Builds take the service from CMake's `CFB_ONLINE_SERVICE_URL` (default `https://cfb-online.saulobenigno.workers.dev`;
-empty builds without online play or report sending). A build folder that still holds the retired `CFB_REPORT_SERVICE_URL`
-drops it with a warning, and an address of the retired `cfb-reports` or `cfb-lobby` Workers stops the configuration; the
-launcher and the game refuse those addresses too.
+Builds take the service from CMake's `CFB_ONLINE_SERVICE_URL` (default `https://cfb.saulobenigno.workers.dev`; empty
+builds without online play or report sending). A build folder that kept the former default `cfb-online` moves to `cfb`
+with a message; one that still holds the retired `CFB_REPORT_SERVICE_URL` drops it with a warning; any other address of
+the retired `cfb-online`, `cfb-reports` or `cfb-lobby` Workers stops the configuration. The launcher and the game refuse
+those addresses too.
 
 ## Known limits
 
@@ -320,7 +329,7 @@ launcher and the game refuse those addresses too.
 - Offline gameplay is advertised as a generic busy state unless the native mode is verified; it is never advertised as
   available. Friend rooms (GetUserInfoListA), the Invitation and Friend List dialogs, NpTus data and voice chat (VoiceQoS
   is a local loopback in this game) stay offline.
-- Cross-region and mixed 30/60 FPS matches are refused, not translated.
+- Cross-region matches and any game above 30 FPS are refused, not translated.
 - The native Online-menu highlight used by Invite Friend before matchmaking is hooked only in CUSA14836 1.00; on the EU
   builds the shortcut appears once Ranked/Casual matchmaking has started. A Ranked invitation still follows the game's
   tier window: friends whose tiers do not overlap meet only if the native search widens enough.

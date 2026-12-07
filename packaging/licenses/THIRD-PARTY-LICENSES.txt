@@ -1,0 +1,63 @@
+Third-party material in Catherine: Full Body PC. The program is GPL-2.0-or-later (LICENSE.txt); its source code is at
+https://github.com/saulob/catherine-full-body-pc. The loader, runtime and video core lineage is listed in
+docs/REFERENCES.md and gpu/VENDOR.txt of the source; THIRD-PARTY.md beside this file lists the launcher's components,
+icons and artwork with their sources and licences.
+
+The licence texts named below are in licenses\<folder>\. licenses\MSYS2-PACKAGES.txt lists the exact version, licence
+and source package of every library that ships next to catherine_full_body.exe or is compiled into it.
+
+
+========================================================================
+Compiled into catherine_full_body.exe
+========================================================================
+
+shadPS4 (https://github.com/shadps4-emu/shadPS4)  GPL-2.0-or-later           licenses\shadPS4
+sirit; SPIRV-Headers                                BSD-3-Clause; MIT (Khronos) licenses\sirit, licenses\SPIRV-Headers
+half                                                MIT                        licenses\half
+SMAA                                                MIT                        licenses\SMAA
+Dear ImGui                                          MIT                        licenses\imgui
+magic_enum                                          MIT                        licenses\magic_enum
+miniz                                               MIT                        licenses\miniz
+nanosvg                                             zlib                       licenses\nanosvg
+xbyak                                               BSD-3-Clause               licenses\xbyak
+DejaVu Sans; Noto Sans, Noto Sans TC                Bitstream Vera; OFL-1.1    licenses\DejaVu, licenses\NotoSans, licenses\NotoSansTC
+Gamepad Asset Pack (Xbox controller prompts)        MIT                        licenses\Gamepad-Asset-Pack
+Boost, tsl robin-map, Vulkan Memory Allocator,
+Vulkan headers, LLVM compiler-rt (MSYS2)            see MSYS2-PACKAGES.txt     licenses\<package>
+
+TRG Launcher 1.1.0 (https://github.com/TekRantGaming/trg-launcher, b384a28c712c9320eea8f9d50639dec49981b6c1)
+  MIT License. Copyright (c) 2026 TekRantGaming.
+
+MIT License
+
+Copyright (c) 2026 TekRantGaming
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+========================================================================
+DLLs next to catherine_full_body.exe
+========================================================================
+
+FFmpeg (avcodec, avutil, swscale)   LGPL-2.1-or-later, built from the pinned source release with only the H.264 and HEVC
+                                    decoders (no GPL or nonfree parts)                       licenses\ffmpeg
+                                    BUILD.txt there holds the source URL, its SHA-256 and the exact configure line.
+                                    The DLLs may be replaced with another build of the same FFmpeg version.
+MSYS2 CLANG64 libraries (SDL3, FreeType, libpng, Zydis, xxHash, fmt, libc++, zlib and their dependencies)
+                                    each under its own licence                                licenses\<package>

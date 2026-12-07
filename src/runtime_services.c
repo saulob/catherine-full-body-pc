@@ -8,6 +8,7 @@
 #include "runtime.h"
 #include "cfbgpu.h"
 #include "runtime_log.h"
+#include "msg_dialog.h"
 #include "trophies/trophy_runtime.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -275,7 +276,7 @@ static int32_t dialog_progress(int i, uint32_t target) {
     if (dialogs[i].status!=DIALOG_RUNNING) return DIALOG_NOT_RUNNING;
     return target ? DIALOG_PARAM_INVALID : 0;
 }
-/* Result: result (OK), button, reserved; SaveDataDialog's begins with the mode. */
+/* Result at `offset`: result (OK), button. */
 static int32_t dialog_result(int i, unsigned char *out, size_t offset) {
     if (dialogs[i].status!=DIALOG_FINISHED) return DIALOG_NOT_FINISHED;
     if (!out) return DIALOG_ARG_NULL;
@@ -302,20 +303,75 @@ static ABI int32_t error_open(const int32_t *param) {
     if (param) printf("Runtime: error dialog, code 0x%08x\n",(unsigned)param[1]);
     return dialog_open(6);
 }
-/* OrbisMsgDialogParam: BaseParam (48 bytes), size, mode (2 = progress bar).
- * OrbisSaveDataDialogParam: BaseParam, int32 size, mode (5 = progress bar). */
+/* OrbisSaveDataDialogParam: BaseParam, int32 size, mode (5 = progress bar). */
 static int32_t dialog_open_mode(int i, const unsigned char *param, size_t mode_offset, uint32_t progress_mode) {
     if (!param) return DIALOG_ARG_NULL;
     uint32_t mode; memcpy(&mode,param+mode_offset,4);
     return mode==progress_mode ? dialog_open_progress(i) : dialog_open(i);
 }
+uint64_t cfb_guest_image_base(void);
+static uint32_t msg_mode;
+static CfbDialogRepeats msg_repeats;
+static CfbMsgDialogFlow msg_flow;
+static int msg_flow_located;
+static const unsigned char *msg_flow_base;
+void runtime_msg_dialog_configure(const unsigned char *image, uint64_t size) {
+    char error[160]="";
+    msg_flow_located=image && cfb_msg_dialog_locate(image,size,&msg_flow,error,sizeof(error));
+    msg_flow_base=msg_flow_located ? image : NULL;
+    if (msg_flow_located)
+        printf("Runtime: MsgDialog start-up check located (state +0x%x, messages +0x%x, continue question in state %u)\n",
+               msg_flow.state_rva,msg_flow.table_rva,msg_flow.ask);
+    else
+        printf("Runtime: MsgDialog start-up check not verified in this executable (%s); every confirmation is answered NO\n",
+               error[0] ? error : "no executable");
+}
+void runtime_msg_dialog_set_flow(const void *flow, const unsigned char *base) {
+    msg_flow_located=flow && base;
+    if (msg_flow_located) msg_flow=*(const CfbMsgDialogFlow *)flow;
+    msg_flow_base=msg_flow_located ? base : NULL;
+}
+static int msg_is_continue_prompt(const unsigned char *param) {
+    return msg_flow_located && cfb_msg_dialog_is_continue_prompt(msg_flow_base,&msg_flow,param);
+}
+static void note_msg_dialog(const unsigned char *param, const void *caller, uint32_t button) {
+    char what[200], line[256];
+    cfb_msg_dialog_describe(param,what,sizeof(what));
+    const uint64_t base=cfb_guest_image_base();
+    const uint64_t rva=base && (uintptr_t)caller>=base ? (uintptr_t)caller-base : 0;
+    snprintf(line,sizeof(line),"%s from guest +0x%llx",what,(unsigned long long)rva);
+    pthread_mutex_lock(&lock);
+    const unsigned count=cfb_dialog_repeat(&msg_repeats,line);
+    pthread_mutex_unlock(&lock);
+    if (count==1)
+        printf("Runtime: MsgDialog %s; %s (no dialog UI)\n",line,
+               msg_mode==CFB_MSG_DIALOG_MODE_PROGRESS ? "runs until the game closes it" :
+               button==CFB_MSG_DIALOG_BUTTON_NO ? "answered NO/CANCEL at once" : "answered OK/YES at once");
+    else if (cfb_dialog_count_reported(count))
+        printf("Runtime: MsgDialog %s opened %u times\n",line,count);
+}
 static ABI int32_t msg_init(void) { return dialog_init(1); }
-static ABI int32_t msg_open(const unsigned char *p) { return dialog_open_mode(1,p,56,2); }
+static ABI int32_t msg_open(const unsigned char *p) {
+    if (!p) return DIALOG_ARG_NULL;
+    if (!dialogs[1].initialized) return DIALOG_NOT_INITIALIZED;
+    msg_mode=cfb_msg_dialog_mode(p);
+    const int progress=msg_mode==CFB_MSG_DIALOG_MODE_PROGRESS;
+    const uint32_t button=progress ? 0 : cfb_msg_dialog_answer(cfb_msg_dialog_type(p),msg_is_continue_prompt(p));
+    note_msg_dialog(p,__builtin_return_address(0),button);
+    dialogs[1].status=progress ? DIALOG_RUNNING : DIALOG_FINISHED;
+    dialogs[1].button=button;
+    return 0;
+}
 static ABI int32_t msg_status(void) { return dialog_status(1); }
 static ABI int32_t msg_term(void) { return dialog_term(1); }
 static ABI int32_t msg_close(void) { return dialog_close(1); }
 static ABI int32_t msg_progress(uint32_t target, uint32_t value) { (void)value; return dialog_progress(1,target); }
-static ABI int32_t msg_result(unsigned char *out) { return dialog_result(1,out,0); }
+static ABI int32_t msg_result(unsigned char *out) {
+    if (dialogs[1].status!=DIALOG_FINISHED) return DIALOG_NOT_FINISHED;
+    if (!out) return DIALOG_ARG_NULL;
+    cfb_msg_dialog_write_result(out,msg_mode,dialogs[1].button);
+    return 0;
+}
 /* SaveDataDialog. OrbisSaveDataDialogParam: BaseParam (48), size, mode @52, dispType @56,
  * animParam @64, items @72, ..., userData @112. SaveDialogItems: userId @0, titleId @8,
  * dirName @16 (32-byte names), dirNameNum @24, newItem @32 (title @0), focusPos @40.
