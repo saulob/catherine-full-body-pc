@@ -622,8 +622,7 @@ extern "C" void runtime_online_native_menu_init(void) {
     }
 #endif
     std::printf("Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
-                "battle hooks active [rev E19C7A42 %s %s]\n",
-                __DATE__, __TIME__);
+                "battle hooks active\n");
 }
 
 

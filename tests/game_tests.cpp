@@ -501,7 +501,8 @@ void TestNoUnsupportedOptions() {
     CHECK(renderer.find("key == \"graphics_card\"") != std::string::npos);
     const std::string launcher = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "launcher.cpp");
     CHECK(launcher.find("PageTrophies") != std::string::npos);
-    CHECK(launcher.find("updater") == std::string::npos);
+    CHECK(launcher.find("UpdateController") != std::string::npos);
+    CHECK(launcher.find("self_update") == std::string::npos);
     const std::string online_page = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher" / "online_page.cpp");
     for (const char* gone : {"Private match", "Public rooms", "rooms.list", "match code", "match_code", "CFB_ONLINE"}) {
         CHECK(online_page.find(gone) == std::string::npos);

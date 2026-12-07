@@ -312,8 +312,8 @@ static void persist_puzzle_checkpoint(void) {
     puzzle_writer_drop();
 }
 
-/* The whole capture: what a separate .puzzle.txt and .puzzle.bin held, losslessly, in the payload; the visible part
- * shows the header and the episodes no checkpoint wrote yet. 0 when nothing was captured. */
+/* The whole capture, losslessly, in the payload; the visible part shows the header and the episodes no checkpoint wrote
+ * yet. 0 when nothing was captured. */
 static size_t persist_whole_capture(const char *kind, unsigned index, int at_hang) {
     int header=snprintf(puzzle_text,sizeof(puzzle_text),"Boot image SHA-256 %s | engine %d FPS\n",timing_fingerprint,
                         validation_engine_target);

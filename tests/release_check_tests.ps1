@@ -11,7 +11,7 @@ $ReleaseCheck = Join-Path $Root 'tools\check-release-folder.ps1'
 $PowerShell = (Get-Process -Id $PID).Path
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 
-$RootLeaves = 'catherine_full_body.exe', 'README.txt', 'LICENSE.txt'
+$RootLeaves = 'catherine_full_body.exe', 'trg-updater.exe', 'SDL3.dll', 'libc++.dll', 'libwinpthread-1.dll', 'README.txt', 'LICENSE.txt'
 $LicenseLeaves = 'MSYS2-PACKAGES.txt', 'shadPS4\LICENSE', 'sirit\LICENSE.txt', 'SPIRV-Headers\LICENSE', 'half\LICENSE.txt',
     'SMAA\LICENSE.txt', 'DejaVu\LICENSE-DejaVu.txt', 'NotoSans\LICENSE-NotoSans.txt', 'NotoSansTC\LICENSE-NotoSansTC.txt',
     'imgui\LICENSE.txt', 'magic_enum\LICENSE', 'miniz\LICENSE', 'nanosvg\LICENSE.txt', 'xbyak\COPYRIGHT',
@@ -27,6 +27,7 @@ $Cases = [ordered]@{
     'settings file'         = @{ Path = 'user\cfb.ini' }
     'root settings file'    = @{ Path = 'cfb.ini' }
     'bug report receipts'   = @{ Path = 'bug_reports.json' }
+    'update journal'        = @{ Path = 'trg-updater.pending' }
     'save folder'           = @{ Path = 'savedata\SAVEDATA00\a.dat' }
     'save work copy'        = @{ Path = 'licenses\SAVEDATA00.cfb-work' }
     'save marker'           = @{ Path = 'licenses\SAVEDATA00.cfb-commit' }
@@ -71,6 +72,13 @@ $Cases = [ordered]@{
     'license dll'           = @{ Path = 'licenses\foo\x.dll' }
     'missing exe'           = @{ Path = 'catherine_full_body.exe'; Delete = $true }
     'missing readme'        = @{ Path = 'README.txt'; Delete = $true }
+    'missing updater helper' = @{ Path = 'trg-updater.exe'; Delete = $true }
+    'missing SDL3'          = @{ Path = 'SDL3.dll'; Delete = $true }
+    'missing libc++'        = @{ Path = 'libc++.dll'; Delete = $true }
+    'missing winpthread'    = @{ Path = 'libwinpthread-1.dll'; Delete = $true }
+    'updater log'           = @{ Path = 'trg-updater.log' }
+    'updater backup folder' = @{ Path = 'trg-update-backup\a.txt' }
+    'updater job file'      = @{ Path = 'update-job.txt' }
     'missing license'       = @{ Path = 'LICENSE.txt'; Delete = $true }
     'missing header art'    = @{ Path = 'assets\launcher\header-art.png'; Delete = $true }
     'missing sponsor heart' = @{ Path = 'assets\launcher\sponsor-heart.png'; Delete = $true }
@@ -81,6 +89,8 @@ $Cases = [ordered]@{
     'ps4 self magic'        = @{ Path = 'catherine_full_body.exe'; Bytes = [byte[]](0x4F, 0x15, 0x3D, 0x1D, 0, 0) }
     'elf magic'             = @{ Path = 'README.txt'; Bytes = [byte[]](0x7F, 0x45, 0x4C, 0x46, 0, 0) }
     'cpk magic'             = @{ Path = 'README.txt'; Bytes = [byte[]](0x43, 0x50, 0x4B, 0x20, 0, 0) }
+    'helper developer path' = @{ Path = 'trg-updater.exe'; Bytes = [Text.Encoding]::ASCII.GetBytes('x:/VisualStudio/repos/y/a.cpp') }
+    'helper debug marker'   = @{ Path = 'trg-updater.exe'; Bytes = [Text.Encoding]::ASCII.GetBytes('DEBUG_SAULO Timing x') }
     'debug marker'          = @{ Path = 'catherine_full_body.exe'; Bytes = [Text.Encoding]::ASCII.GetBytes('DEBUG_SAULO Timing x') }
     'debug marker 16'       = @{ Path = 'catherine_full_body.exe'; Bytes = [Text.Encoding]::Unicode.GetBytes('DEBUG_SAULO') }
     'visual studio path'    = @{ Path = 'catherine_full_body.exe'; Bytes = [Text.Encoding]::ASCII.GetBytes('x:/VisualStudio/repos/y/a.cpp') }
@@ -220,6 +230,24 @@ try {
         }
         if ((Test-Accepted @('-Zip', $zip)) -ne ($options.ContainsKey('Accept') -and $options.Accept)) {
             Write-Host "  FAIL $case"
+            $failures++
+        }
+    }
+
+    # A release without the self-update helper is refused for that reason, as a folder and as a ZIP.
+    $noHelper = Join-Path $StageRoot 'no_helper'
+    New-Stage $noHelper
+    Remove-Item -LiteralPath (Join-Path $noHelper 'trg-updater.exe')
+    New-Item -ItemType Directory -Force (Join-Path $StageRoot 'no_helper_zip') | Out-Null
+    $noHelperZip = Join-Path $StageRoot "no_helper_zip\$name.zip"
+    New-ReleaseZip $noHelper $noHelperZip $name
+    Write-Sidecar $noHelperZip
+    foreach ($arguments in @(, @('-Folder', $noHelper)) + @(, @('-Zip', $noHelperZip))) {
+        $total++
+        $global:LASTEXITCODE = 0
+        $output = & $PowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ReleaseCheck @arguments -SkipBinaryChecks *>&1 | Out-String
+        if ($LASTEXITCODE -eq 0 -or -not $output.Contains('missing: trg-updater.exe')) {
+            Write-Host "  FAIL missing updater helper is not named ($($arguments[0]))"
             $failures++
         }
     }

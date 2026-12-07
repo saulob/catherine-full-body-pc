@@ -7,7 +7,7 @@
  *
  * As on the console, a writable mount is committed when it is unmounted: the guest works on <dir>.cfb-work, and the
  * unmount swaps it in. <dir>.cfb-commit marks a work copy as complete, so an interrupted swap finishes at the next
- * mount, and a work copy without it (the game stopped before unmounting) is dropped. */
+ * mount or search, and a work copy without it (the game stopped before unmounting) is dropped. */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include <stddef.h>
@@ -221,6 +221,13 @@ static int sync_tree(const char *path) {
 static void sibling(const char *host, const char *suffix, char *out, size_t size) { snprintf(out,size,"%s%s",host,suffix); }
 static const char *leaf(const char *path) { const char *slash=strrchr(path,'/'); return slash ? slash+1 : path; }
 
+/* A save that was created and never committed holds no files and must not be listed. rmdir keeps any other. */
+static void drop_empty_save(const char *host) {
+    char meta[720];
+    sibling(host,".sce_sys",meta,sizeof(meta));
+    if (!rmdir(host)) remove_tree(meta);
+}
+
 /* Finishes a committed swap or drops an uncommitted work copy left by a stopped process. -1: the save is not back in
  * place yet (folder in use) and must not be used. */
 static int recover(const char *host) {
@@ -241,12 +248,14 @@ static int recover(const char *host) {
         if (is_dir(old) && is_dir(host)) remove_tree(old);
         return 0;
     }
-    if (is_dir(work)) {
+    const int stopped=is_dir(work);
+    if (stopped) {
         remove_tree(work);
         printf("Runtime: save data '%s': dropped unsaved changes (the game stopped before saving)\n",leaf(host));
     }
     /* `old` may be the only copy left: it is removed only once the save is in place. */
     if (is_dir(old)) { if (is_dir(host)) remove_tree(old); else if (rename(old,host)) return -1; }
+    if (stopped) drop_empty_save(host);
     return 0;
 }
 /* The work copy is flushed, marked complete, then renamed in place of the save. 0: done; 1: complete but not swapped
@@ -342,6 +351,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
     if (writable && copy_tree(host,work)) {
         const int e=errno;
         remove_tree(work);
+        if (!exists) drop_empty_save(host);
         pthread_mutex_unlock(&lock);
         return mount_failed(why,ERR_INTERNAL,"cannot prepare it for writing",e);
     }
@@ -352,6 +362,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
     result->status=exists ? 0 : 1; /* CREATED */
     if (runtime_file_mount(result->point.data,writable ? work : host)) {
         if (writable) remove_tree(work);
+        if (!exists) drop_empty_save(host);
         pthread_mutex_unlock(&lock);
         return mount_failed(why,ERR_INTERNAL,"cannot map its folder (path too long or too many mounts)",0);
     }
@@ -425,6 +436,7 @@ static ABI int32_t save_umount(const MountPoint *point) {
         committed=commit(slots[slot].host,slots[slot].work);
         if (committed<0) {
             ++failed_commits;
+            drop_empty_save(slots[slot].host);
             printf("Runtime: save data '%s' could not be saved; the previous save is kept\n",slots[slot].name);
         } else {
             ++commits_done;
@@ -562,12 +574,31 @@ static int compare(const void *a, const void *b) {
           : strcmp(x->name,y->name);
     return sort_order ? -c : c;
 }
+static int is_mounted(const char *host) {
+    for (int i=0;i<SLOTS;++i) if (slots[i].used && !strcmp(slots[i].host,host)) return 1;
+    return 0;
+}
+/* The game lists before it mounts: a save left mid-swap must not look like an empty slot it may overwrite. */
+static void recover_all(const char *base) {
+    pthread_mutex_lock(&lock);
+    DIR *d=opendir(base);
+    for (struct dirent *e; d && (e=readdir(d));) {
+        const char *suffix=ends_with(e->d_name,COMMIT_SUFFIX) ? COMMIT_SUFFIX : WORK_SUFFIX;
+        if (!ends_with(e->d_name,suffix)) continue;
+        char host[640];
+        snprintf(host,sizeof(host),"%s/%.*s",base,(int)(strlen(e->d_name)-strlen(suffix)),e->d_name);
+        if (!is_mounted(host)) recover(host);
+    }
+    if (d) closedir(d);
+    pthread_mutex_unlock(&lock);
+}
 static ABI int32_t save_search(const SearchCond *cond, SearchResult *result) {
     if (!initialized) return ERR_NOT_INITIALIZED;
     if (!cond || !result) return ERR_PARAMETER;
     char base[600];
     root(cond->user,cond->title ? cond->title->data : NULL,base,sizeof(base));
     Entry *entries=NULL; size_t count=0, capacity=0;
+    recover_all(base);
     DIR *d=opendir(base);
     for (struct dirent *e; d && (e=readdir(d));) {
         size_t n=strlen(e->d_name);

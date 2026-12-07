@@ -114,6 +114,14 @@ bool Valid(const Value& value) {
     return value.ms > 0 && value.ms <= 60000 && value.world >= 0 && value.world <= 100000 && value.ticks <= 7200;
 }
 
+// Any revision of the format: another one is incompatible, anything else is damaged.
+bool BaselineHeader(const std::string& format) {
+    constexpr char kPrefix[] = "CFB-TIMING-";
+    constexpr size_t kLength = sizeof(kPrefix) - 1;
+    return format.size() > kLength && format.compare(0, kLength, kPrefix) == 0 &&
+           format.find_first_not_of("0123456789", kLength) == std::string::npos;
+}
+
 Load ReadBaseline(Session& s) {
     std::error_code ec;
     const auto type = fs::symlink_status(s.file, ec).type();
@@ -126,7 +134,7 @@ Load ReadBaseline(Session& s) {
     in.imbue(std::locale::classic());
     if (!in) return Load::Unavailable;
     std::string format, build, fingerprint, gameplay;
-    if (!(in >> format)) return Load::Corrupt;
+    if (!(in >> format) || !BaselineHeader(format)) return Load::Corrupt;
     if (format != kFormat) return Load::Incompatible;
     std::chrono::seconds::rep timestamp;
     unsigned groups;

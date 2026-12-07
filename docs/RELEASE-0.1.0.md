@@ -7,8 +7,9 @@ the supported builds.
 
 `CatherineFullBodyPC-v0.1.0-windows-x64.zip` and its `.zip.sha256`. Unzip anywhere you can write to and start
 `catherine_full_body.exe`; the launcher installs the game from your `.pkg`. Everything the program writes stays in its
-folder (`user\`, `logs\`, `game\`). There is no installer and no automatic update: a later version is unzipped over this
-folder, or `user\` and `game\` are copied into the new one.
+folder (`user\`, `logs\`, `game\`). There is no installer. From a later release on, the launcher offers the update itself
+(README, "Updates"): this release holds `trg-updater.exe`, the helper that installs it, so 0.1.0 can install a future
+package. Until a later release is published on GitHub, the check finds nothing and stays silent.
 
 ## Supported
 
@@ -49,7 +50,8 @@ folder, or `user\` and `game\` are copied into the new one.
 ## Known limits
 
 - Windows only. Linux, Steam Deck and an AppImage are not part of this release, and Windows/Linux parity is not claimed.
-- No automatic updater and no RecompLauncher manifest.
+- The self-updater is Windows only and has had no run against a published release: it is checked by automated tests
+  with a synthetic 0.1.1 package; the first real update is the manual acceptance step below. No RecompLauncher manifest.
 - Online play is 30 FPS only and has had no Internet play test.
 - The game prints `s_eError : 0x1` and `syncReadAutoSaveDatat : 0x1` after loading and after saving. In every log
   examined they follow successful operations (each read-only load of an existing save, each `SYSTEM.DAT` write), but
@@ -66,5 +68,14 @@ folder, or `user\` and `game\` are copied into the new one.
 4. Back at 30 FPS with Online on: two PCs meet and finish a match through `cfb` (after the Worker's stage 3).
 5. File a Bug Report at 60 FPS and at 30 FPS; both appear in My reports and in the `cfb` dashboard's Bugs tab.
 6. Movies play with sound at 30 and 60 FPS.
+7. Update, before publishing: run `.\tools\test.ps1 -UpdaterUI`. It opens a test build of the launcher over a throwaway
+   installation, with a synthetic 0.1.1 package served from this PC. Check the banner, version 0.1.1, the release notes
+   link, **UPDATE NOW**, the download progress, **RESTART TO UPDATE** and the restart, then close the launcher and read
+   the printed checks. The reopened test build still reports 0.1.0 (the same binary) and logs "The update address is not
+   secure" for GitHub's address, which it refuses by design. This does not exercise the shipped launcher's GitHub
+   download.
+8. Update, once a later release exists: from a copy of the 0.1.0 package, open the launcher, check the banner,
+   **UPDATE NOW**, **RESTART TO UPDATE**; the launcher reopens at the new version with settings, saves and the installed
+   game unchanged.
 
 Europe needs no separate run for this release; its status is the static evidence above.

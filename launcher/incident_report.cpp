@@ -41,7 +41,8 @@ constexpr uintmax_t kReadTailBytes = 6ull << 20;
 constexpr size_t kMarkerRoom = 96;
 constexpr int kRepeatPauseMs = 1000;
 constexpr int kDumpRetryPauseMs = 500;
-constexpr size_t kMostAnswerBytes = 512 * 1024;
+// A report read back carries its whole log, escaped as in the request.
+constexpr size_t kMostAnswerBytes = kMostReportRequestBytes;
 constexpr char kIncidentPath[] = "/v1/incident";
 constexpr char kServicePath[] = "/v1/service";
 constexpr char kDumpPath[] = "/v1/incident/dump";

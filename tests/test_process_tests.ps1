@@ -77,6 +77,29 @@ $summary.Clear()
 $code = & { Write-TestSummary @() } 6>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.InformationRecord]) { $summary.Add([string]$_.MessageData.Message) } else { $_ } } | Select-Object -Last 1
 Check ($code -eq 0) 'an empty list is the caller''s concern, not a failure here'
 
+$flow = Join-Path ([IO.Path]::GetTempPath()) ('cfb-supervisor-flow-' + [guid]::NewGuid().ToString('N') + '.ps1')
+try {
+    $supervisor = Join-Path $Root 'tools\_test_process.ps1'
+    $flowLines = @(
+        "`$ErrorActionPreference = 'Stop'",
+        ". '$($supervisor -replace "'", "''")'",
+        '$suiteResults = New-Object System.Collections.Generic.List[object]',
+        "foreach (`$case in @(@('first-ok', 'exit 0'), @('second-ok', 'exit 0'), @('crashing-suite', 'Write-Output ""last words""; exit -1073741819'), @('never-run', 'exit 0'))) {",
+        "    `$suite = Invoke-TestProcess `$case[0] '$($PowerShell -replace "'", "''")' @('-NoProfile', '-NonInteractive', '-Command', `$case[1]) 30",
+        '    $suiteResults.Add($suite)',
+        "    if (`$suite.Status -ne 'passed') { Write-TestFailure `$suite; `$null = Write-TestSummary `$suiteResults; exit 1 }",
+        '}',
+        'exit (Write-TestSummary $suiteResults)')
+    Set-Content -LiteralPath $flow -Value $flowLines -Encoding UTF8
+    $flowOutput = (& $PowerShell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $flow 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    Check ($LASTEXITCODE -eq 1) 'a crash after passing suites ends the supervisor flow with exit 1'
+    Check ($flowOutput -like '*TEST SUITE CRASHED: crashing-suite*0xC0000005*access violation*' -and $flowOutput -like '*last words*') 'the crashed suite, its exception code and its output are reported'
+    Check ($flowOutput -like '*2 of 3 passed*' -and $flowOutput -like '*TEST RESULT: FAILED (1 of 3 suites did not pass)*') 'the summary counts the suites that ran and prints the final result'
+    Check ($flowOutput -notlike '*Argument types do not match*' -and $flowOutput -notlike '*never-run*') 'no unrelated PowerShell error and no suite after the crash'
+} finally {
+    if (Test-Path -LiteralPath $flow -PathType Leaf) { Remove-Item -LiteralPath $flow -Force }
+}
+
 $wiring = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
 Check ($wiring.Contains("_test_process.ps1") -and $wiring.Contains('Invoke-TestProcess $test (Join-Path $buildDir "bin\$test.exe")') -and
     $wiring.Contains('exit (Write-TestSummary $suiteResults)')) 'tools\test.ps1 runs every suite through the supervisor and ends with the summary'

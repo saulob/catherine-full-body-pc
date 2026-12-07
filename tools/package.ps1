@@ -4,7 +4,8 @@
   only: nothing is published, tagged or uploaded.
 .DESCRIPTION
   Builds Release with tools\build.ps1 -Release unless -SkipBuild, refuses another configuration, pending work or another
-  online service than the canonical cfb Worker, then stages catherine_full_body.exe, the MSYS2 DLLs it loads (found by
+  online service than the canonical cfb Worker, then stages catherine_full_body.exe, trg-updater.exe (the statically linked
+  self-update helper), the MSYS2 DLLs the program loads (found by
   walking its imports; each must come from a reviewed package), the launcher image, README.txt, LICENSE.txt and the
   licence texts. The staging folder is checked by tools\check-release-folder.ps1 before the ZIP is written, and the ZIP
   and its .zip.sha256 again through an extraction into an isolated temporary folder. The version is CFB_PORT_VERSION in
@@ -150,6 +151,14 @@ Copy-Item -LiteralPath $exe $stage
 $staged = Join-Path $stage $script:ReleaseExe
 foreach ($problem in @(Get-PeDebugMetadataProblems $staged) + @(Get-PeProtectionProblems $staged)) { Stop-Tool $problem }
 
+Write-Step "Staging $script:UpdaterHelper (the self-update helper)"
+$helperBuilt = Join-Path $buildDir "bin\$script:UpdaterHelper"
+if (-not (Test-Path -LiteralPath $helperBuilt -PathType Leaf)) { Stop-Tool "Missing $helperBuilt (run without -SkipBuild)" }
+Copy-Item -LiteralPath $helperBuilt $stage
+$stagedHelper = Join-Path $stage $script:UpdaterHelper
+foreach ($problem in @(Get-PeDebugMetadataProblems $stagedHelper) + @(Get-PeProtectionProblems $stagedHelper)) { Stop-Tool $problem }
+if (@(Get-DllClosure $stagedHelper @($ffmpegBin, $bin) $objdump).Count) { Stop-Tool "$script:UpdaterHelper depends on a DLL that is not part of Windows" }
+
 Write-Step 'Staging the DLLs it loads'
 if (-not (Test-Path -LiteralPath $ffmpegBin -PathType Container)) { Stop-Tool "Missing $ffmpegBin (run without -SkipBuild)" }
 $dlls = Get-DllClosure $exe @($ffmpegBin, $bin) $objdump
@@ -268,4 +277,5 @@ Write-Host "  Folder:  $stage ($($files.Count) files)"
 Write-Host "  ZIP:     $zip"
 Write-Host "  SHA-256: $hash"
 Write-Host ("  {0} SHA-256: {1}" -f $script:ReleaseExe, (Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash.ToLowerInvariant())
+Write-Host ("  {0} SHA-256: {1}" -f $script:UpdaterHelper, (Get-FileHash -LiteralPath $stagedHelper -Algorithm SHA256).Hash.ToLowerInvariant())
 exit 0

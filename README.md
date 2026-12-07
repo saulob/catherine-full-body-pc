@@ -186,6 +186,22 @@ confirmed), both readable by your Windows account only, and one log per run in `
 builds). The installed game lives in `game\`; the `.pkg`
 is only read.
 
+## Updates
+
+When the launcher opens it asks GitHub, in the background, whether a newer stable release exists; offline, with no
+release or on any error it says nothing and nothing waits for it. A newer release shows a banner with its version and
+notes. **UPDATE NOW** downloads the package with a progress bar (**RETRY** after a failure), checks its SHA-256 and unpacks
+it into a private folder; **RESTART TO UPDATE** closes the launcher, replaces the program files with a backup that is
+restored if anything fails, and reopens the launcher. Nothing is installed without that confirmation. Your settings,
+saves, trophies, shader cache, Bug Report receipts, online identity, logs and installed game are never touched. Prereleases
+are ignored, a release is never installed over a newer version, and a development build or a folder with no
+`trg-updater.exe` is never updated: use a release package. An update is refused when the disk is too full for it and its
+backup, when the installation folder is reached through a link or junction, or when the package lacks a DLL the program
+needs. If the update is cut off (a crash, power loss or a killed process), the files it had replaced are put back from
+the backup the next time the program starts, which then restarts at the previous version; if it no longer
+starts, run `trg-updater.exe` from the game folder to do the same. Should that fail, unzip the release package into a new folder and
+move `user\`, `game\` and `logs\` into it: player data is still untouched.
+
 ## Controllers
 
 Xbox, PlayStation and other controllers SDL knows work without setup. If a controller does nothing, look in the log for

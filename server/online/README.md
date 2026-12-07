@@ -353,22 +353,12 @@ header over 1024 characters unhashed. Pages and answers are `no-store`, same-ori
 with no inline script or style. The design is Alienation's dashboard (light, with dark following the system), with
 Catherine's branding.
 
-Tabs (all but Bug reports follow the Range selector; days in America/Sao_Paulo):
+Two tabs (Dashboard follows the Range selector; days in America/Sao_Paulo):
 
 | tab | shows |
 | --- | --- |
-| Overview | players online, waiting in a lobby, in matches, active/public/private lobbies, active matches, peak today; connection failures, disconnects and desyncs; period comparison; usage over time and by day; daily totals; abuse counters |
-| Online players | players online now (waiting, in matches, relay-capable, peak today); platforms and countries now and by session |
-| Active lobbies | open lobbies (public, private: counted only), rooms by players/seats; room lifecycle, failed joins by reason, platforms in multiplayer lobbies; relay usage |
-| Active matches | active matches now and the 20 most recent matches (mode, state, start, length) |
-| Player statistics | registered identities, unique players today, 7 and 30 days, peak concurrent players; friends and invitations |
-| Match statistics | matches started, completed, abandoned, disputed, competitive and co-op; by mode; started by day |
-| Client versions | sessions, the online protocol and backend version; players per online protocol; port versions |
-| Regional builds | players and rooms per game build, compatibility keys, DLC, builds seen, refused joins and sign-ins by reason |
-| Connection failures | connection failures by reason; connection health (rooms with a guest, relay, direct-only) |
-| Disconnects | disconnects by reason |
-| Desyncs | desyncs by reason |
-| Bug reports | statistics of the kept reports (status, player feedback, session end, online mode, launcher version, last 24 hours and 7 days, crashes, minidumps); the list with search, filters (launcher version, game build, date, status, player feedback, crash, online), 50 per page; a report's facts, session end, online diagnostics, gameplay diagnostics (collapsible, read from the sent log: session, build, frame rate, capture completeness, episodes, encoded capture, detected anomalies, timing summary, block occupancy), test request and answers, status form, log (Copy, Download), minidump download and deletion |
+| Dashboard | current counts; period comparison and historical activity; online players, platforms and countries; active lobbies, room lifecycle and relay usage; active and recent matches; player, friend and match statistics; client versions, lobby health and regional builds; connection failures and health, disconnects, desyncs and abuse counters |
+| Bugs | statistics of the kept reports (status, player feedback, session end, online mode, launcher version, last 24 hours and 7 days, crashes, minidumps); the list with search, filters (launcher version, game build, date, status, player feedback, crash, online), 50 per page; a report's facts, session end, online diagnostics, gameplay diagnostics (collapsible, read from the sent log: session, build, frame rate, capture completeness, episodes, encoded capture, detected anomalies, timing summary, block occupancy), test request and answers, status form, log (Copy, Download), minidump download and deletion |
 
 Only collected data is shown: a metric with nothing recorded shows zero or "No data yet". No tab shows a name, Friend Code,
 account, address, room or private code, endpoint, match id, receipt or token.

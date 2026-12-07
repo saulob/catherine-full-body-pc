@@ -30,6 +30,7 @@ $dist = Join-Path $root 'dist'
 $zip = Join-Path $dist "$name.zip"
 $checksum = "$zip.sha256"
 $exe = Join-Path $dist "$name\$script:ReleaseExe"
+$helper = Join-Path $dist "$name\$script:UpdaterHelper"
 $checklist = Join-Path $dist "$name.virustotal.txt"
 
 Write-Step "Catherine: Full Body PC $version - release (local only)"
@@ -45,7 +46,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $problems = New-Object System.Collections.Generic.List[string]
-foreach ($file in $zip, $checksum, $exe) {
+foreach ($file in $zip, $checksum, $exe, $helper) {
     if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { $problems.Add("missing: $file") }
 }
 if (-not $problems.Count) {
@@ -60,6 +61,7 @@ if ($problems.Count) {
 }
 
 $exeHash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+$helperHash = (Get-FileHash -LiteralPath $helper -Algorithm SHA256).Hash.ToLowerInvariant()
 $lines = @(
     "VirusTotal checklist for $name (submit by hand; this script uploads nothing)."
     ''
@@ -67,10 +69,12 @@ $lines = @(
     "  SHA-256: $zipHash"
     "$script:ReleaseExe (inside the ZIP)"
     "  SHA-256: $exeHash"
+    "$script:UpdaterHelper (inside the ZIP)"
+    "  SHA-256: $helperHash"
     ''
     'For each file: open https://www.virustotal.com, search the SHA-256 first, upload only if it is unknown, and record'
     'the date, the engine count and every detection beside the SHA-256 it belongs to. A result belongs to that SHA-256'
-    'only. Any detection is investigated (.ai-instructions/diagnostics.md) before the release is published.'
+    'only. Any detection is investigated before the release is published (docs\RELEASE_SECURITY.md).'
 )
 [IO.File]::WriteAllText($checklist, (($lines -join "`r`n") + "`r`n"), (New-Object Text.UTF8Encoding $false))
 

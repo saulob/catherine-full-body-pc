@@ -1,6 +1,7 @@
 # The automated high refresh rate validation of tools\test.ps1: builds the needed targets, runs the native timing and
 # pacing tests, the Unicorn differential run and the session fixture regression, and prints one matrix.
 # Dot-sourced after _common.ps1. Nothing here starts the game or opens a window.
+. (Join-Path $PSScriptRoot '_test_process.ps1')
 
 $script:HrRates = 30, 60, 90, 120, 144, 165, 240
 $script:HrCategories = [ordered]@{ patches = 'Native patches'; cadence = 'Gameplay cadence'; block = 'Block timing'; script = 'Script timing'; pacing = 'Pacing' }
@@ -41,7 +42,7 @@ function Invoke-Ninja([string]$BuildDir, [int]$Jobs, [string[]]$Targets, [bool]$
 # A child process of this run with output captured and a hard time limit; killed, with its children, when it expires.
 function Start-Bounded([string]$Exe, [string[]]$Arguments, [int]$Seconds) {
     $info = [System.Diagnostics.ProcessStartInfo]::new($Exe)
-    foreach ($argument in $Arguments) { $info.ArgumentList.Add($argument) }
+    $info.Arguments = ConvertTo-TestArgumentString $Arguments
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.RedirectStandardOutput = $true
@@ -53,7 +54,7 @@ function Start-Bounded([string]$Exe, [string[]]$Arguments, [int]$Seconds) {
 function Wait-Bounded($Job) {
     $timedOut = -not $Job.Process.WaitForExit($Job.Seconds * 1000)
     if ($timedOut) {
-        try { $Job.Process.Kill($true) } catch { }
+        Stop-TestProcessTree $Job.Process
         $null = $Job.Process.WaitForExit(5000)
     }
     return @{ Name = $Job.Name; Exit = $(if ($timedOut) { -1 } else { $Job.Process.ExitCode }); TimedOut = $timedOut
@@ -125,8 +126,8 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         return 3
     }
 
-    $prepared = Join-Path $script:RepoRoot 'game\prepared\CUSA14836-1.00'
-    if (Test-Path -LiteralPath (Join-Path $prepared 'data\Base.cpk')) { $env:CFB_GAME_ROOT = $prepared }
+    $prepared = Get-PreparedGameRoot
+    if ($prepared) { $env:CFB_GAME_ROOT = $prepared }
 
     $pattern = '^MATRIX (\d+) (\S+) (PASS|FAIL|SKIP) (\S+) (.*)$'
     $take = {

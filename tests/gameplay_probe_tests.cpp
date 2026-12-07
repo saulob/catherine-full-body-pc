@@ -3,6 +3,7 @@
 // the report on a model of the puzzle manager and its player. No game, no window, no device.
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -1454,7 +1455,8 @@ __attribute__((sysv_abi)) int Hold(const uint8_t*) { return g_hold_answer; }
 void TestTickThunk() {
     const CfbTimingSites* timing = cfb_timing_sites(kBuild);
     std::vector<uint8_t> real = RealImage();
-    const size_t span = 0x22b000; // the thunks also read the block fall delay sites, up to 0x22a47c
+    // The thunks read the block fall delay sites (up to 0x22a47c) and the SYNC call's displacement at script_sync + 0x1b.
+    const size_t span = (std::max<size_t>(0x22b000, size_t(timing->script_sync) + 0x20) + 0xfff) & ~size_t(0xfff);
     auto* image = static_cast<uint8_t*>(VirtualAlloc(nullptr, span, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
     CHECK(image && page);
@@ -1784,6 +1786,10 @@ void TestPuzzleCapture() {
     act(3u, 100, 0);
     CHECK(cfb_probe_capture_completed() == 11 && cfb_probe_capture_report(out, sizeof(out)) &&
           Has(out, "EPISODE 11 | pull") && Has(out, "EPISODE 2 | push") && !Has(out, "EPISODE 6 |"));
+    // The crash note numbers the episode in progress as the report does, not by its place in the ring.
+    act(3u, 1, 0);
+    static char crash[65536];
+    CHECK(cfb_probe_crash_note(0, crash, sizeof(crash)) && Has(crash, "Episode 12 in progress | pull"));
     cfb_probe_stop();
 }
 
@@ -1930,6 +1936,11 @@ void TestValidation() {
     std::ofstream(file, std::ios::trunc) << "truncated";
     cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: corrupt"));
+    for (const char* damaged : {"CFB-TIM", "CFB-TIMING-", "CFB-TIMING-4 CUSA14836-1.00"}) {
+        std::ofstream(file, std::ios::trunc) << damaged;
+        cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+        CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: corrupt"));
+    }
     const auto canonical = fs::canonical(directory, ec);
     if (!ec && canonical == directory && canonical.parent_path() == root && fs::canonical(file, ec) == file && !ec) {
         CHECK(fs::remove(file, ec));
@@ -1939,7 +1950,8 @@ void TestValidation() {
     }
 }
 
-// Session 066's first pull at 60 FPS: each authored tick spans two engine frames, a held frame repeats the state.
+// Session 066's first pull at 60 FPS: each authored tick spans two engine frames. The held frame skips the action step,
+// so the probe observes once a tick.
 void TestPhases() {
     CHECK(cfb_probe_phase_behavior(5, 0) == CFB_TIMING_PUSH && cfb_probe_phase_behavior(0xb, 0) == CFB_TIMING_PULL &&
           cfb_probe_phase_behavior(0xc1, 0x40000000) == CFB_TIMING_HANG &&
@@ -1984,10 +1996,8 @@ void TestPhases() {
         Store(player, 0x17c, counter);
         Store(player, 0x18c, state);
         Store(player, 0x190, state2);
-        for (int frame = 0; frame < 2; ++frame) {
-            Frame(1.0f / 60.0f);
-            cfb_probe_observe_step(object);
-        }
+        for (int frame = 0; frame < 2; ++frame) Frame(1.0f / 60.0f);
+        cfb_probe_observe_step(object);
     };
     step(1, 2, 0, 0);
     for (uint32_t tick = 1; tick <= 14; ++tick) step(3, 0xb, 0, tick);
@@ -2066,12 +2076,10 @@ void TestBlockOccupancy() {
         Store(player, 0x17c, counter);
         Store(player, 0x18c, state);
         Store(player, 0x190, 0u);
-        for (int frame = 0; frame < 2; ++frame) {
-            Frame(1.0f / 60.0f);
-            cfb_probe_observe_step(object);
-        }
+        for (int frame = 0; frame < 2; ++frame) Frame(1.0f / 60.0f);
+        cfb_probe_observe_step(object);
     };
-    const auto move = [&](uint32_t action, uint32_t state, const int32_t* dest, uint32_t ticks, uint32_t commit) {
+    const auto move =[&](uint32_t action, uint32_t state, const int32_t* dest, uint32_t ticks, uint32_t commit) {
         const auto board_commit = [&] {
             put(dest, 1, moved, nullptr);
             put(source, 0, nullptr, nullptr);

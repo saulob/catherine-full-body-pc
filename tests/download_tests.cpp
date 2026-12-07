@@ -28,6 +28,9 @@
 #include <trg/download.h>
 #include <trg/platform.h>
 
+#include "support/test_isolation.h"
+#include "support/windows_junction.h"
+
 namespace {
 
 int g_failures = 0;
@@ -321,6 +324,11 @@ class TempDir {
     if (!temp.empty() && !source.empty() && IsWithin(candidate, temp) && !IsWithin(candidate, source) &&
         !IsWithin(source, candidate) && std::filesystem::create_directory(candidate, ec) && !ec) {
       path = candidate;
+    }
+    // An empty path would send the test files to the current folder.
+    if (path.empty()) {
+      std::printf("BLOCKED: cannot create an isolated test folder\n");
+      std::exit(isolation::kBlockedExitCode);
     }
   }
   ~TempDir() {
@@ -917,43 +925,6 @@ void TestDownloadDestination() {
   CHECK(unchanged() && report.cancelled && report.reason == "cancelled" && report.bytes == 11);
 }
 
-// A directory junction, which unlike a symbolic link needs no privilege to create.
-bool MakeJunction(const std::filesystem::path& link, const std::filesystem::path& target) {
-  std::error_code ec;
-  if (!std::filesystem::create_directory(link, ec)) {
-    return false;
-  }
-  const std::wstring substitute = L"\\??\\" + target.wstring();
-  const std::wstring print = target.wstring();
-  const size_t substitute_bytes = substitute.size() * sizeof(wchar_t);
-  const size_t print_bytes = print.size() * sizeof(wchar_t);
-  // The mount point layout of REPARSE_DATA_BUFFER: tag, data length, reserved, two names as offset and length.
-  std::vector<unsigned char> buffer(16 + substitute_bytes + 2 + print_bytes + 2, 0);
-  const auto put = [&buffer](size_t at, unsigned long value, int bytes) {
-    for (int i = 0; i < bytes; ++i) {
-      buffer[at + size_t(i)] = static_cast<unsigned char>((value >> (8 * i)) & 0xff);
-    }
-  };
-  put(0, IO_REPARSE_TAG_MOUNT_POINT, 4);
-  put(4, static_cast<unsigned long>(buffer.size() - 8), 2);
-  put(10, static_cast<unsigned long>(substitute_bytes), 2);
-  put(12, static_cast<unsigned long>(substitute_bytes + 2), 2);
-  put(14, static_cast<unsigned long>(print_bytes), 2);
-  std::copy_n(reinterpret_cast<const unsigned char*>(substitute.data()), substitute_bytes, buffer.begin() + 16);
-  std::copy_n(reinterpret_cast<const unsigned char*>(print.data()), print_bytes,
-              buffer.begin() + 16 + std::ptrdiff_t(substitute_bytes) + 2);
-  const HANDLE handle = CreateFileW(link.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                    FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-  if (handle == INVALID_HANDLE_VALUE) {
-    return false;
-  }
-  DWORD returned = 0;
-  const bool made = DeviceIoControl(handle, FSCTL_SET_REPARSE_POINT, buffer.data(), DWORD(buffer.size()), nullptr, 0,
-                                    &returned, nullptr) != FALSE;
-  CloseHandle(handle);
-  return made;
-}
-
 void TestLinksAndConcurrency() {
   std::printf("download file: links and simultaneous downloads\n");
   Server server;
@@ -1257,6 +1228,7 @@ void TestDiagnostics() {
 
 int main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
+  isolation::TestTemporaryRoot temporary("cfb-dl", FromUtf8(CFB_SOURCE_DIR));
   WSADATA data;
   if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
     std::printf("WSAStartup failed\n");
@@ -1277,6 +1249,11 @@ int main() {
   TestRedirectPolicy();
   TestDiagnostics();
   WSACleanup();
+  const std::string temporary_folder = Utf8(temporary.path());
+  if (!temporary.Cleanup()) {
+    ++g_failures;
+    std::printf("  FAIL cannot clean %s\n", temporary_folder.c_str());
+  }
   std::printf("%d checks, %d failures\n", g_checks, g_failures);
   return g_failures == 0 ? 0 : 1;
 }

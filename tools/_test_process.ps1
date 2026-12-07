@@ -117,7 +117,8 @@ function Write-TestFailure($Result) {
 
 # Every suite with its outcome, then the overall result. Returns 0 only when every suite passed.
 function Write-TestSummary($Results) {
-    $all = @($Results)
+    $all = New-Object System.Collections.Generic.List[object]
+    foreach ($item in $Results) { $all.Add($item) }
     $bad = @($all | Where-Object { $_.Status -ne 'passed' })
     Write-Host ''
     Write-Host "==> Test suites: $($all.Count - $bad.Count) of $($all.Count) passed"

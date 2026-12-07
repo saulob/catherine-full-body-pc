@@ -100,10 +100,60 @@ target_sources(cfb_launcher_core PRIVATE ${CFB_PT_BR_ARTWORK_SOURCE})
 
 add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
     launcher.cpp launcher_pages.cpp online_page.cpp
-    package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp)
+    package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp update_config.cpp
+    updater/github_release.cpp updater/json.cpp updater/sha256.cpp updater/update_controller.cpp updater/update_job.cpp
+    updater/update_paths.cpp updater/update_platform.cpp updater/update_ui.cpp updater/update_zip.cpp updater/version.cpp)
 target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}")
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
-target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl)
+target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl PRIVATE miniz)
+
+# The self-update helper: copied out of the installation and run after the launcher exits, it replaces the release's
+# files. Statically linked, so it needs no DLL of the release it is replacing.
+add_executable(trg-updater WIN32 updater/helper_main.cpp updater/install_transaction.cpp updater/sha256.cpp
+    updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp)
+target_include_directories(trg-updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(trg-updater PRIVATE shell32)
+target_link_options(trg-updater PRIVATE -static "$<$<CONFIG:Release>:-Wl,--strip-all;-Wl,--build-id=none>")
+set_target_properties(trg-updater PROPERTIES OUTPUT_NAME "trg-updater" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF)
+target_compile_options(trg-updater PRIVATE -Wall -Wextra)
+add_dependencies(cfb_launcher trg-updater)
+
+# A headless stand-in for the restarted launcher: it records its arguments and exits (tests/update_helper_tests.cpp).
+add_executable(cfb-update-restart-marker EXCLUDE_FROM_ALL WIN32 ../tests/update_restart_marker.cpp)
+target_link_libraries(cfb-update-restart-marker PRIVATE shell32)
+target_link_options(cfb-update-restart-marker PRIVATE -static)
+set_target_properties(cfb-update-restart-marker PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+
+# The production helper against isolated installations, a synthetic 0.1.0 to 0.1.1 package and the restart marker.
+add_executable(cfb-update-helper-tests EXCLUDE_FROM_ALL ../tests/update_helper_tests.cpp)
+target_compile_definitions(cfb-update-helper-tests PRIVATE CFB_UPDATER_EXE="$<TARGET_FILE:trg-updater>"
+    CFB_MARKER_EXE="$<TARGET_FILE:cfb-update-restart-marker>" CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+add_dependencies(cfb-update-helper-tests trg-updater cfb-update-restart-marker)
+set_target_properties(cfb-update-helper-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-update-helper-tests PRIVATE -Wall -Wextra)
+
+# Versions, release JSON, SHA-256, ZIP safety, staging, jobs and rollback; no network.
+add_executable(cfb-update-tests EXCLUDE_FROM_ALL ../tests/update_tests.cpp update_config.cpp
+    updater/github_release.cpp updater/install_transaction.cpp updater/json.cpp updater/sha256.cpp
+    updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp updater/update_zip.cpp updater/version.cpp)
+target_include_directories(cfb-update-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(cfb-update-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    CFB_PORT_VERSION="${CFB_PORT_VERSION}" CFB_UPDATER_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(cfb-update-tests PRIVATE cfb_launcher_core miniz shell32)
+set_target_properties(cfb-update-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-update-tests PRIVATE -Wall -Wextra)
+
+# Update failures against a scripted loopback HTTP server: 504, dropped connections, stalls, redirects and retries.
+add_executable(cfb-update-network-tests EXCLUDE_FROM_ALL ../tests/update_network_tests.cpp
+    updater/github_release.cpp updater/install_transaction.cpp updater/json.cpp updater/sha256.cpp
+    updater/update_controller.cpp updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp
+    updater/update_zip.cpp updater/version.cpp)
+target_include_directories(cfb-update-network-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_definitions(cfb-update-network-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(cfb-update-network-tests PRIVATE trg_core miniz shell32 ws2_32)
+set_target_properties(cfb-update-network-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_compile_options(cfb-update-network-tests PRIVATE -Wall -Wextra)
 
 set_target_properties(cfb_launcher_core cfb_launcher PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb_launcher_core PRIVATE -Wall -Wextra)

@@ -38,10 +38,10 @@ Wrangler's login stays in Wrangler's own profile. Until a token of 16 characters
 
 ## VirusTotal
 
-`dist\<name>.virustotal.txt` lists the SHA-256 of the ZIP and of `catherine_full_body.exe`. Submit them by hand, search
+`dist\<name>.virustotal.txt` lists the SHA-256 of the ZIP, `catherine_full_body.exe` and `trg-updater.exe`. Submit them by
+hand, search
 the hash first, and record each result beside the SHA-256 it belongs to; a result never carries over to a rebuilt file.
-Any detection is investigated before publishing (`.ai-instructions/diagnostics.md`); the program is never altered to
-avoid a detection.
+Any detection is investigated before publishing; the program is never altered to avoid a detection.
 
 ## FFmpeg
 

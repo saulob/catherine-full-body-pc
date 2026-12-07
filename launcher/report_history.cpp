@@ -25,7 +25,6 @@ namespace {
 
 constexpr int kHistoryVersion = 1;
 constexpr size_t kPreviewCharacters = 60;
-constexpr size_t kMostHistoryBytes = 4 * 1024 * 1024;
 constexpr int kDamagedNames = 9;
 
 constexpr std::string_view kStatuses[][2] = {
@@ -190,11 +189,11 @@ bool SetAsideDamaged(const fs::path& file) {
     return false;
 }
 
-std::optional<std::string> ReadPrivateFile(const fs::path& file) {
+std::optional<std::string> ReadPrivateFile(const fs::path& file, size_t most_bytes) {
     std::error_code ec;
     const uintmax_t size = fs::file_size(file, ec);
     if (ec) return std::nullopt;
-    if (size > kMostHistoryBytes) return std::string();
+    if (size > most_bytes) return std::string();
     std::ifstream in(file, std::ios::binary);
     if (!in) return std::nullopt;
     std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

@@ -24,7 +24,7 @@ import timing_baseline_import as tbi  # noqa: E402
 
 FIXTURE = Path(__file__).resolve().parents[1] / 'tests' / 'fixtures' / 'timing_sessions.json'
 SESSIONS = ('067', '068', '069', '071')
-# Checked from the live logs only: 074 (60 FPS, the session the 075 Bug Report attempt was about).
+# Checked from the live logs only.
 LIVE_ONLY = ('074',)
 KEPT_STEPS = 130
 REPORT = {

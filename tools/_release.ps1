@@ -14,6 +14,21 @@ function Get-CfbVersion([string]$Root) {
 
 function Get-ReleaseName([string]$Version) { "$script:ReleasePrefix-v$Version-windows-x64" }
 
+# The self-update helper, copied out of the installation by the launcher; it links no DLL of the release it replaces.
+$script:UpdaterHelper = 'trg-updater.exe'
+
+# The files launcher\update_config.cpp requires in every update package, as relative paths: the one list the launcher
+# checks and every release must hold.
+function Get-UpdaterRequiredFiles([string]$Root) {
+    $source = Get-Content -LiteralPath (Join-Path $Root 'launcher\update_config.cpp') -Raw
+    $executable = [regex]::Match($source, 'kReleaseExecutable\s*=\s*"([^"]+)"').Groups[1].Value
+    $body = [regex]::Match($source, 'required_staged_files\s*=\s*\{([^}]*)\}').Groups[1].Value
+    if (-not $executable -or -not $body) { throw 'required_staged_files not found in launcher\update_config.cpp' }
+    foreach ($match in [regex]::Matches($body, '"([^"]+)"|(kReleaseExecutable)')) {
+        if ($match.Groups[2].Success) { $executable } else { $match.Groups[1].Value }
+    }
+}
+
 function Get-Imports([string]$Path, [string]$Objdump) {
     $out = & $Objdump -p $Path
     if ($LASTEXITCODE -ne 0) { throw "llvm-objdump failed on $Path" }

@@ -17,16 +17,20 @@ Installing
 
 Your data
   Everything stays next to the program: user\ (settings cfb.ini, saves, shader cache, My reports), logs\ (one log per
-  run) and game\ (the installed game). Updating: unzip the new version over this folder, or copy user\ and game\ into
-  the new folder. Nothing is installed elsewhere and nothing updates by itself.
+  run) and game\ (the installed game). Nothing is installed elsewhere.
+
+Updates
+  When it opens, the launcher asks GitHub whether a newer release exists. Nothing is installed until you choose
+  UPDATE NOW and then RESTART TO UPDATE; your settings, saves, logs and installed game are kept. To update by hand
+  instead, copy user\ and game\ into the new version's folder.
 
 Frame rate
-  30 FPS ("Original") is the game's own rate. 60 to 240 FPS are experimental; online matches pair players of the same
-  rate only.
+  30 FPS ("Original") is the game's own rate and the only one for online matches. 60 to 240 FPS are experimental and
+  single player only.
 
 Online play and Bug Report
   Both use the port's online service. Online play is off until you turn it on; a bug report is sent only when you press
-  Send report, after you have seen what it holds.
+  Send report. Preview shows what goes out; a crash report sent with it is not filtered.
 
 Licence
   GPL-2.0-or-later (LICENSE.txt). The licences of the bundled components are in licenses\; MSYS2-PACKAGES.txt lists

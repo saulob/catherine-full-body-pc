@@ -23,7 +23,8 @@ param(
 
 $root = $script:RepoRoot
 . (Join-Path $root 'tests\support\test_temp_dir.ps1')
-$RootFiles = @($script:ReleaseExe, 'README.txt', 'LICENSE.txt')
+$RootFiles = @($script:ReleaseExe, $script:UpdaterHelper, 'README.txt', 'LICENSE.txt')
+$UpdaterRequired = @(Get-UpdaterRequiredFiles $root)
 $AssetFiles = @('assets\launcher\header-art.png', 'assets\launcher\sponsor-heart.png')
 $RequiredLicenses = @('licenses\MSYS2-PACKAGES.txt', 'licenses\THIRD-PARTY-LICENSES.txt', 'licenses\THIRD-PARTY.md',
     'licenses\ffmpeg\LICENSE.md', 'licenses\ffmpeg\COPYING.LGPLv2.1', 'licenses\ffmpeg\BUILD.txt',
@@ -39,11 +40,12 @@ $RequiredLicenseFolders = @('shadPS4', 'sirit', 'SPIRV-Headers', 'half', 'SMAA',
 # Names that mean game data, a package, player data, caches, logs or build output.
 $ForbiddenNames = @('game', 'user', 'user_data', 'logs', 'cache', 'build', 'prepared', 'extracted', 'image', 'trophy',
     'sce_sys', 'sce_module', 'online-instances', 'eboot.bin', 'param.sfo', 'cfb.ini', 'boot.bin', 'image.json',
-    'imports.json', 'symbols', 'saves', 'savedata', 'settings', 'profiles', 'dist', 'node_modules', '.wrangler')
+    'imports.json', 'symbols', 'saves', 'savedata', 'settings', 'profiles', 'dist', 'node_modules', '.wrangler',
+    'trophies', 'shader', 'gamecontrollerdb.txt', 'gpu_probe.pending', 'trg-updater.pending')
 $ForbiddenPatterns = @('*.pkg', '*.pdb', '*.debug', '*.log', '*.dmp', '*.ini', '*.bin', '*.self', '*.sprx', '*.prx',
     '*.elf', '*.cpk', '*.sfo', '*.json', '*.spv', '*.pipeline_cache', '*.obj', '*.o', '*.a', '*.lib', '*.tmp', '*.bak',
     '*.sav', '*.py', '*.ps1', '*.sh', '*.js', '*.mjs', '*.toml', '*.c', '*.cpp', '*.h', '*.pyc', '*.orig', '*.rej', '*.rdc', '*~',
-    '*.cfb-work', '*.cfb-old', '*.cfb-commit', '*.cfb-tmp', 'vulkan-1.dll', 'VkLayer_*', 'renderdoc*', 'TracyClient*',
+    '*.cfb-work', '*.cfb-old', '*.cfb-commit', '*.cfb-tmp', '*.psarc', '*.trp', '*.ilk', '*.key', '*.part', '*.appimage', 'vulkan-1.dll', 'VkLayer_*', 'renderdoc*', 'TracyClient*',
     'Thumbs.db', 'desktop.ini', '.git*', '.env*', '.dev.vars')
 # Licence texts have names such as COPYING.LIB; the licences folder is still checked for everything else.
 $LicenseTextPatterns = @('*.lib', '*.a', '*.o', '*.c', '*.h')
@@ -93,6 +95,14 @@ function Test-BinaryContent([string]$Base, $Problems) {
     # High-entropy ASLR stays off for the game: the PS4 address range it reserves must stay free.
     foreach ($problem in Get-PeProtectionProblems $exe) { $Problems.Add($problem) }
     foreach ($problem in Get-PeDebugMetadataProblems $exe) { $Problems.Add($problem) }
+    $helper = Join-Path $Base $script:UpdaterHelper
+    if (Test-Path -LiteralPath $helper -PathType Leaf) {
+        foreach ($problem in Get-PeProtectionProblems $helper) { $Problems.Add($problem) }
+        foreach ($problem in Get-PeDebugMetadataProblems $helper) { $Problems.Add($problem) }
+        foreach ($name in (Get-DllClosure $helper $dllDirs $objdump).Keys) {
+            $Problems.Add("$script:UpdaterHelper needs $name; the helper must not depend on a DLL of the release it replaces")
+        }
+    }
     $leaf = Split-Path $Base -Leaf
     if ($leaf -match "^$script:ReleasePrefix-v([0-9]+\.[0-9]+\.[0-9]+)-windows-x64$") {
         $expected = $Matches[1]
@@ -121,7 +131,7 @@ function Test-ReleaseFolder([string]$Dir) {
             if ($item.PSIsContainer) {
                 if ($item.Name -notin @('licenses', 'assets')) { $problems.Add("unexpected folder: $relative") }
             } elseif ($RootFiles -notcontains $item.Name -and -not $dlls.Contains($item.Name.ToLowerInvariant()) -and
-                -not ($SkipBinaryChecks -and $FFmpegDllPattern.IsMatch($item.Name))) {
+                -not ($SkipBinaryChecks -and ($FFmpegDllPattern.IsMatch($item.Name) -or $UpdaterRequired -contains $item.Name))) {
                 $problems.Add("unexpected file: $relative")
             }
         } elseif ($parts[0] -eq 'assets') {
@@ -173,6 +183,11 @@ function Test-ReleaseFolder([string]$Dir) {
     }
     foreach ($leaf in $RootFiles + $RequiredLicenses + $AssetFiles) {
         if (-not (Test-Path -LiteralPath (Join-Path $base $leaf) -PathType Leaf)) { $problems.Add("missing: $leaf") }
+    }
+    foreach ($required in $UpdaterRequired) {
+        if (-not (Test-Path -LiteralPath (Join-Path $base ($required -replace '/', '\')) -PathType Leaf)) {
+            $problems.Add("missing: $required (required by the launcher's update check)")
+        }
     }
     foreach ($folder in $RequiredLicenseFolders) {
         if (-not (Get-ChildItem -LiteralPath (Join-Path $base "licenses\$folder") -File -ErrorAction SilentlyContinue)) { $problems.Add("missing licence: licenses\$folder") }

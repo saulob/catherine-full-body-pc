@@ -9,6 +9,13 @@ function Write-Ok([string]$Text)   { Write-Host "  [ok]   $Text" -ForegroundColo
 function Write-Warn([string]$Text) { Write-Host "  [warn] $Text" -ForegroundColor Yellow }
 function Write-Bad([string]$Text)  { Write-Host "  [miss] $Text" -ForegroundColor Red }
 
+# The prepared USA 1.00 game folder when it holds its archives, the one the tests that read the real game use.
+function Get-PreparedGameRoot {
+    $prepared = Join-Path $script:RepoRoot 'game\prepared\CUSA14836-1.00'
+    if (Test-Path -LiteralPath (Join-Path $prepared 'data\Base.cpk')) { return $prepared }
+    return $null
+}
+
 function Stop-Tool([string]$Text) {
     Write-Host "error: $Text" -ForegroundColor Red
     exit 1

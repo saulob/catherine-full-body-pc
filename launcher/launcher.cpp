@@ -60,6 +60,9 @@
 #include "settings.h"
 #include "shift_key.h"
 #include "trophy_page.h"
+#include "update_config.h"
+#include "updater/update_platform.h"
+#include "updater/update_ui.h"
 #include "utf8.h"
 
 #ifndef CFB_PORT_VERSION
@@ -269,6 +272,21 @@ bool StartGameProcess(const CfbLauncherConfig& config, std::string& error) {
     return true;
 }
 
+std::filesystem::path InstallDir() {
+    const std::filesystem::path executable = trg::update::CurrentExecutablePath();
+    return executable.has_parent_path() ? executable.parent_path() : std::filesystem::current_path();
+}
+
+bool UndoingInterruptedUpdate() {
+    std::string error;
+    if (trg::update::StartInterruptedInstallRecovery(InstallDir(), error)) {
+        std::printf("Updater: an interrupted update is being undone; the launcher restarts after it\n");
+        return true;
+    }
+    if (!error.empty()) std::printf("Updater: %s\n", error.c_str());
+    return false;
+}
+
 enum class Outcome { kRunning, kPlay, kQuit };
 
 class LauncherApp {
@@ -297,6 +315,10 @@ public:
         // CFB_LAUNCHER_SHOTS=<folder>: every page into the folder, hidden, then quit (development aid).
         const char* shots = std::getenv("CFB_LAUNCHER_SHOTS");
         options.hidden = shots != nullptr;
+        if (!shots) {
+            updater_ = std::make_unique<trg::update::UpdateController>(MakeUpdateConfig(InstallDir()));
+            updater_->StartCheck();
+        }
         options.renderer = RequestedRenderer(config_);
         options.clear = LauncherTheme().bg;
         PrepareGraphicsCards();
@@ -340,7 +362,16 @@ public:
         bug_report_->Shutdown();
         online_page_.reset();
         controllers_.Close();
-        SavePlacement(placement_.Flush());
+        if (updater_) {
+            updater_->Cancel();
+            if (updater_->Busy()) {
+                // Do not join a network call on the UI thread when the launcher leaves.
+                updater_.release();
+            }
+        }
+        if (!skip_finish_save_) {
+            SavePlacement(placement_.Flush());
+        }
         if (placement_.Current()) {
             host_.LogPlacement("close", *placement_.Current());
         }
@@ -421,6 +452,7 @@ private:
         PollPadCapture();
         PollInstall();
         PollOnline();
+        PollUpdate();
         bug_report_->Poll(ImGui::GetTime());
         PollGraphicsForPlay();
         if (play_.starting() && ImGui::GetTime() - play_started_ >= kPlayFeedbackSeconds) {
@@ -444,6 +476,11 @@ private:
         localization::SetActiveLanguage(settings_.Get(kTextLanguageKey, kDefaultTextLanguage));
         const trg::Result result = launcher_->Frame();
         ImGui::EndDisabled();
+        if (updater_ && result == trg::Result::kNone && !play_.starting()) {
+            if (HandleUpdateAction(trg::update::DrawUpdateBanner(updater_->snapshot(), launcher_->config().theme, fonts_))) {
+                return Outcome::kQuit;
+            }
+        }
         if (const std::optional<std::filesystem::path> picked = browser_.Draw(fonts_.regular, fonts_.size, LauncherTheme())) {
             StartInstall(Utf8(*picked));
         }
@@ -464,6 +501,49 @@ private:
             break;
         }
         return Outcome::kRunning;
+    }
+
+    void PollUpdate() {
+        if (updater_) {
+            updater_->Poll();
+        }
+    }
+
+    // True when the launcher must close because the update helper took over.
+    bool HandleUpdateAction(trg::update::UpdateUiAction action) {
+        const auto ready_to_leave = [this] {
+            if (install_.running()) {
+                launcher_->SetStatus(Tr("Wait for the current install to finish."), 5.0);
+                return false;
+            }
+            if (!launcher_->Save()) {
+                return false;
+            }
+            SavePlacement(placement_.Flush());
+            return true;
+        };
+        switch (action) {
+        case trg::update::UpdateUiAction::kDownload:
+            updater_->StartDownload();
+            break;
+        case trg::update::UpdateUiAction::kRetry:
+            if (!updater_->RetryNeedsInstall()) {
+                updater_->Retry();
+            } else if (ready_to_leave() && updater_->Retry()) {
+                skip_finish_save_ = true;
+                return true;
+            }
+            break;
+        case trg::update::UpdateUiAction::kRestart:
+            if (ready_to_leave() && updater_->BeginInstall()) {
+                skip_finish_save_ = true;
+                return true;
+            }
+            break;
+        case trg::update::UpdateUiAction::kNone:
+            break;
+        }
+        return false;
     }
 
     // PLAY saves the settings once here, then starts the transition. A failed save keeps the launcher open.
@@ -1191,6 +1271,8 @@ private:
     std::optional<PreviousSession> previous_;
     std::unique_ptr<BugReportPage> bug_report_;
     std::unique_ptr<OnlinePage> online_page_;
+    std::unique_ptr<trg::update::UpdateController> updater_;
+    bool skip_finish_save_ = false;
     PlayAttemptDetector play_attempts_;
     PadCapture pad_capture_;
     ControllerReader controllers_;
@@ -1281,6 +1363,8 @@ std::optional<PreviousSession> NotePreviousSession(const CfbLauncherConfig& conf
 
 extern "C" CfbLauncherResult cfb_launcher_run(const CfbLauncherConfig* config) {
     using namespace cfb;
+    // Before anything else, so a hidden launcher cannot start the game from a half-replaced installation.
+    if (!std::getenv("CFB_LAUNCHER_SHOTS") && UndoingInterruptedUpdate()) return CFB_LAUNCHER_QUIT;
     const GamePaths paths{PathFromUtf8(config->app0 ? config->app0 : ""), PathFromUtf8(config->image_dir ? config->image_dir : "")};
     LauncherSettings settings(SettingsPath(*config));
     const GameCheck check = CheckAndLog(paths);

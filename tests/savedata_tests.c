@@ -709,6 +709,46 @@ static void test_internal_folders_are_hidden(void) {
     end();
 }
 
+static uint32_t search_hits(void) {
+    typedef int32_t (ABI *SearchFn)(const SearchCond *, SearchResult *);
+    SearchCond cond;
+    memset(&cond, 0, sizeof(cond));
+    cond.user = 1;
+    SearchResult found;
+    memset(&found, 0, sizeof(found));
+    CHECK(((SearchFn)guest("sceSaveDataDirNameSearch"))(&cond, &found) == 0);
+    return found.hits;
+}
+
+/* The game lists its saves before it mounts one: what a stopped process left is settled by then. */
+static void test_search_after_a_stopped_game(void) {
+    begin("search_recovery");
+    char save[1200], work[1300], old[1300], marker[1300], meta[1300], file[1400], work_file[1400];
+    save_path(save, sizeof(save), "SAVEDATA00");
+    snprintf(work, sizeof(work), "%s.cfb-work", save);
+    snprintf(old, sizeof(old), "%s.cfb-old", save);
+    snprintf(marker, sizeof(marker), "%s.cfb-commit", save);
+    snprintf(meta, sizeof(meta), "%s.sce_sys", save);
+    snprintf(file, sizeof(file), "%s/SYSTEM.DAT", save);
+    snprintf(work_file, sizeof(work_file), "%s/SYSTEM.DAT", work);
+
+    MountResult mounted;
+    CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &mounted) == 0);
+    write_text(work_file, "trunc");
+    slots[0].used = 0;
+    CHECK(search_hits() == 0);
+    CHECK(!is_dir(save) && !is_dir(work) && !is_dir(meta));
+
+    CHECK(save_text("SAVEDATA00", GAME_CREATE_MODE, "first") == 0);
+    tree_mkdir(work);
+    write_text(work_file, "second");
+    write_text(marker, "");
+    CHECK(rename(save, old) == 0);
+    CHECK(search_hits() == 1);
+    CHECK(has_text(file, "second") && !is_dir(work) && !is_dir(old) && !is_file(marker));
+    end();
+}
+
 int main(void) {
     if (!make_test_root()) { printf("FAIL: no isolated temporary folder\n"); return 1; }
     test_abi_layouts();
@@ -725,6 +765,7 @@ int main(void) {
     test_autosave_cycles_and_read_only();
     test_concurrent_mounts();
     test_region_isolation_and_reinstall();
+    test_search_after_a_stopped_game();
     test_internal_folders_are_hidden();
     remove_test_root();
     CHECK(!is_dir(test_root));

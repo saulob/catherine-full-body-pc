@@ -740,6 +740,81 @@ Ready for online play	Pronto para jogar online
 Limited: the multiplayer UDP port could not be opened	Limitado: não foi possível abrir a porta UDP do multijogador
 Limited: direct connections may be blocked by your network	Limitado: sua rede pode estar bloqueando conexões diretas
 Limited: some players may not be able to connect to you	Limitado: alguns jogadores podem não conseguir se conectar a você
+Checking for updates	Verificando atualizações
+Downloading update	Baixando atualização
+Verifying update	Verificando atualização
+Update ready	Atualização pronta
+Update check failed	Falha ao buscar atualizações
+Update failed	Falha na atualização
+Release notes	Notas da versão
+Contacting GitHub...	Contatando o GitHub...
+Version\s	Versão\s
+ is available	 está disponível
+You are using\s	Você está usando\s
+UPDATE NOW	ATUALIZAR AGORA
+Automatic installation is not available.	A instalação automática não está disponível.
+Downloading update\s	Baixando atualização\s
+Checking the download and preparing the files.	Verificando o download e preparando os arquivos.
+ is ready. The launcher will restart.	 está pronta. O launcher será reiniciado.
+RESTART TO UPDATE	REINICIAR PARA ATUALIZAR
+Check your connection and try again.	Verifique sua conexão e tente novamente.
+RETRY	TENTAR NOVAMENTE
+Checking for updates...	Verificando atualizações...
+Downloading update...	Baixando atualização...
+This build's version could not be read.	Não foi possível ler a versão desta compilação.
+The update check could not start.	Não foi possível iniciar a verificação de atualização.
+The update check failed.	Falha na verificação de atualização.
+The update response could not be read.	Não foi possível ler a resposta da atualização.
+The update address is not secure.	O endereço da atualização não é seguro.
+The update package address is not secure.	O endereço do pacote de atualização não é seguro.
+The update package has an invalid size.	O pacote de atualização tem um tamanho inválido.
+The checksum address is not secure.	O endereço do checksum não é seguro.
+The published checksum file does not match its own digest.	O arquivo de checksum publicado não corresponde ao seu próprio resumo.
+The published checksum file is not valid.	O arquivo de checksum publicado não é válido.
+The release does not provide a trusted SHA-256 checksum.	A versão não fornece um checksum SHA-256 confiável.
+The update download is incomplete.	O download da atualização está incompleto.
+The downloaded update does not match its SHA-256 checksum.	A atualização baixada não corresponde ao seu checksum SHA-256.
+Cannot write the update manifest.	Não foi possível gravar o manifesto da atualização.
+The update download could not start.	Não foi possível iniciar o download da atualização.
+The update download failed.	Falha no download da atualização.
+The update helper is missing from this installation.	O auxiliar de atualização não está presente nesta instalação.
+The update helper is missing from this installation. Reinstall this release to enable automatic updates.	O auxiliar de atualização não está presente nesta instalação. Reinstale esta versão para ativar as atualizações automáticas.
+The updater has no package name for this build.	O atualizador não tem um nome de pacote para esta compilação.
+The release response is too large.	A resposta da versão é grande demais.
+The update helper is only used on Windows.	O auxiliar de atualização só é usado no Windows.
+Cannot find a temporary folder for the update.	Não foi possível encontrar uma pasta temporária para a atualização.
+Cannot find a free temporary folder for the update.	Não foi possível encontrar uma pasta temporária livre para a atualização.
+The update workspace cannot be inside the installation.	A área de trabalho da atualização não pode ficar dentro da instalação.
+Cannot create the update workspace.	Não foi possível criar a área de trabalho da atualização.
+Automatic installation is not available in this build.	A instalação automática não está disponível nesta compilação.
+The update test checksum is not valid.	O checksum de teste da atualização não é válido.
+Cannot read the downloaded update.	Não foi possível ler a atualização baixada.
+The downloaded update is not a valid ZIP archive.	A atualização baixada não é um arquivo ZIP válido.
+The downloaded update is too large.	A atualização baixada é grande demais.
+The update archive is damaged.	O arquivo da atualização está danificado.
+The update archive is empty.	O arquivo da atualização está vazio.
+The update archive is too large when unpacked.	O arquivo da atualização fica grande demais ao ser descompactado.
+The update archive holds too many files.	O arquivo da atualização contém arquivos demais.
+Cannot create the update staging folder.	Não foi possível criar a pasta temporária da atualização.
+Cannot read the update staging folder.	Não foi possível ler a pasta temporária da atualização.
+Cannot write the update job.	Não foi possível gravar a tarefa de atualização.
+Could not prepare the program environment.	Não foi possível preparar o ambiente do programa.
+This development build is not updated automatically. Use a release package.	Esta compilação de desenvolvimento não é atualizada automaticamente. Use um pacote de versão.
+Automatic installation is available in the Windows release.	A instalação automática está disponível na versão para Windows.
+The release response is not a JSON object.	A resposta da versão não é um objeto JSON.
+The release response has an invalid assets list.	A resposta da versão tem uma lista de arquivos inválida.
+The release response has an invalid asset.	A resposta da versão tem um arquivo inválido.
+The release response has an asset without a size.	A resposta da versão tem um arquivo sem tamanho.
+The release response has an asset with an invalid size.	A resposta da versão tem um arquivo com tamanho inválido.
+The update archive holds an entry without a name.	O arquivo da atualização contém uma entrada sem nome.
+The update archive uses an unsupported entry.	O arquivo da atualização usa uma entrada sem suporte.
+The update archive contains a path outside the staging folder.	O arquivo da atualização contém um caminho fora da pasta temporária.
+The update staging folder is missing.	A pasta temporária da atualização não foi encontrada.
+The update staging folder contains a symbolic link.	A pasta temporária da atualização contém um link simbólico.
+The update staging folder contains an unsupported file.	A pasta temporária da atualização contém um arquivo sem suporte.
+The update staging folder is too large.	A pasta temporária da atualização é grande demais.
+The update staging folder contains an unsafe path.	A pasta temporária da atualização contém um caminho inseguro.
+Wait for the current install to finish.	Aguarde a instalação atual terminar.
 )CFB_UI";
 
 } // namespace cfb::localization

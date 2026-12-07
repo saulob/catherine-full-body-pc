@@ -70,8 +70,10 @@ struct TrackedReport {
 
 // The files that hold receipts: read whole, or nullopt; written to a new file that only this user can open and moved
 // into place, so a failed or interrupted write leaves the previous file as it was.
+inline constexpr size_t kMostPrivateFileBytes = 4 * 1024 * 1024;
 bool Occupied(const std::filesystem::path& path);
-std::optional<std::string> ReadPrivateFile(const std::filesystem::path& file);
+// Empty, and so treated as damaged, above most_bytes.
+std::optional<std::string> ReadPrivateFile(const std::filesystem::path& file, size_t most_bytes = kMostPrivateFileBytes);
 bool WritePrivateFile(const std::filesystem::path& file, const std::string& text);
 // Moves a damaged file to the first unused .damaged name; false when there is none, and the file stays.
 bool SetAsideDamaged(const std::filesystem::path& file);

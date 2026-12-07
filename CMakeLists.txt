@@ -184,6 +184,19 @@ set(CFB_RELEASE_LINK -flto=thin -Wl,--lto-O3 "-Wl,--thinlto-cache-dir=${CMAKE_BI
     -Wl,--build-id=none)
 target_link_options(catherine_full_body PRIVATE "$<$<CONFIG:Release>:${CFB_RELEASE_LINK}>")
 
+# tools\test.ps1 -UpdaterUI: the program with updates served from 127.0.0.1 only (tests/update_ui_config.cpp). Not part
+# of the default build and never packaged.
+get_target_property(CFB_PROGRAM_SOURCES catherine_full_body SOURCES)
+add_executable(cfb-updater-ui EXCLUDE_FROM_ALL WIN32 tests/update_ui_config.cpp ${CFB_PROGRAM_SOURCES})
+set_source_files_properties(tests/update_ui_config.cpp PROPERTIES
+    COMPILE_DEFINITIONS "CFB_PORT_VERSION=\"${CFB_PORT_VERSION}\"")
+foreach(property CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS INCLUDE_DIRECTORIES COMPILE_OPTIONS
+        COMPILE_DEFINITIONS LINK_OPTIONS LINK_LIBRARIES)
+    get_target_property(value catherine_full_body ${property})
+    set_property(TARGET cfb-updater-ui PROPERTY ${property} "${value}")
+endforeach()
+add_dependencies(cfb-updater-ui cfb_launcher_assets trg-updater)
+
 # Focused tests of the game profile, the settings file, the keys and the window fit (tools\test.ps1);
 # not part of the default build.
 add_executable(cfb-tests EXCLUDE_FROM_ALL tests/game_tests.cpp src/runtime_log.c src/runtime_session_log.c
@@ -278,7 +291,7 @@ target_include_directories(cfb-frame-pacing-tests PRIVATE gpu/shim gpu/shadps4 s
 target_compile_definitions(cfb-frame-pacing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-frame-pacing-tests PRIVATE -Wall -Wextra -Werror)
 
-# Focused tests of the engine probe and its timeline, and the hang watchdog's engine-progress rule (tools	est.ps1);
+# Focused tests of the engine probe and its timeline, and the hang watchdog's engine-progress rule (tools\test.ps1);
 # not part of the default build.
 add_executable(cfb-engine-probe-tests EXCLUDE_FROM_ALL tests/engine_probe_tests.cpp)
 set_target_properties(cfb-engine-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

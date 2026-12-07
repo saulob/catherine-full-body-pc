@@ -1,6 +1,6 @@
 """The puzzle capture of a session log, in either format.
 
-Legacy sessions (067 to 074) wrote it beside the log: <log>.puzzle.txt (readable) and <log>.puzzle.bin (CFBPZL1 replay
+Legacy sessions wrote it beside the log: <log>.puzzle.txt (readable) and <log>.puzzle.bin (CFBPZL1 replay
 fixture). Newer sessions embed it in the log itself (src/puzzle_log.h): one section per episode as it completes, then
 a final section at the end of the session, or a hang section at a hang report, whose payload holds exactly what the two
 legacy files held. After a crash only the episode sections exist; the capture is then rebuilt from them and the

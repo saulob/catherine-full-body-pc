@@ -98,7 +98,10 @@ if (-not $tc) {
             return $prefix.Replace('\', '/')
         }
         function Invoke-Configure([string]$Name, [string]$Prefix) {
-            $out = & cmake -S $source -B (Join-Path $root "build-$Name") -G Ninja "-DCFB_FFMPEG_PREFIX=$Prefix" 2>&1 | Out-String
+            # Windows PowerShell 5.1 ends the script when a native program writes to a redirected stderr under 'Stop'.
+            $ErrorActionPreference = 'Continue'
+            $out = & cmake -S $source -B (Join-Path $root "build-$Name") -G Ninja "-DCFB_FFMPEG_PREFIX=$Prefix" 2>&1 |
+                ForEach-Object { "$_" } | Out-String
             return @{ Code = $LASTEXITCODE; Out = $out }
         }
 

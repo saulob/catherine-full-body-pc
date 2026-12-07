@@ -1358,7 +1358,7 @@ size_t cfb_probe_crash_note(unsigned persisted, char *out, size_t size) {
     if (recording && recording <= kCaptureEpisodes) {
         const CfbPuzzleEpisode *e = &c->episodes[recording - 1];
         put(out, size, &used, "Episode %u in progress | %s | %u of %u steps after its start | events %u (dropped %u)\n",
-            recording, e->trigger == kActionPull ? "pull" : "push", e->after, (unsigned)kCaptureAfter, e->event_count,
+            e->number, e->trigger == kActionPull ? "pull" : "push", e->after, (unsigned)kCaptureAfter, e->event_count,
             e->events_dropped);
     }
     const unsigned kept = history < kCaptureBefore ? history : kCaptureBefore;

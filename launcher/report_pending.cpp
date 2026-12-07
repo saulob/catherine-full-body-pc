@@ -26,6 +26,8 @@ namespace {
 
 constexpr int kPendingVersion = 1;
 constexpr size_t kMostPending = 20;
+// Each entry holds its whole request, escaped once more.
+constexpr size_t kMostPendingBytes = kMostPending * 2 * kMostReportRequestBytes;
 
 bool IsLowerHex(std::string_view text, size_t size) {
     return text.size() == size && std::all_of(text.begin(), text.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
@@ -137,7 +139,7 @@ void PendingSubmissions::Load() {
     entries_.clear();
     read_only_ = false;
     if (!Occupied(file_)) return;
-    const std::optional<std::string> text = ReadPrivateFile(file_);
+    const std::optional<std::string> text = ReadPrivateFile(file_, kMostPendingBytes);
     if (!text) {
         read_only_ = true;
         std::printf("Bug report: %s could not be read; nothing is sent or saved this session\n", Utf8(file_.filename()).c_str());

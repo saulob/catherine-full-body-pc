@@ -597,37 +597,50 @@ void TestLargeLogs() {
     CHECK(kMostReportLogBytes == 1048576);
     CHECK(kMostReportRequestBytes == 2 * kMostReportLogBytes + 64 * 1024);
     const fs::path logs = Folder("large-logs");
-    unsigned number = 200;
+    const unsigned probed = 200;
+    unsigned number = probed;
     const std::optional<ReportPackage> probe = LargeReportPackage(logs, number++, ExactLog(1024));
     CHECK(probe.has_value());
     if (!probe) return;
     const std::string session = probe->Value("log_text").substr(0, probe->Value("log_text").find('\n') + 1);
+    CHECK(session.rfind("Bug Report session: " + SessionLogName(probed) + " | ", 0) == 0);
+    // The session line names the log it describes; nothing else in it depends on these logs.
+    const auto session_of = [&](unsigned log) {
+        std::string line = session;
+        const std::string name = SessionLogName(probed);
+        const size_t at = line.find(name);
+        if (at != std::string::npos) line.replace(at, name.size(), SessionLogName(log));
+        return line;
+    };
 
     // A log that fits is sent whole: every line, nothing marked as left out.
     for (const size_t size : {size_t(64) << 10, size_t(256) << 10, size_t(512) << 10}) {
         const std::string log = ExactLog(size);
         CHECK(ScrubText(log, Facts()) == log);
-        const std::optional<ReportPackage> package = LargeReportPackage(logs, number++, log);
+        const unsigned sent = number++;
+        const std::optional<ReportPackage> package = LargeReportPackage(logs, sent, log);
         CHECK(package.has_value());
         if (!package) continue;
-        CHECK(package->Value("log_clipped") == "no" && package->Value("log_text") == session + log);
+        CHECK(package->Value("log_clipped") == "no" && package->Value("log_text") == session_of(sent) + log);
     }
 
     // Exactly the limit is whole; one byte more is reduced and says so.
     const size_t room = kMostReportLogBytes - session.size();
     const std::string exact = ExactLog(room);
-    const std::optional<ReportPackage> at_limit = LargeReportPackage(logs, number++, exact);
+    const unsigned limit_log = number++;
+    const std::optional<ReportPackage> at_limit = LargeReportPackage(logs, limit_log, exact);
     CHECK(at_limit.has_value());
     if (at_limit) {
         CHECK(at_limit->Value("log_text").size() == kMostReportLogBytes && at_limit->Value("log_clipped") == "no");
-        CHECK(at_limit->Value("log_text") == session + exact);
+        CHECK(at_limit->Value("log_text") == session_of(limit_log) + exact);
     }
-    const std::optional<ReportPackage> over = LargeReportPackage(logs, number++, ExactLog(room + 1));
+    const unsigned over_log = number++;
+    const std::optional<ReportPackage> over = LargeReportPackage(logs, over_log, ExactLog(room + 1));
     CHECK(over.has_value());
     if (over) {
         const std::string& text = over->Value("log_text");
         CHECK(text.size() <= kMostReportLogBytes && over->Value("log_clipped") == "yes");
-        CHECK(text.rfind(session, 0) == 0 && Has(text, "Launcher: version 0.1.0\n") && Has(text, "lines left out here to fit the report ...]"));
+        CHECK(text.rfind(session_of(over_log), 0) == 0 && Has(text, "Launcher: version 0.1.0\n") && Has(text, "lines left out here to fit the report ...]"));
     }
 
     // A capture of four episodes and the later play fits whole, payloads included, and keeps its integrity.
@@ -1294,6 +1307,14 @@ void TestHttpPost() {
         const HttpAnswer answer = post(server.Url() + "/v1/incident", body, "application/json", 0, nullptr);
         CHECK(!answer.error.empty() && !answer.delivered && server.requests().empty());
     }
+    {
+        // A report read back carries its whole log.
+        const std::string large = "{\"log_text\":\"" + std::string(kMostReportLogBytes, 'x') + "\"}";
+        LoopbackServer server([&](const std::string&) { return HttpReply(200, large); });
+        const ReportPost post = HttpReportPost(server.Url());
+        const HttpAnswer answer = post(server.Url() + "/v1/incident", body, "application/json", 0, nullptr);
+        CHECK(answer.error.empty() && answer.body == large);
+    }
 }
 
 // ---- The launcher against the real Worker code on loopback ------------------------------------------------------------
@@ -1655,6 +1676,23 @@ void TestPending() {
         CHECK(tracked.crash_sha256 == pending.dump_sha256);
     }
     CHECK(store.Remove(pending.request_id) && store.entries().empty());
+
+    // Reports with a full log each, waiting while the service is unreachable, all load again.
+    {
+        PendingSubmission large = pending;
+        std::optional<Json> request = Json::parse(large.body);
+        CHECK(request.has_value());
+        if (request) {
+            request->set("log_text", std::string(kMostReportLogBytes, 'x'));
+            large.body = request->dump();
+        }
+        PendingSubmissions many(folder / "many.json");
+        many.Load();
+        for (int i = 0; i < 6; ++i) CHECK(many.Add(Renewed(large, 6000 + i)));
+        PendingSubmissions reloaded(folder / "many.json");
+        reloaded.Load();
+        CHECK(reloaded.entries().size() == 6 && !reloaded.read_only() && !fs::exists(folder / "many.json.damaged"));
+    }
 
     CHECK(!RecoveryExpired(pending, 1000 + kRecoveryWindowMs - 1));
     CHECK(RecoveryExpired(pending, 1000 + kRecoveryWindowMs));
