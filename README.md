@@ -2,60 +2,97 @@
 
 # Catherine: Full Body - PC Port
 
-### The PS4 version of Catherine: Full Body running natively on Windows and Linux, with native high refresh rates, an exclusive Brazilian Portuguese translation, online multiplayer, up to 4K and the TRG launcher
+### The PS4 version of Catherine: Full Body running natively on Windows, and experimentally on Linux and Steam Deck, with native high refresh rates up to 240 FPS, an exclusive Brazilian Portuguese translation, online multiplayer, up to 4K, and the TRG launcher
 
 [![Latest release](https://img.shields.io/github/v/release/saulob/catherine-full-body-pc?style=for-the-badge&label=release&color=d12a78&labelColor=2b1020&include_prereleases&cacheSeconds=300)](https://github.com/saulob/catherine-full-body-pc/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/saulob/catherine-full-body-pc/total?style=for-the-badge&color=d12a78&labelColor=2b1020&cacheSeconds=300)](https://github.com/saulob/catherine-full-body-pc/releases)
-[![License](https://img.shields.io/badge/license-GPL--2.0--or--later-d12a78?style=for-the-badge&labelColor=2b1020)](LICENSE)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20experimental%20%7C%20Steam%20Deck%20experimental-9c2461?style=for-the-badge&labelColor=2b1020)
 
-![Windows](https://img.shields.io/badge/Windows-x64-0078D4?style=for-the-badge&labelColor=2b1020)
-![Linux](https://img.shields.io/badge/Linux-x86__64%20experimental-00acc1?style=for-the-badge&labelColor=2b1020&logo=linux&logoColor=white)
-![Steam Deck](https://img.shields.io/badge/Steam%20Deck-experimental%2C%20unverified-00acc1?style=for-the-badge&labelColor=2b1020&logo=steamdeck&logoColor=white)
-
-![C++20](https://img.shields.io/badge/C%2B%2B-20-555555?style=for-the-badge&labelColor=2b1020&logo=cplusplus&logoColor=white)
-![Vulkan 1.3](https://img.shields.io/badge/Vulkan-1.3-AC162C?style=for-the-badge&labelColor=2b1020&logo=vulkan&logoColor=white)
-![SDL3](https://img.shields.io/badge/SDL-3-555555?style=for-the-badge&labelColor=2b1020)
-![CMake](https://img.shields.io/badge/CMake-Ninja-064F8C?style=for-the-badge&labelColor=2b1020&logo=cmake&logoColor=white)
-
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white)](https://github.com/sponsors/saulob)
-
-**[Download for Windows or Linux](https://github.com/saulob/catherine-full-body-pc/releases/latest)**
-
-<sub>The game's original PS4 x86-64 code runs directly on the PC, with replacement PS4 system libraries and a Vulkan renderer derived from <a href="https://github.com/shadps4-emu/shadPS4">shadPS4</a>. It is not the Switch version and needs no console emulator. <b>The game itself is not included</b>: bring your own legally obtained, decrypted PS4 package of a supported build.</sub>
+<sub>The game's original PS4 x86-64 code runs directly on the PC, with replacement PS4 system libraries and a Vulkan renderer derived from <a href="https://github.com/shadps4-emu/shadPS4">shadPS4</a>. It is not the Switch version and not an emulator. <b>The game itself is not included</b>: bring your own legally obtained, decrypted Catherine: Full Body PS4 package of a supported build.</sub>
 
 </div>
 
-<p align="center"><img width="100%" alt="Catherine: Full Body PC" src="assets/launcher/header-art.png" /></p>
+<img width="2172" height="724" alt="Catherine: Full Body PC" src="assets/launcher/header-art.png" />
 
-<p align="center">
-<a href="#native-high-refresh-rate">High refresh rate</a> ·
-<a href="#brazilian-portuguese-translation">Português (Brasil)</a> ·
-<a href="#online-multiplayer">Online multiplayer</a> ·
-<a href="#features">Features</a> ·
-<a href="#requirements-and-supported-versions">Requirements</a> ·
-<a href="#installation">Installation</a> ·
-<a href="#troubleshooting">Troubleshooting</a> ·
-<a href="#security-and-download-integrity">Security</a> ·
-<a href="#faq">FAQ</a> ·
-<a href="#sponsoring">Sponsor</a>
-</p>
+## Features
 
-## Native high refresh rate
+- **Native high refresh rates up to 240 FPS, without frame interpolation**: the game renders new frames at its original
+  speed (USA 1.00). See [Native High Refresh Rate](#native-high-refresh-rate)
+- **Exclusive Brazilian Portuguese translation**, made for this PC port. See
+  [Brazilian Portuguese Translation](#brazilian-portuguese-translation)
+- **Online cooperative and competitive multiplayer**: Ranked, Casual and Friend Match, friends, invitations and
+  leaderboards, at 30 FPS. See [Online Multiplayer](#online-multiplayer)
+- **Local multiplayer** with a second controller
+- **Up to 4K internal render resolution**: 480p, 720p, Native (1080p), 1440p, 1800p or 4K, rendered by the game itself,
+  not scaled from the window
+- **Graphics**: SMAA anti-aliasing, AMD FSR 1 upscaling, RCAS sharpening, anisotropic filtering and VSync
+- **Controllers**: Xbox, DualShock 4, DualSense and other SDL gamepads, with **Xbox or PlayStation button prompts** in the
+  game's own menus
+- **Skip Intro**, **Exit Game** and the additional content already inside the game files (**Enable DLC Content**)
+- **Local PS4 trophies** with in-game notifications
+- **Save recovery**: an interrupted save is completed or discarded, so you keep a whole save
+- **Launcher with installer**: installs your own `.pkg` after checking that it is a supported build
+- **Self-updater**, with **recovery of an interrupted update**; the game, saves, settings and logs are kept
+- **Bug Report** in the launcher, with **My reports** and developer replies
+- **Native builds**: Windows x64, and an experimental native Linux x86-64 AppImage that needs no Proton or Wine
+- **Experimental Steam Deck support**
 
-**30 (Original, default), 60, 90, 120, 144, 165 or 240 FPS**, chosen on the launcher's **Gameplay** page.
+## What you need
 
-- **No frame interpolation and no frame generation.** The game renders every frame itself, with the whole engine running at the chosen rate
+- Windows 10 (1903 or newer) or Windows 11, 64-bit
+- **Or, experimental:** Linux x86-64 with glibc 2.31 or newer, including the Steam Deck (see
+  [Linux and Steam Deck](#linux-and-steam-deck))
+- A graphics card and driver with **Vulkan 1.3**
+- A processor with AVX and LZCNT (Intel Haswell, AMD FX or newer)
+- About 13 GB of free space for the installed game
+- **Your own legally obtained, decrypted Catherine: Full Body PS4 package** of one of these builds:
+
+| Region | Title ID | Game version | `eboot.bin` SHA-256 | High FPS |
+| --- | --- | --- | --- | --- |
+| USA | `CUSA14836` | 1.00 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` | Yes |
+| Europe | `CUSA15036` | 1.00 | `c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942` | No, 30 FPS |
+| Europe | `CUSA15036` | 1.01 (SDK 5.05 backport) | `77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0` | No, 30 FPS |
+
+USA 1.00 is the build that has been played. The European builds are supported by their shared code and automated checks,
+and have not been play-tested for this release.
+
+## Installing
+
+1. Download **CatherineFullBodyPC-v&lt;version&gt;-windows-x64.zip** from the
+   [latest release](https://github.com/saulob/catherine-full-body-pc/releases/latest).
+2. Extract it into a folder you can write to (not Program Files).
+3. Run **catherine_full_body.exe**. The launcher opens.
+4. On the **Play** page click **Install game...**
+5. Select your own `.pkg` of a supported build. It is only read; the game is unpacked into the `game` folder next to the
+   program.
+6. Press **PLAY**.
+
+**The game itself is not included**: the release contains no game package, game files or `eboot.bin`, and the port does
+not download the game.
+
+To bring the launcher back after turning **Show this launcher** off, hold **Shift** while starting, or start with
+`--launcher`.
+
+Any other version or region is refused before anything is unpacked or changed, and the launcher writes a diagnosis to the
+log; send that log with [Bug Report](#bug-report).
+
+## Native High Refresh Rate
+
+Choose **30 (Original, default), 60, 90, 120, 144, 165 or 240 FPS** on the launcher's **Gameplay** page.
+
+- **The game renders new frames**, with the whole engine running at the chosen rate. It does not repeat the previous
+  frame to reach the number, and there is **no frame interpolation or frame generation**
 - Timing corrections keep the original speed of gameplay, block movement and falls, puzzle input, timers and scripts
+- **CUSA14836 USA 1.00 only.** The European builds run at 30 FPS
 - **60 FPS has been played through.** 90 to 240 FPS are verified by automated emulation tests and still need play testing
-- **CUSA14836 USA 1.00 only.** The European builds (CUSA15036 1.00 and 1.01) run at 30 FPS
-- **Online play requires 30 FPS**
 - Your PC must sustain the chosen rate, otherwise the game runs slower
+- **Online play requires 30 FPS**
 
-The normal exit log ends with a `TIMING VALIDATION` report; see [the timing validation steps](docs/GAME_PATCHES.md#timing-validation).
+Technical details are in [docs/GAME_PATCHES.md](docs/GAME_PATCHES.md).
 
-## Brazilian Portuguese translation
+## Brazilian Portuguese Translation
 
-A translation made for this port. Choose **Gameplay > Text Language > Português (Brasil)**. It covers:
+Exclusive to this PC port. Choose **Gameplay > Text Language > Português (Brasil)**. It covers:
 
 - Story dialogue and event scenes
 - Movie subtitles, and English text drawn into the picture of several movies
@@ -64,135 +101,67 @@ A translation made for this port. Choose **Gameplay > Text Language > Português
 - Textures with text baked into them, rebuilt from your own game files
 - Trophies, the launcher and the online screens
 
-Voices are unchanged. Most of the game's text is translated, and some text can still appear in English.
+Voices are unchanged, and some text can still appear in English. The translation is most complete on **USA 1.00**; on the
+European builds, movie subtitles, part of the system text, the title menu descriptions and the Rapunzel accents are not
+applied.
 
-| Build | Translation |
-| --- | --- |
-| `CUSA14836` USA 1.00 | The most complete |
-| `CUSA15036` Europe 1.00 and 1.01 | Movie subtitles, part of the system text, the title menu descriptions and the Rapunzel accents are not applied |
+## Online Multiplayer
 
-The other text languages are the game's own: English, French, Italian, German and Spanish. Voices are chosen in the game's options.
+The game's own online menus work through the port's own service, with **no PlayStation Network account**. It does not
+connect to PlayStation Network or to console players.
 
-## Online multiplayer
-
-The game's own online code runs unchanged, and the port provides the services it expects, with **no PlayStation Network account**.
-
-- **Cooperative and competitive** play online, through the game's own online menus
-- **Ranked Match**, **Casual Match** and **Friend Match**, for two players
+- **Cooperative and competitive** play for two players: **Ranked Match**, **Casual Match** and **Friend Match**
 - **Friends** by friend code on the launcher's **Online** page, and an optional **Lobby** (**Show me in Lobby**)
 - **Invitations inside the game**: Y (Triangle) opens the friend picker; your friend gets an Accept or Decline prompt
 - **Ranked Match leaderboards**: global, friends and your own position
 - **Direct peer-to-peer** traffic between the two PCs, with a relay when they cannot reach each other
 
-To play:
+To play, open the launcher's **Online** page, turn **Online play** on (it is off by default), choose an **Online name**,
+run the **Connection test** and press **PLAY**.
 
-1. Open the launcher's **Online** page, turn **Online play** on and choose an **Online name**
-2. Run the **Connection test**
-3. Press **PLAY** and use the game's own online menus
+Two players meet only with the same game build, **30 FPS (Original)** and the same **Enable DLC Content** setting. On the
+European builds the invite shortcut appears once Ranked or Casual matchmaking has started.
 
-Two players meet only with the same game build, **30 FPS (Original)** and the same **Enable DLC Content** setting. With a higher frame rate the game starts offline and the launcher says why. On the European builds the invite shortcut appears once Ranked or Casual matchmaking has started. Online play is **off by default**; while off, the game makes no online connections.
+**What has been tested:** the service and the game's online entry points by automated tests, and manual play between two
+instances on one PC. **No match between two PCs over the Internet has been played yet.** Windows and Linux are designed
+to play together, which has not been tested either. More detail is in [docs/ONLINE.md](docs/ONLINE.md).
 
-**What has been tested:** the service and the game's online entry points by automated tests, and manual play between two instances on one PC. **No match between two PCs over the Internet has been played yet**, and no match between Windows and Linux, which use the same service and protocol and are designed to play together. Technical details: [docs/ONLINE.md](docs/ONLINE.md).
+## Graphics and display
 
-## Features
-
-- **[Native high refresh rate](#native-high-refresh-rate) up to 240 FPS**, without frame interpolation (USA 1.00)
-- **[Brazilian Portuguese translation](#brazilian-portuguese-translation)** made for this port
-- **[Online cooperative and competitive multiplayer](#online-multiplayer)** with friend invitations and Ranked Match leaderboards, at 30 FPS
-- **Native x86-64 execution** of the original PS4 game, with no external emulator
-- **Native Windows x64** and **native Linux x86-64** builds, with no Wine or Proton
-- **Experimental Steam Deck support**
-- **Up to 4K internal render resolution**: 480p, 720p, Native (1080p), 1440p, 1800p or 4K, rendered by the game itself
-- **Graphics**: SMAA anti-aliasing, AMD FSR 1 upscaling, RCAS sharpening, anisotropic filtering and VSync
-- **Display**: Windowed and Borderless Fullscreen (F11), window size, monitor and graphics card selection, Letterbox or Stretch
-- **Controllers** with **Xbox or PlayStation button prompts** in the game's own menus and full rebinding
-- **Local multiplayer** with a second controller
-- **Launcher with installer**: installs your own `.pkg` after checking that it is a supported build
-- **Local PS4 trophies** with in-game notifications
-- **Save recovery**: a save is replaced as a whole, and an interrupted one is completed or discarded so the previous save stays
-- **Automatic updates** that you start yourself, with **recovery of an interrupted update**
-- **Bug Report** in the launcher, with **My reports** and developer replies
-- **Skip Intro**, **Exit Game** and the game's own additional content (**Enable DLC Content**)
-
-Linux and Steam Deck are experimental: see [Linux and Steam Deck](#linux-and-steam-deck).
-
-## Download
-
-Get the [latest release](https://github.com/saulob/catherine-full-body-pc/releases/latest):
-
-| System | File |
+| Option | Values |
 | --- | --- |
-| Windows 10 / 11 x64 | `CatherineFullBodyPC-v<version>-windows-x64.zip` |
-| Linux x86-64 and Steam Deck | `CatherineFullBodyPC-v<version>-x86_64.AppImage` |
+| Render resolution | 480p, 720p, Native (1080p), 1440p, 1800p, 4K |
+| Frame rate | 30 (Original, default), 60, 90, 120, 144, 165, 240 (above 30 on USA 1.00 only) |
+| Anti-aliasing | SMAA |
+| Upscaling and sharpening | AMD FSR 1, RCAS sharpening |
+| Texture filtering | Anisotropic, up to 16x |
+| Window mode | Windowed, Borderless Fullscreen (**F11**) |
+| Also | VSync, window size, monitor and graphics card selection, Letterbox or Stretch, frame counter |
 
-Each download has a `.sha256` file beside it; see [Security and download integrity](#security-and-download-integrity).
+**Render resolution** is the size the game itself renders at. Menus, text, logos and movies keep their 1920x1080 layout.
+Above Native the game needs more graphics memory (up to 950 MiB more at 4K), and sizes other than Native are
+experimental. The enhancements are off by default, and changes apply at the next game start.
 
-## Requirements and supported versions
+On the **Gameplay** page:
 
-- Windows 10 (1903 or newer) or Windows 11, 64-bit
-- **Or** Linux x86-64 with glibc 2.31 or newer (see [Linux and Steam Deck](#linux-and-steam-deck))
-- A graphics card and driver with **Vulkan 1.3**
-- A processor with AVX and LZCNT (Intel Haswell, AMD FX or newer)
-- About 13 GB of free space for the installed game
-- Your own decrypted PS4 package of one of these builds:
+- **Skip Intro** skips the ATLUS and CRI logos and the opening movie
+- **Exit Game** is an entry of the main menu, below Config
+- **Enable DLC Content** (off by default) unlocks on this PC the six content sets already inside the supported game
+  files: Playable Character Set, Catherine Ideal Voice (Pretty, Lovely and Sexy Sets), Persona 5: Joker and Phantom
+  Thieves Commentary, and Horn-Rimmed Glasses. Nothing is downloaded and saves are not changed by it
+- **Allow overlay programs** lets recording, chat and performance overlays attach to the game
+- On Intel processors, a correction stops a block pulled over an edge from leaving Vincent falling instead of hanging
 
-| Region | Title ID | Version | `eboot.bin` SHA-256 | High FPS |
-| --- | --- | --- | --- | --- |
-| USA | `CUSA14836` | 1.00 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` | Yes |
-| Europe | `CUSA15036` | 1.00 | `c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942` | No, 30 FPS |
-| Europe | `CUSA15036` | 1.01 (SDK 5.05 backport) | `77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0` | No, 30 FPS |
+## Controllers
 
-A package is recognized by its metadata and executable, never by its file name. Any other build is refused before anything is unpacked or changed, and the launcher writes a technical diagnosis to the log (**Open logs folder**). USA 1.00 is the build that has been played; the European builds are supported by their shared code and automated checks and have not been play-tested for this release. Saves are kept per Title ID.
+- **Xbox**, **DualShock 4**, **DualSense** and other SDL gamepads, plus keyboard
+- **Rebinding** for controller and keyboard on the launcher's **Controls** page
+- **Controller prompts**: **Automatic**, **Xbox** or **PlayStation**, in the game's own menus and prompts
+- A second controller signs in a second player for local multiplayer
 
-## Installation
-
-### Windows
-
-1. Extract the ZIP into a folder you can write to (not Program Files)
-2. Start `catherine_full_body.exe`
-3. On the **Play** page choose **Install game...** and select your `.pkg`. The package is only read
-4. Press **PLAY**
-
-The release is not digitally signed, so Windows SmartScreen may warn on the first start. If you downloaded it from this repository's releases page, choose **More info**, then **Run anyway**.
-
-### Linux and Steam Deck
-
-A native Linux x86-64 build with the same launcher, features and supported builds as Windows by design. The AppImage is built on Ubuntu 20.04, so it runs on glibc 2.31 or newer (Ubuntu 20.04, SteamOS 3 and later distributions), and needs a Vulkan 1.3 driver, X11 or Wayland, and `curl` for updates and Bug Report.
-
-**Experimental:** it passes the automated Linux tests and packaging checks, but **has not yet been played on a Linux desktop** and **has not been tested on a Steam Deck**. It has no Steam Deck certification.
-
-1. Download the AppImage into a folder of its own
-2. Make it executable (`chmod +x`, or the file manager's **Properties**)
-3. Run it. FUSE is not required: without it the AppImage extracts itself for that run
-4. Install your game package from the **Play** page, then press **PLAY**
-
-On a Steam Deck, do this in Desktop Mode, then add the AppImage to Steam with **Add a Non-Steam Game** and leave Proton off. Put `--launcher` in its Launch Options to open the launcher in Game Mode.
-
-`game/`, `user/` and `logs/` are created beside the AppImage, or in `~/.local/share/CatherineFullBodyPC` when that folder is read-only. More detail is in [docs/LINUX.md](docs/LINUX.md).
-
-## Controls
-
-Xbox, PlayStation and other controllers SDL knows work without setup. **Controller prompts** can be Automatic, Xbox or PlayStation. The **Controls** page rebinds every PS4 button and the keyboard. A second controller signs in a second player for the game's local multiplayer.
-
-If a controller does nothing, look in the log for `joystick without a gamepad mapping`: it names the device and its GUID. Add a [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for that GUID, ending in `platform:Windows,` (`platform:Linux,` on Linux), to `user\gamecontrollerdb.txt` and restart.
-
-## Settings
-
-The launcher has these pages: **Play**, **Display**, **Graphics**, **Gameplay**, **Online**, **Controls**, **Trophies**, **Bug Report** and **About**. Settings are saved in `user\cfb.ini`, the same file on Windows and Linux.
-
-**Render resolution** (Graphics page) sets the size the game draws at: Native (1920x1080), 480p, 720p, 1440p, 1800p or 4K. Menus, text, logos and movies keep their 1920x1080 layout at every size. Above Native the game needs more graphics memory (up to 950 MiB more at 4K). Sizes other than Native are experimental.
-
-The graphics enhancements are off by default, so the game looks as it did until one is changed. Changes apply at the next game start.
-
-### Gameplay options
-
-- **Skip Intro** skips the ATLUS and CRI logos and the opening movie; story movies and the title screen's demo still play
-- **Exit Game** is a sixth entry of the main menu, below Config, in the game's text language. It waits for save data being written before closing
-- **Enable DLC Content** (off by default) makes the six additional content sets already inside the supported builds' files available on this PC: Playable Character Set, Catherine Ideal Voice (Pretty, Lovely and Sexy Sets), Persona 5: Joker and Phantom Thieves Commentary, and Horn-Rimmed Glasses. Nothing is downloaded, it is not a PlayStation Network purchase, and saves are never changed by it
-- **Allow overlay programs** starts the game as its own process, so recording, chat and performance overlays attach to the game alone
-- On Intel processors the game's vector math gets the PS4's results, which fixes a block pulled over an edge leaving Vincent falling instead of hanging
-
-Patches change the supported game in memory only, after checking every instruction they touch. See [docs/GAME_PATCHES.md](docs/GAME_PATCHES.md).
+If a controller does nothing, the log names it under `joystick without a gamepad mapping`. Add a
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for its GUID, ending in `platform:Windows,`
+(`platform:Linux,` on Linux), to `user\gamecontrollerdb.txt` and restart.
 
 ## Saves and trophies
 
@@ -207,91 +176,80 @@ Everything is kept next to the program, so copying the whole folder to another P
 | `logs\` | One log per run (and crash dumps) |
 | `game\` | The installed game, unpacked from your own package |
 
-The shader cache is also under `user\`. Reinstalling the same game build or updating the port keeps your data. A save is written to a working copy and swapped in whole, so an interrupted save leaves the previous one intact.
+Reinstalling the same game build or updating the port keeps your data, and the `user` folder is the same on Windows and
+Linux.
 
-**Trophies** are local, kept on this PC and shown on the **Trophies** page, with a short notice in game that **Trophy notifications** turns off. The names, descriptions and icons are encrypted in your game's files: enter your own Trophy Key on that page, or import it from a shadPS4 `keys.json` or `config.toml`. No key is included, generated or sent. Unlocks are recorded even without one.
+**Save recovery:** a save is written to a working copy and swapped in whole. After an interruption it is completed or
+discarded, and the previous save stays. No separate backup copies are kept.
+
+**Trophies** are local, shown on the launcher's **Trophies** page, with a short notice in game that **Trophy
+notifications** turns off. Their names and icons are encrypted in your game files: enter your own Trophy Key on that page,
+or import it from a shadPS4 `keys.json` or `config.toml`. No key is included, generated or sent, and unlocks are recorded
+even without one.
+
+**Updates:** the launcher checks GitHub for a newer release and installs it only when you choose **UPDATE NOW** and
+**RESTART TO UPDATE**. A failed update is undone from a backup, and an interrupted one is undone at the next start of the
+launcher.
 
 ## Bug Report
 
-The launcher's **Bug Report** page sends a description and one session log, after a privacy filter, only when you press **Send report**; the preview shows exactly what goes out. A crash report (minidump) of that session goes along unless unticked, and it is not filtered. **My reports** follows each report's status and the developer's replies. No account is needed.
+The launcher's **Bug Report** page sends a report without an account:
 
-## Automatic updates
+1. Describe the problem.
+2. Choose the log of that session.
+3. Check the preview. The log passes a privacy filter before the preview is built.
+4. Press **Send report**. Nothing is sent before that.
 
-When the launcher opens it asks GitHub, in the background, whether a newer stable release exists. Nothing is installed until you choose **UPDATE NOW** and then **RESTART TO UPDATE**.
+**My reports** lists the reports sent from this PC with their status and the developer's replies. A crash dump of that
+session goes along unless you clear its box; it contains part of the game's memory and is not filtered.
 
-- The download comes over HTTPS and is checked against its SHA-256
-- A failed update is undone from a backup
-- **An interrupted update** (for example by a power cut) is undone at the next start of the launcher
-- Your game, settings, saves, trophies and logs are never touched
+## Linux and Steam Deck
 
-On Linux the launcher replaces the AppImage file itself and starts it again.
+**Experimental.** This is a native Linux x86-64 build, not Proton or Wine, with the same launcher, intended game features
+and supported builds as Windows. The AppImage is built on Ubuntu 20.04, so it runs on glibc 2.31 or newer (Ubuntu 20.04,
+SteamOS 3 and later distributions), and needs a Vulkan 1.3 driver, X11 or Wayland, and `curl` for updates and Bug Report.
+It passes focused automated Linux tests and packaging checks, but **has not yet been played on a Linux desktop** and
+**has not been tested on a Steam Deck**.
 
-## Troubleshooting
+1. Download **CatherineFullBodyPC-v&lt;version&gt;-x86_64.AppImage** from the
+   [latest release](https://github.com/saulob/catherine-full-body-pc/releases/latest) into a folder of its own.
+2. Make it executable (`chmod +x`, or the file manager's **Properties**).
+3. Run it. FUSE is not required: without it the AppImage extracts itself and runs from there for that run.
+4. Install your own game package from the **Play** page, then press **PLAY**.
 
-| Problem | What to do |
-| --- | --- |
-| Windows warns about an unknown publisher | The release is not signed. Check the [SHA-256](#security-and-download-integrity), then **More info**, **Run anyway** |
-| The launcher window does not open | Start it once with `catherine_full_body.exe --launcher --launcher-renderer software` |
-| The game starts without showing the launcher | Start it with `--launcher` |
-| The package is refused | Only the [supported builds](#requirements-and-supported-versions) install. **Open logs folder** shows the diagnosis |
-| A higher frame rate is not offered | It needs CUSA14836 USA 1.00 |
-| Online play stays offline | Turn **Online play** on, set the frame rate to 30 FPS and run the **Connection test** |
-| A controller does nothing | See [Controls](#controls) |
-| The AppImage does not start | Make it executable and check for glibc 2.31 or newer and a Vulkan 1.3 driver |
-| Updates or Bug Report fail on Linux | Install the system's `curl` program |
-| The Windows program no longer starts after an update | Unzip the release into a new folder and move `user\`, `game\` and `logs\` into it |
+On a Steam Deck, do this in Desktop Mode, then add the AppImage to Steam with **Add a Non-Steam Game**. Do not force
+Proton. Put `--launcher` in its Launch Options to open the launcher in Game Mode.
 
-The easiest way to report a problem is the launcher's [Bug Report](#bug-report) page. You can also open an [issue](https://github.com/saulob/catherine-full-body-pc/issues) and attach the newest log from the `logs` folder.
+`game/`, `user/` and `logs/` are created beside the AppImage, or in `~/.local/share/CatherineFullBodyPC` when that folder
+is read-only. More detail is in [docs/LINUX.md](docs/LINUX.md).
 
-## Security and download integrity
+## Windows SmartScreen
 
-Download only from this repository's [releases page](https://github.com/saulob/catherine-full-body-pc/releases). Compare the SHA-256 of what you downloaded:
+Windows may warn the first time you run the program, because the release is not digitally signed. If you downloaded it
+from this repository's releases page, choose **More info**, then **Run anyway**. The SHA-256 and VirusTotal link of every
+release file are in its [release notes](https://github.com/saulob/catherine-full-body-pc/releases/latest).
 
-```powershell
-Get-FileHash .\CatherineFullBodyPC-v0.1.0-windows-x64.zip -Algorithm SHA256
-```
+## Reporting problems
 
-```sh
-sha256sum -c CatherineFullBodyPC-v0.1.0-x86_64.AppImage.sha256
-```
+The easiest way is the launcher's [Bug Report](#bug-report) page. You can also open an
+[issue](https://github.com/saulob/catherine-full-body-pc/issues) and attach the newest log from the `logs` folder.
 
-Release 0.1.0:
+- **The launcher window does not open**: start it once with
+  `catherine_full_body.exe --launcher --launcher-renderer software`
+- **Windows no longer starts the program after an update**: unzip the release into a new folder and move `user\`, `game\`
+  and `logs\` into it
 
-| File | SHA-256 | VirusTotal (detections) |
-| --- | --- | --- |
-| `CatherineFullBodyPC-v0.1.0-windows-x64.zip` | `e652b9ce5c5905df532c6d2b101b9d2e1bc575ca8ceeb290a5b9d0dd8253cd7f` | [0 of 66](https://www.virustotal.com/gui/file/e652b9ce5c5905df532c6d2b101b9d2e1bc575ca8ceeb290a5b9d0dd8253cd7f) |
-| `catherine_full_body.exe` | `41efded000dca60d0a32ec72d713977ef6f1dc8d0d741b4848902c647bae7035` | [0 of 67](https://www.virustotal.com/gui/file/41efded000dca60d0a32ec72d713977ef6f1dc8d0d741b4848902c647bae7035) |
-| `trg-updater.exe` | `c9067e56afd25a13536569c1746a5c94e26d40f3b14e17da7445eb1a71a17639` | [0 of 69](https://www.virustotal.com/gui/file/c9067e56afd25a13536569c1746a5c94e26d40f3b14e17da7445eb1a71a17639) |
-| `CatherineFullBodyPC-v0.1.0-x86_64.AppImage` | `d800fe12cadcbd652288c9bb23d35d11ce5e242cae18e052dccaed3ecb80bfd9` | [0 detections](https://www.virustotal.com/gui/file/d800fe12cadcbd652288c9bb23d35d11ce5e242cae18e052dccaed3ecb80bfd9) |
+## Known limitations
 
-These results describe those exact files at the time they were scanned. VirusTotal is one extra check: **zero detections does not guarantee that a file is free of malware**. The programs are not digitally signed.
-
-## Known issues
-
-- Linux has not been played yet, and Steam Deck has not been tested on a device
-- High frame rates are available on USA 1.00 only, and above 60 FPS they need more play testing
-- Online play is 30 FPS only, between the same game build. No match between two PCs over the Internet has been played yet
-- Only Ranked Match leaderboards are online; other score rankings and ranking replays are not kept online, and there is no voice chat
-- Render resolutions other than Native are experimental
-- Parts of the Brazilian Portuguese translation can still appear in English
+- **Linux and Steam Deck** are experimental and not yet tested in gameplay
+- **European builds** run at 30 FPS, have a less complete translation and have not been play-tested
+- **Above 60 FPS** more play testing is needed
+- **Online play** is 30 FPS only, between the same game build; no match between two PCs over the Internet has been played
+- Only Ranked Match leaderboards are online; other score rankings and ranking replays are not kept online, and there is no
+  voice chat
+- **Vulkan 1.3 is required.** Render resolutions other than Native are experimental
 - The first real self-update can only happen with a later release
 - On Linux a stack overflow ends the program without a crash report
-
-## FAQ
-
-**Is the game included?** No. You need your own legally obtained, decrypted PS4 package of a supported build.
-
-**Is this the Switch version, or an emulator?** Neither. It runs the PS4 version's x86-64 code directly, with replacement system libraries and a Vulkan renderer.
-
-**Do I need shadPS4, Wine or Proton?** No.
-
-**Is it verified for Steam Deck?** No. Steam Deck support is experimental and has not been tested on a device.
-
-**Why is only 30 FPS available?** The European builds have only 30 FPS, and online play requires it.
-
-**Can I play with PlayStation players?** No. Online play uses this port's own service, not PlayStation Network.
-
-**Can I move my saves between Windows and Linux?** Settings, saves and trophies are the same files, so the `user` folder carries over.
 
 ## Building it yourself
 
@@ -299,7 +257,7 @@ Players do not need this: download the release instead.
 
 ### Windows (MSYS2 CLANG64)
 
-Install [MSYS2](https://www.msys2.org); the scripts install the missing packages and fetch the pinned dependencies, including an LGPL FFmpeg built from source.
+Install [MSYS2](https://www.msys2.org); the scripts install the missing packages and fetch the pinned dependencies.
 
 ```powershell
 .\tools\setup.ps1             # reports what is missing
@@ -316,7 +274,7 @@ tools/build.sh --test         # headless suites
 tools/package-linux.sh        # dist/CatherineFullBodyPC-v<version>-x86_64.AppImage
 ```
 
-See [docs/LINUX.md](docs/LINUX.md) for the build environment. The version is `CFB_PORT_VERSION` in `CMakeLists.txt`.
+See [docs/LINUX.md](docs/LINUX.md) for the build environment.
 
 ## Repository layout
 
@@ -330,17 +288,7 @@ See [docs/LINUX.md](docs/LINUX.md) for the build environment. The version is `CF
 | `tests/` | Headless test suites |
 | `tools/`, `scripts/` | Build, test, packaging and developer scripts |
 | `packaging/`, `patches/` | Icons, packaged READMEs, licenses and the AppImage inputs |
-| `docs/` | Documentation |
-
-## Documentation
-
-- [docs/ONLINE.md](docs/ONLINE.md): online play
-- [docs/LINUX.md](docs/LINUX.md): Linux, the AppImage and Steam Deck
-- [docs/GAME_PATCHES.md](docs/GAME_PATCHES.md): frame rate, render resolution and the other patches
-- [docs/GAME_INVENTORY.md](docs/GAME_INVENTORY.md), [docs/IMPORT_COVERAGE.md](docs/IMPORT_COVERAGE.md), [docs/FIRST_BOOT.md](docs/FIRST_BOOT.md): the game and the runtime
-- [docs/REFERENCES.md](docs/REFERENCES.md): what was reused from which project
-- [docs/RELEASE-0.1.0.md](docs/RELEASE-0.1.0.md): release notes of 0.1.0
-- [docs/RELEASE_SECURITY.md](docs/RELEASE_SECURITY.md): packaging, release checks and VirusTotal
+| `docs/` | Online play, Linux, game patches, runtime, references and release documentation |
 
 ## Sponsoring
 
@@ -352,15 +300,23 @@ Catherine: Full Body PC is maintained and developed in my free time. If you enjo
 
 ## Credits
 
-- Catherine: Full Body belongs to ATLUS / SEGA. This is an unofficial fan-made PC port. It is not affiliated with or endorsed by ATLUS, SEGA or Sony Interactive Entertainment, and it contains no game files
-- [shadPS4](https://github.com/shadps4-emu/shadPS4) for the Vulkan renderer and shader recompiler the video core is built on (see `gpu/VENDOR.txt`)
-- The shared PS4 port infrastructure of the [Odin Sphere Leifthrasir](https://github.com/saulob/odin-sphere-leifthrasir-pc), [Dragon's Crown Pro](https://github.com/saulob/dragons-crown-pro-pc), [13 Sentinels: Aegis Rim](https://github.com/saulob/13-sentinels-aegis-rim-pc), [Alienation](https://github.com/saulob/alienation-pc), [God of War: Sons of Sparta](https://github.com/saulob/god-of-war-sons-of-sparta-pc) and [Shadow of the Beast](https://github.com/saulob/shadow-of-the-beast-pc) PC ports
+- Catherine: Full Body belongs to ATLUS / SEGA. This is an unofficial fan-made PC port. It is not affiliated with or
+  endorsed by ATLUS, SEGA or Sony Interactive Entertainment, and it contains no game files
+- [shadPS4](https://github.com/shadps4-emu/shadPS4) for the Vulkan renderer and shader recompiler the video core is built
+  on (see `gpu/VENDOR.txt`)
+- The shared PS4 port infrastructure of the [Odin Sphere Leifthrasir](https://github.com/saulob/odin-sphere-leifthrasir-pc),
+  [Dragon's Crown Pro](https://github.com/saulob/dragons-crown-pro-pc),
+  [13 Sentinels: Aegis Rim](https://github.com/saulob/13-sentinels-aegis-rim-pc),
+  [Alienation](https://github.com/saulob/alienation-pc),
+  [God of War: Sons of Sparta](https://github.com/saulob/god-of-war-sons-of-sparta-pc) and
+  [Shadow of the Beast](https://github.com/saulob/shadow-of-the-beast-pc) PC ports
 - [TRG Launcher](https://github.com/TekRantGaming/trg-launcher) by TekRantGaming, the launcher interface (MIT)
 - [SMAA](https://github.com/iryoku/smaa) by Jorge Jimenez et al., and AMD FidelityFX Super Resolution 1
 - [FFmpeg](https://ffmpeg.org) (LGPL-2.1-or-later build) for the game's movies, SDL3, Dear ImGui and the Noto fonts
-- Xbox controller illustration from the [Gamepad Asset Pack](https://github.com/AL2009man/Gamepad-Asset-Pack) by Al. Lopez (MIT)
-- Brazilian Portuguese translation made for this project
-- Every component, icon and artwork with its license: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) and [packaging/licenses/THIRD-PARTY-LICENSES.txt](packaging/licenses/THIRD-PARTY-LICENSES.txt)
+- Xbox controller illustration from the [Gamepad Asset Pack](https://github.com/AL2009man/Gamepad-Asset-Pack) by Al. Lopez
+  (MIT)
+- Every component, icon and artwork with its license: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) and
+  [packaging/licenses/THIRD-PARTY-LICENSES.txt](packaging/licenses/THIRD-PARTY-LICENSES.txt)
 
 ## AI disclosure
 
@@ -370,6 +326,6 @@ AI tools were used to assist with code analysis, development, debugging and docu
 
 Original code in this project is licensed under the GNU General Public License v2.0 or later (GPL-2.0-or-later). See [LICENSE](LICENSE). The online service in `server/online` is GPL-2.0-only, as declared by the service it comes from, and is not part of the Windows or Linux package.
 
-Third-party components retain their respective licenses and notices.
+Third-party components retain their respective licenses and notices. See [packaging/licenses/THIRD-PARTY-LICENSES.txt](packaging/licenses/THIRD-PARTY-LICENSES.txt).
 
 The game package and executable are not included. Catherine: Full Body and its assets are not covered by this project's license.
