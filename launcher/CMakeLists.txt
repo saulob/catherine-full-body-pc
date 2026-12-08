@@ -7,7 +7,11 @@ set(IMGUI_DIR ${PROJECT_SOURCE_DIR}/gpu/third_party/imgui)
 add_library(trg_core STATIC ${TRG_DIR}/src/settings.cpp ${TRG_DIR}/src/platform.cpp ${TRG_DIR}/src/download.cpp)
 target_include_directories(trg_core PUBLIC ${TRG_DIR}/include)
 target_compile_definitions(trg_core PRIVATE _CRT_SECURE_NO_WARNINGS)
-target_link_libraries(trg_core PRIVATE shell32 ole32 comdlg32 winhttp)
+if (WIN32)
+    target_link_libraries(trg_core PRIVATE shell32 ole32 comdlg32 winhttp)
+else()
+    target_link_libraries(trg_core PRIVATE Threads::Threads)
+endif()
 
 # The launcher draws with the Dear ImGui compiled into the video core library.
 add_library(trg_launcher STATIC ${TRG_DIR}/src/launcher.cpp ${TRG_DIR}/src/headers.cpp)
@@ -25,7 +29,7 @@ target_link_libraries(cfb_imgui_sdl PUBLIC SDL3::SDL3)
 # Game files (check, PKG unpacking, install, boot image), the settings file and the Display options: no window needed
 # (tests link only this).
 add_library(cfb_launcher_core STATIC boot_image.cpp build_diagnostics.cpp controller_prompts.cpp cpk_info.cpp
-    crash_session.cpp crypto_win.cpp dlc_content.cpp exit_game_art.cpp game_translation.cpp prompt_archive.cpp prompt_texture.cpp
+    crash_session.cpp ${CFB_CRYPTO_SOURCE} dlc_content.cpp exit_game_art.cpp game_translation.cpp prompt_archive.cpp prompt_texture.cpp
     title_screen_art.cpp artwork_text.cpp rapunzel_font.cpp
     localization/ui_text.cpp localization/pt_br_ui_text.cpp
     file_browser.cpp game_files.cpp game_install.cpp game_profile.cpp header_art.cpp incident_report.cpp online_client.cpp
@@ -43,9 +47,14 @@ file(READ ${PROJECT_SOURCE_DIR}/localization/pt-BR/trophies.tsv CFB_PT_BR_TROPHI
 configure_file(${PROJECT_SOURCE_DIR}/src/trophies/trophy_pt_br_table.cpp.in ${CMAKE_BINARY_DIR}/generated/trophy_pt_br_table.cpp
                @ONLY)
 target_include_directories(cfb_launcher_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/src)
-# Hashes and ciphers: Windows CNG. The report history's access list: advapi32. The game process's arguments: shell32.
-# The Online page's settings, model and lobby client: cfb_net.
-target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup cfb_game_patches cfb_net PRIVATE ZLIB::ZLIB bcrypt advapi32 shell32)
+# Hashes and ciphers: Windows CNG or OpenSSL. The report history's access list: advapi32. The game process's arguments:
+# shell32. The Online page's settings, model and lobby client: cfb_net.
+target_link_libraries(cfb_launcher_core PUBLIC trg_core SDL3::SDL3 cfb_keys cfb_startup cfb_game_patches cfb_net PRIVATE ZLIB::ZLIB)
+if (WIN32)
+    target_link_libraries(cfb_launcher_core PRIVATE bcrypt advapi32 shell32)
+else()
+    target_link_libraries(cfb_launcher_core PRIVATE OpenSSL::Crypto Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 
 # The sidebar's page icons (assets/launcher/icons/*.svg) as a table of byte arrays, page_icons.cpp.
 file(GLOB CFB_PAGE_ICONS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/assets/launcher/icons/*.svg)
@@ -107,31 +116,40 @@ target_compile_definitions(cfb_launcher PRIVATE CFB_PORT_VERSION="${CFB_PORT_VER
 target_include_directories(cfb_launcher PRIVATE ${PROJECT_SOURCE_DIR}/gpu/shim)
 target_link_libraries(cfb_launcher PUBLIC cfb_launcher_core trg_launcher cfb_imgui_sdl PRIVATE miniz)
 
-# The self-update helper: copied out of the installation and run after the launcher exits, it replaces the release's
-# files. Statically linked, so it needs no DLL of the release it is replacing.
-add_executable(trg-updater WIN32 updater/helper_main.cpp updater/install_transaction.cpp updater/sha256.cpp
-    updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp)
-target_include_directories(trg-updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(trg-updater PRIVATE shell32)
-target_link_options(trg-updater PRIVATE -static "$<$<CONFIG:Release>:-Wl,--strip-all;-Wl,--build-id=none>")
-set_target_properties(trg-updater PROPERTIES OUTPUT_NAME "trg-updater" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
-    CXX_EXTENSIONS OFF)
-target_compile_options(trg-updater PRIVATE -Wall -Wextra)
-add_dependencies(cfb_launcher trg-updater)
-
-# A headless stand-in for the restarted launcher: it records its arguments and exits (tests/update_helper_tests.cpp).
-add_executable(cfb-update-restart-marker EXCLUDE_FROM_ALL WIN32 ../tests/update_restart_marker.cpp)
-target_link_libraries(cfb-update-restart-marker PRIVATE shell32)
-target_link_options(cfb-update-restart-marker PRIVATE -static)
+# A headless stand-in for the restarted launcher: it records its arguments and exits (tests/update_helper_tests.cpp,
+# and the AppImage update of tests/update_tests.cpp).
+add_executable(cfb-update-restart-marker EXCLUDE_FROM_ALL ../tests/update_restart_marker.cpp)
 set_target_properties(cfb-update-restart-marker PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+if (WIN32)
+    set_target_properties(cfb-update-restart-marker PROPERTIES WIN32_EXECUTABLE ON)
+    target_link_libraries(cfb-update-restart-marker PRIVATE shell32)
+    target_link_options(cfb-update-restart-marker PRIVATE -static)
+endif()
 
-# The production helper against isolated installations, a synthetic 0.1.0 to 0.1.1 package and the restart marker.
-add_executable(cfb-update-helper-tests EXCLUDE_FROM_ALL ../tests/update_helper_tests.cpp)
-target_compile_definitions(cfb-update-helper-tests PRIVATE CFB_UPDATER_EXE="$<TARGET_FILE:trg-updater>"
-    CFB_MARKER_EXE="$<TARGET_FILE:cfb-update-restart-marker>" CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-add_dependencies(cfb-update-helper-tests trg-updater cfb-update-restart-marker)
-set_target_properties(cfb-update-helper-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
-target_compile_options(cfb-update-helper-tests PRIVATE -Wall -Wextra)
+if (WIN32)
+    # The Windows self-update helper: copied out of the installation and run after the launcher exits, it replaces the
+    # release's files; statically linked, so it needs no DLL of the release it is replacing. The AppImage is replaced
+    # by the launcher itself (updater/update_platform.cpp).
+    add_executable(trg-updater WIN32 updater/helper_main.cpp updater/install_transaction.cpp updater/sha256.cpp
+        updater/update_job.cpp updater/update_paths.cpp updater/update_platform.cpp)
+    target_include_directories(trg-updater PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(trg-updater PRIVATE shell32)
+    # The linker's build id stays, as in the other ports' helpers; only the symbols go.
+    target_link_options(trg-updater PRIVATE -static
+        "$<$<CONFIG:Release>:-Wl,--strip-all;-Wl,--build-id;-Wl,--no-insert-timestamp>")
+    set_target_properties(trg-updater PROPERTIES OUTPUT_NAME "trg-updater" CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+        CXX_EXTENSIONS OFF)
+    target_compile_options(trg-updater PRIVATE -Wall -Wextra)
+    add_dependencies(cfb_launcher trg-updater)
+
+    # The production helper against isolated installations, a synthetic 0.1.0 to 0.1.1 package and the restart marker.
+    add_executable(cfb-update-helper-tests EXCLUDE_FROM_ALL ../tests/update_helper_tests.cpp)
+    target_compile_definitions(cfb-update-helper-tests PRIVATE CFB_UPDATER_EXE="$<TARGET_FILE:trg-updater>"
+        CFB_MARKER_EXE="$<TARGET_FILE:cfb-update-restart-marker>" CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    add_dependencies(cfb-update-helper-tests trg-updater cfb-update-restart-marker)
+    set_target_properties(cfb-update-helper-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_compile_options(cfb-update-helper-tests PRIVATE -Wall -Wextra)
+endif()
 
 # Versions, release JSON, SHA-256, ZIP safety, staging, jobs and rollback; no network.
 add_executable(cfb-update-tests EXCLUDE_FROM_ALL ../tests/update_tests.cpp update_config.cpp
@@ -140,9 +158,13 @@ add_executable(cfb-update-tests EXCLUDE_FROM_ALL ../tests/update_tests.cpp updat
 target_include_directories(cfb-update-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(cfb-update-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     CFB_PORT_VERSION="${CFB_PORT_VERSION}" CFB_UPDATER_SRC_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(cfb-update-tests PRIVATE cfb_launcher_core miniz shell32)
+target_link_libraries(cfb-update-tests PRIVATE cfb_launcher_core miniz $<$<BOOL:${WIN32}>:shell32>)
 set_target_properties(cfb-update-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb-update-tests PRIVATE -Wall -Wextra)
+if (NOT WIN32)
+    target_compile_definitions(cfb-update-tests PRIVATE CFB_MARKER_EXE="$<TARGET_FILE:cfb-update-restart-marker>")
+    add_dependencies(cfb-update-tests cfb-update-restart-marker)
+endif()
 
 # Update failures against a scripted loopback HTTP server: 504, dropped connections, stalls, redirects and retries.
 add_executable(cfb-update-network-tests EXCLUDE_FROM_ALL ../tests/update_network_tests.cpp
@@ -151,7 +173,13 @@ add_executable(cfb-update-network-tests EXCLUDE_FROM_ALL ../tests/update_network
     updater/update_zip.cpp updater/version.cpp)
 target_include_directories(cfb-update-network-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(cfb-update-network-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(cfb-update-network-tests PRIVATE trg_core miniz shell32 ws2_32)
+target_link_libraries(cfb-update-network-tests PRIVATE trg_core miniz)
+if (WIN32)
+    target_link_libraries(cfb-update-network-tests PRIVATE shell32 ws2_32)
+    target_compile_definitions(cfb-update-network-tests PRIVATE CFB_UPDATER_EXE="$<TARGET_FILE:trg-updater>"
+        CFB_MARKER_EXE="$<TARGET_FILE:cfb-update-restart-marker>")
+    add_dependencies(cfb-update-network-tests trg-updater cfb-update-restart-marker)
+endif()
 set_target_properties(cfb-update-network-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb-update-network-tests PRIVATE -Wall -Wextra)
 

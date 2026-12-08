@@ -17,6 +17,7 @@
 #else
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -212,17 +213,31 @@ SubmissionLock::~SubmissionLock() {
 #else
 SubmissionLock::SubmissionLock(const fs::path& user_dir) {
     const fs::path path = user_dir / kSubmissionLockFile;
-    const int descriptor = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
-    if (descriptor < 0) return;
-    if (flock(descriptor, LOCK_EX | LOCK_NB) != 0) {
+    std::error_code ec;
+    fs::create_directories(user_dir, ec);
+    // As the AppImage journal: the holder unlinks the file before unlocking, so a lock counts only while the path names it.
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const int descriptor = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (descriptor < 0) return;
+        if (flock(descriptor, LOCK_EX | LOCK_NB) != 0) {
+            close(descriptor);
+            return;
+        }
+        struct stat locked {}, named {};
+        if (fstat(descriptor, &locked) == 0 && lstat(path.c_str(), &named) == 0 && locked.st_dev == named.st_dev &&
+            locked.st_ino == named.st_ino) {
+            handle_ = reinterpret_cast<void*>(intptr_t(descriptor) + 1);
+            path_ = path;
+            return;
+        }
         close(descriptor);
-        return;
     }
-    handle_ = reinterpret_cast<void*>(intptr_t(descriptor) + 1);
 }
 
 SubmissionLock::~SubmissionLock() {
-    if (handle_) close(int(reinterpret_cast<intptr_t>(handle_) - 1));
+    if (!handle_) return;
+    unlink(path_.c_str());
+    close(int(reinterpret_cast<intptr_t>(handle_) - 1));
 }
 #endif
 

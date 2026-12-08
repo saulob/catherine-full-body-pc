@@ -13,25 +13,44 @@ namespace fs = std::filesystem;
 namespace cfb {
 namespace {
 
-constexpr char kTitle[] = "Select your Catherine: Full Body package (.pkg)";
-constexpr char kExtension[] = ".pkg";
+struct Wanted {
+    const char* title;
+    const char* extensions;
+    const char* none_here;
+    const char* hint;
+};
+
+constexpr Wanted kPackage{"Select your Catherine: Full Body package (.pkg)", ".pkg", "No .pkg files or folders here.",
+                          "Choose the .pkg file. Controller: D-pad to move, A to choose, B to cancel."};
+constexpr Wanted kTrophyKey{"Select a shadPS4 keys.json or config.toml", ".json;.toml", "No key files or folders here.",
+                            "Choose keys.json or config.toml. Controller: D-pad to move, A to choose, B to cancel."};
+
+const Wanted& WantedText(BrowseFor wanted) { return wanted == BrowseFor::kTrophyKey ? kTrophyKey : kPackage; }
 
 } // namespace
 
-void PackageBrowser::Open(const fs::path& program_folder) {
-    places_ = StandardPlaces(program_folder);
+void PackageBrowser::Open(const fs::path& program_folder, BrowseFor wanted) {
+    wanted_ = wanted;
+    places_.clear();
+    if (wanted == BrowseFor::kTrophyKey) {
+        AddShadPs4Places(places_);
+    }
+    for (Place& place : StandardPlaces(program_folder)) {
+        places_.push_back(std::move(place));
+    }
     std::error_code ec;
     show_all_ = false;
     active_ = true;
     popup_open_ = false;
-    Go(!folder_.empty() && fs::is_directory(folder_, ec) ? folder_ : StartingFolder(places_, kExtension));
+    Go(!folder_.empty() && fs::is_directory(folder_, ec) ? folder_
+                                                         : StartingFolder(places_, WantedText(wanted).extensions));
 }
 
 void PackageBrowser::Go(const fs::path& folder) {
     std::error_code ec;
     const fs::path resolved = fs::weakly_canonical(folder, ec);
     folder_ = ec ? folder : resolved;
-    listing_ = ListFolder(folder_, show_all_ ? std::string_view() : std::string_view(kExtension), false);
+    listing_ = ListFolder(folder_, show_all_ ? "" : WantedText(wanted_).extensions, false);
     focus_list_ = true;
 }
 
@@ -39,8 +58,10 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
     if (!active_) {
         return std::nullopt;
     }
+    const Wanted& wanted = WantedText(wanted_);
+    const char* title = wanted.title;
     if (!popup_open_) {
-        ImGui::OpenPopup(kTitle);
+        ImGui::OpenPopup(title);
         popup_open_ = true;
     }
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
@@ -65,7 +86,7 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
     }
     const int pushed = static_cast<int>(std::size(colors));
     std::optional<fs::path> picked;
-    if (!ImGui::BeginPopupModal(kTitle, &keep, kFlags)) {
+    if (!ImGui::BeginPopupModal(title, &keep, kFlags)) {
         active_ = false;
         ImGui::PopStyleColor(pushed);
         ImGui::PopFont();
@@ -103,7 +124,7 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
         if (!listing_.readable) {
             ImGui::TextDisabled("%s", Tr("This folder cannot be read."));
         } else if (listing_.entries.empty()) {
-            ImGui::TextDisabled("%s", Tr(show_all_ ? "This folder is empty." : "No .pkg files or folders here."));
+            ImGui::TextDisabled("%s", Tr(show_all_ ? "This folder is empty." : wanted.none_here));
         }
         const float right_edge = ImGui::GetContentRegionAvail().x;
         if (!parent.empty() && parent != folder_ && ImGui::Selectable(Tr("../  (parent folder)"))) {
@@ -134,11 +155,13 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
     }
     ImGui::EndChild();
 
-    if (ImGui::Button(Tr("Cancel"))) {
+    // Dear ImGui leaves modal windows open on Escape and on the controller's B.
+    if (ImGui::Button(Tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
         keep = false;
     }
     ImGui::SameLine();
-    ImGui::TextDisabled("%s", Tr("Choose the .pkg file. Controller: D-pad to move, A to choose, B to cancel."));
+    ImGui::TextDisabled("%s", Tr(wanted.hint));
 
     if (!enter.empty()) {
         Go(enter);

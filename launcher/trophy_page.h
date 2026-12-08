@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 
+#include "package_browser.h"
 #include "trg/launcher.h"
 #include "trophies/trophy_key.h"
 #include "trophy_content.h"
@@ -28,6 +29,7 @@ private:
     void DrawKeyRow(trg::Ui& ui);
     void DrawModals(trg::Ui& ui);
     void ImportKey();
+    void ImportKeyFrom(const std::filesystem::path& file);
     void OfferKey(const trophies::TrophyKey& key, trophies::KeySource source);
     void StoreKey(const trophies::TrophyKey& key, trophies::KeySource source);
     void ShowNotice(std::string text);
@@ -40,6 +42,7 @@ private:
     LauncherHost& host_;
     std::filesystem::path user_dir_;
     std::filesystem::path app0_;
+    PackageBrowser browser_;
     std::optional<TrophyPageContent> content_;
     int last_frame_ = -10;
     int icons_budget_ = 0;

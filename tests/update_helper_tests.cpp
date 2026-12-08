@@ -1,5 +1,5 @@
 // The production trg-updater against isolated installations: a 0.1.0 to 0.1.1 update, rollback, refused jobs, a second
-// helper, restart arguments and child environment cleanup.
+// helper, recovery of an interrupted update, restart arguments and child environment cleanup.
 // Run: cfb-update-helper-tests
 
 #include <chrono>
@@ -326,6 +326,16 @@ struct Scenario {
   }
 };
 
+bool StartHold(int hold_ms, const std::filesystem::path& output, const std::filesystem::path& folder,
+               PROCESS_INFORMATION& process) {
+  const std::filesystem::path marker = CFB_MARKER_EXE;
+  std::wstring command = Quote(marker.wstring()) + L" --hold " + std::to_wstring(hold_ms) + L" " + Quote(output.wstring());
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  return CreateProcessW(marker.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                        folder.c_str(), &startup, &process) != FALSE;
+}
+
 std::string LogOf(const Scenario& scenario) {
   return ReadFile(scenario.log);
 }
@@ -437,16 +447,65 @@ void TestRefusedJobs() {
     WriteFile(s.staging / "cfb.ini", "replacement settings");
     WriteFile(s.staging / "gamecontrollerdb.txt", "replacement mappings");
     WriteFile(s.temp.path / "outside.txt", "outside");
+    const std::filesystem::path outside_program = s.temp.path / "outside.exe";
+    if (test.restart_outside) {
+      WriteFile(outside_program, s.old_launcher);
+    }
     CHECK(s.StartParent(200));
-    s.WriteJob(test.restart_outside ? s.temp.path / "outside.exe" : s.install / "catherine_full_body.exe",
-               test.manifest);
+    s.WriteJob(test.restart_outside ? outside_program : s.install / "catherine_full_body.exe", test.manifest);
     CHECK(RunToEnd(s) == 4);
     CHECK(AllIntact(s.install, s.old_release));
     CHECK(AllIntact(s.install, PlayerData()));
     CHECK(ReadFile(s.temp.path / "outside.txt") == "outside");
     CHECK(!HasLeftovers(s.install));
-    CHECK(LogOf(s).find("exit code: 4") != std::string::npos);
+    const std::string log = LogOf(s);
+    CHECK(log.find("exit code: 4") != std::string::npos);
+    if (test.restart_outside) {
+      CHECK(log.find("restart refused") != std::string::npos);
+      CHECK(log.find("previous launcher restarted") == std::string::npos);
+      CHECK(!std::filesystem::exists(s.marker_output));
+    }
   }
+}
+
+// The helper runs from a temporary folder, so DLL lookups must be limited before anything else happens.
+void TestDllSearchRestricted() {
+  std::printf("helper DLL search\n");
+  const std::string source = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "launcher/updater/helper_main.cpp");
+  const size_t entry = source.find("WinMain(");
+  const size_t limited = source.find("SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);", entry);
+  const size_t first_call = source.find("CommandLineToArgvW(", entry);
+  CHECK(entry != std::string::npos && limited != std::string::npos && limited < first_call);
+
+  const std::string loader = ReadFile(std::filesystem::path(CFB_SOURCE_DIR) / "src/loader.c");
+  const size_t main_at = loader.find("int main(int argc, char **argv) {");
+  const size_t no_cwd = loader.find("SetDllDirectoryW(L\"\");", main_at);
+  CHECK(main_at != std::string::npos && no_cwd != std::string::npos && no_cwd < loader.find("setvbuf", main_at));
+}
+
+// Why the call above matters. Last: it changes this process's DLL search path for good.
+void TestCurrentDirectoryDll() {
+  std::printf("current directory leaves the DLL search\n");
+  TempDir temp;
+  wchar_t system_folder[MAX_PATH] = L"";
+  CHECK(GetSystemDirectoryW(system_folder, MAX_PATH) != 0);
+  std::error_code ec;
+  std::filesystem::copy_file(std::filesystem::path(system_folder) / "version.dll", temp.path / "cfb-cwd-probe.dll", ec);
+  CHECK(!ec);
+  const std::filesystem::path previous = std::filesystem::current_path();
+  std::filesystem::current_path(temp.path);
+  HMODULE module = LoadLibraryW(L"cfb-cwd-probe.dll");
+  CHECK(module != nullptr);
+  if (module) {
+    FreeLibrary(module);
+  }
+  CHECK(SetDllDirectoryW(L""));
+  module = LoadLibraryW(L"cfb-cwd-probe.dll");
+  CHECK(module == nullptr);
+  if (module) {
+    FreeLibrary(module);
+  }
+  std::filesystem::current_path(previous);
 }
 
 // A second helper for the same installation stops at once while the first waits; the first still installs.
@@ -551,7 +610,11 @@ void TestAbruptTerminationRecovered() {
   CHECK(AllIntact(s.install, PlayerData()));
 
   DWORD code = 1;
-  std::wstring recover = Quote((s.install / "trg-updater.exe").wstring()) + L" --recover " + Quote(s.install.wstring());
+  // The arguments the launcher hands over, while that launcher is still exiting.
+  PROCESS_INFORMATION launcher{};
+  CHECK(StartHold(500, s.temp.path / "launcher output.txt", s.temp.path, launcher));
+  std::wstring recover = Quote((s.install / "trg-updater.exe").wstring()) + L" --recover " + Quote(s.install.wstring()) +
+                        L" --parent " + std::to_wstring(launcher.dwProcessId);
   PROCESS_INFORMATION process{};
   CHECK(CreateProcessW((s.install / "trg-updater.exe").c_str(), recover.data(), nullptr, nullptr, FALSE,
                        CREATE_NO_WINDOW, nullptr, s.install.c_str(), &startup, &process));
@@ -560,6 +623,9 @@ void TestAbruptTerminationRecovered() {
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   CHECK(code == 0);
+  CHECK(WaitForSingleObject(launcher.hProcess, 5000) == WAIT_OBJECT_0);
+  CloseHandle(launcher.hThread);
+  CloseHandle(launcher.hProcess);
 
   std::filesystem::path copy_log;
   CHECK(WaitFor([&] {
@@ -612,6 +678,83 @@ void TestRecoveryHandOverFailureMarked() {
   CHECK(AllIntact(s.install, PlayerData()));
 }
 
+// Recovery of an installation waits its turn like an update: the helper already working on it keeps it.
+void TestRecoveryRefusedDuringUpdate() {
+  std::printf("recovery refused while the installation is being updated\n");
+  Scenario s;
+  CHECK(s.StartParent(2500));
+  s.WriteJob(s.install / "catherine_full_body.exe");
+  std::wstring command = Quote(s.helper.wstring()) + L" --job " + Quote(s.job.wstring());
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION first{};
+  CHECK(CreateProcessW(s.helper.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       s.workspace.c_str(), &startup, &first));
+  CHECK(WaitFor([&] { return LogOf(s).find("waiting for parent pid") != std::string::npos; }, 5000));
+
+  const std::filesystem::path journal = s.install / "trg-updater.pending";
+  const std::string record = "format=1\nstate=backup\nbackup_dir=" + s.backup.string() + "\nrestart=" +
+                             (s.install / "catherine_full_body.exe").string() + "\nold=README.txt\n";
+  WriteFile(journal, record);
+  std::wstring recover = Quote(s.helper.wstring()) + L" --recover " + Quote(s.install.wstring());
+  PROCESS_INFORMATION second{};
+  CHECK(CreateProcessW(s.helper.c_str(), recover.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       s.workspace.c_str(), &startup, &second));
+  DWORD second_code = 0;
+  CHECK(WaitForSingleObject(second.hProcess, 5000) == WAIT_OBJECT_0);
+  GetExitCodeProcess(second.hProcess, &second_code);
+  CloseHandle(second.hThread);
+  CloseHandle(second.hProcess);
+  CHECK(second_code == 10);
+  CHECK(ReadFile(journal) == record);
+  CHECK(AllIntact(s.install, s.old_release));
+
+  DWORD first_code = 1;
+  CHECK(WaitForSingleObject(first.hProcess, 20000) == WAIT_OBJECT_0);
+  GetExitCodeProcess(first.hProcess, &first_code);
+  CloseHandle(first.hThread);
+  CloseHandle(first.hProcess);
+  CHECK(first_code == 0);
+  CHECK(LogOf(s).find("recovering interrupted update (backup)") != std::string::npos);
+  CHECK(!std::filesystem::exists(journal));
+  CHECK(AllIntact(s.install, s.new_release));
+  CHECK(AllIntact(s.install, PlayerData()));
+  CheckRestartMarker(s);
+}
+
+// The launcher and the helper are shipped together; each option the launcher passes must be one the helper reads.
+void TestLauncherHelperArguments() {
+  std::printf("launcher and helper agree on their arguments\n");
+  const std::filesystem::path root = CFB_SOURCE_DIR;
+  const std::string platform = ReadFile(root / "launcher/updater/update_platform.cpp");
+  const std::string helper = ReadFile(root / "launcher/updater/helper_main.cpp");
+  CHECK(platform.find("{\"--job\", Utf8Path(job_file)}") != std::string::npos);
+  CHECK(platform.find("{\"--recover\", Utf8Path(install_dir), \"--parent\", std::to_string(CurrentProcessId())}") !=
+        std::string::npos);
+  for (const char* option : {"L\"--job\"", "L\"--recover\"", "L\"--parent\""}) {
+    CHECK(helper.find(option) != std::string::npos);
+  }
+
+  // Nothing pending: the hand-over returns at once and changes nothing.
+  Scenario s;
+  CHECK(s.StartParent(100));
+  std::wstring command = Quote(s.helper.wstring()) + L" --recover " + Quote(s.install.wstring()) + L" --parent " +
+                         std::to_wstring(s.parent.dwProcessId);
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  CHECK(CreateProcessW(s.helper.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
+                       s.workspace.c_str(), &startup, &process));
+  DWORD code = 1;
+  CHECK(WaitForSingleObject(process.hProcess, 5000) == WAIT_OBJECT_0);
+  GetExitCodeProcess(process.hProcess, &code);
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  CHECK(code == 0);
+  CHECK(AllIntact(s.install, s.old_release));
+  CHECK(AllIntact(s.install, PlayerData()));
+}
+
 }  // namespace
 
 int main() {
@@ -624,6 +767,10 @@ int main() {
   TestSecondHelperRefused();
   TestAbruptTerminationRecovered();
   TestRecoveryHandOverFailureMarked();
+  TestRecoveryRefusedDuringUpdate();
+  TestLauncherHelperArguments();
+  TestDllSearchRestricted();
+  TestCurrentDirectoryDll();
   const std::string temporary_folder = temporary.path().string();
   if (!temporary.Cleanup()) {
     ++g_failures;

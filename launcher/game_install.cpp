@@ -95,13 +95,71 @@ bool IsReplaceable(const fs::path& dir, const char* own_file) {
     return fs::is_directory(dir, ec) && (fs::is_empty(dir, ec) || fs::exists(dir / own_file, ec));
 }
 
+// Only symbolic links and junctions redirect a deletion; cloud folders carry other reparse points.
+bool IsLink(const fs::path& path) {
+    std::error_code ec;
+    if (fs::is_symlink(fs::symlink_status(path, ec))) {
+        return true;
+    }
+#ifdef _WIN32
+    WIN32_FIND_DATAW data;
+    const HANDLE find = FindFirstFileW(path.c_str(), &data);
+    if (find == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    FindClose(find);
+    return (data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && IsReparseTagNameSurrogate(data.dwReserved0);
+#else
+    return false;
+#endif
+}
+
+bool RemoveLink(const fs::path& path, std::error_code& ec) {
+#ifdef _WIN32
+    if (RemoveDirectoryW(path.c_str()) || DeleteFileW(path.c_str())) {
+        return true;
+    }
+    ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+    return false;
+#else
+    return fs::remove(path, ec);
+#endif
+}
+
+// libc++'s remove_all recurses into a Windows junction, so every link is removed itself first.
+bool RemoveOwnedTree(const fs::path& path, std::error_code& ec) {
+    ec.clear();
+    if (IsLink(path)) {
+        return RemoveLink(path, ec);
+    }
+    if (fs::is_directory(fs::symlink_status(path, ec))) {
+        std::vector<fs::path> links;
+        for (fs::recursive_directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+            if (IsLink(it->path())) {
+                links.push_back(it->path());
+                it.disable_recursion_pending();
+            }
+        }
+        if (ec) {
+            return false;
+        }
+        for (const fs::path& link : links) {
+            if (!RemoveLink(link, ec)) {
+                return false;
+            }
+        }
+    }
+    fs::remove_all(path, ec);
+    return !ec;
+}
+
 class StagingGuard {
 public:
     explicit StagingGuard(fs::path dir) : dir_(std::move(dir)) {}
     ~StagingGuard() {
         if (armed_) {
             std::error_code ec;
-            fs::remove_all(dir_, ec);
+            RemoveOwnedTree(dir_, ec);
         }
     }
     void Release() { armed_ = false; }
@@ -319,8 +377,7 @@ InstallResult PrepareStaging(const Layout& layout, uint64_t needed) {
                        "needs " + std::to_string(needed) + " bytes, " + std::to_string(space.available) + " available");
     }
     for (const fs::path& dir : {layout.app0_stage, layout.image_stage}) {
-        fs::remove_all(dir, ec);
-        if (ec || fs::exists(dir, ec)) {
+        if (!RemoveOwnedTree(dir, ec) || fs::exists(dir, ec)) {
             return Failure(InstallStatus::kWriteFailed, "cannot clear " + Utf8(dir));
         }
     }
@@ -375,8 +432,8 @@ InstallResult Activate(const Layout& layout, StagingGuard& app0_guard, StagingGu
     std::error_code ec;
     const fs::path &app0 = layout.app0, &image = layout.image;
     const bool had_app0 = fs::exists(app0, ec), had_image = fs::exists(image, ec);
-    fs::remove_all(layout.app0_backup, ec);
-    fs::remove_all(layout.image_backup, ec);
+    RemoveOwnedTree(layout.app0_backup, ec);
+    RemoveOwnedTree(layout.image_backup, ec);
     if (had_app0 && !RenameWithRetry(app0, layout.app0_backup)) {
         return Failure(InstallStatus::kWriteFailed, "cannot move aside " + Utf8(app0));
     }
@@ -407,8 +464,8 @@ InstallResult Activate(const Layout& layout, StagingGuard& app0_guard, StagingGu
     if (image_guard) {
         image_guard->Release();
     }
-    fs::remove_all(layout.app0_backup, ec);
-    fs::remove_all(layout.image_backup, ec);
+    RemoveOwnedTree(layout.app0_backup, ec);
+    RemoveOwnedTree(layout.image_backup, ec);
     return {};
 }
 
@@ -604,15 +661,15 @@ InstallResult InstallUpdatePackage(const fs::path& source, Package& package, con
 
     const fs::path update_dir = WithSuffix(layout.app0, ".install-update");
     std::error_code ec;
-    fs::remove_all(update_dir, ec);
+    RemoveOwnedTree(update_dir, ec);
     phase("Unpacking the update...");
     if (const PackageResult extracted = package.Extract(update_dir, hooks.progress); !extracted.ok()) {
-        fs::remove_all(update_dir, ec);
+        RemoveOwnedTree(update_dir, ec);
         return Failure(FromPackage(extracted.code), extracted.detail);
     }
     phase("Copying the game files...");
     InstallResult staged = StageUpdate(base.app0, update_dir, layout.app0_stage);
-    fs::remove_all(update_dir, ec);
+    RemoveOwnedTree(update_dir, ec);
     if (!staged.ok()) {
         return staged;
     }

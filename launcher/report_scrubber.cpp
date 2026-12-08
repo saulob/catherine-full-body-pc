@@ -13,6 +13,7 @@
 #endif
 #include <windows.h>
 #else
+#include <pwd.h>
 #include <unistd.h>
 #endif
 
@@ -701,6 +702,18 @@ void AddSystemFacts(PrivateFacts& facts) {
     AddOnce(facts.user_names, EnvironmentValue("USER"));
     AddOnce(facts.user_names, EnvironmentValue("LOGNAME"));
     AddOnce(facts.profile_folders, EnvironmentValue("HOME"));
+    // Steam and Gamescope sessions may start the game without USER or HOME: the account database still names them.
+    passwd entry{};
+    passwd* found = nullptr;
+    char buffer[4096];
+    if (getpwuid_r(getuid(), &entry, buffer, sizeof(buffer), &found) == 0 && found) {
+        if (found->pw_name) AddOnce(facts.user_names, found->pw_name);
+        if (found->pw_dir) AddOnce(facts.profile_folders, found->pw_dir);
+    }
+    // The AppImage file's folder may be anywhere the player keeps it.
+    const std::string appimage = EnvironmentValue("APPIMAGE");
+    if (const size_t slash = appimage.rfind('/'); slash != std::string::npos && slash > 0)
+        AddOnce(facts.install_folders, appimage.substr(0, slash));
     char host[256] = {};
     if (gethostname(host, sizeof(host) - 1) == 0) AddOnce(facts.machine_names, host);
 }

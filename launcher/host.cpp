@@ -22,6 +22,7 @@
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlrenderer3.h"
 #include "cfb_displays.h"
+#include "file_browser.h"
 
 namespace cfb {
 namespace {
@@ -255,6 +256,12 @@ bool LauncherHost::Open(const HostOptions& options, LauncherContent& content) {
         return false;
     }
     graphics_.sdl = true;
+    // Gamescope (Steam Deck Game Mode) may give the launcher no focus; the controller must still reach it.
+#ifndef _WIN32
+    if (InGamescopeSession()) {
+        SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    }
+#endif
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     LogStartup(startup_.Reached(LauncherStage::kVideo, MonotonicNs()));
 

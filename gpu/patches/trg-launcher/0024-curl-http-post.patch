@@ -1,0 +1,170 @@
+diff --git a/include/trg/download.h b/include/trg/download.h
+index ee6bcdb..f2bc892 100644
+--- a/include/trg/download.h
++++ b/include/trg/download.h
+@@ -81,7 +81,8 @@ std::string HttpGet(const std::string& url, std::string& out, Task* task = nullp
+ // POSTs `body` as `content_type` to `url` and reads a 200 answer into `out`, with the same limits, timeouts,
+ // cancellation and logging as HttpGet. A redirect is refused, never followed: a request that may change something
+ // on the server is not sent again elsewhere. It is repeated only when options.max_retries asks for it, which a
+-// caller sets only for a request that is safe to repeat. Not available with curl yet (Linux, macOS).
++// caller sets only for a request that is safe to repeat. With curl (Linux) the body reaches curl through an
++// in-memory file, never a file on disk or the command line. Not available with curl on macOS.
+ std::string HttpPost(const std::string& url, const std::string& body, const std::string& content_type,
+                      std::string& out, Task* task = nullptr, const HttpOptions& options = {});
+ 
+diff --git a/src/download.cpp b/src/download.cpp
+index 63aa6c1..be00c87 100644
+--- a/src/download.cpp
++++ b/src/download.cpp
+@@ -35,6 +35,9 @@
+ #include <poll.h>
+ #include <spawn.h>
+ #include <sys/file.h>
++#if defined(__linux__)
++#include <sys/mman.h>
++#endif
+ #include <sys/stat.h>
+ #include <sys/wait.h>
+ #include <unistd.h>
+@@ -855,7 +858,55 @@ struct Child {
+   }
+ };
+ 
+-bool SpawnCurl(const std::vector<std::string>& arguments, Child& child) {
++// The descriptor a POST body is handed to curl on (@/dev/fd/3).
++constexpr int kBodyDescriptor = 3;
++
++#if defined(__linux__)
++// The body in an anonymous in-memory file, rewound; -1 when it cannot be made.
++int BodyFile(const std::string& body) {
++  const int descriptor = memfd_create("trg-post", MFD_CLOEXEC);
++  if (descriptor < 0) {
++    return -1;
++  }
++  size_t written = 0;
++  while (written < body.size()) {
++    const ssize_t count = write(descriptor, body.data() + written, body.size() - written);
++    if (count < 0 && errno == EINTR) {
++      continue;
++    }
++    if (count <= 0) {
++      close(descriptor);
++      return -1;
++    }
++    written += size_t(count);
++  }
++  if (lseek(descriptor, 0, SEEK_SET) != 0) {
++    close(descriptor);
++    return -1;
++  }
++  return descriptor;
++}
++#endif
++
++// `body` (or -1) becomes the child's kBodyDescriptor; every other descriptor of this process stays closed in curl.
++bool SpawnCurl(const std::vector<std::string>& arguments, Child& child, int body = -1) {
++  // dup2 onto itself would leave close-on-exec set, so a body already on kBodyDescriptor moves first.
++  int moved = -1;
++  if (body == kBodyDescriptor) {
++    moved = fcntl(body, F_DUPFD_CLOEXEC, kBodyDescriptor + 1);
++    if (moved < 0) {
++      return false;
++    }
++    body = moved;
++  }
++  struct Moved {
++    int descriptor;
++    ~Moved() {
++      if (descriptor >= 0) {
++        close(descriptor);
++      }
++    }
++  } moved_guard{moved};
+   int out[2];
+   int err[2];
+   if (pipe(out) != 0) {
+@@ -876,6 +927,9 @@ bool SpawnCurl(const std::vector<std::string>& arguments, Child& child) {
+   posix_spawn_file_actions_adddup2(&actions, err[1], STDERR_FILENO);
+   posix_spawn_file_actions_addclose(&actions, out[1]);
+   posix_spawn_file_actions_addclose(&actions, err[1]);
++  if (body >= 0) {
++    posix_spawn_file_actions_adddup2(&actions, body, kBodyDescriptor);
++  }
+ 
+   std::vector<std::string> storage = {"curl"};
+   storage.insert(storage.end(), arguments.begin(), arguments.end());
+@@ -928,8 +982,8 @@ CurlResult ParseResultLine(const std::string& text) {
+ // One request without curl's own redirect handling. A response body is held back until curl exits or enough has
+ // arrived that it cannot be a redirect page, so a redirect's body never reaches the caller's sink.
+ Hop FetchHop(const std::string& url, const ParsedUrl& target, bool send_headers, Clock::time_point started,
+-             const HttpOptions& options, const Sink& sink, Task* task, HttpReport& report, std::string& error,
+-             std::string& location) {
++             const HttpOptions& options, const PostBody* post, const Sink& sink, Task* task, HttpReport& report,
++             std::string& error, std::string& location) {
+   report.host = target.host;
+   report.status = 0;
+   report.expected = -1;
+@@ -952,11 +1006,29 @@ Hop FetchHop(const std::string& url, const ParsedUrl& target, bool send_headers,
+       arguments.push_back(header.name + ": " + header.value);
+     }
+   }
++  int body = -1;
++  if (post) {
++#if defined(__linux__)
++    body = BodyFile(*post->data);
++#endif
++    if (body < 0) {
++      report.system_error = static_cast<unsigned long>(errno);
++      error = "The request could not be prepared.";
++      return Hop::kFailed;
++    }
++    // --data-binary sends the bytes unchanged; an empty Expect keeps curl from waiting on 100-continue.
++    arguments.insert(arguments.end(), {"--data-binary", "@/dev/fd/" + std::to_string(kBodyDescriptor), "-H",
++                                       "Content-Type: " + post->content_type, "-H", "Expect:"});
++  }
+   arguments.push_back("--");
+   arguments.push_back(url);
+ 
+   Child child;
+-  if (!SpawnCurl(arguments, child)) {
++  const bool spawned = SpawnCurl(arguments, child, body);
++  if (body >= 0) {
++    close(body);
++  }
++  if (!spawned) {
+     error = "curl is needed to download. Install it with your package manager.";
+     return Hop::kFailed;
+   }
+@@ -1106,13 +1178,13 @@ Hop FetchHop(const std::string& url, const ParsedUrl& target, bool send_headers,
+   return Hop::kFailed;
+ }
+ 
+-// HttpPost refuses curl, so `post` is always null here.
+-std::string Attempt(const ParsedUrl& first, const PostBody*, const Sink& sink, Task* task, const HttpOptions& options,
+-                    HttpReport& report, Clock::time_point started) {
++std::string Attempt(const ParsedUrl& first, const PostBody* post, const Sink& sink, Task* task,
++                    const HttpOptions& options, HttpReport& report, Clock::time_point started) {
+   return FollowRedirects(
+       first, options, report, started,
+       [&](const ParsedUrl& target, bool same_origin, std::string& error, std::string& location) {
+-        return FetchHop(target.Origin() + target.target, target, same_origin, started, options, sink, task, report, error, location);
++        return FetchHop(target.Origin() + target.target, target, same_origin, started, options, post, sink, task,
++                        report, error, location);
+       });
+ }
+ 
+@@ -1276,9 +1348,12 @@ std::string HttpGet(const std::string& url, std::string& out, Task* task, const
+ std::string HttpPost(const std::string& url, const std::string& body, const std::string& content_type,
+                      std::string& out, Task* task, const HttpOptions& options) {
+   out.clear();
++#if defined(_WIN32) || defined(__linux__)
++  if (content_type.empty() || content_type.find_first_of("\r\n") != std::string::npos
+ #if defined(_WIN32)
+-  if (content_type.empty() || content_type.find_first_of("\r\n") != std::string::npos ||
+-      body.size() > std::numeric_limits<DWORD>::max()) {
++      || body.size() > std::numeric_limits<DWORD>::max()
++#endif
++  ) {
+     return "The request is not valid.";
+   }
+   HttpOptions post_options = options;

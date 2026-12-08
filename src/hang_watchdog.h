@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    void *window;             /* the game window's HWND */
+    void *window;             /* the game window's HWND; unused on Linux, where SDL's event queue is probed */
     const char *logs_dir;
     const char *session_log;  /* this run's log, or NULL */
     const char *version;
@@ -27,7 +27,7 @@ typedef struct {
     void (*preserve)(void);
 } HangWatchdogConfig;
 
-/* Windows only. Writes a hang report (hang_report.h) when the game window stops answering for 5 s, when no frame is
+/* Writes a hang report (hang_report.h) when the game window stops answering for 5 s, when no frame is
  * presented for 15 s while the window is in front and not minimized, or when the engine's frame count stays the same
  * for 5 s while the vblank keeps running and the window is not minimized, after the first frame. It never stops or
  * changes the game. Reports at most HANG_REPORT_MAX_PER_RUN times, once per freeze. */

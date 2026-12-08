@@ -78,6 +78,9 @@ public:
 
 private:
     void* handle_ = nullptr;
+#ifndef _WIN32
+    std::filesystem::path path_;
+#endif
 };
 
 } // namespace cfb

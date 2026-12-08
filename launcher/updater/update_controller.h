@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #include <trg/platform.h>
@@ -49,15 +50,13 @@ struct UpdateConfig {
   std::filesystem::path restart_executable;
   std::vector<std::string> restart_arguments;
   std::vector<std::string> required_staged_files;
-  // Programs whose DLLs must all be in the package or part of Windows (ValidateRuntimeDependencies).
-  std::vector<std::string> runtime_programs;
-  // Replaces the Windows DLL check; only tests set it.
-  std::function<bool(std::string_view)> is_system_dll;
   bool install_supported = false;
   std::string install_unsupported_reason;
   std::optional<std::filesystem::path> release_json_override;
   std::optional<std::string> sha256_override;
   std::function<void(std::string_view)> log;
+  // Replaces the stale workspace cleanup, which runs off the caller's thread; only the tests set it.
+  std::function<void()> workspace_cleanup;
 };
 
 struct UpdateSnapshot {
@@ -73,6 +72,7 @@ struct UpdateSnapshot {
   bool retry_available = false;
   bool retry_check = false;
   bool manual_check = false;
+  bool no_release = false;
 };
 
 class UpdateController {
@@ -129,6 +129,9 @@ class UpdateController {
   std::filesystem::path download_path_;
   std::filesystem::path staging_path_;
   std::filesystem::path backup_path_;
+  // The stale workspace scan: asked to stop and joined by the destructor, so it never outlives the controller.
+  std::atomic<bool> stale_cleanup_stop_{false};
+  std::thread stale_cleanup_;
   std::filesystem::path manifest_path_;
   std::shared_ptr<std::filesystem::path> staging_root_;
   bool install_started_ = false;

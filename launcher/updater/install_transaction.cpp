@@ -428,7 +428,13 @@ bool MakeBackup(const std::vector<ManifestEntry>& entries, const InstallOptions&
 }
 
 bool VerifyCopy(const ManifestEntry& entry, std::string& error) {
-  if (!SameContent(entry.source, entry.target)) {
+  std::string hash_error;
+  const std::string source_hash = Sha256FileHex(entry.source, hash_error);
+  if (source_hash.empty()) {
+    error = "Cannot verify " + entry.relative + ".";
+    return false;
+  }
+  if (Sha256FileHex(entry.target, hash_error) != source_hash) {
     error = "The installed file does not match the update: " + entry.relative + ".";
     return false;
   }
@@ -449,7 +455,7 @@ RollbackResult Rollback(const std::vector<ManifestEntry>& installed, const Insta
       if (ec) {
         ok = false;
       }
-    } else {
+    } else if (!SameContent(entry.target, entry.backup)) {  // A file still holding its old content may be in use.
       std::filesystem::path temporary;
       bool found = false;
       for (int attempt = 0; attempt < 100; ++attempt) {

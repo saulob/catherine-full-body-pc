@@ -8,12 +8,16 @@
   self-update helper), the MSYS2 DLLs the program loads (found by
   walking its imports; each must come from a reviewed package), the launcher image, README.txt, LICENSE.txt and the
   licence texts. The staging folder is checked by tools\check-release-folder.ps1 before the ZIP is written, and the ZIP
-  and its .zip.sha256 again through an extraction into an isolated temporary folder. The version is CFB_PORT_VERSION in
+  and its .zip.sha256 again through an extraction into an isolated temporary folder. Everything is built in
+  dist\.staging and replaces the earlier folder, ZIP and checksum only after those checks; a failure keeps them. An
+  earlier folder holding anything its ZIP did not put there (saves, settings, logs) is never replaced. The version is CFB_PORT_VERSION in
   CMakeLists.txt, the only place it is written.
 .PARAMETER SkipBuild
   Packages the existing build\cmake\clang64-release build; refuses another configuration or pending work.
 .PARAMETER Clean
   Passes -Clean to tools\build.ps1 (deletes build\cmake\clang64-release first).
+.PARAMETER OutputDirectory
+  Another output folder below the temporary folder, to try the packaging without touching dist.
 .PARAMETER VerifyOnly
   Only checks an existing staged folder or ZIP with tools\check-release-folder.ps1, then exits.
 .EXAMPLE
@@ -24,7 +28,8 @@
 param(
     [switch]$SkipBuild,
     [switch]$Clean,
-    [string]$VerifyOnly
+    [string]$VerifyOnly,
+    [string]$OutputDirectory
 )
 
 . (Join-Path $PSScriptRoot '_common.ps1')
@@ -113,10 +118,10 @@ function Write-Text([string]$Path, [string]$Text) {
 
 $version = Get-CfbVersion $root
 $name = Get-ReleaseName $version
-$dist = Join-Path $root 'dist'
-$stage = Join-Path $dist $name
-$zip = Join-Path $dist "$name.zip"
-$shaFile = Join-Path $dist "$name.zip.sha256"
+$dist = Resolve-ReleaseDist $root $(if ($OutputDirectory) { $OutputDirectory } else { Join-Path $root 'dist' })
+# Refused before the build: the earlier release folder may hold a player's files.
+Restore-InterruptedReleases $dist
+Assert-ReleaseFolderReplaceable $dist $name
 
 Write-Step "Catherine: Full Body PC $version - Windows release package (Release, local only)"
 if (-not $SkipBuild) {
@@ -135,14 +140,11 @@ if ($service -ne $CanonicalService) { Stop-Tool "the Release build uses the onli
 $ffmpegCached = Select-String -LiteralPath (Join-Path $buildDir 'CMakeCache.txt') -SimpleMatch "CFB_FFMPEG_PREFIX:PATH=$($ffmpegPrefix.Replace('\', '/'))" -Quiet
 if (-not $ffmpegCached) { Stop-Tool "the Release build was not configured with the LGPL FFmpeg in $ffmpegPrefix (run without -SkipBuild)" }
 
-New-Item -ItemType Directory -Force $dist | Out-Null
-foreach ($old in @($stage, $zip, $shaFile)) {
-    if (Test-Path -LiteralPath $old) {
-        $full = [IO.Path]::GetFullPath($old)
-        if (-not $full.StartsWith([IO.Path]::GetFullPath($dist).TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { Stop-Tool "refusing to remove $full" }
-        Remove-Item -LiteralPath $full -Recurse -Force
-    }
-}
+$staging = New-ReleaseStaging $dist
+try {
+$stage = Join-Path $staging.Path $name
+$zip = Join-Path $staging.Path "$name.zip"
+$shaFile = "$zip.sha256"
 $licenses = Join-Path $stage 'licenses'
 New-Item -ItemType Directory $stage, $licenses | Out-Null
 
@@ -157,7 +159,7 @@ if (-not (Test-Path -LiteralPath $helperBuilt -PathType Leaf)) { Stop-Tool "Miss
 Copy-Item -LiteralPath $helperBuilt $stage
 $stagedHelper = Join-Path $stage $script:UpdaterHelper
 foreach ($problem in @(Get-PeDebugMetadataProblems $stagedHelper) + @(Get-PeProtectionProblems $stagedHelper)) { Stop-Tool $problem }
-if (@(Get-DllClosure $stagedHelper @($ffmpegBin, $bin) $objdump).Count) { Stop-Tool "$script:UpdaterHelper depends on a DLL that is not part of Windows" }
+if ((Get-DllClosure $stagedHelper @($ffmpegBin, $bin) $objdump).Count) { Stop-Tool "$script:UpdaterHelper depends on a DLL that is not part of Windows" }
 
 Write-Step 'Staging the DLLs it loads'
 if (-not (Test-Path -LiteralPath $ffmpegBin -PathType Container)) { Stop-Tool "Missing $ffmpegBin (run without -SkipBuild)" }
@@ -270,6 +272,16 @@ Write-Text $shaFile "$hash  $name.zip`n"
 
 Write-Step 'Checking the ZIP through a temporary extraction'
 if (-not (Invoke-ReleaseCheck $zip)) { Stop-Tool 'The ZIP does not hold a clean release' }
+
+Write-Step 'Replacing the earlier release'
+Publish-ReleaseCandidate $staging $name
+} finally {
+    Remove-ReleaseStaging $staging
+}
+$stage = Join-Path $dist $name
+$staged = Join-Path $stage $script:ReleaseExe
+$stagedHelper = Join-Path $stage $script:UpdaterHelper
+$zip = Join-Path $dist "$name.zip"
 
 Write-Host ''
 Write-Host 'RELEASE PACKAGE READY (nothing was published)' -ForegroundColor Green

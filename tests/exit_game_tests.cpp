@@ -4,9 +4,15 @@
 // (gpu/shim/cfb_exit_request.h) as production code runs them; and how the loader, the online menu hook and the window
 // use them. Everything reads: synthetic data in an isolated temporary folder, the game's files only opened for reading.
 // The guest's own menu code is not run: the cursor, wrap-around, drawing and sounds are tested in the running game.
+#ifdef _WIN32
 #include <process.h>
+#else
+#include <unistd.h>
+#define _getpid getpid
+#endif
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

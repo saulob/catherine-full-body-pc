@@ -52,10 +52,21 @@ bool SameComponent(const std::filesystem::path& left, const std::filesystem::pat
 #endif
 }
 
-bool IsReparsePoint([[maybe_unused]] const std::filesystem::path& path) {
+// Only links (symbolic links, junctions) count: OneDrive and other cloud folders put reparse points on ordinary
+// files and folders.
+bool IsLinkReparsePoint([[maybe_unused]] const std::filesystem::path& path) {
 #if defined(_WIN32)
   const DWORD attributes = GetFileAttributesW(path.c_str());
-  return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+  if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0) {
+    return false;
+  }
+  WIN32_FIND_DATAW data;
+  const HANDLE find = FindFirstFileW(path.c_str(), &data);
+  if (find == INVALID_HANDLE_VALUE) {
+    return true;
+  }
+  FindClose(find);
+  return IsReparseTagNameSurrogate(data.dwReserved0);
 #else
   return false;
 #endif
@@ -68,14 +79,14 @@ bool HoldsLink(const std::filesystem::path& folder) {
   if (status.type() == std::filesystem::file_type::not_found) {
     return false;
   }
-  if (ec || std::filesystem::is_symlink(status) || IsReparsePoint(folder)) {
+  if (ec || std::filesystem::is_symlink(status) || IsLinkReparsePoint(folder)) {
     return true;
   }
   if (!std::filesystem::is_directory(status)) {
     return false;
   }
   for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-    if (it->is_symlink(ec) || IsReparsePoint(it->path())) {
+    if (it->is_symlink(ec) || IsLinkReparsePoint(it->path())) {
       return true;
     }
   }
@@ -300,7 +311,7 @@ bool IsRegularFile(const std::filesystem::path& path) {
   if (ec || status.type() != std::filesystem::file_type::regular) {
     return false;
   }
-  return !IsReparsePoint(path);
+  return !IsLinkReparsePoint(path);
 }
 
 bool HasReparseAncestor(const std::filesystem::path& path, const std::filesystem::path& root) {
@@ -323,11 +334,11 @@ bool HasReparseAncestor(const std::filesystem::path& path, const std::filesystem
     if (!std::filesystem::exists(status)) {
       continue;
     }
-    if (std::filesystem::is_symlink(status) || IsReparsePoint(current)) {
+    if (std::filesystem::is_symlink(status) || IsLinkReparsePoint(current)) {
       return true;
     }
   }
-  return IsReparsePoint(root);
+  return IsLinkReparsePoint(root);
 }
 
 bool MarkUpdateWorkspace(const std::filesystem::path& path) {
@@ -338,7 +349,7 @@ bool MarkUpdateWorkspace(const std::filesystem::path& path) {
 }
 
 bool IsUpdateWorkspace(const std::filesystem::path& path) {
-  if (!path.is_absolute() || !Utf8Path(path.filename()).starts_with(kWorkspacePrefix) || IsReparsePoint(path)) {
+  if (!path.is_absolute() || !Utf8Path(path.filename()).starts_with(kWorkspacePrefix) || IsLinkReparsePoint(path)) {
     return false;
   }
   std::error_code ec;
@@ -400,14 +411,15 @@ bool RemoveUpdateFolder(const std::filesystem::path& path) {
   return !ec;
 }
 
-void RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type cutoff) {
+void RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type cutoff, const std::atomic<bool>* stop) {
   std::error_code ec;
   const std::filesystem::path root = std::filesystem::temp_directory_path(ec);
   if (ec || root.empty()) {
     return;
   }
   std::vector<std::filesystem::path> stale;
-  for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+  const auto stopped = [stop] { return stop && stop->load(); };
+  for (std::filesystem::directory_iterator it(root, ec), end; !ec && it != end && !stopped(); it.increment(ec)) {
     std::error_code entry_error;
     // The listing's cached time can lag behind the folder's own.
     if (IsUpdateWorkspace(it->path()) && !HoldsBackup(it->path()) &&
@@ -416,6 +428,9 @@ void RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type cutoff) {
     }
   }
   for (const std::filesystem::path& workspace : stale) {
+    if (stopped()) {
+      return;
+    }
     RemoveUpdateFolder(workspace);
   }
 }

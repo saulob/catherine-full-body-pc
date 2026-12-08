@@ -1,3 +1,41 @@
+#if !defined(_WIN32)
+#include <unistd.h>
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <system_error>
+
+// Run in place of a restarted AppImage; the record appears whole, so a waiting test never reads half of it.
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    return 2;
+  }
+  const std::filesystem::path record(argv[1]);
+  std::filesystem::path partial = record;
+  partial += ".part";
+  std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+  if (!out) {
+    return 3;
+  }
+  out << "argc=" << argc << '\n';
+  for (int i = 1; i < argc; ++i) {
+    out << "arg" << i << '=' << argv[i] << '\n';
+  }
+  for (const char* name : {"CFB_UPDATE_TEST", "CFB_UPDATE_TEST_CURRENT_VERSION", "CFB_UPDATE_TEST_RELEASE_JSON",
+                           "CFB_UPDATE_TEST_ASSET_SHA256", "APPIMAGE", "APPDIR", "ARGV0", "OWD"}) {
+    out << "env_" << name << '=' << (std::getenv(name) ? "present" : "absent") << '\n';
+  }
+  std::error_code ec;
+  out << "self=" << std::filesystem::read_symlink("/proc/self/exe", ec).string() << '\n';
+  out << "cwd=" << std::filesystem::current_path(ec).string() << '\n';
+  out << "done=1\n";
+  out.close();
+  std::filesystem::rename(partial, record, ec);
+  return ec ? 4 : 0;
+}
+#else
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -70,3 +108,4 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   LocalFree(arguments);
   return 0;
 }
+#endif

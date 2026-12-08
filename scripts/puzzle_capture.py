@@ -344,7 +344,7 @@ def self_test():
         old = load(legacy)
         check(old.source == 'legacy' and old.text == text and old.fixture == fixture, 'legacy log: its side files load')
         new = root / 'catherine_full_body_901.log'
-        new.write_text(unified, encoding='utf-8', newline='\n')
+        new.write_bytes(unified.encode('utf-8'))
         out = root / 'out'
         out.mkdir()
         extract(new, out)

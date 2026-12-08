@@ -3,6 +3,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -83,7 +84,20 @@ void ThreadName(u32 thread, char* out, size_t size) noexcept {
     }
     CloseHandle(handle);
 #else
-    (void)thread;
+    char path[48];
+    std::snprintf(path, sizeof(path), "/proc/self/task/%u/comm", thread);
+    std::FILE* file = std::fopen(path, "re");
+    if (!file) {
+        return;
+    }
+    char name[64];
+    if (std::fgets(name, sizeof(name), file)) {
+        name[std::strcspn(name, "\n")] = '\0';
+        if (name[0]) {
+            DeviceLost::CopyDriverText(out, size, name, sizeof(name));
+        }
+    }
+    std::fclose(file);
 #endif
 }
 

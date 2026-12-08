@@ -390,6 +390,8 @@ static void test_mount_failure_diagnostics(void) {
     write_text(blocker, "not a directory");
     capture_begin();
     CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &other) == ERR_BAD_MOUNTED);
+    /* A mounted save answers "already mounted" first; only an unmounted one reports that it exists. */
+    CHECK(unmount_save(&mounted) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_CREATE_MODE, &other) == ERR_EXISTS);
     CHECK(mount1_save(TITLE, &unterminated, MODE_RDONLY, &other) == ERR_PARAMETER);
     CHECK(mount1_save("CUSA00000", &save00, GAME_CREATE_MODE, &other) == ERR_INTERNAL);
@@ -405,7 +407,6 @@ static void test_mount_failure_diagnostics(void) {
     CHECK(!strstr(log, "AAAA") && !strstr(log, test_root) && !strstr(log, "not found"));
     CHECK(occurrences(log, " failed (") == 4 && failed_mounts == 4 && missing_probes == 3);
     CHECK(is_file(blocker));
-    CHECK(unmount_save(&mounted) == 0);
     end();
 
     capture_begin();

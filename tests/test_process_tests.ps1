@@ -2,7 +2,8 @@
 .SYNOPSIS
   Checks tools\_test_process.ps1 with synthetic child processes: a suite that passes, fails, crashes with a Windows
   exception code, hangs past its limit (the process and its child are stopped), never starts, and the summary that must
-  name every failure and never report success for a suite that did not complete. No game, no window, no files.
+  name every failure and never report success for a suite that did not complete. Also the isolation of the temporary
+  folders. No game, no window; files only in temporary folders of this run.
 #>
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -98,6 +99,69 @@ try {
     Check ($flowOutput -notlike '*Argument types do not match*' -and $flowOutput -notlike '*never-run*') 'no unrelated PowerShell error and no suite after the crash'
 } finally {
     if (Test-Path -LiteralPath $flow -PathType Leaf) { Remove-Item -LiteralPath $flow -Force }
+}
+
+# Every program gets a fresh temporary folder of its own, removed afterwards.
+$printTemp = 'Write-Output "$env:TMP|$env:TEMP|$env:TMPDIR"; Set-Content -LiteralPath (Join-Path $env:TEMP "left.txt") x; exit 0'
+$before = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
+$seen = foreach ($name in 'temp-a', 'temp-b') { (Run-Quiet $name $printTemp).Tail[-1] }
+$first, $second = $seen | ForEach-Object { , ($_ -split '\|') }
+Check (@($first | Select-Object -Unique).Count -eq 1 -and (Split-Path $first[0] -Leaf) -like 'cfb-run-*') 'TMP, TEMP and TMPDIR name one folder of the run'
+Check ($first[0] -ne $second[0] -and -not (Test-Path -LiteralPath $first[0]) -and -not (Test-Path -LiteralPath $second[0])) 'each program has its own folder, removed afterwards'
+Check ($env:TMP -eq $before.TMP -and $env:TEMP -eq $before.TEMP -and $env:TMPDIR -eq $before.TMPDIR) 'the caller''s variables are not changed'
+
+# A caller without temporary variables, or with the Windows folder in them, as MSYS2's timeout.exe once left a test.
+$windows = [Environment]::GetFolderPath('Windows')
+foreach ($case in 'removed', 'windows') {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = $PowerShell
+    $supervisor = (Join-Path $Root 'tools\_test_process.ps1') -replace "'", "''"
+    $inner = ". '$supervisor'; `$r = Invoke-TestProcess 'inner' '$($PowerShell -replace "'", "''")' @('-NoProfile','-NonInteractive','-Command','`$env:TEMP') 30 6>`$null; Write-Output `"seen=`$(`$r.Tail[-1]) status=`$(`$r.Status)`""
+    $info.Arguments = ConvertTo-TestArgumentString @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', $inner)
+    $info.UseShellExecute = $false
+    $info.RedirectStandardOutput = $true
+    $info.CreateNoWindow = $true
+    foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') {
+        if ($case -eq 'removed') { $info.EnvironmentVariables.Remove($variable) } else { $info.EnvironmentVariables[$variable] = $windows }
+    }
+    if ($case -eq 'removed') { $info.EnvironmentVariables.Remove('USERPROFILE') }
+    $process = [System.Diagnostics.Process]::Start($info)
+    $reading = $process.StandardOutput.ReadToEndAsync()
+    if (-not $process.WaitForExit(60000)) { Stop-TestProcessTree $process }
+    $line = @($reading.Result -split "`r?`n" | Where-Object { $_ -like 'seen=*' }) -join ''
+    Check ($line -like '*cfb-run-*status=passed' -and $line -notlike "seen=$windows*") "a caller with $case temporary variables still gets a safe folder ($line)"
+    $process.Dispose()
+}
+
+$driveRoot = [IO.Path]::GetPathRoot($windows)
+$refused = @('', 'relative', $driveRoot, $windows, (Join-Path $windows 'Temp'), (Join-Path $windows 'System32'),
+    (Join-Path $driveRoot 'Program Files'), (Join-Path $driveRoot 'Program Files (x86)\x'), (Join-Path $driveRoot 'ProgramData'),
+    (Join-Path $driveRoot 'Users'), [Environment]::GetFolderPath('UserProfile'), $Root, (Split-Path $Root -Parent),
+    (Join-Path $Root '.git'), (Join-Path $Root '.claude'), (Join-Path $Root 'build'), (Join-Path $Root 'x\..\y'))
+foreach ($path in $refused) { Check ($null -ne (Get-ForbiddenWorkFolder $path $Root)) "refused as a work folder: '$path'" }
+Check ($null -eq (Get-ForbiddenWorkFolder (Get-TestTemporaryParent $Root).FullName $Root)) 'the temporary folder of this run is accepted'
+
+# Cleanup removes only what this run created, and never through a link.
+$own = New-TestTempDirectory 'cfb-own' $Root
+$other = New-TestTempDirectory 'cfb-other' $Root
+$kept = Join-Path $other.Path 'kept.txt'
+Set-Content -LiteralPath $kept 'kept'
+try {
+    $foreign = [pscustomobject]@{ Path = $other.Path; Parent = $own.Path; Checkout = $own.Checkout }
+    $threw = $false; try { Remove-TestTempDirectory $foreign } catch { $threw = $true }
+    Check ($threw -and (Test-Path -LiteralPath $kept)) 'a folder outside the run''s parent is not removed'
+    $junction = Join-Path $own.Path 'link'
+    $null = New-Item -ItemType Junction -Path $junction -Target $other.Path
+    $threw = $false; try { Remove-TestTempDirectory $own } catch { $threw = $true }
+    Check ($threw -and (Test-Path -LiteralPath $kept)) 'cleanup refuses a folder holding a junction and its target stays'
+    [IO.Directory]::Delete($junction)
+} finally {
+    Remove-TestTempDirectory $own
+    Remove-TestTempDirectory $other
+}
+
+foreach ($script in 'tools\test.ps1', 'tools\_test_process.ps1') {
+    Check ((Get-Content -LiteralPath (Join-Path $Root $script) -Raw) -notmatch 'timeout\.exe|usr[\\/]bin') "$script does not supervise with MSYS2 tools"
 }
 
 $wiring = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw

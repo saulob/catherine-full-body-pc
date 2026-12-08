@@ -232,7 +232,7 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         $state = if ($id -eq 'CUSA14836-1.00') { 'timing sites verified' } else { 'no timing sites: above 30 FPS refused, the game runs at 30 FPS' }
         Write-Host ("  {0} {1}: image {2}; {3}" -f $script:HrBuilds[$id], $id, $(if ($present[$id]) { 'present' } else { 'NOT available here' }), $state)
     }
-    Write-Host '  Linux above 30 FPS: the executable thunk page is Windows-only, the game falls back to 30 FPS'
+    Write-Host '  Linux: the same plans and thunks (tools/build.sh --high-refresh runs this matrix there); not validated in a real Linux session'
     Write-Host '  Unlimited: unsupported, not offered; an older setting holding it is refused'
     Write-Host 'Coverage notes'
     foreach ($line in ($coverage | Select-Object -Unique)) { Write-Host "  $line" }

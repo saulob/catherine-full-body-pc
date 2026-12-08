@@ -22,7 +22,6 @@ param(
 . (Join-Path $PSScriptRoot '_release.ps1')
 
 $root = $script:RepoRoot
-. (Join-Path $root 'tests\support\test_temp_dir.ps1')
 $RootFiles = @($script:ReleaseExe, $script:UpdaterHelper, 'README.txt', 'LICENSE.txt')
 $UpdaterRequired = @(Get-UpdaterRequiredFiles $root)
 $AssetFiles = @('assets\launcher\header-art.png', 'assets\launcher\sponsor-heart.png')
@@ -89,15 +88,16 @@ function Test-BinaryContent([string]$Base, $Problems) {
     $exe = Join-Path $Base $script:ReleaseExe
     if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return }
     $shipped = Get-ShippedDlls $Base
-    foreach ($name in (Get-DllClosure $exe $dllDirs $objdump).Keys) {
+    # The release's DLLs resolve first: MSYS2 has a GPL FFmpeg with the same names and far more dependencies.
+    foreach ($name in (Get-DllClosure $exe (@($Base) + $dllDirs) $objdump).Keys) {
         if (-not $shipped.Contains($name)) { $Problems.Add("missing DLL: $name, needed by $script:ReleaseExe") }
     }
     # High-entropy ASLR stays off for the game: the PS4 address range it reserves must stay free.
-    foreach ($problem in Get-PeProtectionProblems $exe) { $Problems.Add($problem) }
+    foreach ($problem in Get-PeProtectionProblems $exe -RequireAsInvoker) { $Problems.Add($problem) }
     foreach ($problem in Get-PeDebugMetadataProblems $exe) { $Problems.Add($problem) }
     $helper = Join-Path $Base $script:UpdaterHelper
     if (Test-Path -LiteralPath $helper -PathType Leaf) {
-        foreach ($problem in Get-PeProtectionProblems $helper) { $Problems.Add($problem) }
+        foreach ($problem in Get-PeProtectionProblems $helper -RequireHighEntropy) { $Problems.Add($problem) }
         foreach ($problem in Get-PeDebugMetadataProblems $helper) { $Problems.Add($problem) }
         foreach ($name in (Get-DllClosure $helper $dllDirs $objdump).Keys) {
             $Problems.Add("$script:UpdaterHelper needs $name; the helper must not depend on a DLL of the release it replaces")
@@ -115,12 +115,20 @@ function Test-ReleaseFolder([string]$Dir) {
     $problems = New-Object System.Collections.Generic.List[string]
     if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { throw "Not a folder: $Dir" }
     $base = (Resolve-Path -LiteralPath $Dir).Path.TrimEnd('\')
+    # Nothing is read through a link: what it points to is not part of the release.
+    if ((Get-Item -LiteralPath $base -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        $problems.Add("reparse point: $(Split-Path $base -Leaf)")
+        return $problems
+    }
+    foreach ($item in Get-ChildItem -LiteralPath $base -Recurse -Force) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $problems.Add("reparse point: $($item.FullName.Substring($base.Length + 1))") }
+    }
+    if ($problems.Count) { return $problems }
     $dlls = Get-ShippedDlls $base
     if (-not $SkipBinaryChecks) { Test-BinaryContent $base $problems }
     foreach ($item in Get-ChildItem -LiteralPath $base -Recurse -Force) {
         $relative = $item.FullName.Substring($base.Length + 1)
         $parts = @($relative -split '\\')
-        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { $problems.Add("reparse point: $relative") }
         if ($ForbiddenNames -contains $item.Name) { $problems.Add("forbidden name: $relative") }
         foreach ($pattern in $ForbiddenPatterns) {
             if ($item.Name -like $pattern -and -not ($parts[0] -eq 'licenses' -and $LicenseTextPatterns -contains $pattern)) {

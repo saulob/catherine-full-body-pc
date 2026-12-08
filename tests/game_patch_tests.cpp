@@ -1,7 +1,12 @@
 // The in-memory changes to the supported executable (src/game_patch.c, src/render_resolution.c, src/skip_intro.c) on a
 // synthetic image holding the verified instructions at their offsets, their settings in an isolated temporary folder,
 // and how the loader and the presenter use them.
+#ifdef _WIN32
 #include <process.h>
+#else
+#include <unistd.h>
+#define _getpid getpid
+#endif
 
 #include <algorithm>
 #include <cmath>

@@ -23,6 +23,7 @@ extern char** environ;
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <thread>
 
 #include "cfb_gpu_probe.h"
 
@@ -143,8 +144,11 @@ public:
     ~ChildProbe() override {
         if (pid_ > 0 && !reaped_) {
             kill(pid_, SIGKILL);
+            // Bounded: a probe stuck inside the GPU driver may not die at once, and the launcher must not wait on it.
             int status = 0;
-            waitpid(pid_, &status, WNOHANG);
+            for (int attempt = 0; attempt < 100 && waitpid(pid_, &status, WNOHANG) == 0; ++attempt) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            }
         }
         std::error_code ec;
         std::filesystem::remove(result_, ec);

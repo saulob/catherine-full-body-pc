@@ -1,5 +1,6 @@
-// Windows, with Allow overlay programs on: Play starts the game as a new process of this program, so overlay programs
-// attach to a clean game process instead of inheriting what entered the launcher's. Off keeps the game in this process.
+// With Allow overlay programs on, Play starts the game as a new process of this program, so overlay programs attach to a
+// clean game process instead of inheriting what entered the launcher's. Off keeps the game in this process. Linux replaces
+// this process's image instead (same process id), which also keeps an AppImage's mount alive for the game.
 #pragma once
 
 #include <filesystem>
@@ -10,11 +11,7 @@ namespace cfb {
 
 inline constexpr char kGameProcessArgument[] = "--cfb-game";
 
-#ifdef _WIN32
 inline constexpr bool kSeparateGameProcessAvailable = true;
-#else
-inline constexpr bool kSeparateGameProcessAvailable = false;
-#endif
 
 bool SeparateGameProcessWanted(bool overlays_allowed, bool available = kSeparateGameProcessAvailable);
 
@@ -31,8 +28,9 @@ std::vector<std::string> CurrentProcessArguments();
 std::wstring WindowsCommandLine(const std::filesystem::path& executable, const std::vector<std::string>& arguments);
 #endif
 
-// Creates the game process suspended, in this process's folder and environment; cfb_resume_game_process starts it.
-// One per launcher process. False, with the reason, when nothing was created.
+// Creates the game process suspended, in this process's folder and environment; cfb_resume_game_process starts it (on
+// Linux by executing it in place of this process). One per launcher process. False, with the reason, when nothing was
+// created.
 bool CreateGameProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments,
                        std::string& error);
 

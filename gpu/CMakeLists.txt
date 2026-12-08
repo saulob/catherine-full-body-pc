@@ -14,11 +14,11 @@ find_package(tsl-robin-map REQUIRED)
 find_package(Zydis REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XXHASH REQUIRED IMPORTED_TARGET libxxhash)
-# FFmpeg comes from tools/build-ffmpeg.sh (gpu/ffmpeg.txt, LGPL) in the prefix tools\build.ps1 passes, never from
-# MSYS2's GPL-3.0 build, whose headers and libraries sit in the default search paths.
+# FFmpeg comes from tools/build-ffmpeg.sh (gpu/ffmpeg.txt, LGPL) in the prefix tools\build.ps1 or tools/build.sh passes,
+# never from MSYS2's or the distribution's GPL build, whose headers and libraries sit in the default search paths.
 set(CFB_FFMPEG_PREFIX "" CACHE PATH "Prefix of the LGPL FFmpeg built by tools/build-ffmpeg.sh")
-if (WIN32 AND NOT CFB_FFMPEG_PREFIX)
-    message(FATAL_ERROR "CFB_FFMPEG_PREFIX is not set: configure with tools\\build.ps1, which builds the LGPL FFmpeg")
+if (NOT CFB_FFMPEG_PREFIX)
+    message(FATAL_ERROR "CFB_FFMPEG_PREFIX is not set: configure with tools\\build.ps1 or tools/build.sh, which build the LGPL FFmpeg")
 endif()
 if (CFB_FFMPEG_PREFIX)
     list(PREPEND CMAKE_PREFIX_PATH "${CFB_FFMPEG_PREFIX}")
@@ -137,7 +137,7 @@ if (WIN32)
     # NOMINMAX/WIN32_LEAN_AND_MEAN keep <windows.h> out of the way of std::min/max and the Vulkan/SDL headers.
     target_compile_definitions(cfbgpu PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
     target_compile_options(cfbgpu PRIVATE -include ${CMAKE_CURRENT_SOURCE_DIR}/shim/cfb_win_compat.h)
-    target_link_libraries(cfbgpu PUBLIC ws2_32 bcrypt ntdll synchronization winmm)
+    target_link_libraries(cfbgpu PUBLIC ws2_32 bcrypt ntdll synchronization winmm onecore)
 else()
     find_package(Threads REQUIRED)
     target_link_libraries(cfbgpu PUBLIC Threads::Threads ${CMAKE_DL_LIBS})

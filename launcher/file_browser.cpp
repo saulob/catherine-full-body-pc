@@ -19,8 +19,21 @@ std::string Lower(std::string text) {
     return text;
 }
 
-bool HasExtension(const fs::path& name, std::string_view extension) {
-    return extension.empty() || Lower(Utf8(name.extension())) == Lower(std::string(extension));
+bool HasExtension(const fs::path& name, std::string_view extensions) {
+    if (extensions.empty()) {
+        return true;
+    }
+    const std::string own = Lower(Utf8(name.extension()));
+    for (size_t at = 0;;) {
+        const size_t end = extensions.find(';', at);
+        if (own == Lower(std::string(extensions.substr(at, end == std::string_view::npos ? end : end - at)))) {
+            return true;
+        }
+        if (end == std::string_view::npos) {
+            return false;
+        }
+        at = end + 1;
+    }
 }
 
 fs::path HomeFolder() {
@@ -140,6 +153,17 @@ fs::path StartingFolder(const std::vector<Place>& places, std::string_view exten
     return places.empty() ? fs::current_path() : places.front().path;
 }
 
+void AddShadPs4Places(std::vector<Place>& places) {
+    const fs::path home = HomeFolder();
+    if (const char* data = std::getenv("XDG_DATA_HOME"); data && *data) {
+        AddIfFolder(places, "shadPS4", PathFromUtf8(data) / "shadPS4");
+    }
+    if (!home.empty()) {
+        AddIfFolder(places, "shadPS4", home / ".local" / "share" / "shadPS4");
+        AddIfFolder(places, "shadPS4 (Flatpak)", home / ".var" / "app" / "net.shadps4.shadPS4" / "data" / "shadPS4");
+    }
+}
+
 std::string FormatSize(uint64_t bytes) {
     char text[32];
     constexpr double kKilo = 1024.0;
@@ -157,6 +181,33 @@ std::string_view FileChooserPreference() {
     const char* value = std::getenv("CFB_FILE_CHOOSER");
     const std::string text = Lower(value ? value : "");
     return text == "builtin" ? "builtin" : text == "native" ? "native" : "";
+}
+
+bool GamescopeSession(const char* wayland_display, const char* current_desktop) {
+    if (wayland_display && *wayland_display) {
+        return true;
+    }
+    return current_desktop && std::string_view(current_desktop).find("gamescope") != std::string_view::npos;
+}
+
+bool InGamescopeSession() {
+    return GamescopeSession(std::getenv("GAMESCOPE_WAYLAND_DISPLAY"), std::getenv("XDG_CURRENT_DESKTOP"));
+}
+
+bool UseBuiltInChooser() {
+#ifdef _WIN32
+    return false;
+#else
+    const std::string_view preference = FileChooserPreference();
+    if (!preference.empty()) {
+        return preference == "builtin";
+    }
+    // A desktop dialog under Gamescope is not usable with a controller.
+    if (InGamescopeSession()) {
+        return true;
+    }
+    return std::system("command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1") != 0;
+#endif
 }
 
 } // namespace cfb

@@ -264,6 +264,22 @@ std::string WindowsVersionText() {
                                                     : "Windows";
     return std::string(name) + " (build " + std::to_string(version.dwBuildNumber) + ")";
 }
+#else
+// "Linux (SteamOS)", "Linux (Ubuntu 24.04.1 LTS)": the distribution's own name, which says enough to reproduce a report.
+std::string LinuxVersionText() {
+    std::ifstream in("/etc/os-release");
+    constexpr std::string_view kKey = "PRETTY_NAME=";
+    for (std::string line; std::getline(in, line);) {
+        if (line.compare(0, kKey.size(), kKey) != 0) continue;
+        std::string value;
+        for (const char c : line.substr(kKey.size()))
+            if (c != '"' && c != '\'' && static_cast<unsigned char>(c) >= 0x20) value += c;
+        if (value.size() > 64) value.resize(64);
+        if (!value.empty()) return "Linux (" + value + ")";
+        break;
+    }
+    return "Linux";
+}
 #endif
 
 bool Pause(trg::Task* task, int milliseconds) {
@@ -663,7 +679,7 @@ std::string OperatingSystemText() {
 #ifdef _WIN32
     return WindowsVersionText();
 #else
-    return "Linux";
+    return LinuxVersionText();
 #endif
 }
 

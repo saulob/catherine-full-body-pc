@@ -82,11 +82,50 @@ inline bool IsLinkOrReparse(const std::filesystem::path& path) {
   return false;
 }
 
-// A usable test root is absolute, outside the repository and its ancestors, and not a link.
+// Compares text only: nothing is opened at a refused place. The profile folder itself and its ancestors count too.
+inline bool IsSystemDirectory(const std::filesystem::path& candidate) {
+  std::vector<std::filesystem::path> trees;
+  std::filesystem::path profile;
+#if defined(_WIN32)
+  wchar_t windows[MAX_PATH];
+  const UINT length = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return true;
+  }
+  const std::filesystem::path system(windows);
+  const auto drive = system.root_path();
+  trees = {system, drive / L"Program Files", drive / L"Program Files (x86)", drive / L"ProgramData"};
+  for (const wchar_t* name : {L"ProgramFiles", L"ProgramFiles(x86)", L"ProgramW6432", L"ProgramData"}) {
+    if (const wchar_t* value = _wgetenv(name)) {
+      trees.emplace_back(value);
+    }
+  }
+  if (const wchar_t* value = _wgetenv(L"USERPROFILE")) {
+    profile = value;
+  }
+#else
+  if (IsSameOrChildPath(candidate, "/var") && !IsSameOrChildPath(candidate, "/var/tmp")) {
+    return true;
+  }
+  trees = {"/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32",
+           "/opt", "/proc", "/sbin", "/sys", "/usr"};
+  if (const char* value = std::getenv("HOME")) {
+    profile = value;
+  }
+#endif
+  for (const auto& tree : trees) {
+    if (IsSameOrChildPath(candidate, tree)) {
+      return true;
+    }
+  }
+  return !profile.empty() && IsSameOrChildPath(profile, candidate);
+}
+
+// A usable test root is absolute, outside the system folders, the repository and its ancestors, and not a link.
 inline bool ValidateIsolatedTestRoot(const std::filesystem::path& candidate, const std::filesystem::path& repo_root,
                                      std::filesystem::path* canonical_out = nullptr) {
   if (candidate.empty() || !candidate.is_absolute() || HasForbiddenSegment(candidate) ||
-      candidate == candidate.root_path() || repo_root.empty()) {
+      candidate == candidate.root_path() || repo_root.empty() || IsSystemDirectory(candidate)) {
     return false;
   }
   if (IsSameOrChildPath(candidate, repo_root) || IsSameOrChildPath(repo_root, candidate)) {
@@ -100,7 +139,8 @@ inline bool ValidateIsolatedTestRoot(const std::filesystem::path& candidate, con
     return false;
   }
   const auto canonical = std::filesystem::canonical(candidate, ec);
-  if (ec || canonical.empty() || canonical == canonical.root_path() || HasForbiddenSegment(canonical)) {
+  if (ec || canonical.empty() || canonical == canonical.root_path() || HasForbiddenSegment(canonical) ||
+      IsSystemDirectory(canonical)) {
     return false;
   }
   const auto canonical_repo = std::filesystem::weakly_canonical(repo_root, ec);

@@ -1,7 +1,15 @@
 // Gameplay probe tests (src/gameplay_probe.c): the sites on the real executable when present; the counting
 // thunks and the two host helpers executed on this CPU in front of stand-in functions with the game's own prologues;
 // the report on a model of the puzzle manager and its player. No game, no window, no device.
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <sys/mman.h>
+#include <sys/uio.h>
+#include <time.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -47,6 +55,61 @@ int g_failures = 0;
             ++g_failures;                                       \
         }                                                       \
     } while (0)
+
+uint8_t* MapPages(size_t size, bool executable) {
+#ifdef _WIN32
+    return static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_RESERVE | MEM_COMMIT,
+                                              executable ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE));
+#else
+    void* p = mmap(nullptr, size, PROT_READ | PROT_WRITE | (executable ? PROT_EXEC : 0), MAP_PRIVATE | MAP_ANONYMOUS,
+                   -1, 0);
+    return p == MAP_FAILED ? nullptr : static_cast<uint8_t*>(p);
+#endif
+}
+
+void UnmapPages(void* p, size_t size) {
+    if (!p) return;
+#ifdef _WIN32
+    (void)size;
+    VirtualFree(p, 0, MEM_RELEASE);
+#else
+    munmap(p, size);
+#endif
+}
+
+bool SealCode(uint8_t* p, size_t size) {
+#ifdef _WIN32
+    DWORD previous = 0;
+    return VirtualProtect(p, size, PAGE_EXECUTE_READ, &previous);
+#else
+    return mprotect(p, size, PROT_READ | PROT_EXEC) == 0;
+#endif
+}
+
+bool FlushCode(void* p, size_t size) {
+#ifdef _WIN32
+    return FlushInstructionCache(GetCurrentProcess(), p, size);
+#else
+    if (p) __builtin___clear_cache(static_cast<char*>(p), static_cast<char*>(p) + size);
+    return true;
+#endif
+}
+
+bool HostHasAvx() {
+#ifdef _WIN32
+    return IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE);
+#else
+    return __builtin_cpu_supports("avx");
+#endif
+}
+
+unsigned long ProcessId() {
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
 
 constexpr char kBuild[] = "CUSA14836-1.00";
 
@@ -331,10 +394,15 @@ void Jump(uint8_t* at, uint64_t target) {
 
 // As the loader reads: a page that is not mapped fails instead of faulting.
 int ReadDirect(uint64_t address, void* out, size_t size, void*) {
+#ifdef _WIN32
     SIZE_T got = 0;
     return address && ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(uintptr_t(address)), out,
                                         size, &got) &&
            got == size;
+#else
+    iovec local{out, size}, remote{reinterpret_cast<void*>(uintptr_t(address)), size};
+    return address && process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == ssize_t(size);
+#endif
 }
 
 using Entry = uint64_t(__attribute__((sysv_abi))*)(uint64_t, uint32_t);
@@ -344,10 +412,9 @@ using Tick = void(__attribute__((sysv_abi))*)(uint8_t*);
 void TestExecution() {
     const CfbProbeSites* sites = cfb_probe_sites(kBuild);
     const size_t span = 0x440000;
-    auto* image = static_cast<uint8_t*>(VirtualAlloc(nullptr, span, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
-    auto* block = static_cast<uint8_t*>(
-        VirtualAlloc(nullptr, CFB_PROBE_BLOCK_BYTES + CFB_PROBE_ACTION_BLOCK_BYTES, MEM_RESERVE | MEM_COMMIT,
-                     PAGE_EXECUTE_READWRITE));
+    const size_t block_bytes = CFB_PROBE_BLOCK_BYTES + CFB_PROBE_ACTION_BLOCK_BYTES;
+    auto* image = MapPages(span, true);
+    auto* block = MapPages(block_bytes, true);
     CHECK(image && block);
     if (!image || !block) return;
     uint8_t scene_epilogue[sizeof(kStepEpilogue)], animation_epilogue[sizeof(kStepEpilogue)];
@@ -379,7 +446,7 @@ void TestExecution() {
     CHECK(cfb_probe_build_thunks(block, uint64_t(uintptr_t(block)), image, sites));
     for (int e = 0; e < CFB_PROBE_ENTRIES; ++e)
         Jump(image + sites->entries[e], cfb_probe_thunk_code(uint64_t(uintptr_t(block)), e));
-    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    FlushCode(nullptr, 0);
     // Patched: the same results, every callee-saved register and the stack intact, one count and the last rdi each.
     for (int round = 0; round < 3; ++round)
         for (int e = 0; e < CFB_PROBE_ENTRIES; ++e) {
@@ -405,7 +472,7 @@ void TestExecution() {
     cfb_probe_build_action_thunks(actions, image, sites);
     Jump(image + sites->action_reset, uint64_t(uintptr_t(actions)));
     Jump(image + sites->action_tick, uint64_t(uintptr_t(actions + CFB_PROBE_ACTION_THUNK_BYTES)));
-    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    FlushCode(nullptr, 0);
     alignas(16) uint8_t character[0x200] = {};
     const auto reset = reinterpret_cast<Reset>(image + sites->action_reset);
     const auto tick = reinterpret_cast<Tick>(image + sites->action_tick);
@@ -428,7 +495,7 @@ void TestExecution() {
     std::memcpy(image + 0x100, caller, sizeof(caller));
     const int32_t to_tick = int32_t(sites->action_tick - 0x10f);
     std::memcpy(image + 0x10b, &to_tick, 4);
-    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    FlushCode(nullptr, 0);
     const CfbProbeContext context{uint64_t(uintptr_t(image)), sites, block, ReadDirect, nullptr, "test", 1, 0, nullptr, 0};
     cfb_probe_start(&context);
     using CheckTick = uint32_t(__attribute__((sysv_abi))*)(uint8_t*);
@@ -443,15 +510,15 @@ void TestExecution() {
     std::memcpy(image + step_rva + sites->prologue[CFB_PROBE_STEP] + sizeof(set_busy), kStepEpilogue,
                 sizeof(kStepEpilogue));
     Jump(image + step_rva, uint64_t(uintptr_t(cfb_probe_action_step)));
-    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    FlushCode(nullptr, 0);
     uint8_t busy = 0;
     reinterpret_cast<decltype(&cfb_probe_action_step)>(image + step_rva)(character, &busy);
     uint64_t step_calls = 0;
     std::memcpy(&step_calls, block + CFB_PROBE_STEP * CFB_PROBE_THUNK_BYTES, sizeof(step_calls));
     CHECK(busy == 1 && step_calls == 4);
     cfb_probe_stop();
-    VirtualFree(block, 0, MEM_RELEASE);
-    VirtualFree(image, 0, MEM_RELEASE);
+    UnmapPages(block, block_bytes);
+    UnmapPages(image, span);
 }
 
 // The report on a model: the guest base is fake, the two globals and the frame state come from host buffers.
@@ -1022,9 +1089,8 @@ int EncodeNativeLists(void* context) {
 }
 
 void TestIsolatedEncoder(uint8_t* code, size_t size) {
-    const auto release = [](uint8_t* p) { VirtualFree(p, 0, MEM_RELEASE); };
-    const std::unique_ptr<uint8_t, decltype(release)> scratch(static_cast<uint8_t*>(
-        VirtualAlloc(nullptr, CFB_SCENE_ENCODER_BYTES, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)), release);
+    const auto release = [](uint8_t* p) { UnmapPages(p, CFB_SCENE_ENCODER_BYTES); };
+    const std::unique_ptr<uint8_t, decltype(release)> scratch(MapPages(CFB_SCENE_ENCODER_BYTES, false), release);
     CHECK(scratch != nullptr);
     if (!scratch) return;
 
@@ -1108,15 +1174,14 @@ void TestNativeRender(std::span<uint8_t> image) {
     image[0x3ff1e0] ^= 1;
     CHECK(!NativeRenderFingerprint(image));
     image[0x3ff1e0] ^= 1;
-    if (!IsProcessorFeaturePresent(PF_AVX_INSTRUCTIONS_AVAILABLE)) {
+    if (!HostHasAvx()) {
         std::puts("real image: native drawing requires AVX, execution skipped");
         return;
     }
 
     constexpr size_t span = 0xd46000;
-    const auto release = [](uint8_t* p) { VirtualFree(p, 0, MEM_RELEASE); };
-    const std::unique_ptr<uint8_t, decltype(release)> pages(
-        static_cast<uint8_t*>(VirtualAlloc(nullptr, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE)), release);
+    const auto release = [](uint8_t* p) { UnmapPages(p, span); };
+    const std::unique_ptr<uint8_t, decltype(release)> pages(MapPages(span, false), release);
     auto* const code = pages.get();
     CHECK(code != nullptr);
     if (!code) return;
@@ -1177,12 +1242,11 @@ void TestNativeRender(std::span<uint8_t> image) {
                                            0x466000, 0x467000, 0x46f000, 0x473000, 0x475000,
                                            0x582000, 0x583000};
     for (const auto page : executable_pages) {
-        DWORD previous = 0;
-        const bool protected_page = VirtualProtect(code + page, 4096, PAGE_EXECUTE_READ, &previous);
+        const bool protected_page = SealCode(code + page, 4096);
         CHECK(protected_page);
         if (!protected_page) return;
     }
-    const bool published = FlushInstructionCache(GetCurrentProcess(), code, span);
+    const bool published = FlushCode(code, span);
     CHECK(published);
     if (!published) return;
     TestMorphOwner(code);
@@ -1457,8 +1521,8 @@ void TestTickThunk() {
     std::vector<uint8_t> real = RealImage();
     // The thunks read the block fall delay sites (up to 0x22a47c) and the SYNC call's displacement at script_sync + 0x1b.
     const size_t span = (std::max<size_t>(0x22b000, size_t(timing->script_sync) + 0x20) + 0xfff) & ~size_t(0xfff);
-    auto* image = static_cast<uint8_t*>(VirtualAlloc(nullptr, span, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
-    auto* page = static_cast<uint8_t*>(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE));
+    auto* image = MapPages(span, true);
+    auto* page = MapPages(4096, true);
     CHECK(image && page);
     if (!image || !page) return;
     std::memset(image, 0xcc, span);
@@ -1488,7 +1552,7 @@ void TestTickThunk() {
     const uint64_t thunk = uint64_t(uintptr_t(page));
     std::memcpy(image + 0x19e7f7, jump, 6);
     std::memcpy(image + 0x19e7f7 + 6, &thunk, 8);
-    FlushInstructionCache(GetCurrentProcess(), nullptr, 0);
+    FlushCode(nullptr, 0);
     const auto update = reinterpret_cast<Update>(image + 0x19e7c0);
     alignas(16) uint8_t character[0x400] = {};
     auto steps_run = [&] {
@@ -1507,8 +1571,8 @@ void TestTickThunk() {
         const uint32_t busy_held = update(character);
         CHECK(steps_run() == uint32_t(steps) && busy_held == 1);
     }
-    VirtualFree(page, 0, MEM_RELEASE);
-    VirtualFree(image, 0, MEM_RELEASE);
+    UnmapPages(page, 4096);
+    UnmapPages(image, span);
 }
 
 std::vector<uint8_t> DecodeBase64(const std::string& text) {
@@ -1526,14 +1590,54 @@ std::vector<uint8_t> DecodeBase64(const std::string& text) {
     return bytes;
 }
 
-DWORD WINAPI ReadEpisodeRepeatedly(void* expected) {
-    const auto& piece = *static_cast<const std::string*>(expected);
+unsigned ReadEpisodeTimes(const std::string& piece) {
     static char copy[262144];
     for (int i = 0; i < 200; ++i) {
         const size_t size = cfb_probe_capture_episode_report(0, copy, sizeof(copy));
         if (std::string(copy, size) != piece) return 1;
     }
     return 0;
+}
+
+#ifdef _WIN32
+DWORD WINAPI ReadEpisodeRepeatedly(void* expected) {
+    return ReadEpisodeTimes(*static_cast<const std::string*>(expected));
+}
+#else
+void* ReadEpisodeRepeatedly(void* expected) {
+    return reinterpret_cast<void*>(uintptr_t(ReadEpisodeTimes(*static_cast<const std::string*>(expected))));
+}
+#endif
+
+// 0 when the reader finished within 30 s and every copy matched.
+unsigned ReadEpisodeConcurrently(const std::string& expected, size_t report_size, bool& stable) {
+    static char whole[262144];
+#ifdef _WIN32
+    HANDLE reader = CreateThread(nullptr, 0, ReadEpisodeRepeatedly, const_cast<std::string*>(&expected), 0, nullptr);
+    CHECK(reader != nullptr);
+    for (int i = 0; i < 200; ++i) stable = stable && cfb_probe_capture_report(whole, sizeof(whole)) == report_size;
+    DWORD reader_result = 1;
+    if (reader) {
+        CHECK(WaitForSingleObject(reader, 30000) == WAIT_OBJECT_0);
+        GetExitCodeThread(reader, &reader_result);
+        CloseHandle(reader);
+    }
+    return reader_result;
+#else
+    pthread_t reader;
+    const bool started = pthread_create(&reader, nullptr, ReadEpisodeRepeatedly, const_cast<std::string*>(&expected)) == 0;
+    CHECK(started);
+    for (int i = 0; i < 200; ++i) stable = stable && cfb_probe_capture_report(whole, sizeof(whole)) == report_size;
+    if (!started) return 1;
+    timespec deadline{};
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 30;
+    void* result = reinterpret_cast<void*>(uintptr_t(1));
+    const bool joined = pthread_timedjoin_np(reader, &result, &deadline) == 0;
+    CHECK(joined);
+    if (!joined) pthread_detach(reader);
+    return joined ? unsigned(uintptr_t(result)) : 1;
+#endif
 }
 
 // The pieces the session log persists must add up to the whole capture, and a section must give them back exactly.
@@ -1563,17 +1667,8 @@ void TestCapturePieces(const char* report, size_t report_size, const uint8_t* fi
                                                             "recording no", 0) == 0);
 
     const std::string expected(piece, cfb_probe_capture_episode_report(0, piece, sizeof(piece)));
-    HANDLE reader = CreateThread(nullptr, 0, ReadEpisodeRepeatedly, const_cast<std::string*>(&expected), 0, nullptr);
-    CHECK(reader != nullptr);
-    static char whole[262144];
     bool stable = true;
-    for (int i = 0; i < 200; ++i) stable = stable && cfb_probe_capture_report(whole, sizeof(whole)) == report_size;
-    DWORD reader_result = 1;
-    if (reader) {
-        CHECK(WaitForSingleObject(reader, 30000) == WAIT_OBJECT_0);
-        GetExitCodeThread(reader, &reader_result);
-        CloseHandle(reader);
-    }
+    const unsigned reader_result = ReadEpisodeConcurrently(expected, report_size, stable);
     CHECK(stable && reader_result == 0);
 
     const std::string visible = std::string(header, header_size) + "EPISODE 1 summary";
@@ -1849,7 +1944,7 @@ void TestValidation() {
     namespace fs = std::filesystem;
     std::error_code ec;
     const auto root = fs::canonical(fs::temp_directory_path(), ec);
-    const auto directory = root / ("cfb-timing-test-" + std::to_string(GetCurrentProcessId()) + "-" +
+    const auto directory = root / ("cfb-timing-test-" + std::to_string(ProcessId()) + "-" +
                                    std::to_string(cfb_validation_now_ns()));
     const auto repo = fs::canonical(CFB_SOURCE_DIR, ec);
     if (ec || root.empty() || root == repo) return;
@@ -2151,6 +2246,9 @@ void TestWiring() {
     CHECK(loader.find("plan_gameplay_probe(image,size,build,*engine_hz,targets,nr,patches);") <
               loader.find("cfb_patch_apply(image,size,&game_patches,") &&
           loader.find("cfb_probe_start(&context);") > loader.find("cfb_patch_apply(image,size,&game_patches,"));
+    // Linux runs the same probe, timing and hang watchdog as Windows.
+    CHECK(!Has(loader, "#ifdef _WIN32\n            if (probe_planned)") &&
+          !Has(loader, "#ifdef _WIN32\n        const HangWatchdogConfig"));
 }
 
 } // namespace

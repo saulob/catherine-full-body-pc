@@ -12,7 +12,12 @@
 #include <vector>
 #include <algorithm>
 #include <iterator>
+#ifdef _WIN32
 #include <process.h>
+#else
+#include <unistd.h>
+#define _getpid getpid
+#endif
 #include <atomic>
 #include <chrono>
 #include <thread>

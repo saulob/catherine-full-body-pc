@@ -41,7 +41,12 @@
 #include "pkg_extract.h"
 #include "pkg_keys.h"
 #include "runtime_log.h"
+#include "support/test_isolation.h"
 #include "utf8.h"
+
+#ifdef _WIN32
+#include "support/windows_junction.h"
+#endif
 
 #ifndef CFB_SOURCE_DIR
 #define CFB_SOURCE_DIR "."
@@ -67,8 +72,9 @@ int g_failures = 0;
 
 // ---------------------------------------------------------------------------------------------- isolated folders
 
+// main() points the temporary folder at one of this run before the first use.
 const fs::path& TestRoot() {
-    static const fs::path root = fs::temp_directory_path() / "cfb-build-diagnostics-tests";
+    static const fs::path root = fs::temp_directory_path() / "t";
     return root;
 }
 
@@ -1596,6 +1602,38 @@ void TestInstaller() {
     CHECK(Snapshot(install.root / "game") == game_before);
 }
 
+// A junction where the installer keeps its working folders is removed itself, never emptied through.
+void TestLinkedInstallFolders() {
+#ifdef _WIN32
+    const std::vector<GameBuild> builds = SyntheticBuilds(Sha(UnknownEboot()));
+    const Install install = InstalledGame("linked-folders", builds);
+    std::error_code ec;
+    CHECK(fs::remove(install.prepared / "CUSA14836-1.00" / "data" / "Base.cpk", ec));
+    const fs::path stage_target = install.root / "outside" / "stage";
+    const fs::path backup_target = install.root / "outside" / "backup";
+    WriteBytes(stage_target / "keep.txt", Text("keep"));
+    WriteBytes(backup_target / "keep.txt", Text("keep"));
+    CHECK(MakeJunction(install.prepared / "CUSA14836-1.00.install-temp", stage_target));
+    CHECK(MakeJunction(install.prepared / "CUSA14836-1.00.install-backup", backup_target));
+    const InstallResult result = InstallFromFolder(install.root / "supported", install.roots(), {}, builds);
+    CHECK(result.status == InstallStatus::kInstalled);
+    if (!result.ok()) {
+        std::printf("  install failed: %d %s\n", int(result.status), result.detail.c_str());
+    }
+    CHECK(fs::exists(stage_target / "keep.txt", ec));
+    CHECK(fs::exists(backup_target / "keep.txt", ec));
+
+    // A link inside the replaced installation: the folder holding it is deleted after the swap.
+    const fs::path nested_target = install.root / "outside" / "nested";
+    WriteBytes(nested_target / "keep.txt", Text("keep"));
+    CHECK(fs::remove(install.prepared / "CUSA14836-1.00" / "data" / "Base.cpk", ec));
+    CHECK(MakeJunction(install.prepared / "CUSA14836-1.00" / "linked", nested_target));
+    const InstallResult again = InstallFromFolder(install.root / "supported", install.roots(), {}, builds);
+    CHECK(again.status == InstallStatus::kInstalled);
+    CHECK(fs::exists(nested_target / "keep.txt", ec));
+#endif
+}
+
 // An add-on package is not a game: refused like any other, nothing is written, the installed game and saves unchanged.
 void TestAddonPackageRefused() {
     const std::vector<GameBuild> builds = SyntheticBuilds(Sha(UnknownEboot()));
@@ -2017,9 +2055,34 @@ void PrintExample() {
     }
 }
 
+// Only the validator sees these places: nothing is created or removed in them.
+void TestForbiddenTestRoots() {
+    const fs::path repository = fs::weakly_canonical(fs::path(CFB_SOURCE_DIR));
+    std::vector<fs::path> refused = {{}, "relative", TestRoot().root_path(), repository, repository.parent_path(),
+                                     repository / ".git", repository / ".claude", repository / "build"};
+#ifdef _WIN32
+    wchar_t windows[MAX_PATH];
+    CHECK(GetSystemWindowsDirectoryW(windows, MAX_PATH) != 0);
+    const fs::path system(windows);
+    const fs::path drive = system.root_path();
+    refused.insert(refused.end(), {system, system / "Temp", system / "System32", drive / "Program Files",
+                                   drive / "Program Files (x86)", drive / "ProgramData", drive / "Users"});
+    CHECK(isolation::IsSystemDirectory(system / "Temp"));
+#else
+    refused.insert(refused.end(), {"/usr", "/usr/tmp", "/etc", "/bin", "/var", "/var/lib", "/opt", "/proc"});
+    CHECK(isolation::IsSystemDirectory("/usr/tmp") && !isolation::IsSystemDirectory("/var/tmp/x"));
+#endif
+    for (const fs::path& place : refused) {
+        CHECK(!isolation::ValidateIsolatedTestRoot(place, repository));
+    }
+    CHECK(isolation::ValidateIsolatedTestRoot(fs::temp_directory_path(), repository));
+}
+
 } // namespace
 
 int main() {
+    isolation::TestTemporaryRoot temporary("cfb-diag", CFB_SOURCE_DIR);
+    TestForbiddenTestRoots();
     TestLogSafety();
     TestExecutableParsing();
     TestModules();
@@ -2030,6 +2093,7 @@ int main() {
     TestPatchLocators();
     TestPackagesAndFolders();
     TestInstaller();
+    TestLinkedInstallFolders();
     TestAddonPackageRefused();
     TestCancellationAndConcurrency();
     TestLimitsAndOutput();
@@ -2038,8 +2102,7 @@ int main() {
     TestLogRetentionAndMessages();
     TestNoEnablement();
     PrintExample();
-    std::error_code ec;
-    fs::remove_all(TestRoot(), ec);
+    CHECK(temporary.Cleanup());
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

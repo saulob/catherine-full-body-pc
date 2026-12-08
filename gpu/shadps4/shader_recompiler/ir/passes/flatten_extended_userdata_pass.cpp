@@ -27,12 +27,51 @@
 #include "shader_recompiler/ir/reg.h"
 #include "shader_recompiler/ir/srt_gvn_table.h"
 #include "shader_recompiler/ir/value.h"
+#ifdef _WIN32
+#include "cfb_dual_code.h"
+#endif
 
 #ifdef ARCH_X86_64
 
 using namespace Xbyak::util;
 
+#ifdef _WIN32
+// cfb: W^X; walkers are emitted through the writable view and run from the executable one.
+static cfb::DualCodeBuffer g_srt_code(32_MB);
+
+static u8* SrtCodeStorage() {
+    if (!g_srt_code.Valid()) {
+        throw Xbyak::Error(Xbyak::ERR_CANT_ALLOC);
+    }
+    return g_srt_code.Writable();
+}
+
+static Xbyak::CodeGenerator g_srt_codegen(32_MB, SrtCodeStorage());
+
+static const u8* SrtExecutable(const u8* emitted) {
+    return g_srt_code.ToExecutable(emitted);
+}
+
+static u8* SrtWritable(const void* code) {
+    return g_srt_code.ToWritable(code);
+}
+
+static void SrtPublish(const u8* code, size_t size) {
+    g_srt_code.Publish(code, size);
+}
+#else
 static Xbyak::CodeGenerator g_srt_codegen(32_MB);
+
+static const u8* SrtExecutable(const u8* emitted) {
+    return emitted;
+}
+
+static u8* SrtWritable(const void* code) {
+    return const_cast<u8*>(static_cast<const u8*>(code));
+}
+
+static void SrtPublish(const u8*, size_t) {}
+#endif
 static const u8* g_srt_codegen_start = nullptr;
 // cfb: the shader compiler and the background cache warm-up append walkers from different
 // threads.
@@ -47,7 +86,7 @@ static bool SrtWalkerSignalHandler(void* context, void* fault_address);
 static void RegisterSrtWalkerFaultHandler() {
     static std::once_flag once;
     std::call_once(once, [] {
-        g_srt_codegen_start = g_srt_codegen.getCode();
+        g_srt_codegen_start = SrtExecutable(g_srt_codegen.getCode());
         // Call after the memory invalidation handler
         constexpr u32 priority = 1;
         Core::Signals::Instance()->RegisterAccessViolationHandler(SrtWalkerSignalHandler,
@@ -60,10 +99,11 @@ namespace Shader {
 PFN_SrtWalker RegisterWalkerCode(const u8* ptr, size_t size) {
     std::scoped_lock lock{g_srt_codegen_mutex};
     RegisterSrtWalkerFaultHandler();
-    const auto func_addr = (PFN_SrtWalker)g_srt_codegen.getCurr();
+    const u8* code = SrtExecutable(g_srt_codegen.getCurr());
     g_srt_codegen.db(ptr, size);
     g_srt_codegen.ready();
-    return func_addr;
+    SrtPublish(code, size);
+    return (PFN_SrtWalker)code;
 }
 
 } // namespace Shader
@@ -154,7 +194,7 @@ static bool SrtWalkerSignalHandler(void* context, void* fault_address) {
 
     size_t len = instruction.length;
     const size_t patch_size = 3;
-    u8* code_patch = const_cast<u8*>(reinterpret_cast<const u8*>(code));
+    u8* code_patch = SrtWritable(code);
     u8 patch[patch_size];
 
     // We can only encounter rdi or r10d as the first operand in a
@@ -186,6 +226,7 @@ static bool SrtWalkerSignalHandler(void* context, void* fault_address) {
     for (const size_t i : {size_t{2}, size_t{0}, size_t{1}}) {
         __atomic_store_n(&code_patch[i], patch[i], __ATOMIC_RELEASE);
     }
+    SrtPublish(static_cast<const u8*>(code), len);
 
     LOG_WARNING(Render_Recompiler, "Patched SRT walker at {}, fault address {}", code,
                 fault_address);
@@ -720,7 +761,9 @@ static void GenerateSrtProgram(Info& info, PassInfo& pass_info) {
 
     RegisterSrtWalkerFaultHandler();
 
-    info.srt_info.walker_func = c.getCurr<PFN_SrtWalker>();
+    const u8* emitted = c.getCurr();
+    const u8* code = SrtExecutable(emitted);
+    info.srt_info.walker_func = (PFN_SrtWalker)code;
     pass_info.dst_off_dw = NUM_USER_DATA_REGS;
     ASSERT(pass_info.dst_off_dw == info.srt_info.flattened_bufsize_dw);
 
@@ -731,8 +774,8 @@ static void GenerateSrtProgram(Info& info, PassInfo& pass_info) {
     c.ret();
     c.ready();
 
-    info.srt_info.walker_func_size =
-        c.getCurr() - reinterpret_cast<const u8*>(info.srt_info.walker_func);
+    info.srt_info.walker_func_size = c.getCurr() - emitted;
+    SrtPublish(code, info.srt_info.walker_func_size);
 
     if (EmulatorSettings.IsDumpShaders()) {
         DumpSrtProgram(info, reinterpret_cast<const u8*>(info.srt_info.walker_func),

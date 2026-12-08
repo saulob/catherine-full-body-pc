@@ -25,6 +25,7 @@ extern "C" __attribute__((weak)) uint64_t cfb_guest_image_size(void) { return 0;
 #include <windows.h>
 #else
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <unistd.h>
 #endif
 
@@ -73,9 +74,7 @@ MenuUpdate g_options_save = nullptr;
 MenuUpdate g_ranking_update = nullptr;
 const void* g_last_battle = nullptr;
 int g_last_round = -1;
-#ifdef _WIN32
 uint64_t g_online_timing_state = 0;
-#endif
 int g_matchmaking_mode = -1;
 int g_scene = -1;
 
@@ -375,11 +374,17 @@ CFB_GUEST_ABI int64_t PuzzleUpdateHook(void* puzzle) {
     return g_puzzle_update(puzzle);
 }
 
-#ifdef _WIN32
+// A page the game unmapped fails the read instead of faulting.
 int ReadOnlineTiming(uint64_t address, void* out, size_t size, void*) {
+#ifdef _WIN32
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(static_cast<uintptr_t>(address)), out,
                              size, &got) && got == size;
+#else
+    iovec local{out, size};
+    iovec remote{reinterpret_cast<void*>(static_cast<uintptr_t>(address)), size};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == static_cast<ssize_t>(size);
+#endif
 }
 
 void TraceBattleTiming(const void* battle, int round, int local) {
@@ -405,14 +410,11 @@ void TraceBattleTiming(const void* battle, int round, int local) {
                 round, local, sample.pad_stamp[0], sample.pad_stamp[1], unsigned(sample.delay_records), sample.delay_us,
                 sample.position_checks, unsigned(sample.fault), int(first_mismatch), int(first_fault));
 }
-#endif
 
 CFB_GUEST_ABI int BattleUpdateHook(void* battle) {
     const bool online = GuestCode<NoArgsBool>(0x22d1f0)();
     if (!online) {
-#ifdef _WIN32
         TraceBattleTiming(nullptr, -1, -1);
-#endif
         ObserveFrom(Source::kGameplay, Activity::Preparing);
         return g_battle_update(battle);
     }
@@ -429,9 +431,7 @@ CFB_GUEST_ABI int BattleUpdateHook(void* battle) {
     const int local = GuestCode<NoArgsInt>(0x1b4910)();
     const int before[] = {ReadNative<int>(battle, 0x624), ReadNative<int>(battle, 0x628)};
     const int result = g_battle_update(battle);
-#ifdef _WIN32
     if (g_online_timing_state && ReadNative<int>(battle, 0x620) == round) TraceBattleTiming(battle, round, local);
-#endif
     if (local >= 0 && local < 2 && ReadNative<int>(battle, 0x620) == round + 1) {
         const int local_wins = ReadNative<int>(battle, 0x624 + 4 * local);
         const int remote_wins = ReadNative<int>(battle, 0x624 + 4 * (1 - local));
@@ -603,12 +603,13 @@ extern "C" void runtime_online_native_menu_init(void) {
     g_friend_room_only = !full;
 #ifdef _WIN32
     FlushInstructionCache(GetCurrentProcess(), reinterpret_cast<const void*>(page), 576);
+#else
+    __builtin___clear_cache(reinterpret_cast<char*>(page), reinterpret_cast<char*>(page) + 576);
 #endif
     if (!full) {
         std::printf("Online menu: Friend Match room observer active for %s\n", build.c_str());
         return;
     }
-#ifdef _WIN32
     const char* trace = std::getenv("CFB_DEV_GAMEPLAY_PROBE");
     if (trace && trace[0] == '1') {
         const uint32_t state = cfb_timing_online_state_rva(reinterpret_cast<const uint8_t*>(g_image_base), size,
@@ -620,7 +621,6 @@ extern "C" void runtime_online_native_menu_init(void) {
             std::printf("Online timing: native position check fingerprint differs\n");
         }
     }
-#endif
     std::printf("Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
                 "battle hooks active\n");
 }

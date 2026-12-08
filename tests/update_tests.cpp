@@ -2,6 +2,7 @@
 // Run: cfb-update-tests
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -29,10 +30,17 @@
 #include "updater/version.h"
 
 #include "support/loopback_url.h"
-#include "support/synthetic_pe.h"
 #include "support/test_isolation.h"
 #if defined(_WIN32)
 #include "support/windows_junction.h"
+#else
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <thread>
+#include <unistd.h>
 #endif
 
 using namespace trg::update;
@@ -245,6 +253,15 @@ void TestSha256() {
   std::string error;
   CHECK(Sha256FileHex(file, error) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   CHECK(error.empty());
+
+  const std::filesystem::path missing = temp.path / std::filesystem::path(u8"漢字.bin");
+  bool threw = false;
+  try {
+    CHECK(Sha256FileHex(missing, error).empty());
+  } catch (const std::exception&) {
+    threw = true;
+  }
+  CHECK(!threw && error.find(Utf8Path(missing.filename())) != std::string::npos);
 }
 
 void TestZipAndStaging() {
@@ -340,6 +357,45 @@ void TestZipAndStaging() {
   CHECK(std::filesystem::exists(dot_staging / "catherine_full_body.exe"));
 }
 
+bool MakeDirectoryLink(const std::filesystem::path& link, const std::filesystem::path& target) {
+#if defined(_WIN32)
+  return MakeJunction(link, target);
+#else
+  std::error_code ec;
+  std::filesystem::create_directory_symlink(target, link, ec);
+  return !ec;
+#endif
+}
+
+// A link planted in the staging folder, or a file already there, never receives a file of the archive.
+void TestLinkedStaging() {
+  std::printf("staging links and existing files\n");
+  TempDir temp;
+  std::string error;
+  std::error_code ec;
+  const std::filesystem::path elsewhere = temp.path / "elsewhere";
+  WriteFile(elsewhere / "sentinel.txt", "keep");
+  const std::filesystem::path archive = temp.path / "linked.zip";
+  WriteFile(archive, MakeZip({{"catherine_full_body.exe", "launcher"}, {"bin/payload.dll", "payload"}}));
+
+  const std::filesystem::path occupied = temp.path / "occupied";
+  WriteFile(occupied / "catherine_full_body.exe", "old");
+  CHECK(!ExtractZip(archive, occupied, {}, error));
+  CHECK(ReadFile(occupied / "catherine_full_body.exe") == "old");
+
+  const std::filesystem::path linked = temp.path / "linked";
+  std::filesystem::create_directories(linked);
+  CHECK(MakeDirectoryLink(linked / "bin", elsewhere));
+  CHECK(!ExtractZip(archive, linked, {}, error));
+  CHECK(!std::filesystem::exists(elsewhere / "payload.dll"));
+  CHECK(ReadFile(elsewhere / "sentinel.txt") == "keep");
+  WriteFile(linked / "catherine_full_body.exe", "launcher");
+  CHECK(!ValidateStaging(linked, {}, error));
+  CHECK(ListStagingFiles(linked, error).empty() && !error.empty());
+  CHECK(std::filesystem::remove(linked / "bin", ec));
+  CHECK(ReadFile(elsewhere / "sentinel.txt") == "keep");
+}
+
 // A workspace as the launcher makes one: directly in the temporary folder and marked as this program's.
 std::filesystem::path MakeWorkspace() {
   static int count = 0;
@@ -397,6 +453,10 @@ void TestJobs() {
   inside.staging_dir = install / "staging";
   std::filesystem::create_directories(inside.staging_dir);
   CHECK(!ValidateInstallJob(inside, error));
+
+  UpdateJob elsewhere = job;
+  elsewhere.backup_dir = std::filesystem::temp_directory_path().parent_path() / "backup";
+  CHECK(!ValidateInstallJob(elsewhere, error) && error.find("temporary folder") != std::string::npos);
 
   UpdateJob relative = job;
   relative.manifest_file = "manifest.txt";
@@ -631,6 +691,73 @@ void TestPackagingNames() {
   CHECK(!ProjectVersion().empty());
 }
 
+void SetEnvironment(const char* name, const std::string& value) {
+#if defined(_WIN32)
+  _putenv_s(name, value.c_str());
+#else
+  if (value.empty()) {
+    unsetenv(name);
+  } else {
+    setenv(name, value.c_str(), 1);
+  }
+#endif
+}
+
+class ScopedEnvironment {
+ public:
+  ScopedEnvironment(const char* name, const std::string& value) : name_(name) {
+    const char* old = std::getenv(name);
+    had_ = old != nullptr;
+    old_ = old ? old : "";
+    SetEnvironment(name_, value);
+  }
+  ~ScopedEnvironment() { SetEnvironment(name_, had_ ? old_ : std::string()); }
+  ScopedEnvironment(const ScopedEnvironment&) = delete;
+  ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
+
+ private:
+  const char* name_;
+  bool had_ = false;
+  std::string old_;
+};
+
+#if !defined(_WIN32)
+// The updater refuses folders other users can write to, whatever the umask made of a new folder.
+std::filesystem::path PrivateFolder(const std::filesystem::path& path) {
+  std::filesystem::create_directories(path);
+  std::filesystem::permissions(path, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+  return std::filesystem::canonical(path);
+}
+
+std::string FakeAppImage(const std::string& payload) {
+  std::string bytes = std::string("\x7f" "ELF\x02\x01\x01\x00", 8) + std::string("AI\x02", 3);
+  bytes.resize(64, '\0');
+  return bytes + payload;
+}
+
+void WriteFakeAppImage(const std::filesystem::path& path, const std::string& payload, mode_t mode) {
+  WriteFile(path, FakeAppImage(payload));
+  chmod(path.c_str(), mode);
+}
+
+mode_t FileMode(const std::filesystem::path& path) {
+  struct stat status {};
+  return stat(path.c_str(), &status) == 0 ? (status.st_mode & 07777) : 0;
+}
+
+// Only the AppImage, the player's own files and nothing the swap left behind.
+bool OnlyExpectedFiles(const std::filesystem::path& folder, const std::vector<std::string>& expected) {
+  std::vector<std::string> names;
+  for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+    names.push_back(Utf8Path(entry.path().filename()));
+  }
+  std::sort(names.begin(), names.end());
+  std::vector<std::string> wanted = expected;
+  std::sort(wanted.begin(), wanted.end());
+  return names == wanted;
+}
+#endif
+
 void TestConfig() {
   std::printf("Catherine update configuration\n");
   TempDir temp;
@@ -638,21 +765,34 @@ void TestConfig() {
   WriteFile(release / "catherine_full_body.exe", "launcher");
   WriteFile(release / "trg-updater.exe", "helper");
 
+#if !defined(_WIN32)
+  const ScopedEnvironment no_appimage("APPIMAGE", "");
+  const ScopedEnvironment no_mount("APPDIR", "");
+#endif
   const UpdateConfig config = cfb::MakeUpdateConfig(release);
   CHECK(config.current_version == CFB_PORT_VERSION);
   CHECK(config.current_version == ProjectVersion());
   CHECK(ParseVersion(config.current_version).has_value());
   CHECK(config.releases_url == "https://api.github.com/repos/saulob/catherine-full-body-pc/releases/latest");
   CHECK(config.download_url_prefix == "https://github.com/saulob/catherine-full-body-pc/releases/download/");
-  CHECK(config.package_kind == UpdatePackageKind::kZip);
   const auto next = ParseVersion("0.1.1");
   CHECK(next.has_value());
+  CHECK(cfb::ReleasePackageName("0.1.1") == "CatherineFullBodyPC-v0.1.1-windows-x64");
+  CHECK(cfb::ReleaseAppImageName("0.1.1") == "CatherineFullBodyPC-v0.1.1-x86_64.AppImage");
+#if defined(_WIN32)
+  CHECK(config.package_kind == UpdatePackageKind::kZip);
   if (next) {
     CHECK(config.asset_name(*next) == "CatherineFullBodyPC-v0.1.1-windows-x64.zip");
     CHECK(config.checksum_asset_name(*next) == "CatherineFullBodyPC-v0.1.1-windows-x64.zip.sha256");
-    CHECK(cfb::ReleasePackageName("0.1.1") == "CatherineFullBodyPC-v0.1.1-windows-x64");
   }
   CHECK(config.restart_executable == release / "catherine_full_body.exe");
+#else
+  CHECK(config.package_kind == UpdatePackageKind::kAppImage);
+  if (next) {
+    CHECK(config.asset_name(*next) == "CatherineFullBodyPC-v0.1.1-x86_64.AppImage");
+    CHECK(config.checksum_asset_name(*next) == "CatherineFullBodyPC-v0.1.1-x86_64.AppImage.sha256");
+  }
+#endif
   CHECK(!config.release_json_override && !config.sha256_override && !config.url_filter);
   // The shipped configuration ignores the environment: synthetic updates exist only in cfb-updater-ui.
   const std::pair<const char*, const char*> synthetic[] = {{"CFB_UPDATE_TEST", "1"},
@@ -660,11 +800,11 @@ void TestConfig() {
                                                            {"CFB_UPDATE_TEST_RELEASE_JSON", "release.json"},
                                                            {"CFB_UPDATE_TEST_ASSET_SHA256", "00"}};
   for (const auto& [name, value] : synthetic) {
-    _putenv_s(name, value);
+    SetEnvironment(name, value);
   }
   const UpdateConfig hostile = cfb::MakeUpdateConfig(release);
   for (const auto& [name, value] : synthetic) {
-    _putenv_s(name, "");
+    SetEnvironment(name, "");
   }
   CHECK(hostile.current_version == CFB_PORT_VERSION && !hostile.release_json_override && !hostile.sha256_override);
   CHECK(std::count(config.restart_arguments.begin(), config.restart_arguments.end(), "--launcher") == 1);
@@ -673,6 +813,7 @@ void TestConfig() {
   CHECK(std::find(config.restart_arguments.begin(), config.restart_arguments.end(), "--cfb-game") ==
         config.restart_arguments.end());
 
+#if defined(_WIN32)
   const auto required = [&](const char* name) {
     return std::find(config.required_staged_files.begin(), config.required_staged_files.end(), name) !=
            config.required_staged_files.end();
@@ -682,10 +823,6 @@ void TestConfig() {
   for (const std::string& name : config.required_staged_files) {
     CHECK(IsSafeRelativePath(name) && !IsProtectedRelativePath(name));
   }
-  CHECK(config.runtime_programs == std::vector<std::string>({"catherine_full_body.exe", "trg-updater.exe"}));
-  CHECK(!config.is_system_dll);
-
-#if defined(_WIN32)
   CHECK(config.install_supported && config.install_unsupported_reason.empty());
 
   const std::filesystem::path no_helper = temp.path / "no-helper";
@@ -711,9 +848,302 @@ void TestConfig() {
   CHECK(cfb::IsDevelopmentInstallDir(repository) && !cfb::MakeUpdateConfig(repository).install_supported);
   CHECK(!cfb::IsDevelopmentInstallDir(release));
 #else
-  CHECK(!config.install_supported);
+  // Without $APPIMAGE (a plain build or an extracted AppImage) there is nothing the updater may replace.
+  CHECK(!config.install_supported && config.appimage_path.empty() && config.restart_executable.empty());
+  CHECK(config.install_unsupported_reason.find("AppImage") != std::string::npos);
+  CHECK(config.required_staged_files.empty());
+
+  const std::filesystem::path apps = PrivateFolder(temp.path / "apps");
+  const std::filesystem::path appimage = apps / "CatherineFullBodyPC.AppImage";
+  WriteFakeAppImage(appimage, "installed", 0755);
+  {
+    const ScopedEnvironment set("APPIMAGE", Utf8Path(appimage));
+    const UpdateConfig packaged = cfb::MakeUpdateConfig(release);
+    CHECK(packaged.install_supported && packaged.install_unsupported_reason.empty());
+    CHECK(packaged.appimage_path == appimage && packaged.restart_executable == appimage);
+  }
+  {
+    std::filesystem::create_symlink(appimage, temp.path / "linked.AppImage");
+    const ScopedEnvironment set("APPIMAGE", Utf8Path(temp.path / "linked.AppImage"));
+    const UpdateConfig linked = cfb::MakeUpdateConfig(release);
+    CHECK(linked.install_supported && linked.appimage_path == appimage);
+  }
+  {
+    const ScopedEnvironment set("APPIMAGE", "CatherineFullBodyPC.AppImage");
+    CHECK(!cfb::MakeUpdateConfig(release).install_supported);
+  }
+  {
+    WriteFile(apps / "plain-program", "#!/bin/sh\n");
+    const ScopedEnvironment set("APPIMAGE", Utf8Path(apps / "plain-program"));
+    CHECK(!cfb::MakeUpdateConfig(release).install_supported);
+  }
+  {
+    const ScopedEnvironment set("APPIMAGE", Utf8Path(appimage));
+    const ScopedEnvironment mount("APPDIR", Utf8Path(apps));
+    const UpdateConfig mounted = cfb::MakeUpdateConfig(release);
+    CHECK(!mounted.install_supported && mounted.appimage_path.empty());
+  }
 #endif
 }
+
+#if !defined(_WIN32)
+const char kAppImageName[] = "CatherineFullBodyPC.AppImage";
+const char kAppImageJournal[] = ".CatherineFullBodyPC.AppImage.trg-update.pending";
+
+struct AppImageFolder {
+  explicit AppImageFolder(const std::filesystem::path& root)
+      : apps(PrivateFolder(root / "apps")), appimage(apps / kAppImageName), downloads(PrivateFolder(root / "dl")) {
+    WriteFakeAppImage(appimage, "installed", 0750);
+    WriteFile(apps / "game" / "eboot.bin", "game image");
+    WriteFile(apps / "user" / "savedata" / "slot0.dat", "save");
+    WriteFile(apps / "logs" / "session.log", "log");
+  }
+  bool PlayerDataIntact() const {
+    return ReadFile(apps / "game" / "eboot.bin") == "game image" &&
+           ReadFile(apps / "user" / "savedata" / "slot0.dat") == "save" &&
+           ReadFile(apps / "logs" / "session.log") == "log";
+  }
+  bool Clean() const { return OnlyExpectedFiles(apps, {kAppImageName, "game", "user", "logs"}); }
+  std::filesystem::path Download(const std::string& payload) const {
+    const std::filesystem::path path = downloads / ("update-" + payload + ".AppImage");
+    WriteFakeAppImage(path, payload, 0644);
+    return path;
+  }
+  void Journal(const std::string& temporary, const std::string& backup, const char* state) const {
+    WriteFile(apps / kAppImageJournal, std::string("appimage=") + kAppImageName + "\ntemporary=" + temporary +
+                                           "\nbackup=" + backup + "\nstate=" + state + "\n");
+  }
+
+  std::filesystem::path apps;
+  std::filesystem::path appimage;
+  std::filesystem::path downloads;
+};
+
+void TestAppImageSwap() {
+  std::printf("AppImage replacement\n");
+  TempDir temp;
+  const AppImageFolder folder(temp.path);
+  CHECK(IsAppImageFile(folder.appimage));
+  CHECK(!IsAppImageFile(folder.apps / "game" / "eboot.bin"));
+  std::string reason;
+  CHECK(AppImageReplaceable(folder.appimage, reason) && reason.empty());
+
+  const std::filesystem::path update = folder.Download("update");
+  AppImageSwap swap;
+  std::string error;
+  CHECK(SwapAppImage(update, folder.appimage, swap, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("update"));
+  CHECK(FileMode(folder.appimage) == 0750);
+  {
+    AppImageSwap second;
+    CHECK(!SwapAppImage(folder.Download("racing"), folder.appimage, second, error));
+    CHECK(error.find("already running") != std::string::npos);
+  }
+  CHECK(FinishAppImageSwap(swap, true, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("update"));
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+  CHECK(ReadFile(update) == FakeAppImage("update"));
+
+  std::printf("AppImage rollback\n");
+  chmod(folder.appimage.c_str(), 0700);
+  CHECK(SwapAppImage(folder.Download("broken"), folder.appimage, swap, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("broken"));
+  CHECK(FinishAppImageSwap(swap, false, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("update") && FileMode(folder.appimage) == 0700);
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+  CHECK(!FinishAppImageSwap(swap, true, error));
+
+  std::printf("AppImage downloads that are refused\n");
+  const std::filesystem::path plain = folder.downloads / "plain.AppImage";
+  WriteFile(plain, "not an AppImage");
+  CHECK(!SwapAppImage(plain, folder.appimage, swap, error) && !error.empty());
+  CHECK(!SwapAppImage(folder.appimage, folder.appimage, swap, error));
+  CHECK(!SwapAppImage(folder.downloads / "missing.AppImage", folder.appimage, swap, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("update") && folder.Clean());
+}
+
+void TestAppImageRefusals() {
+  std::printf("AppImage paths that are refused\n");
+  TempDir temp;
+  const AppImageFolder folder(temp.path);
+  const std::filesystem::path update = folder.Download("update");
+  const std::string installed = ReadFile(folder.appimage);
+  AppImageSwap swap;
+  std::string error;
+
+  const std::filesystem::path link = folder.downloads / "link.AppImage";
+  std::filesystem::create_symlink(folder.appimage, link);
+  CHECK(!AppImageReplaceable(link, error) && !error.empty());
+  CHECK(!SwapAppImage(update, link, swap, error));
+  CHECK(!AppImageReplaceable(folder.apps / ".." / "apps" / kAppImageName, error));
+  CHECK(!AppImageReplaceable(std::filesystem::path("apps") / kAppImageName, error));
+  CHECK(!AppImageReplaceable(folder.apps / "game", error));
+  std::filesystem::create_symlink(folder.apps, temp.path / "linked-apps");
+  CHECK(!SwapAppImage(update, temp.path / "linked-apps" / kAppImageName, swap, error));
+
+  // A journal planted as a link must not redirect the journal's writes.
+  std::filesystem::create_symlink(folder.apps / "user" / "savedata" / "slot0.dat", folder.apps / kAppImageJournal);
+  CHECK(!SwapAppImage(update, folder.appimage, swap, error));
+  std::filesystem::remove(folder.apps / kAppImageJournal);
+
+  {
+    const ScopedEnvironment mount("APPDIR", Utf8Path(folder.apps));
+    CHECK(!AppImageReplaceable(folder.appimage, error));
+    CHECK(error.find("mount") != std::string::npos);
+    CHECK(!SwapAppImage(update, folder.appimage, swap, error));
+  }
+
+  const std::filesystem::path shared = PrivateFolder(temp.path / "shared");
+  WriteFakeAppImage(shared / kAppImageName, "installed", 0755);
+  std::filesystem::permissions(shared, std::filesystem::perms::all, std::filesystem::perm_options::replace);
+  CHECK(!AppImageReplaceable(shared / kAppImageName, error));
+  CHECK(error.find("shared") != std::string::npos);
+  CHECK(!SwapAppImage(update, shared / kAppImageName, swap, error));
+  CHECK(ReadFile(shared / kAppImageName) == installed);
+  std::filesystem::permissions(shared, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace);
+
+  {
+    const int held = open((folder.apps / kAppImageJournal).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    CHECK(held >= 0 && flock(held, LOCK_EX | LOCK_NB) == 0);
+    CHECK(!SwapAppImage(update, folder.appimage, swap, error));
+    CHECK(error.find("already running") != std::string::npos);
+    CHECK(RecoverAppImageSwap(folder.appimage, error));
+    CHECK(std::filesystem::exists(folder.apps / kAppImageJournal));
+    if (held >= 0) {
+      close(held);
+    }
+    CHECK(RecoverAppImageSwap(folder.appimage, error));
+  }
+  CHECK(ReadFile(folder.appimage) == installed);
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+}
+
+void TestAppImageRecovery() {
+  std::printf("interrupted AppImage replacement\n");
+  TempDir temp;
+  const AppImageFolder folder(temp.path);
+  const std::string installed = ReadFile(folder.appimage);
+  const std::string temporary = std::string(".") + kAppImageName + ".trg-update-7-0.tmp";
+  const std::string backup = std::string(".") + kAppImageName + ".trg-update-7-0.backup";
+  std::string error;
+
+  CHECK(RecoverAppImageSwap(folder.appimage, error));
+
+  WriteFile(folder.apps / temporary, FakeAppImage("half written"));
+  folder.Journal(temporary, backup, "copy");
+  CHECK(RecoverAppImageSwap(folder.appimage, error));
+  CHECK(ReadFile(folder.appimage) == installed && folder.Clean());
+
+  WriteFile(folder.apps / backup, installed);
+  WriteFakeAppImage(folder.appimage, "replaced", 0755);
+  folder.Journal(temporary, backup, "replaced");
+  CHECK(RecoverAppImageSwap(folder.appimage, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("replaced") && folder.Clean());
+
+  WriteFile(folder.apps / backup, installed);
+  std::filesystem::remove(folder.appimage);
+  folder.Journal(temporary, backup, "backup");
+  CHECK(RecoverAppImageSwap(folder.appimage, error));
+  CHECK(ReadFile(folder.appimage) == installed && folder.Clean());
+
+  WriteFile(folder.apps / temporary, FakeAppImage("left over"));
+  folder.Journal(temporary, backup, "copy");
+  AppImageSwap swap;
+  CHECK(SwapAppImage(folder.Download("next"), folder.appimage, swap, error));
+  CHECK(FinishAppImageSwap(swap, true, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("next") && folder.Clean());
+
+  for (const auto& [bad_temporary, bad_backup] : std::vector<std::pair<std::string, std::string>>{
+           {"../user/savedata/slot0.dat", backup},
+           {temporary, "game/eboot.bin"},
+           {kAppImageName, backup},
+           {temporary, std::string(".") + kAppImageName + ".trg-update-/../../x.backup"}}) {
+    folder.Journal(bad_temporary, bad_backup, "copy");
+    CHECK(!RecoverAppImageSwap(folder.appimage, error) && !error.empty());
+    CHECK(!SwapAppImage(folder.Download("refused"), folder.appimage, swap, error));
+    CHECK(ReadFile(folder.appimage) == FakeAppImage("next") && folder.PlayerDataIntact());
+  }
+  std::filesystem::remove(folder.apps / kAppImageJournal);
+  CHECK(folder.Clean());
+}
+
+// The restart marker with the type 2 magic in the ELF identification padding, which the kernel ignores.
+std::string RunnableAppImage() {
+  std::string program = ReadFile(CFB_MARKER_EXE);
+  if (program.size() > 16) {
+    program.replace(8, 3, std::string("AI\x02", 3));
+  }
+  return program;
+}
+
+std::string WaitForRecord(const std::filesystem::path& record) {
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+  while (std::chrono::steady_clock::now() < deadline) {
+    const std::string text = ReadFile(record);
+    if (text.find("done=1") != std::string::npos) {
+      return text;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  }
+  return {};
+}
+
+// The production update from download to restart, then a rollback when the new AppImage cannot start and a process
+// killed between the replacement and its commit. Only the restart marker is ever run.
+void TestAppImageUpdateEndToEnd() {
+  std::printf("AppImage update from download to restart\n");
+  TempDir temp;
+  const AppImageFolder folder(temp.path);
+  const std::string update_bytes = RunnableAppImage();
+  const std::filesystem::path update = folder.downloads / "update.AppImage";
+  WriteFile(update, update_bytes);
+  chmod(update.c_str(), 0644);
+  const std::filesystem::path record = folder.downloads / "restarted.txt";
+  const std::vector<std::string> arguments = {Utf8Path(record), "--launcher"};
+  std::string error;
+  {
+    const ScopedEnvironment test("CFB_UPDATE_TEST", "1");
+    const ScopedEnvironment json("CFB_UPDATE_TEST_RELEASE_JSON", "release.json");
+    const ScopedEnvironment appimage("APPIMAGE", Utf8Path(folder.appimage));
+    const ScopedEnvironment mount("APPDIR", Utf8Path(temp.path / "mount"));
+    const ScopedEnvironment argv0("ARGV0", "old");
+    const ScopedEnvironment owd("OWD", "/");
+    CHECK(ApplyAppImageUpdate(update, folder.appimage, arguments, error) && error.empty());
+  }
+  const std::string restarted = WaitForRecord(record);
+  CHECK(!restarted.empty());
+  CHECK(restarted.find("argc=3\narg1=" + Utf8Path(record) + "\narg2=--launcher\n") == 0);
+  CHECK(restarted.find("self=" + Utf8Path(folder.appimage) + "\n") != std::string::npos);
+  CHECK(restarted.find("cwd=" + Utf8Path(folder.apps) + "\n") != std::string::npos);
+  CHECK(restarted.find("=present") == std::string::npos);
+  CHECK(ReadFile(folder.appimage) == update_bytes && FileMode(folder.appimage) == 0750);
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+
+  const std::filesystem::path unstartable = folder.downloads / "unstartable.AppImage";
+  WriteFakeAppImage(unstartable, "no program here", 0644);
+  CHECK(!ApplyAppImageUpdate(unstartable, folder.appimage, arguments, error) && !error.empty());
+  CHECK(ReadFile(folder.appimage) == update_bytes && FileMode(folder.appimage) == 0750);
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+
+  const std::filesystem::path next = folder.Download("next");
+  const pid_t child = fork();
+  if (child == 0) {
+    AppImageSwap swap;
+    std::string child_error;
+    if (SwapAppImage(next, folder.appimage, swap, child_error)) {
+      raise(SIGKILL);
+    }
+    _exit(3);
+  }
+  int status = 0;
+  CHECK(child > 0 && waitpid(child, &status, 0) == child);
+  CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL);
+  CHECK(std::filesystem::exists(folder.apps / kAppImageJournal) && !folder.Clean());
+  CHECK(RecoverAppImageSwap(folder.appimage, error));
+  CHECK(ReadFile(folder.appimage) == FakeAppImage("next"));
+  CHECK(folder.Clean() && folder.PlayerDataIntact());
+}
+#endif
 
 using FileList = std::vector<std::pair<std::string, std::string>>;
 
@@ -751,11 +1181,17 @@ void TestUpdateEndToEnd(bool fail_midway) {
   TempDir temp;
   const std::filesystem::path install = temp.path / "install dir";
   const std::filesystem::path workspace = MakeWorkspace();
-  const UpdateConfig config = cfb::MakeUpdateConfig(install);
+  // The ZIP is the Windows package; on Linux the configuration names the AppImage and no staged files.
+  const std::vector<std::string> required = {"catherine_full_body.exe", "trg-updater.exe", "SDL3.dll", "libc++.dll",
+                                             "libwinpthread-1.dll", "README.txt", "LICENSE.txt",
+                                             "assets/launcher/header-art.png", "assets/launcher/sponsor-heart.png"};
+#if defined(_WIN32)
+  CHECK(cfb::MakeUpdateConfig(install).required_staged_files == required);
+#endif
 
   FileList old_files = {{"avcodec-62.dll", "old codec"}};
   FileList new_files = {{"avcodec-63.dll", "new codec"}, {"licenses/NEW.txt", "new licence"}};
-  for (const std::string& name : config.required_staged_files) {
+  for (const std::string& name : required) {
     old_files.emplace_back(name, "old " + name);
     new_files.emplace_back(name, "new " + name);
   }
@@ -773,8 +1209,8 @@ void TestUpdateEndToEnd(bool fail_midway) {
   const std::filesystem::path staging = workspace / "staging";
   CHECK(ExtractZip(archive, staging, {}, error));
   std::filesystem::path root;
-  CHECK(ResolveStagingRoot(staging, config.required_staged_files, root, error));
-  CHECK(ValidateStaging(root, config.required_staged_files, error));
+  CHECK(ResolveStagingRoot(staging, required, root, error));
+  CHECK(ValidateStaging(root, required, error));
   const std::vector<std::string> listed = ListStagingFiles(root, error);
   CHECK(error.empty() && listed.size() == new_files.size());
   std::string manifest_text;
@@ -975,6 +1411,40 @@ void TestInsufficientSpace() {
   CHECK(unknown.New() && unknown.PlayerIntact());
 }
 
+// Files the interrupted update had not reached yet already hold their old content; one held open stays as it is.
+void TestRecoveryKeepsMatchingFiles() {
+  std::printf("recovery leaves files that already match the backup\n");
+  TransactionScenario s;
+  CHECK(InstallFiles(s.job, StopAt("replace", 2), false).status == InstallStatus::kInterrupted);
+  CHECK(ReadFile(s.install() / "README.txt") == "old readme");
+#if defined(_WIN32)
+  const HANDLE held = CreateFileW((s.install() / "README.txt").c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  CHECK(held != INVALID_HANDLE_VALUE);
+#endif
+  CHECK(RecoverInterruptedInstall(s.install(), {}).status == RecoveryStatus::kRecovered);
+#if defined(_WIN32)
+  if (held != INVALID_HANDLE_VALUE) {
+    CloseHandle(held);
+  }
+#endif
+  CHECK(!s.Pending() && s.Old() && s.PlayerIntact() && !HasLeftovers(s.install()));
+  CHECK(!std::filesystem::exists(s.job.backup_dir));
+}
+
+// Cloud folders put reparse points on ordinary folders; only a link can lead a write elsewhere.
+void TestCloudReparsePoints() {
+#if defined(_WIN32)
+  std::printf("reparse points that are not links\n");
+  TempDir temp;
+  const std::filesystem::path cloud = temp.path / "cloud";
+  CHECK(MakeOpaqueReparsePoint(cloud));
+  CHECK((GetFileAttributesW(cloud.c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0);
+  CHECK(!HasReparseAncestor(cloud / "file.bin", temp.path));
+  CHECK(RemoveDirectoryW(cloud.c_str()));
+#endif
+}
+
 void TestReparsePoints() {
   std::printf("installation folders with reparse points\n");
 #if defined(_WIN32)
@@ -1050,6 +1520,10 @@ void TestStaleWorkspaces() {
        {expired, pending, unmarked, other_owner, generic, generic_marked, other_program}) {
     Age(folder, 400);
   }
+
+  const std::atomic<bool> stopped{true};
+  RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type::max(), &stopped);
+  CHECK(std::filesystem::exists(expired) && std::filesystem::exists(fresh));
 
   CleanStaleNow();
   CHECK(!std::filesystem::exists(expired));
@@ -1195,58 +1669,6 @@ void TestIsolation() {
 #endif
 }
 
-void TestRuntimeDependencies() {
-  std::printf("runtime dependencies of the staged programs\n");
-  TempDir temp;
-  const std::filesystem::path staging = temp.path / "staging";
-  const auto system = [](std::string_view name) { return name == "kernel32.dll"; };
-  WriteFile(staging / "catherine_full_body.exe",
-            MakeSyntheticPe({"KERNEL32.dll", "SDL3.dll", "avcodec-77.dll", "libc++.dll"}));
-  WriteFile(staging / "trg-updater.exe", MakeSyntheticPe({"kernel32.dll"}));
-  WriteFile(staging / "SDL3.dll", MakeSyntheticPe({"kernel32.dll"}));
-  WriteFile(staging / "libc++.dll", MakeSyntheticPe({"kernel32.dll", "libwinpthread-1.dll"}));
-  WriteFile(staging / "libwinpthread-1.dll", MakeSyntheticPe({}));
-  WriteFile(staging / "avcodec-77.dll", MakeSyntheticPe({"avutil-70.dll", "swscale-10.dll"}));
-  WriteFile(staging / "avutil-70.dll", MakeSyntheticPe({"kernel32.dll"}));
-  WriteFile(staging / "swscale-10.dll", MakeSyntheticPe({"avutil-70.dll"}));
-  const std::vector<std::string> programs = {"catherine_full_body.exe", "trg-updater.exe"};
-
-  std::vector<std::string> imports;
-  std::string error;
-  CHECK(ReadPeImports(staging / "catherine_full_body.exe", imports, error));
-  CHECK(imports == std::vector<std::string>({"kernel32.dll", "sdl3.dll", "avcodec-77.dll", "libc++.dll"}));
-  CHECK(ValidateRuntimeDependencies(staging, programs, system, error) && error.empty());
-
-  std::filesystem::remove(staging / "avutil-70.dll");
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  CHECK(error.find("avutil-70.dll") != std::string::npos);
-  WriteFile(staging / "avutil-71.dll", MakeSyntheticPe({}));
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  WriteFile(staging / "avutil-70.dll", MakeSyntheticPe({"kernel32.dll"}));
-  CHECK(ValidateRuntimeDependencies(staging, programs, system, error));
-
-  std::filesystem::remove(staging / "libwinpthread-1.dll");
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  CHECK(error.find("libwinpthread-1.dll") != std::string::npos && error.find("libc++.dll") != std::string::npos);
-  WriteFile(staging / "libwinpthread-1.dll", MakeSyntheticPe({}));
-
-  WriteFile(staging / "trg-updater.exe", "not a program");
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  CHECK(error.find("damaged program") != std::string::npos);
-  WriteFile(staging / "trg-updater.exe", MakeSyntheticPe({"kernel32.dll"}));
-  WriteFile(staging / "SDL3.dll", MakeSyntheticPe({"kernel32.dll"}).substr(0, 300));
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  std::filesystem::remove(staging / "trg-updater.exe");
-  CHECK(!ValidateRuntimeDependencies(staging, programs, system, error));
-  CHECK(error.find("trg-updater.exe") != std::string::npos);
-
-#if defined(_WIN32)
-  CHECK(IsWindowsDll("KERNEL32.dll") && IsWindowsDll("api-ms-win-crt-runtime-l1-1-0.dll"));
-  CHECK(IsWindowsDll("vulkan-1.dll"));
-  CHECK(!IsWindowsDll("avcodec-77.dll") && !IsWindowsDll("libc++.dll"));
-#endif
-}
-
 void TestUrlPolicy() {
   std::printf("Update address policy\n");
   const std::vector<std::string> hosts = GitHubReleaseHosts();
@@ -1266,6 +1688,12 @@ void TestUrlPolicy() {
   const std::string prefix = "https://github.com/saulob/catherine-full-body-pc/releases/download/";
   CHECK(UrlAllowed(prefix + "v1.1.0/CatherineFullBodyPC-v1.1.0-windows-x64.zip", hosts, prefix));
   CHECK(UrlAllowed(prefix + "v1.1.0/CatherineFullBodyPC-v1.1.0-windows-x64.zip.sha256", hosts, prefix));
+  CHECK(UrlAllowed(prefix + "v1.1.0/..CatherineFullBodyPC", hosts, prefix));
+  CHECK(UrlAllowed(prefix + "v1/x?a=../../b", hosts, prefix));
+  for (const char* escape : {"../../../evil/repo/releases/download/v1/x", "v1/../../../../evil/x", "v1/./x", "v1/..",
+                             "%2e%2e/%2E%2e/x", "v1/.%2E/x", "v1/%2e/x"}) {
+    CHECK(!UrlAllowed(prefix + escape, hosts, prefix));
+  }
   CHECK(!UrlAllowed("https://github.com/someone/else/releases/download/v1/CatherineFullBodyPC-v1-windows-x64.zip", hosts,
                     prefix));
   CHECK(!UrlAllowed("https://objects.githubusercontent.com/CatherineFullBodyPC-v1.1.0-windows-x64.zip", hosts, prefix));
@@ -1347,6 +1775,7 @@ int main() {
   TestReleases();
   TestSha256();
   TestZipAndStaging();
+  TestLinkedStaging();
   TestJobs();
   TestManifest();
   TestSameVersionReplacement();
@@ -1354,6 +1783,12 @@ int main() {
   TestRollback(false);
   TestPackagingNames();
   TestConfig();
+#if !defined(_WIN32)
+  TestAppImageSwap();
+  TestAppImageRefusals();
+  TestAppImageRecovery();
+  TestAppImageUpdateEndToEnd();
+#endif
   TestUpdateEndToEnd(false);
   TestUpdateEndToEnd(true);
   TestInterruptedBackup();
@@ -1363,14 +1798,15 @@ int main() {
   TestPendingRecoveredBeforeInstall();
   TestUnsafeJournals();
   TestInsufficientSpace();
+  TestRecoveryKeepsMatchingFiles();
   TestReparsePoints();
+  TestCloudReparsePoints();
   TestWorkspaceNamespace();
   TestStaleWorkspaces();
   TestRefusedRemovals();
   TestAgedPendingBackup();
   TestLegacyWorkspaceRecovery();
   TestIsolation();
-  TestRuntimeDependencies();
   TestUrlPolicy();
   TestPaths();
   TestLoopbackAddresses();

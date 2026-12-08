@@ -1,6 +1,7 @@
 #include "report_history.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -17,6 +18,9 @@
 #endif
 #include <windows.h>
 #include <aclapi.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
 #endif
 
 namespace cfb {
@@ -162,6 +166,21 @@ void RestrictToUser(const fs::path& file) {
     std::error_code ec;
     fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, ec);
 }
+
+// Owner-only from creation, never through a link, and on disk before the rename makes it the file.
+bool WriteOwnerOnly(const fs::path& file, const std::string& text) {
+    const int descriptor = open(file.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (descriptor < 0) return false;
+    size_t written = 0;
+    while (written < text.size()) {
+        const ssize_t count = write(descriptor, text.data() + written, text.size() - written);
+        if (count < 0 && errno == EINTR) continue;
+        if (count <= 0) break;
+        written += size_t(count);
+    }
+    const bool ok = written == text.size() && fsync(descriptor) == 0;
+    return close(descriptor) == 0 && ok;
+}
 #endif
 
 } // namespace
@@ -208,6 +227,7 @@ bool WritePrivateFile(const fs::path& file, const std::string& text) {
     temporary += ".new";
     if (fs::is_symlink(fs::symlink_status(temporary, ec))) return false;
     fs::remove(temporary, ec);
+#ifdef _WIN32
     {
         std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
         out << text;
@@ -218,6 +238,12 @@ bool WritePrivateFile(const fs::path& file, const std::string& text) {
             return false;
         }
     }
+#else
+    if (!WriteOwnerOnly(temporary, text)) {
+        fs::remove(temporary, ec);
+        return false;
+    }
+#endif
     RestrictToUser(temporary);
     fs::rename(temporary, file, ec);
     if (!ec) return true;

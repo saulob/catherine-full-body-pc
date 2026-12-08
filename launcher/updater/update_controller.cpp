@@ -6,6 +6,7 @@
 #include <fstream>
 #include <sstream>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 #include <trg/download.h>
@@ -25,6 +26,7 @@ struct UpdateController::CheckOutcome {
   bool ignored = false;
   bool up_to_date = false;
   bool available = false;
+  bool no_release = false;
 };
 
 namespace {
@@ -112,7 +114,19 @@ UpdateController::WorkspaceCleanup::~WorkspaceCleanup() {
 }
 
 UpdateController::UpdateController(UpdateConfig config) : config_(std::move(config)) {
-  RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type::clock::now() - std::chrono::hours(24));
+  // It lists the whole temporary folder: on the UI thread its size would delay the launcher's first frame. Nothing it
+  // throws may end the process.
+  stale_cleanup_ = std::thread([this, hook = config_.workspace_cleanup] {
+    try {
+      if (hook) {
+        hook();
+      } else {
+        RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type::clock::now() - std::chrono::hours(24),
+                                    &stale_cleanup_stop_);
+      }
+    } catch (...) {
+    }
+  });
   snapshot_.current_version = config_.current_version;
   snapshot_.install_supported = config_.install_supported;
   snapshot_.install_unsupported_reason = config_.install_unsupported_reason;
@@ -125,7 +139,11 @@ UpdateController::UpdateController(UpdateConfig config) : config_(std::move(conf
 }
 
 UpdateController::~UpdateController() {
+  stale_cleanup_stop_ = true;
   task_.Cancel();
+  if (stale_cleanup_.joinable()) {
+    stale_cleanup_.join();
+  }
 }
 
 void UpdateController::StartCheck(bool manual) {
@@ -165,8 +183,20 @@ void UpdateController::StartCheck(bool manual) {
       if (!IsAllowedHost(config, config.releases_url)) {
         return std::string("The update address is not secure.");
       }
-      error = trg::HttpGet(config.releases_url, json, &task,
-                           HttpOptionsFor(config, "release metadata", kCheckTimeoutMs, kMaxReleaseJsonBytes));
+      trg::HttpReport report;
+      std::vector<std::string> diagnostics;
+      trg::HttpOptions options = HttpOptionsFor(config, "release metadata", kCheckTimeoutMs, kMaxReleaseJsonBytes);
+      options.report = &report;
+      options.log = [&diagnostics](const std::string& text) { diagnostics.push_back(text); };
+      error = trg::HttpGet(config.releases_url, json, &task, options);
+      // GitHub answers 404 for "latest" while a repository has no published release (or is not public yet).
+      if (!error.empty() && report.status == 404) {
+        outcome->no_release = true;
+        return std::string();
+      }
+      for (const std::string& line : diagnostics) {
+        Log(config, line);
+      }
       if (!error.empty()) {
         return error;
       }
@@ -240,6 +270,18 @@ void UpdateController::FinishCheck(trg::Task::State state, const std::string& er
   const std::shared_ptr<CheckOutcome> outcome = std::move(check_outcome_);
   if (state == trg::Task::State::kFailed || state == trg::Task::State::kCancelled || !outcome) {
     FailCheck(error.empty() ? "The update check failed." : error, manual);
+    return;
+  }
+  if (outcome->no_release) {
+    release_.reset();
+    asset_.reset();
+    checksum_asset_.reset();
+    snapshot_.state = UpdateState::kNoUpdate;
+    snapshot_.no_release = true;
+    snapshot_.progress = -1.0f;
+    snapshot_.error.clear();
+    snapshot_.retry_available = false;
+    Log(config_, "No release has been published yet; " + snapshot_.current_version + " is the newest version");
     return;
   }
   if (!outcome->release) {
@@ -372,9 +414,6 @@ void UpdateController::StartDownload() {
         return error;
       }
       if (!ValidateStaging(content_root, config.required_staged_files, error)) {
-        return error;
-      }
-      if (!ValidateRuntimeDependencies(content_root, config.runtime_programs, config.is_system_dll, error)) {
         return error;
       }
       const std::vector<std::string> files = ListStagingFiles(content_root, error);
@@ -552,25 +591,26 @@ bool UpdateController::MakeWorkspace(std::string& error) {
                        std::chrono::system_clock::now().time_since_epoch())
                        .count();
   std::filesystem::path workspace;
-  bool found = false;
-  for (int attempt = 0; attempt < 1000; ++attempt) {
+  bool created = false;
+  for (int attempt = 0; attempt < 1000 && !created; ++attempt) {
     workspace = root / (std::string(kWorkspacePrefix) + std::to_string(CurrentProcessId()) + "-" + std::to_string(now) +
                         (attempt == 0 ? std::string() : "-" + std::to_string(attempt)));
     if (PathIsWithin(workspace, config_.install_dir) || PathIsWithin(config_.install_dir, workspace)) {
       error = "The update workspace cannot be inside the installation.";
       return false;
     }
-    if (std::filesystem::create_directory(workspace, ec)) {
-      found = true;
-      break;
-    }
+    // Created here, never reused: in a shared temporary folder another account could have prepared that name.
+    created = std::filesystem::create_directory(workspace, ec) && !ec;
     ec.clear();
   }
-  if (!found) {
+  if (!created) {
     error = "Cannot find a free temporary folder for the update.";
     return false;
   }
-  if (!MarkUpdateWorkspace(workspace) || !std::filesystem::create_directory(workspace / "staging", ec) ||
+#ifndef _WIN32
+  std::filesystem::permissions(workspace, std::filesystem::perms::owner_all, std::filesystem::perm_options::replace, ec);
+#endif
+  if (ec || !MarkUpdateWorkspace(workspace) || !std::filesystem::create_directory(workspace / "staging", ec) ||
       !std::filesystem::create_directory(workspace / "backup", ec)) {
     if (!RemoveUpdateFolder(workspace)) {
       std::filesystem::remove(workspace, ec);

@@ -110,6 +110,9 @@ void TrophyPage::Draw(trg::Ui& ui) {
     icons_budget_ = kIconsPerFrame;
     DrawBody(ui);
     DrawModals(ui);
+    if (const std::optional<fs::path> picked = browser_.Draw(ui.fonts().regular, ui.fonts().size, ui.theme())) {
+        ImportKeyFrom(*picked);
+    }
 }
 
 void TrophyPage::DrawBody(trg::Ui& ui) {
@@ -194,18 +197,19 @@ void TrophyPage::ShowNotice(std::string text) {
 }
 
 void TrophyPage::ImportKey() {
-#ifndef _WIN32
-    if (std::system("command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1") != 0) {
-        ShowNotice("No file chooser (zenity or kdialog) is installed, so a key file cannot be imported here. Use Enter Trophy Key instead.");
+    if (UseBuiltInChooser()) {
+        browser_.Open(app0_.parent_path().parent_path().parent_path(), BrowseFor::kTrophyKey);
         return;
     }
-#endif
-    const std::string chosen = trg::BrowseForFile("Select a shadPS4 keys.json or config.toml",
-                                                  {{"shadPS4 key files", "*.json;*.toml"}});
-    if (chosen.empty()) {
+    ImportKeyFrom(PathFromUtf8(trg::BrowseForFile("Select a shadPS4 keys.json or config.toml",
+                                                  {{"shadPS4 key files", "*.json;*.toml"}})));
+}
+
+void TrophyPage::ImportKeyFrom(const fs::path& file) {
+    if (file.empty()) {
         return;
     }
-    if (const std::optional<trophies::TrophyKey> key = trophies::KeyFromFile(PathFromUtf8(chosen))) {
+    if (const std::optional<trophies::TrophyKey> key = trophies::KeyFromFile(file)) {
         OfferKey(*key, trophies::KeySource::kImported);
         return;
     }

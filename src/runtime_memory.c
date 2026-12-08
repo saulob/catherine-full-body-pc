@@ -340,10 +340,13 @@ static int pool(void) {
 static int pool(void) {
     if (pool_fd>=0) return 0;
     runtime_memory_reserve();
-    pool_fd=memfd_create("cfb-guest-memory", MFD_CLOEXEC);
-    if (pool_fd<0 || ftruncate(pool_fd,(off_t)(POOL_SIZE+FLEX_SPAN))) return -1;
-    void *view=mmap(NULL,POOL_SIZE+FLEX_SPAN,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_NORESERVE,pool_fd,0);
-    if (view==MAP_FAILED) return -1;
+    int fd=memfd_create("cfb-guest-memory", MFD_CLOEXEC);
+    if (fd<0) return -1;
+    void *view=MAP_FAILED;
+    if (!ftruncate(fd,(off_t)(POOL_SIZE+FLEX_SPAN)))
+        view=mmap(NULL,POOL_SIZE+FLEX_SPAN,PROT_READ|PROT_WRITE,MAP_SHARED|MAP_NORESERVE,fd,0);
+    if (view==MAP_FAILED) { close(fd); return -1; } /* a half-made pool must not read as ready */
+    pool_fd=fd;
     backing_base=view;
     return 0;
 }

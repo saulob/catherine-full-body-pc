@@ -15,7 +15,9 @@ namespace {
 
 constexpr const char* kReleasesUrl = "https://api.github.com/repos/saulob/catherine-full-body-pc/releases/latest";
 constexpr const char* kDownloadUrlPrefix = "https://github.com/saulob/catherine-full-body-pc/releases/download/";
+#if defined(_WIN32)
 constexpr const char* kReleaseExecutable = "catherine_full_body.exe";
+#endif
 
 std::vector<std::string> RestartArguments() {
     std::vector<std::string> arguments = trg::update::CurrentProcessArguments();
@@ -33,6 +35,10 @@ std::vector<std::string> RestartArguments() {
 
 std::string ReleasePackageName(const std::string& core_version) {
     return "CatherineFullBodyPC-v" + core_version + "-windows-x64";
+}
+
+std::string ReleaseAppImageName(const std::string& core_version) {
+    return "CatherineFullBodyPC-v" + core_version + "-x86_64.AppImage";
 }
 
 bool IsDevelopmentInstallDir(const std::filesystem::path& install_dir) {
@@ -53,6 +59,7 @@ trg::update::UpdateConfig MakeUpdateConfig(const std::filesystem::path& install_
     config.install_dir = install_dir;
     config.restart_arguments = RestartArguments();
 
+#if defined(_WIN32)
     config.package_kind = UpdatePackageKind::kZip;
     config.asset_name = [](const SemanticVersion& version) { return ReleasePackageName(version.CoreString()) + ".zip"; };
     config.checksum_asset_name = [](const SemanticVersion& version) {
@@ -62,8 +69,6 @@ trg::update::UpdateConfig MakeUpdateConfig(const std::filesystem::path& install_
     config.required_staged_files = {kReleaseExecutable, "trg-updater.exe", "SDL3.dll", "libc++.dll", "libwinpthread-1.dll",
                                     "README.txt", "LICENSE.txt", "assets/launcher/header-art.png",
                                     "assets/launcher/sponsor-heart.png"};
-    config.runtime_programs = {kReleaseExecutable, "trg-updater.exe"};
-#if defined(_WIN32)
     if (IsDevelopmentInstallDir(install_dir)) {
         config.install_unsupported_reason = "This development build is not updated automatically. Use a release package.";
     } else if (!std::filesystem::exists(install_dir / "trg-updater.exe")) {
@@ -73,7 +78,23 @@ trg::update::UpdateConfig MakeUpdateConfig(const std::filesystem::path& install_
         config.install_supported = true;
     }
 #else
-    config.install_unsupported_reason = "Automatic installation is available in the Windows release.";
+    config.package_kind = UpdatePackageKind::kAppImage;
+    config.asset_name = [](const SemanticVersion& version) { return ReleaseAppImageName(version.CoreString()); };
+    config.checksum_asset_name = [](const SemanticVersion& version) {
+        return ReleaseAppImageName(version.CoreString()) + ".sha256";
+    };
+    std::filesystem::path appimage;
+    std::string reason;
+    if (!trg::update::HasOriginalAppImage(appimage)) {
+        config.install_unsupported_reason =
+            "This build is not updated automatically: automatic updates replace the release AppImage.";
+    } else if (!trg::update::AppImageReplaceable(appimage, reason)) {
+        config.install_unsupported_reason = reason;
+    } else {
+        config.appimage_path = appimage;
+        config.restart_executable = appimage;
+        config.install_supported = true;
+    }
 #endif
 
     config.log = [](std::string_view text) { std::printf("Updater: %.*s\n", int(text.size()), text.data()); };

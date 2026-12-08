@@ -119,6 +119,26 @@ $Cases = [ordered]@{
     'missing pad licence'   = @{ Path = 'licenses\Gamepad-Asset-Pack\LICENSE-Gamepad-Asset-Pack.txt'; Delete = $true }
 }
 
+function New-FakePe([string]$Path, [UInt16]$DllCharacteristics, [UInt32[]]$SectionFlags, [UInt16]$Subsystem = 2, [string]$Manifest = '') {
+    $pe = 0x80
+    $optional = $pe + 24
+    $optionalSize = 240
+    $bytes = New-Object byte[] ($optional + $optionalSize + 40 * $SectionFlags.Count)
+    [BitConverter]::GetBytes([int32]$pe).CopyTo($bytes, 0x3c)
+    [BitConverter]::GetBytes([UInt32]0x4550).CopyTo($bytes, $pe)
+    [BitConverter]::GetBytes([UInt16]$SectionFlags.Count).CopyTo($bytes, $pe + 6)
+    [BitConverter]::GetBytes([UInt16]$optionalSize).CopyTo($bytes, $pe + 20)
+    [BitConverter]::GetBytes([UInt16]0x20B).CopyTo($bytes, $optional)
+    [BitConverter]::GetBytes($Subsystem).CopyTo($bytes, $optional + 68)
+    [BitConverter]::GetBytes($DllCharacteristics).CopyTo($bytes, $optional + 70)
+    for ($i = 0; $i -lt $SectionFlags.Count; $i++) {
+        $at = $optional + $optionalSize + 40 * $i
+        [Text.Encoding]::ASCII.GetBytes(".s$i").CopyTo($bytes, $at)
+        [BitConverter]::GetBytes($SectionFlags[$i]).CopyTo($bytes, $at + 36)
+    }
+    [IO.File]::WriteAllBytes($Path, $bytes + [Text.Encoding]::ASCII.GetBytes($Manifest))
+}
+
 function New-Stage([string]$Folder) {
     New-Item -ItemType Directory -Force $Folder | Out-Null
     foreach ($leaf in $RootLeaves) { Set-Content -LiteralPath (Join-Path $Folder $leaf) -Value 'placeholder' }
@@ -263,6 +283,84 @@ try {
         $release -match 'virustotal\.com/api|Invoke-WebRequest|Invoke-RestMethod|curl ') {
         Write-Host '  FAIL packaging scripts: version source, FFmpeg refusal or no upload'
         $failures++
+    }
+
+    # Get-DllClosure returns a dictionary; @() would count it as one DLL and refuse every self-contained helper.
+    $total++
+    if ($package.Contains('@(Get-DllClosure') -or -not $package.Contains('if ((Get-DllClosure $stagedHelper')) {
+        Write-Host '  FAIL packaging scripts: the update helper dependency count'
+        $failures++
+    }
+
+    # Imports resolve in the release before the toolchain, whose FFmpeg shares the DLL names.
+    $total++
+    if (-not (Get-Content -Raw -LiteralPath $ReleaseCheck).Contains('Get-DllClosure $exe (@($Base) + $dllDirs)')) {
+        Write-Host '  FAIL release check: the DLL resolution order'
+        $failures++
+    }
+
+    # Both platforms' artifacts: the release needs the AppImage the updater downloads, built by the Linux scripts.
+    $total++
+    $linuxRelease = Get-Content -Raw -LiteralPath (Join-Path $Root 'tools\package-release-linux.sh')
+    $linuxPackage = Get-Content -Raw -LiteralPath (Join-Path $Root 'tools\package-linux.sh')
+    $updateConfig = Get-Content -Raw -LiteralPath (Join-Path $Root 'launcher\update_config.cpp')
+    if (-not $helpers.Contains('-x86_64.AppImage') -or -not $release.Contains('Get-LinuxReleaseName') -or
+        -not $release.Contains('package-release-linux.sh') -or -not $linuxRelease.Contains('tools/package-linux.sh') -or
+        -not $linuxPackage.Contains("printf 'CatherineFullBodyPC-v%s-x86_64.AppImage'") -or -not $linuxPackage.Contains('max_glibc=2.31') -or
+        -not $updateConfig.Contains('"CatherineFullBodyPC-v" + core_version + "-x86_64.AppImage"') -or
+        $linuxRelease -match 'gh release|git push|git tag|curl ') {
+        Write-Host '  FAIL release scripts: the Linux AppImage name, its packaging flow or the glibc baseline'
+        $failures++
+    }
+
+    # The release build gate, on fake Ninja builds that only echo their commands.
+    foreach ($case in @{ Name = 'stamped'; Stamp = $true }, @{ Name = 'unstamped'; Stamp = $false }) {
+        $total++
+        $build = Join-Path $StageRoot "build-$($case.Name)"
+        New-Item -ItemType Directory -Force (Join-Path $build 'bin') | Out-Null
+        $helperFlag = if ($case.Stamp) { '--no-insert-timestamp' } else { '' }
+        [IO.File]::WriteAllText((Join-Path $build 'CMakeCache.txt'), "CMAKE_BUILD_TYPE:STRING=Release`n")
+        [IO.File]::WriteAllText((Join-Path $build 'build.ninja'),
+            "rule link`n  command = cmd /c echo `$flags > `$out`n" +
+            "build bin\trg-updater.exe: link`n  flags = $helperFlag`n" +
+            "build bin\catherine_full_body.exe: link || bin\trg-updater.exe`n  flags = --no-insert-timestamp`n" +
+            "build catherine_full_body: phony bin\catherine_full_body.exe`n")
+        & ninja -C $build catherine_full_body | Out-Null
+        $found = @(& { . (Join-Path $Root 'tools\_release.ps1'); Get-ReleaseBuildProblems $build })
+        $expected = if ($case.Stamp) { $found.Count -eq 0 } else { $found.Count -eq 1 -and $found[0] -like '*--no-insert-timestamp*' }
+        if (-not $expected) {
+            Write-Host "  FAIL release build gate ($($case.Name)): $($found -join '; ')"
+            $failures++
+        }
+    }
+
+    # The PE protection check (Alienation's release_config_tests.ps1), on fake images.
+    $code = [UInt32]0x60000020L
+    $data = [UInt32]0xC0000040L
+    $fakePe = Join-Path $StageRoot 'fake.exe'
+    $asInvoker = '<requestedExecutionLevel level="asInvoker" uiAccess="false"/>'
+    foreach ($case in @(
+            @{ Name = 'ASLR, DEP and separate sections'; Dll = 0x8140; Flags = @($code, $data); Expect = $null },
+            @{ Name = 'high-entropy ASLR off'; Dll = 0x8140; Flags = @($code, $data); HighEntropy = $true; Expect = 'high-entropy' },
+            @{ Name = 'high-entropy ASLR on'; Dll = 0x8160; Flags = @($code, $data); HighEntropy = $true; Expect = $null },
+            @{ Name = 'ASLR off'; Dll = 0x8100; Flags = @($code, $data); Expect = 'DYNAMIC_BASE' },
+            @{ Name = 'DEP off'; Dll = 0x8040; Flags = @($code, $data); Expect = 'NX_COMPAT' },
+            @{ Name = 'writable executable section'; Dll = 0x8140; Flags = @($code, [UInt32]0xE0000020L); Expect = '\.s1 is writable and executable' },
+            @{ Name = 'console program'; Dll = 0x8140; Flags = @($code, $data); Subsystem = 3; Expect = 'not a Windows GUI program' },
+            @{ Name = 'asInvoker'; Dll = 0x8140; Flags = @($code, $data); Manifest = $asInvoker; AsInvoker = $true; Expect = $null },
+            @{ Name = 'another execution level'; Dll = 0x8140; Flags = @($code, $data); AsInvoker = $true
+               Manifest = '<requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>'; Expect = 'asInvoker' },
+            @{ Name = 'no execution level'; Dll = 0x8140; Flags = @($code, $data); AsInvoker = $true; Expect = 'asInvoker' })) {
+        $total++
+        $subsystem = if ($case.Subsystem) { $case.Subsystem } else { 2 }
+        New-FakePe $fakePe $case.Dll $case.Flags $subsystem "$($case.Manifest)"
+        $found = @(& { . (Join-Path $Root 'tools\_release.ps1')
+            Get-PeProtectionProblems $fakePe -RequireHighEntropy:([bool]$case.HighEntropy) -RequireAsInvoker:([bool]$case.AsInvoker) })
+        $expected = if ($case.Expect) { $found.Count -eq 1 -and $found[0] -match $case.Expect } else { $found.Count -eq 0 }
+        if (-not $expected) {
+            Write-Host "  FAIL PE protection check ($($case.Name)): $($found -join '; ')"
+            $failures++
+        }
     }
 
     # No developer marker in what the program and launcher are built from.

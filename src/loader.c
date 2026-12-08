@@ -38,6 +38,7 @@
 #include "movie_overlay_ptbr.h"
 #include "cfb_video_observer.h"
 #include "cfb_ui_text.h"
+#include "crash_dump.h"
 #include <stddef.h>
 #include <cpuid.h>
 #if !defined(__x86_64__) || !defined(__GNUC__)
@@ -46,7 +47,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <signal.h>
-#include "crash_dump.h"
 #else
 #include <sys/mman.h>
 #include <malloc.h>
@@ -59,6 +59,7 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include <sys/utsname.h>
+#include <SDL3/SDL_messagebox.h>
 #endif
 
 typedef struct { uint64_t address, size, flags; } Segment;
@@ -133,17 +134,17 @@ static void fail(const char *message) {
 #endif
     exit(1);
 }
+#ifdef _WIN32
 /* For failures after the GPU threads started: exit() would run destructors under them. */
 static void fail_running(const char *message) {
     fprintf(stderr, "ERROR: %s\n", message);
     runtime_log_flush();
-#ifdef _WIN32
     char line[512];
     snprintf(line, sizeof(line), "ERROR: %s\n", message);
     runtime_log_write_direct(line);
-#endif
     _exit(1);
 }
+#endif
 
 static void log_ui(const char *line) { puts(line); }
 
@@ -171,11 +172,24 @@ static unsigned dev_timing_groups(void) {
 
 #define THUNK_PAGE_BYTES 8192
 static size_t round_page(size_t size);
+/* Patched guest code reaches the thunks through absolute jumps, so the page may be anywhere. */
 static uint8_t *executable_thunks(void) {
 #ifdef _WIN32
     if (!thunk_page) thunk_page=VirtualAlloc(NULL,THUNK_PAGE_BYTES,MEM_RESERVE|MEM_COMMIT,PAGE_EXECUTE_READWRITE);
+#else
+    if (!thunk_page) {
+        void *page=mmap(NULL,THUNK_PAGE_BYTES,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+        thunk_page=page==MAP_FAILED ? NULL : page;
+    }
 #endif
     return thunk_page;
+}
+static void flush_code(void *code, size_t size) {
+#ifdef _WIN32
+    FlushInstructionCache(GetCurrentProcess(),code,size);
+#else
+    __builtin___clear_cache((char *)code,(char *)code+size);
+#endif
 }
 
 /* The last bytes of the pool after the image hold the rate's per-frame factors, within rel32 reach of its code. */
@@ -204,7 +218,6 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
     char error[256]="", groups[192];
     probe_planned=0;
     morph_planned=0;
-#ifdef _WIN32
     const CfbProbeSites *sites=cfb_probe_sites(build);
     probe_block=executable_thunks() ? executable_thunks()+CFB_TIMING_TICK_THUNK_BYTES : NULL;
     const size_t action_offset=CFB_PROBE_BLOCK_BYTES+CFB_MORPH_THUNK_BYTES;
@@ -220,7 +233,7 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
              cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
              cfb_patch_merge(patches,&set,error,sizeof(error))) {
         cfb_probe_build_action_thunks(probe_block+action_offset,image,sites);
-        FlushInstructionCache(GetCurrentProcess(),probe_block,action_offset+CFB_PROBE_ACTION_BLOCK_BYTES);
+        flush_code(probe_block,action_offset+CFB_PROBE_ACTION_BLOCK_BYTES);
         probe_planned=1;
         snprintf(probe_mode,sizeof(probe_mode),"%d FPS%s",engine_hz,engine_hz!=30 ? " " : "");
         if (engine_hz!=30) snprintf(probe_mode+strlen(probe_mode),sizeof(probe_mode)-strlen(probe_mode),"%s",
@@ -231,15 +244,11 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
                             cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
                             cfb_patch_merge(patches,&set,error,sizeof(error));
             if (morph_planned)
-                FlushInstructionCache(GetCurrentProcess(),probe_block+CFB_PROBE_BLOCK_BYTES,CFB_MORPH_THUNK_BYTES);
+                flush_code(probe_block+CFB_PROBE_BLOCK_BYTES,CFB_MORPH_THUNK_BYTES);
             if (!morph_planned) printf("Native morph probe: unavailable (%s)\n",error);
         }
         return;
     } else if (!sites) snprintf(error,sizeof(error),"not a supported game build");
-#else
-    (void)image; (void)size; (void)build; (void)targets; (void)nr; (void)patches; (void)groups;
-    snprintf(error,sizeof(error),"Windows only");
-#endif
     printf("Gameplay probe: unavailable (%s)\n",error);
 }
 
@@ -271,7 +280,14 @@ static void puzzle_emit(const char *text, size_t size, int at_hang) {
         return;
     }
 #else
-    (void)at_hang;
+    if (at_hang) {
+        for (size_t done=0; done<size;) {
+            const ssize_t n=write(1,text+done,size-done);
+            if (n<=0) break;
+            done+=(size_t)n;
+        }
+        return;
+    }
 #endif
     fwrite(text,1,size,stdout);
     fflush(stdout);
@@ -669,19 +685,29 @@ static int cpu_usable(char *cause, size_t cause_size, char *advice, size_t advic
     snprintf(advice,advice_size,"The game needs an Intel Core 4th generation (Haswell), AMD FX or newer processor.");
     return 0;
 }
-#ifdef _WIN32
 static void describe_address(char *out, size_t size, uintptr_t address) {
-    HMODULE module=NULL;
-    char name[MAX_PATH]="?";
     if (image && address-(uintptr_t)image<0x20000000) { snprintf(out,size,"guest offset 0x%" PRIxPTR,address-(uintptr_t)image); return; }
     uint64_t site=0;
     if (runtime_redzone_site(address,&site)) { snprintf(out,size,"guest offset 0x%" PRIx64 " (moved access)",site); return; }
+#ifdef _WIN32
+    HMODULE module=NULL;
+    char name[MAX_PATH]="?";
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)address,&module) && module) {
         GetModuleFileNameA(module,name,sizeof(name));
         const char *base=strrchr(name,'\\');
         snprintf(out,size,"%s+0x%" PRIxPTR,base ? base+1 : name,address-(uintptr_t)module);
         return;
     }
+#else
+    /* File names only, as on Windows: no install or home folders. */
+    Dl_info where;
+    if (dladdr((void *)address,&where) && where.dli_fname && where.dli_fbase) {
+        const char *base=strrchr(where.dli_fname,'/');
+        snprintf(out,size,"%s+0x%" PRIxPTR "%s%s%s",base ? base+1 : where.dli_fname,address-(uintptr_t)where.dli_fbase,
+                 where.dli_sname ? " (" : "",where.dli_sname ? where.dli_sname : "",where.dli_sname ? ")" : "");
+        return;
+    }
+#endif
     snprintf(out,size,"%p",(void *)address);
 }
 static int guest_location(uintptr_t address, uint64_t *offset, int *moved) {
@@ -692,8 +718,13 @@ static int guest_location(uintptr_t address, uint64_t *offset, int *moved) {
 /* The watchdog's reads of guest memory: a page the game unmapped fails instead of faulting. */
 static int read_guest(uint64_t address, void *out, size_t size, void *context) {
     (void)context;
+#ifdef _WIN32
     SIZE_T got=0;
     return ReadProcessMemory(GetCurrentProcess(),(const void *)(uintptr_t)address,out,size,&got) && got==size;
+#else
+    struct iovec local={out,size}, remote={(void *)(uintptr_t)address,size};
+    return process_vm_readv(getpid(),&local,1,&remote,1,0)==(ssize_t)size;
+#endif
 }
 
 uint64_t cfb_guest_image_base(void) { return (uint64_t)(uintptr_t)image; }
@@ -721,6 +752,7 @@ static size_t engine_state(char *out, size_t size) {
     cfb_engine_snapshot((uint64_t)(uintptr_t)image,engine_sites,read_guest,NULL,&snapshot);
     return cfb_engine_format(&snapshot,(uint64_t)(uintptr_t)image,image_bytes,out,size);
 }
+#ifdef _WIN32
 static int fatal_reported;
 static DWORD fatal_thread;
 static EXCEPTION_POINTERS *fatal_info;
@@ -926,10 +958,107 @@ static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
 }
 #endif
 #ifndef _WIN32
+static void say_fault(const char *text) { ssize_t written_=write(2, text, strlen(text)); (void)written_; }
+static int read_host(uintptr_t address, void *out, size_t size) {
+    struct iovec local = {out, size}, remote = {(void *)address, size};
+    return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)size;
+}
+static atomic_int fatal_reported;
+static atomic_int fatal_thread;
+/* The same report as Windows' fatal_exception: header, registers, host frames, stack words, rbp chain, the puzzle
+ * capture, then the minidump. The process is terminating: dladdr/snprintf are acceptable here. */
+static void fatal_signal(int sig, siginfo_t *info, ucontext_t *uc, const char *reason) {
+    const int self = (int)gettid();
+    if (atomic_exchange(&fatal_reported, 1)) {
+        /* A fault inside the report itself ends the process; other threads wait for the reporting one to end it. */
+        if (atomic_load(&fatal_thread) == self) {
+            runtime_log_flush();
+            _exit(128 + sig);
+        }
+        for (;;) pause();
+    }
+    atomic_store(&fatal_thread, self);
+    runtime_log_mark_crash();
+    const uintptr_t rip = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
+    static char header[4096], where[512], line[640];
+    describe_address(where, sizeof(where), rip);
+    CrashReport crash = {0};
+    crash.event = "Linux fatal signal";
+    crash.reason = reason;
+    crash.version = CFB_VERSION_STRING;
+    crash.game_build = crash_game_build;
+    crash.startup_stage = cfb_startup_stage_last();
+    crash.uptime_ms = monotonic_ms() - start_ms;
+    crash.signal = sig;
+    crash.signal_code = info->si_code;
+    crash.address = rip;
+    crash.location = where;
+    crash.has_referenced_address = sig != SIGABRT;
+    crash.referenced_address = (uintptr_t)info->si_addr;
+    crash.thread_id = (uint64_t)self;
+    crash.process_id = (uint64_t)getpid();
+    { ssize_t written_=write(2, header, crash_report_format(&crash, header, sizeof(header))); (void)written_; }
+    const greg_t *r = uc->uc_mcontext.gregs;
+    snprintf(line, sizeof(line), "  rax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx\n  rsi=%016llx rdi=%016llx rbp=%016llx rsp=%016llx\n",
+             (unsigned long long)r[REG_RAX], (unsigned long long)r[REG_RBX], (unsigned long long)r[REG_RCX],
+             (unsigned long long)r[REG_RDX], (unsigned long long)r[REG_RSI], (unsigned long long)r[REG_RDI],
+             (unsigned long long)r[REG_RBP], (unsigned long long)r[REG_RSP]);
+    say_fault(line);
+    if (gpu_enabled) {
+        cfbgpu_note_fatal_fault();
+        cfbgpu_dump_guest_writes(uc);
+    }
+    /* Host frames from the unwind tables through the signal frame; guest code has none and ends the walk. */
+    void *frames[40];
+    const int depth = backtrace(frames, 40);
+    for (int i = 2; i < depth; ++i) {
+        uint64_t offset = 0;
+        int moved = 0;
+        if (guest_location((uintptr_t)frames[i], &offset, &moved)) break;
+        describe_address(where, sizeof(where), (uintptr_t)frames[i]);
+        snprintf(line, sizeof(line), "  host #%d %s\n", i - 2, where);
+        say_fault(line);
+    }
+    /* Top stack words: after a call through a null pointer [rsp] is the caller's return address. */
+    uintptr_t words[8];
+    if (read_host((uintptr_t)r[REG_RSP], words, sizeof(words)))
+        for (int i = 0; i < 8; ++i) {
+            describe_address(where, sizeof(where), words[i]);
+            snprintf(line, sizeof(line), "  [rsp+%02x] %016llx %s\n", i * 8, (unsigned long long)words[i], where);
+            say_fault(line);
+        }
+    /* rbp chain (guest and host code keep frame pointers). */
+    uintptr_t rbp = (uintptr_t)r[REG_RBP];
+    for (int i = 0; i < 24 && rbp; ++i) {
+        uintptr_t frame[2];
+        if (!read_host(rbp, frame, sizeof(frame)) || frame[0] <= rbp) break;
+        describe_address(where, sizeof(where), frame[1]);
+        snprintf(line, sizeof(line), "  #%d %s\n", i, where);
+        say_fault(line);
+        rbp = frame[0];
+    }
+    note_puzzle_at_crash();
+    say_fault(CRASH_REPORT_RULE);
+    runtime_log_flush();
+    cfb_crash_dump_write_fault(uc, sig, info->si_code, info->si_addr, (unsigned long)self);
+    say_fault("Crash: the process ends with exit code ");
+    snprintf(line, sizeof(line), "%d\n", 128 + sig);
+    say_fault(line);
+    runtime_log_flush();
+    _exit(128 + sig);
+}
 static void fault(int sig, siginfo_t *info, void *context) {
     /* GPU page tracking (write-protected guest pages) is resolved first, except during a speculative
-     * read (see vectored_fault). */
-    if (gpu_enabled && sig == SIGSEGV && !runtime_fault_recover && cfbgpu_handle_fault(context, info->si_addr)) return;
+     * read (see vectored_fault). The handler runs with SA_NODEFER: it may fault on another tracked page a level or
+     * two deep, as on Windows; a bug there would otherwise recurse until the stack runs out. */
+    if (gpu_enabled && sig == SIGSEGV && !runtime_fault_recover) {
+        static __thread int handler_depth;
+        if (handler_depth >= 8) fatal_signal(sig, info, context, "the GPU fault handler faulted inside itself 8 levels deep");
+        ++handler_depth;
+        const int handled = cfbgpu_handle_fault(context, info->si_addr);
+        --handler_depth;
+        if (handled) return;
+    }
     /* A speculative guest memory read (runtime_memory.c) failed: resume its recovery point. */
     if ((sig == SIGSEGV || sig == SIGBUS) && runtime_fault_recover) {
         sigjmp_buf *recover = runtime_fault_recover;
@@ -940,51 +1069,24 @@ static void fault(int sig, siginfo_t *info, void *context) {
         pthread_sigmask(SIG_UNBLOCK, &unblock, NULL);
         siglongjmp(*recover, 1);
     }
-    runtime_log_mark_crash();
-    /* The process is terminating: dladdr/snprintf are acceptable here. */
-    ucontext_t *uc = context;
-    uintptr_t rip = (uintptr_t)uc->uc_mcontext.gregs[REG_RIP];
-    char line[512], location[384] = "unknown";
-    Dl_info where;
-    if (rip - (uintptr_t)image < 0x10000000)
-        snprintf(location, sizeof(location), "guest offset 0x%lx", (unsigned long)(rip - (uintptr_t)image));
-    else if (dladdr((void *)rip, &where) && where.dli_fname)
-        snprintf(location, sizeof(location), "%s+0x%lx (%s)", where.dli_fname,
-                 (unsigned long)(rip - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?");
-    static char header[4096];
-    CrashReport crash = {0};
-    crash.event = "Linux fatal signal";
-    crash.version = CFB_VERSION_STRING;
-    crash.game_build = crash_game_build;
-    crash.startup_stage = cfb_startup_stage_last();
-    crash.uptime_ms = monotonic_ms() - start_ms;
-    crash.signal = sig;
-    crash.signal_code = info->si_code;
-    crash.address = rip;
-    crash.location = location;
-    crash.has_referenced_address = sig != SIGABRT;
-    crash.referenced_address = (uintptr_t)info->si_addr;
-    crash.thread_id = (uint64_t)gettid();
-    crash.process_id = (uint64_t)getpid();
-    { ssize_t written_=write(2, header, crash_report_format(&crash, header, sizeof(header))); (void)written_; }
-    if (gpu_enabled) {
-        cfbgpu_note_fatal_fault();
-        cfbgpu_dump_guest_writes(context);
+    /* Jaguar's MOVBE and BMI1 trap on hosts without them; cpu_usable refuses the sets that cannot be emulated. */
+    if (sig == SIGILL && image) {
+        static const int order[16] = {REG_RAX, REG_RCX, REG_RDX, REG_RBX, REG_RSP, REG_RBP, REG_RSI, REG_RDI,
+                                      REG_R8, REG_R9, REG_R10, REG_R11, REG_R12, REG_R13, REG_R14, REG_R15};
+        ucontext_t *state = context;
+        uint64_t gpr[16];
+        for (int i = 0; i < 16; ++i) gpr[i] = (uint64_t)state->uc_mcontext.gregs[order[i]];
+        uint64_t at = (uint64_t)state->uc_mcontext.gregs[REG_RIP], flags = (uint64_t)state->uc_mcontext.gregs[REG_EFL];
+        size_t length = at - (uintptr_t)image < 0x20000000 ? isa_emulate((const uint8_t *)(uintptr_t)at, at, gpr, &flags) : 0;
+        if (length) {
+            for (int i = 0; i < 16; ++i) state->uc_mcontext.gregs[order[i]] = (greg_t)gpr[i];
+            state->uc_mcontext.gregs[REG_EFL] = (greg_t)flags;
+            state->uc_mcontext.gregs[REG_RIP] = (greg_t)(at + length);
+            return;
+        }
     }
-    /* Host call chain (frames with unwind info; guest frames end it). */
-    void *frames[32];
-    int depth = backtrace(frames, 32);
-    for (int i = 2; i < depth; ++i) {
-        if (dladdr(frames[i], &where) && where.dli_fname)
-            snprintf(line, sizeof(line), "  #%d %s+0x%lx (%s)\n", i, where.dli_fname,
-                     (unsigned long)((uintptr_t)frames[i] - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?");
-        else
-            snprintf(line, sizeof(line), "  #%d %p\n", i, frames[i]);
-        ssize_t written_=write(2, line, strlen(line)); (void)written_;
-    }
-    { ssize_t written_=write(2, CRASH_REPORT_RULE, sizeof(CRASH_REPORT_RULE) - 1); (void)written_; }
-    runtime_log_flush();
-    _exit(128 + sig);
+    fatal_signal(sig, info, context,
+                 sig == SIGABRT ? "abort() was called (an uncaught C++ exception or a failed library check)" : NULL);
 }
 #endif
 #ifndef _WIN32
@@ -1087,6 +1189,10 @@ static int import_provider(const char *name, int is_data) {
     return CFB_IMPORT_NONE;
 }
 int main(int argc, char **argv) {
+#ifdef _WIN32
+    /* The current directory leaves the DLL search path: every DLL the game ships lies beside it. */
+    SetDllDirectoryW(L"");
+#endif
     start_ms = monotonic_ms();
     setvbuf(stdout, NULL, _IONBF, 0);
     /* The launcher's graphics card probe, in a process of its own so that a driver that hangs or crashes cannot take the
@@ -1296,7 +1402,8 @@ int main(int argc, char **argv) {
     (void)timeout_seconds; /* no watchdog on Windows */
 #else
     page_size = (size_t)sysconf(_SC_PAGESIZE);
-    struct sigaction sa = {0}; sa.sa_sigaction = fault; sa.sa_flags = SA_SIGINFO;
+    const int dumps = cfb_crash_dump_install();
+    struct sigaction sa = {0}; sa.sa_sigaction = fault; sa.sa_flags = SA_SIGINFO|SA_NODEFER;
     sigemptyset(&sa.sa_mask);
     sigaction(SIGSEGV, &sa, NULL); sigaction(SIGILL, &sa, NULL); sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGABRT, &sa, NULL); /* abort(): an uncaught C++ exception or a failed library check */
@@ -1309,7 +1416,7 @@ int main(int argc, char **argv) {
     sigemptyset(&alarm_action.sa_mask); sigaction(SIGALRM, &alarm_action, NULL);
     ignore_broken_pipe();
     alarm(timeout_seconds); /* 0 disables the watchdog */
-    cfb_startup_stage(CFB_STARTUP_CRASH_HANDLER,NULL);
+    cfb_startup_stage(CFB_STARTUP_CRASH_HANDLER,dumps ? "minidumps next to the log" : "no minidumps");
 #endif
     FILE *f = fopen(boot, "rb");
     if (!f) fail("cannot open boot file; install the game from the launcher first");
@@ -1416,6 +1523,10 @@ int main(int argc, char **argv) {
 #ifdef _WIN32
         MessageBoxW(NULL,L"Catherine: Full Body could not reserve or commit guest memory. Freeing virtual memory or disk space for the page file may help. Your saved data has not been opened.",
                     L"Catherine: Full Body - memory unavailable",MB_OK|MB_ICONERROR);
+#else
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Catherine: Full Body - memory unavailable",
+                                 "Catherine: Full Body could not reserve guest memory. Closing other programs or freeing "
+                                 "swap space may help. Your saved data has not been opened.",NULL);
 #endif
         fail("guest memory unavailable before starting GPU or game threads");
     }
@@ -1436,14 +1547,12 @@ int main(int argc, char **argv) {
         trophy_runtime_set_notice_sink(cfbgpu_trophy_notice);
         printf("GPU: window and Vulkan presenter ready; SDK 0x%08x, %u HLE symbols\n",(unsigned)sdk,cfbgpu_symbol_count());
         cfb_startup_stage(CFB_STARTUP_GPU_READY,NULL);
-#ifdef _WIN32
         const HangWatchdogConfig watchdog={cfbgpu_native_window(),log_folder,log_path[0] ? log_path : NULL,CFB_VERSION_STRING,
                                            crash_game_build,host_os,start_ms,cfbgpu_presented_frames,guest_location,
                                            engine_sites ? engine_progress : NULL,cfbgpu_vblank_count,
                                            engine_sites ? engine_state : NULL,guest_state,preserve_puzzle_at_hang};
         hang_watchdog_start(&watchdog);
         if (engine_sites) cfbgpu_set_engine_probe(engine_sample);
-#endif
     }
     unsigned char *traps = allocate(round_page((import_count + 1) * 32));
     unsigned char *data_traps = allocate((import_count + 1) * page_size);
@@ -1503,7 +1612,6 @@ int main(int argc, char **argv) {
                              game_patches.items[i].what);
             printf("Game patches: %zu changes applied: %s\n",game_patches.count,applied);
             cfb_timing_set_engine_hz(engine_hz);
-#ifdef _WIN32
             if (probe_planned) {
                 const CfbProbeContext context={(uint64_t)(uintptr_t)image,cfb_probe_sites(game_build.key),probe_block,
                                                read_guest,NULL,probe_mode,1,
@@ -1535,7 +1643,6 @@ int main(int argc, char **argv) {
                 }
                 if (gpu_enabled) cfbgpu_set_timing_report(debug_report);
             }
-#endif
             if (engine_hz!=30) {
                 char groups[192];
                 if (gpu_enabled) cfbgpu_set_engine_rate(engine_hz);

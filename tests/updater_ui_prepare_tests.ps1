@@ -82,6 +82,8 @@ try {
     $childTemp = Join-Path $dir 'temp'
     New-Item -ItemType Directory -Path $tools, $childTemp | Out-Null
     Copy-Item -Path (Join-Path $Root 'tools\*.ps1') -Destination $tools
+    $support = New-Item -ItemType Directory -Path (Join-Path $dir 'tests\support')
+    Copy-Item -LiteralPath (Join-Path $Root 'tests\support\test_temp_dir.ps1') -Destination $support.FullName
     Add-Content -LiteralPath (Join-Path $tools '_test_modes.ps1') -Value $boundaries
 
     # The copy must hold no way to start a program before it is run.

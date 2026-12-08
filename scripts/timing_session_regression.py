@@ -207,7 +207,7 @@ def unified_checks(logs, results):
             unified = folder / log.name
             text = puzzle_capture.embed_legacy(log.read_text(encoding='utf-8', errors='surrogateescape'), legacy.text,
                                                legacy.fixture, persisted=max(0, len(re.findall(r'(?m)^EPISODE ', legacy.text)) - 1))
-            unified.write_text(text, encoding='utf-8', errors='surrogateescape', newline='\n')
+            unified.write_bytes(text.encode('utf-8', 'surrogateescape'))
             read = puzzle_capture.load(unified)
             same = read is not None and read.source == 'final' and read.complete and read.text == legacy.text and \
                 read.fixture == legacy.fixture and not read.notes

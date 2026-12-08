@@ -720,7 +720,8 @@ The Trophy Key could not decrypt this game's trophy metadata.	A Chave de Troféu
 Change the key, import another one, or remove it.	Altere a chave, importe outra ou remova-a.
 Enter exactly 32 hexadecimal characters (0-9, A-F).	Digite exatamente 32 caracteres hexadecimais (0-9, A-F).
 No valid Trophy Key was found in this file.	Nenhuma Chave de Troféus válida foi encontrada neste arquivo.
-No file chooser (zenity or kdialog) is installed, so a key file cannot be imported here. Use Enter Trophy Key instead.	Nenhum seletor de arquivos (zenity ou kdialog) está instalado, então não é possível importar um arquivo de chave aqui. Use Inserir Chave de Troféus.
+No key files or folders here.	Nenhum arquivo de chave ou pasta aqui.
+Choose keys.json or config.toml. Controller: D-pad to move, A to choose, B to cancel.	Escolha o keys.json ou config.toml. Controle: direcional para mover, A para escolher, B para cancelar.
 Select a shadPS4 keys.json or config.toml	Selecione um keys.json ou config.toml do shadPS4
 The Trophy Key could not be saved. Check that the user folder can be written.	Não foi possível salvar a Chave de Troféus. Verifique se a pasta do usuário permite gravação.
 The Trophy Key could not be removed. Check that the user folder can be written.	Não foi possível remover a Chave de Troféus. Verifique se a pasta do usuário permite gravação.

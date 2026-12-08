@@ -1,5 +1,8 @@
 # Runs the test executables of tools\test.ps1 so that a suite which fails, crashes, times out or never starts is named, with
-# its exit code and last output, and never ends the script without a result. Works in Windows PowerShell 5.1 and PowerShell 7.
+# its exit code and last output, and never ends the script without a result. Each program gets a temporary folder of its
+# own in TMP, TEMP and TMPDIR. Works in Windows PowerShell 5.1 and PowerShell 7.
+
+. (Join-Path (Split-Path $PSScriptRoot -Parent) 'tests\support\test_temp_dir.ps1')
 
 $script:DefaultTestSeconds = 600
 $script:TestTailLines = 40
@@ -37,6 +40,13 @@ function Stop-TestProcessTree([System.Diagnostics.Process]$Process) {
     try { if (-not $Process.HasExited) { $Process.Kill() } } catch { $null = $_ }
 }
 
+# A folder the cleanup refuses (a link or a locked file left inside) is kept and named.
+function Remove-RunTemporaryFolder($Temporary) {
+    if (-not (Test-Path -LiteralPath $Temporary.Path)) { return }
+    try { Remove-TestTempDirectory $Temporary }
+    catch { Write-Host "  temporary folder kept: $($Temporary.Path) ($($_.Exception.Message))" -ForegroundColor Yellow }
+}
+
 # Output goes to the console as it arrives. Result: Name, Code, Status (passed, failed, crashed, timeout, not started),
 # Seconds, Tail (the last lines), Detail.
 function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = $script:DefaultTestSeconds,
@@ -56,9 +66,16 @@ function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments =
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $info.CreateNoWindow = $true
+    try { $temporary = New-TestTempDirectory 'cfb-run' (Split-Path $PSScriptRoot -Parent) }
+    catch {
+        $result.Detail = "no isolated temporary folder: $($_.Exception.Message)"
+        return $result
+    }
+    foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { $info.EnvironmentVariables[$variable] = $temporary.Path }
     try { $process = [System.Diagnostics.Process]::Start($info) }
     catch {
         $result.Detail = "could not start ${File}: $($_.Exception.Message)"
+        Remove-RunTemporaryFolder $temporary
         return $result
     }
     $readers = @($process.StandardOutput, $process.StandardError)
@@ -101,6 +118,7 @@ function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments =
         $result.Detail = Format-ExitCode $result.Code
     }
     $process.Dispose()
+    Remove-RunTemporaryFolder $temporary
     $result
 }
 

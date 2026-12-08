@@ -24,6 +24,7 @@
 #include <SDL3/SDL_scancode.h>
 
 #include "crash_report.h"
+#include "file_browser.h"
 #include "game_files.h"
 #include "game_install.h"
 #include "game_profile.h"
@@ -1065,6 +1066,45 @@ void TestCrashReportReachesSessionLog() {
     CHECK(log.size() >= std::strlen(CRASH_REPORT_RULE) &&
           log.compare(log.size() - std::strlen(CRASH_REPORT_RULE), std::string::npos, CRASH_REPORT_RULE) == 0);
 }
+void TestFileChooser() {
+    const std::filesystem::path dir = TempDir("chooser");
+    std::filesystem::create_directories(dir / "sub");
+    std::filesystem::create_directories(dir / ".hidden");
+    for (const char* name : {"keys.json", "config.TOML", "game.pkg", "notes.txt", ".secret.json"}) {
+        std::ofstream(dir / name) << "x";
+    }
+    const auto names = [&dir](std::string_view extension) {
+        std::string out;
+        for (const FolderEntry& entry : ListFolder(dir, extension, false).entries) {
+            out += entry.name + ";";
+        }
+        return out;
+    };
+    CHECK(names(".json;.toml") == "sub;config.TOML;keys.json;");
+    CHECK(names(".pkg") == "sub;game.pkg;");
+    CHECK(names("") == "sub;config.TOML;game.pkg;keys.json;notes.txt;");
+
+    CHECK(GamescopeSession("gamescope-0", nullptr));
+    CHECK(GamescopeSession(nullptr, "gamescope"));
+    CHECK(GamescopeSession("", "KDE:gamescope"));
+    CHECK(!GamescopeSession(nullptr, nullptr));
+    CHECK(!GamescopeSession("", "KDE"));
+#ifdef _WIN32
+    CHECK(!UseBuiltInChooser());
+#endif
+
+    // The key chooser's own places: shadPS4's data folders, which the listing would hide.
+    const char* previous = std::getenv("XDG_DATA_HOME");
+    const std::string saved = previous ? previous : "";
+    std::filesystem::create_directories(dir / "shadPS4");
+    SetEnvironment("XDG_DATA_HOME", Utf8(dir).c_str());
+    std::vector<Place> places;
+    AddShadPs4Places(places);
+    CHECK(!places.empty() && places.front().label == "shadPS4" && places.front().path == dir / "shadPS4");
+    SetEnvironment("XDG_DATA_HOME", saved.empty() ? nullptr : saved.c_str());
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
 } // namespace
 
 int main() {
@@ -1089,6 +1129,7 @@ int main() {
     TestSessionLogFiles();
     TestCrashReport();
     TestHangReport();
+    TestFileChooser();
     TestPlacementVisibility();
     TestPlacementTracking();
     TestPlacementSettings();

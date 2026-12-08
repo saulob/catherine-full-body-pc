@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Catherine: Full Body PC
+Comment=Unofficial PC port of Catherine: Full Body, bring your own game package
+Exec=AppRun
+Icon=catherine-full-body-pc
+Categories=Game;LogicGame;
+Keywords=Catherine;Full Body;puzzle;
+Terminal=false
+Actions=Launcher;
+
+[Desktop Action Launcher]
+Name=Show launcher
+Exec=AppRun --launcher

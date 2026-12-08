@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-  Checks the focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport) with recorded build and process steps: target and
+  Checks the focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Packaging) with recorded build and process steps: target and
   suite selection, -Jobs, environment restoration on every path, build and dependency failures, a crashing suite, a missing
-  prepared image and the final TEST RESULT summary. Nothing is compiled, no game or window is started.
+  prepared image and the final TEST RESULT summary, and the -Linux runner's WSL arguments and outcomes with recorded steps.
+  Nothing is compiled, no game or window is started, WSL is not called.
 #>
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
@@ -51,6 +52,10 @@ Check (@($plan.Scripts | Select-Object -Unique).Count -eq @($plan.Scripts).Count
 $plan = Get-FocusedPlan @('BugReport')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and
     @($plan.Scripts).Count -eq 0 -and $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'BugReport builds and runs only the two Bug Report suites, with Node'
+$plan = Get-FocusedPlan @('Packaging')
+Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
+    @($plan.Scripts) -contains 'release_check_tests.ps1' -and @($plan.Scripts) -contains 'test_process_tests.ps1' -and -not $plan.NeedsNode -and
+    -not $plan.NeedsPreparedImage) 'Packaging runs the publication, release check and isolation tests without a game'
 Check ($(try { Get-FocusedPlan @('Nothing'); $false } catch { $_.Exception.Message -like '*Unknown focused test mode*' })) 'an unknown mode is refused'
 foreach ($mode in $script:FocusedModes.Keys) {
     $entry = $script:FocusedModes[$mode]
@@ -159,7 +164,7 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
 Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf('Initialize-BuildDependencies')) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'
@@ -349,13 +354,19 @@ $entryTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $entryDir = [IO.Path]::GetFullPath((Join-Path $entryTemp ('cfb-focused-entry-tests-' + [guid]::NewGuid().ToString('N'))))
 if (-not $entryDir.StartsWith($entryTemp, [StringComparison]::OrdinalIgnoreCase) -or $entryDir.TrimEnd('\') -eq $entryTemp.TrimEnd('\')) { throw "Unsafe test folder $entryDir" }
 $entryPath = $env:PATH
+# The copied tree and the children's temporary folder stand beside each other: no folder above a checkout is used.
+$tree = Join-Path $entryDir 'tree'
+$childTemp = Join-Path $entryDir 'temp'
+$savedVariables = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
-    New-Item -ItemType Directory -Path (Join-Path $entryDir 'tools') -Force | Out-Null
-    Copy-Item -Path (Join-Path $Root 'tools\*.ps1') -Destination (Join-Path $entryDir 'tools')
-    Add-Content -LiteralPath (Join-Path $entryDir 'tools\_test_modes.ps1') -Value $boundaries
-    $image = Join-Path $entryDir 'game\prepared\CUSA14836-1.00\data'
+    New-Item -ItemType Directory -Path (Join-Path $tree 'tools'), (Join-Path $tree 'tests\support'), $childTemp -Force | Out-Null
+    Copy-Item -Path (Join-Path $Root 'tools\*.ps1') -Destination (Join-Path $tree 'tools')
+    Copy-Item -LiteralPath (Join-Path $Root 'tests\support\test_temp_dir.ps1') -Destination (Join-Path $tree 'tests\support')
+    Add-Content -LiteralPath (Join-Path $tree 'tools\_test_modes.ps1') -Value $boundaries
+    foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $childTemp }
+    $image = Join-Path $tree 'game\prepared\CUSA14836-1.00\data'
     $env:CFB_FAKE_LOG = Join-Path $entryDir 'calls.log'
-    $entryScript = Join-Path $entryDir 'tools\test.ps1'
+    $entryScript = Join-Path $tree 'tools\test.ps1'
     $runEntry = {
         param([string]$Scenario, [string[]]$Arguments)
         $env:CFB_FAKE_SCENARIO = $Scenario
@@ -374,7 +385,7 @@ try {
     Check ($r.Code -eq 0 -and $r.Text -like '*TEST RESULT: ALL 3 SUITES PASSED*' -and $r.Text -notlike '*cannot be found on this object*') 'the real entry point runs GameplayProbe and passes'
     Check ($r.Calls[0] -eq 'deps' -and $r.Calls[1] -eq 'configure' -and $r.Calls -contains 'ninja jobs=4 targets=cfb-gameplay-probe-tests' -and
         $r.Calls -contains 'runtime' -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 3 -and
-        $r.Calls[-1] -eq "run cfb-gameplay-probe-tests game=$(Join-Path $entryDir 'game\prepared\CUSA14836-1.00')") 'GameplayProbe prepares, configures, builds with -Jobs 4 and runs the probe last with the prepared image'
+        $r.Calls[-1] -eq "run cfb-gameplay-probe-tests game=$(Join-Path $tree 'game\prepared\CUSA14836-1.00')") 'GameplayProbe prepares, configures, builds with -Jobs 4 and runs the probe last with the prepared image'
     $r = & $runEntry 'pass' @('-Updater', '-Jobs', '2')
     Check ($r.Code -eq 0 -and $r.Text -like '*TEST RESULT: ALL 7 SUITES PASSED*' -and $r.Calls -contains 'ninja jobs=2 targets=trg-updater,cfb-updater-ui,cfb-update-restart-marker,cfb-update-tests,cfb-update-network-tests,cfb-update-helper-tests,cfb-download-tests' -and
         @($r.Calls | Where-Object { $_ -like 'run cfb-update-*' -or $_ -like 'run cfb-download-tests*' }).Count -eq 4) 'the real entry point runs Updater and passes'
@@ -385,12 +396,62 @@ try {
     $r = & $runEntry 'crash:cfb-update-network-tests' @('-Updater')
     Check ($r.Code -eq 1 -and $r.Text -like '*TEST SUITE CRASHED: cfb-update-network-tests*0xC0000005*' -and $r.Text -like '*TEST RESULT: FAILED*') 'a crashing suite through the real entry point is named with its exception code'
     Check ($env:PATH -eq $entryPath) 'the child runs did not change this environment'
+    Check (@(Get-ChildItem -LiteralPath $childTemp -Force).Count -eq 0) 'every run, passing or failing, removed its own temporary folder'
 } finally {
+    foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $savedVariables[$variable] }
     Remove-Item Env:CFB_FAKE_LOG, Env:CFB_FAKE_SCENARIO -ErrorAction SilentlyContinue
     if ((Split-Path -Leaf $entryDir) -like 'cfb-focused-entry-tests-*' -and $entryDir.StartsWith($entryTemp, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $entryDir)) {
         Remove-Item -LiteralPath $entryDir -Recurse -Force
     }
 }
+$linuxArgs = Get-LinuxTestArguments @() 2 'CfbFocalBuild' '/mnt/s/repo'
+Check (($linuxArgs -join ' ') -eq '-d CfbFocalBuild --exec /usr/bin/env -u DISPLAY -u WAYLAND_DISPLAY /bin/bash /mnt/s/repo/tools/build.sh --test --jobs 2') '-Linux alone runs build.sh --test with no display variables'
+foreach ($mode in @($script:LinuxModeOptions.Keys | Where-Object { $_ })) {
+    $linuxArgs = Get-LinuxTestArguments @($mode) 4 'D' '/r'
+    Check ($linuxArgs[-3] -eq $script:LinuxModeOptions[$mode] -and $linuxArgs[-1] -eq '4') "-Linux -$mode maps to build.sh $($script:LinuxModeOptions[$mode])"
+}
+$linuxArgs = Get-LinuxTestArguments @('UpdaterUI') 4 'D' '/r'
+Check (($linuxArgs -join ' ') -eq '-d D --exec /bin/bash /r/tools/build.sh --updater-ui --jobs 4') 'only the manual -Linux -UpdaterUI keeps the display variables'
+Check ($(try { Get-LinuxTestArguments @('Updater', 'BugReport') 4 'D' '/r'; $false } catch { $_.Exception.Message -like '*one mode at a time*' })) '-Linux refuses two modes in one run'
+Check ($(try { Get-LinuxTestArguments @('Nothing') 4 'D' '/r'; $false } catch { $_.Exception.Message -like '*has no -Nothing mode*' })) '-Linux refuses an unknown mode'
+Check ($(try { Get-LinuxTestArguments @() 4 'D' 'S:\repo'; $false } catch { $_.Exception.Message -like '*no Linux path*' })) '-Linux refuses a repository path that is not a Linux path'
+$linuxRuns = New-Object System.Collections.Generic.List[object]
+$linuxHooks = @{
+    Probe = { param($distro) $null }
+    Path = { param($distro, $path) '/mnt/s/repo' }
+    Run = { param($name, $arguments) $linuxRuns.Add(@($arguments)); New-FocusedResult $name 'passed' 0 'exit code 0' }.GetNewClosure()
+}
+$out = Invoke-Captured { Invoke-LinuxTests @('Updater') 2 'CfbFocalBuild' $linuxHooks }
+Check ($out.Code -eq 0 -and $out.Text -like '*TEST RESULT: ALL 1 SUITES PASSED*' -and $linuxRuns.Count -eq 1 -and $linuxRuns[0] -contains '--updater' -and $linuxRuns[0][1] -eq 'CfbFocalBuild') '-Linux -Updater runs build.sh --updater once in the named distribution and passes'
+$linuxHooks.Run = { param($name, $arguments) New-FocusedResult $name 'failed' 1 'exit code 1' }
+$out = Invoke-Captured { Invoke-LinuxTests @() 4 'CfbFocalBuild' $linuxHooks }
+Check ($out.Code -ne 0 -and $out.Text -like '*TEST RESULT: FAILED*') 'a failing Linux run prints TEST RESULT: FAILED'
+$linuxHooks.Probe = { param($distro) "WSL distribution $distro is not usable" }
+$linuxHooks.Run = { param($name, $arguments) throw 'must not run' }
+$out = Invoke-Captured { Invoke-LinuxTests @() 4 'Missing' $linuxHooks }
+Check ($out.Code -ne 0 -and $out.Text -like '*Missing is not usable*' -and $out.Text -notlike '*must not run*') 'an unusable WSL distribution is reported and nothing runs'
+$linuxHooks.Probe = { param($distro) throw 'must not probe' }
+$out = Invoke-Captured { Invoke-LinuxTests @() 4 '' $linuxHooks }
+Check ($out.Code -ne 0 -and $out.Text -like '*No WSL distribution is the Ubuntu 20.04 build environment*' -and $out.Text -notlike '*must not*') 'with no build environment nothing is probed or run'
+
+$deps = "SDL_VERSION=3.4.16`nNASM_VERSION=2.16.03`n"
+$ready = "os ubuntu 20.04`nglibc 2.31`ntools ready`nsdl3 3.4.16`nNASM version 2.16.03 compiled on Jan 1 2025`n"
+Check (Test-LinuxBuildFacts $ready $deps) 'the pinned Ubuntu 20.04 environment is accepted'
+foreach ($change in @(@('ubuntu 20.04', 'ubuntu 24.04'), @('glibc 2.31', 'glibc 2.39'), @('tools ready', ''), @('sdl3 3.4.16', 'sdl3 3.2.0'), @('NASM version 2.16.03 ', 'NASM version 2.14.02 '))) {
+    Check (-not (Test-LinuxBuildFacts $ready.Replace($change[0], $change[1]) $deps)) "an environment without '$($change[0])' is refused"
+}
+$asked = New-Object System.Collections.Generic.List[string]
+$distroHooks = @{
+    List = { "Ubuntu-24.04`0"; ''; 'OtherFocalBuild'; 'CfbFocalBuild'; 'ReadyFocalBuild' }
+    Facts = { param($distro) $asked.Add($distro); if ($distro -eq 'ReadyFocalBuild') { $ready } else { 'os ubuntu 24.04' } }.GetNewClosure()
+}
+Check ((Find-LinuxBuildDistro $distroHooks) -eq 'ReadyFocalBuild' -and ($asked -join ' ') -eq 'CfbFocalBuild OtherFocalBuild ReadyFocalBuild') 'the build distribution is the first ready one, Focal names asked first'
+$distroHooks.Facts = { param($distro) '' }
+Check ((Find-LinuxBuildDistro $distroHooks) -eq '') 'no ready distribution gives an empty name'
+
+$testEntry = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
+Check ($testEntry -match '\[switch\]\$Linux' -and $testEntry -like '*Invoke-LinuxTests*') 'tools\test.ps1 exposes -Linux through Invoke-LinuxTests'
+
 $combined = (& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $Root 'tools\test.ps1') -GameplayProbe -HighRefresh 2>&1 | ForEach-Object { "$_" }) -join "`n"
 Check ($LASTEXITCODE -ne 0 -and $combined -like '*cannot be combined*') 'a focused mode combined with another mode is refused before anything is prepared'
 $jobsOut = (& $pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $Root 'tools\test.ps1') -Updater -Jobs 9 2>&1 | ForEach-Object { "$_" }) -join "`n"

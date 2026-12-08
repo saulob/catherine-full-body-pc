@@ -52,10 +52,11 @@ lobby with modelled players), and played manually between two instances on one P
 | SignalingGetConnectionStatus | pending until the member's peer link is connected, then active at the member's own virtual address `127.67.70.<member id>`, port 3658 |
 | SignalingGetConnectionInfoA (round trip) | the peer link's measured round trip |
 | sceNet socket, bind, sendto, recvfrom (`MSG_PEEK`, `MSG_DONTWAIT`), close | `net::PeerSocket` (`src/runtime_p2p.cpp`): each datagram one authenticated, ordered message, unchanged |
-| NpScore RecordScore(Async) | accepted, not stored; boards 600-610 end the running match ("complete") |
-| NpScore ranking reads | an empty board; reads by account or friends fail cleanly |
-| GetUserInfoListA (a friend's room) | an empty list |
-| Invitation / Friend List dialogs | unavailable, as offline |
+| NpScore RecordScore(Async) | Ranked boards 600-610 are stored by the lobby and end the running match ("complete"); other boards are accepted, not stored |
+| NpScore ranking reads | the stored Ranked boards by range, account or friends; an unpopulated board is a valid empty result. Replay data has no upload service |
+| GetUserInfoListA (a friend's room) | the picked friends, with the room each can be joined in |
+| Friend List dialog | the launcher's friends (**Join a Friend's Room**) |
+| Invitation dialog | unavailable; the port's own invite picker is used |
 
 The game tells peers apart by IPv4 address alone, so each member has its own virtual address; a real address never
 reaches the game.
@@ -327,8 +328,8 @@ those addresses too.
 - Automatic joining from Options and Ranking uses the game's own save/exit and ranking branches; if a future build
   changes those objects, acceptance falls back to the previous manual flow instead of forcing a scene change.
 - Offline gameplay is advertised as a generic busy state unless the native mode is verified; it is never advertised as
-  available. Friend rooms (GetUserInfoListA), the Invitation and Friend List dialogs, NpTus data and voice chat (VoiceQoS
-  is a local loopback in this game) stay offline.
+  available. The system Invitation dialog, NpTus data, ranking replay uploads and voice chat (VoiceQoS is a local
+  loopback in this game) stay offline.
 - Cross-region matches and any game above 30 FPS are refused, not translated.
 - The native Online-menu highlight used by Invite Friend before matchmaking is hooked only in CUSA14836 1.00; on the EU
   builds the shortcut appears once Ranked/Casual matchmaking has started. A Ranked invitation still follows the game's

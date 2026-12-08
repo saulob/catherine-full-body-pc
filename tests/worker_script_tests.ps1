@@ -70,7 +70,10 @@ $listener = New-Object Net.HttpListener
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
 $listener.Start()
 while ($true) {
-    $context = $listener.GetContext()
+    # Stop-Job cannot interrupt a blocking GetContext.
+    $pending = $listener.GetContextAsync()
+    while (-not $pending.Wait(100)) { }
+    $context = $pending.Result
     $context.Response.StatusCode = if ($context.Request.Url.AbsolutePath -eq '/v1/service') { $Service } else { $Admin }
     $context.Response.Close()
 }

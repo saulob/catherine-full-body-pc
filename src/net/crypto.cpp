@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <bcrypt.h>
 #else
+#include <cerrno>
 #include <sys/random.h>
 #endif
 
@@ -90,6 +91,7 @@ bool random_bytes(void* out, size_t size) {
     auto* p = static_cast<uint8_t*>(out);
     while (size) {
         const ssize_t n = getrandom(p, size, 0);
+        if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return false;
         p += n, size -= size_t(n);
     }

@@ -86,6 +86,12 @@ std::wstring InstallLockName(const std::filesystem::path& install_dir) {
   return name;
 }
 
+// A job that failed validation must not start a program outside the installation it names.
+bool RestartAllowed(const trg::update::UpdateJob& job) {
+  return job.install_dir.is_absolute() && job.restart_executable.is_absolute() &&
+         trg::update::PathIsWithin(job.restart_executable, job.install_dir);
+}
+
 std::string ArgumentsText(const std::vector<std::string>& arguments) {
   std::string text;
   for (const std::string& argument : arguments) {
@@ -189,6 +195,8 @@ int RecoverInstallation(const std::filesystem::path& install_dir, unsigned long 
 }  // namespace
 
 int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+  // It runs from a temporary folder and imports only Windows: later DLL loads come from System32 alone.
+  SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
   int argument_count = 0;
   wchar_t** arguments = CommandLineToArgvW(GetCommandLineW(), &argument_count);
   if (!arguments) {
@@ -271,8 +279,10 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
   } else {
     write("install result: " + outcome.error);
     std::string recovery;
-    if (trg::update::LaunchApplication(job->restart_executable, job->restart_arguments, job->install_dir,
-                                       recovery, true)) {
+    if (!RestartAllowed(*job)) {
+      write("restart refused: the program is outside the installation");
+    } else if (trg::update::LaunchApplication(job->restart_executable, job->restart_arguments, job->install_dir,
+                                              recovery, true)) {
       write("previous launcher restarted");
     } else {
       write("could not restart the previous launcher: " + recovery);

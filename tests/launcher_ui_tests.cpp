@@ -2803,10 +2803,11 @@ void TestGameProcess() {
 #ifdef _WIN32
     CHECK(WindowsCommandLine(L"C:\\Game Folder\\catherine_full_body.exe", {"--user", "C:\\a b\\", "x\"y"}) ==
           L"\"C:\\Game Folder\\catherine_full_body.exe\" --user \"C:\\a b\\\\\" \"x\\\"y\"");
+#endif
+    CHECK(kSeparateGameProcessAvailable);
     CHECK(!CurrentExecutablePath().empty());
     std::string error;
     CHECK(!CreateGameProcess({}, {}, error) && !error.empty());
-#endif
     // Off by default, a boolean like the others, and read only by the launcher.
     CHECK(IsValidSetting(kAllowOverlayProgramsKey, "1") && IsValidSetting(kAllowOverlayProgramsKey, "off") &&
           !IsValidSetting(kAllowOverlayProgramsKey, "sometimes"));

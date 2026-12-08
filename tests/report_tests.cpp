@@ -3,6 +3,7 @@
 // transport, TRG's HTTPS POST on a loopback server, and the launcher against the real Worker code run by Node on
 // loopback (server/online/local/server.js, in-memory storage). Synthetic logs and minidumps in an isolated temporary
 // folder; nothing is sent beyond 127.0.0.1.
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -13,6 +14,22 @@
 #include <aclapi.h>
 #include <io.h>
 #include <process.h>
+#else
+#include <arpa/inet.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+extern char** environ;
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+inline int closesocket(SOCKET s) { return close(s); }
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -94,7 +111,12 @@ bool SafeRoot(const fs::path& root) {
 }
 
 bool MakeRoot() {
-    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(_getpid()));
+#ifdef _WIN32
+    const int pid = _getpid();
+#else
+    const int pid = int(getpid());
+#endif
+    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(pid));
     if (!SafeRoot(g_root)) return false;
     std::error_code ec;
     if (fs::exists(g_root, ec)) fs::remove_all(g_root, ec);
@@ -232,6 +254,7 @@ std::string Joined(const std::vector<std::string>& lines) {
 std::string CaptureOutput(const std::function<void()>& work) {
     const fs::path file = g_root / "captured.txt";
     std::fflush(stdout);
+#ifdef _WIN32
     const int saved = _dup(_fileno(stdout));
     FILE* sink = _wfopen(file.c_str(), L"wb");
     if (!sink || saved < 0) return {};
@@ -240,6 +263,16 @@ std::string CaptureOutput(const std::function<void()>& work) {
     std::fflush(stdout);
     _dup2(saved, _fileno(stdout));
     _close(saved);
+#else
+    const int saved = dup(fileno(stdout));
+    FILE* sink = std::fopen(file.c_str(), "wb");
+    if (!sink || saved < 0) return {};
+    dup2(fileno(sink), fileno(stdout));
+    work();
+    std::fflush(stdout);
+    dup2(saved, fileno(stdout));
+    close(saved);
+#endif
     std::fclose(sink);
     return ReadBytes(file);
 }
@@ -831,6 +864,10 @@ TrackedReport Tracked(const std::string& ticket, int64_t at, char receipt = 'c')
 }
 
 bool OnlyUserMayOpen(const fs::path& file) {
+#ifndef _WIN32
+    struct stat st{};
+    return lstat(file.c_str(), &st) == 0 && S_ISREG(st.st_mode) && st.st_uid == geteuid() && (st.st_mode & 0077) == 0;
+#else
     PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (GetNamedSecurityInfoW(file.c_str(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr, nullptr, &dacl, nullptr, &descriptor) !=
@@ -843,6 +880,7 @@ bool OnlyUserMayOpen(const fs::path& file) {
     const bool ok = (control & SE_DACL_PROTECTED) && dacl && dacl->AceCount == 1;
     LocalFree(descriptor);
     return ok;
+#endif
 }
 
 void TestHistory() {
@@ -1181,15 +1219,22 @@ public:
         inet_pton(AF_INET, "127.0.0.1", &where.sin_addr);
         bind(listener_, reinterpret_cast<sockaddr*>(&where), sizeof(where));
         listen(listener_, 4);
-        int length = sizeof(where);
+        socklen_t length = sizeof(where);
         getsockname(listener_, reinterpret_cast<sockaddr*>(&where), &length);
         port_ = ntohs(where.sin_port);
         thread_ = std::thread([this] { Run(); });
     }
     ~LoopbackServer() {
         stop_ = true;
+#ifdef _WIN32
         closesocket(listener_);
         thread_.join();
+#else
+        // close() does not wake a thread blocked in accept() on Linux; shutdown() does.
+        shutdown(listener_, SHUT_RDWR);
+        thread_.join();
+        closesocket(listener_);
+#endif
     }
     std::string Url() const { return "http://127.0.0.1:" + std::to_string(port_); }
     std::vector<std::string> requests() {
@@ -1321,6 +1366,64 @@ void TestHttpPost() {
 
 class WorkerProcess {
 public:
+#ifndef _WIN32
+    bool Start() {
+        const char* node = std::getenv("CFB_NODE");
+        if (!node || !*node) return false;
+        int out[2] = {-1, -1}, in[2] = {-1, -1};
+        if (pipe2(out, O_CLOEXEC) != 0) return false;
+        if (pipe2(in, O_CLOEXEC) != 0) {
+            close(out[0]);
+            close(out[1]);
+            return false;
+        }
+        const std::string script = (fs::path(CFB_SOURCE_DIR) / "server" / "online" / "local" / "server.js").string();
+        std::vector<std::string> environment;
+        for (char** entry = environ; *entry; ++entry)
+            if (std::strncmp(*entry, "CFB_DASHBOARD_TOKEN=", 20) != 0) environment.emplace_back(*entry);
+        environment.push_back(std::string("CFB_DASHBOARD_TOKEN=") + kAdminToken);
+        std::vector<char*> envp;
+        for (std::string& entry : environment) envp.push_back(entry.data());
+        envp.push_back(nullptr);
+        std::string program = node, port_flag = "--port", port_value = "0", unlimited = "--unlimited", script_arg = script;
+        char* argv[] = {program.data(), script_arg.data(), port_flag.data(), port_value.data(), unlimited.data(), nullptr};
+        posix_spawn_file_actions_t actions;
+        posix_spawn_file_actions_init(&actions);
+        posix_spawn_file_actions_adddup2(&actions, in[0], STDIN_FILENO);
+        posix_spawn_file_actions_adddup2(&actions, out[1], STDOUT_FILENO);
+        posix_spawn_file_actions_adddup2(&actions, out[1], STDERR_FILENO);
+        posix_spawn_file_actions_addchdir_np(&actions, g_root.c_str());
+        const bool started = posix_spawn(&pid_, node, &actions, nullptr, argv, envp.data()) == 0;
+        posix_spawn_file_actions_destroy(&actions);
+        close(out[1]);
+        close(in[0]);
+        stdin_write_ = in[1];
+        if (!started) {
+            pid_ = -1;
+            close(out[0]);
+            return false;
+        }
+        std::string text;
+        char buffer[256];
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+        // Node 22 may print its SQLite ExperimentalWarning before the address, as build.sh's lobby allows.
+        const auto listening = [&text] {
+            const size_t at = text.find("listening ");
+            return at != std::string::npos && text.find('\n', at) != std::string::npos;
+        };
+        while (std::chrono::steady_clock::now() < deadline && !listening()) {
+            pollfd ready{out[0], POLLIN, 0};
+            const int polled = poll(&ready, 1, 20);
+            if (polled < 0 && errno == EINTR) continue;
+            if (polled < 0) break;
+            if (polled == 0) continue;
+            const ssize_t got = read(out[0], buffer, sizeof(buffer));
+            if (got < 0 && errno == EINTR) continue;
+            if (got <= 0) break;
+            text.append(buffer, size_t(got));
+        }
+        close(out[0]);
+#else
     bool Start() {
         const char* node = std::getenv("CFB_NODE");
         if (!node || !*node) return false;
@@ -1362,6 +1465,7 @@ public:
             text.append(buffer, got);
         }
         CloseHandle(out_read);
+#endif
         const size_t at = text.find("listening ");
         if (at == std::string::npos) {
             std::printf("  worker did not start: %s\n", text.c_str());
@@ -1372,6 +1476,22 @@ public:
         port_ = std::stoi(url_.substr(url_.rfind(':') + 1));
         return true;
     }
+#ifndef _WIN32
+    ~WorkerProcess() {
+        if (stdin_write_ >= 0) close(stdin_write_);
+        if (pid_ <= 0) return;
+        int status = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (waitpid(pid_, &status, WNOHANG) == 0) {
+            if (std::chrono::steady_clock::now() >= deadline) {
+                kill(pid_, SIGKILL);
+                waitpid(pid_, &status, 0);
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+    }
+#else
     ~WorkerProcess() {
         if (stdin_write_) CloseHandle(stdin_write_);
         if (process_.hProcess) {
@@ -1380,6 +1500,7 @@ public:
             CloseHandle(process_.hThread);
         }
     }
+#endif
     const std::string& url() const { return url_; }
 
     // An admin request on its own connection: what the dashboard sends, with the token as a Bearer header.
@@ -1407,8 +1528,13 @@ public:
     }
 
 private:
+#ifdef _WIN32
     PROCESS_INFORMATION process_{};
     HANDLE stdin_write_ = nullptr;
+#else
+    pid_t pid_ = -1;
+    int stdin_write_ = -1;
+#endif
     std::string url_;
     int port_ = 0;
 };
@@ -1917,8 +2043,12 @@ void TestOnlineDiagnostics() {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+#ifdef _WIN32
     WSADATA wsa;
     WSAStartup(MAKEWORD(2, 2), &wsa);
+#else
+    signal(SIGPIPE, SIG_IGN);
+#endif
     if (!MakeRoot()) {
         std::printf("FAIL: could not create an isolated temporary folder\n");
         return 1;
@@ -1939,7 +2069,9 @@ int main() {
     TestEndToEnd();
     TestRecovery();
     RemoveRoot();
+#ifdef _WIN32
     WSACleanup();
+#endif
     std::printf("%d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

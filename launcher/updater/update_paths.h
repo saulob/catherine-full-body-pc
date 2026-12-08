@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -30,7 +31,7 @@ bool MarkUpdateWorkspace(const std::filesystem::path& path);
 bool IsUpdateWorkspace(const std::filesystem::path& path);
 // Removes a workspace or a folder inside one. Anything else, or a tree holding a link, is refused.
 bool RemoveUpdateFolder(const std::filesystem::path& path);
-// Removes the workspaces untouched since `cutoff`, except those still holding a backup.
-void RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type cutoff);
+// Removes the workspaces untouched since `cutoff`, except those still holding a backup; `stop` ends the scan early.
+void RemoveStaleUpdateWorkspaces(std::filesystem::file_time_type cutoff, const std::atomic<bool>* stop = nullptr);
 
 }  // namespace trg::update

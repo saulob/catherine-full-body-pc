@@ -1249,6 +1249,10 @@ int RunChild(const std::string& name) {
     if (!std::freopen(path.string().c_str(), "w", stderr)) {
         return 2;
     }
+#ifndef _WIN32
+    // As the Linux session log (runtime_log_posix.c): glibc's freopen buffers stderr, which _Exit would drop.
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+#endif
     scenario->run();
     return 3;
 }

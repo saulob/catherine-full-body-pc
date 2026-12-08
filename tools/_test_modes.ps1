@@ -1,6 +1,6 @@
-# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport): each builds only its own targets with the shared
+# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Packaging): each builds only its own targets with the shared
 # dependency preparation and CMake configuration, runs its suites through the test supervisor, and always ends with the
-# TEST RESULT summary. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
+# TEST RESULT summary; -Linux runs tools/build.sh in WSL instead. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
 
 $script:FocusedModes = [ordered]@{
     GameplayProbe = @{
@@ -24,6 +24,68 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $false
         NeedsNode = $true
     }
+    Packaging = @{
+        Targets = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests')
+        Scripts = @('test_process_tests.ps1', 'release_check_tests.ps1', 'release_publish_tests.ps1', 'focused_test_modes_tests.ps1')
+        Suites = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests')
+        NeedsPreparedImage = $false
+        NeedsNode = $false
+    }
+}
+
+# tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
+# WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
+$script:LinuxModeOptions = [ordered]@{
+    '' = '--test'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Packaging = '--packaging'
+    TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
+    UpdaterUI = '--updater-ui'
+}
+$script:LinuxTestSeconds = 5400
+
+function Get-LinuxTestArguments([string[]]$Modes, [int]$Jobs, [string]$Distro, [string]$RepoWsl) {
+    $Modes = @($Modes | Where-Object { $_ })
+    if ($Modes.Count -gt 1) { throw "-Linux runs one mode at a time (given: -$($Modes -join ', -'))." }
+    $mode = if ($Modes.Count) { $Modes[0] } else { '' }
+    if (-not $script:LinuxModeOptions.Contains($mode)) { throw "-Linux has no -$mode mode." }
+    if (-not $RepoWsl.StartsWith('/')) { throw "The repository has no Linux path in $Distro ($RepoWsl)." }
+    $headless = if ($mode -eq 'UpdaterUI') { @() } else { @('/usr/bin/env', '-u', 'DISPLAY', '-u', 'WAYLAND_DISPLAY') }
+    return @('-d', $Distro, '--exec') + $headless + @('/bin/bash', "$RepoWsl/tools/build.sh",
+        $script:LinuxModeOptions[$mode], '--jobs', "$Jobs")
+}
+
+# Hooks replace the WSL probe, the path conversion and the run in the script tests; the defaults are the production steps.
+function Invoke-LinuxTests([string[]]$Modes, [int]$Jobs, [string]$Distro, [hashtable]$Hooks = @{}) {
+    $probe = if ($Hooks.ContainsKey('Probe')) { $Hooks['Probe'] } else {
+        { param($distro)
+            if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return 'wsl.exe was not found' }
+            $answer = & wsl.exe -d $distro --exec /bin/uname -sm 2>&1
+            if ($LASTEXITCODE -ne 0 -or "$answer" -notmatch 'Linux x86_64') { return "WSL distribution $distro is not usable" }
+            return $null }
+    }
+    $toWsl = if ($Hooks.ContainsKey('Path')) { $Hooks['Path'] } else {
+        { param($distro, $path) (& wsl.exe -d $distro --exec /usr/bin/wslpath -a -u $path | Out-String).Trim() }
+    }
+    $run = if ($Hooks.ContainsKey('Run')) { $Hooks['Run'] } else {
+        { param($name, $arguments) Invoke-TestProcess $name 'wsl.exe' $arguments $script:LinuxTestSeconds }
+    }
+    $results = New-Object System.Collections.Generic.List[object]
+    $label = if (@($Modes | Where-Object { $_ }).Count) { "Linux -$($Modes -join ', -')" } else { 'Linux suites' }
+    try {
+        $problem = if ($Distro) { & $probe $Distro } else { 'No WSL distribution is the Ubuntu 20.04 build environment' }
+        if ($problem) {
+            $results.Add((New-FocusedResult $label 'not started' 3 "$problem; prepare it as docs/LINUX.md describes or name one with -WslDistro"))
+        } else {
+            $arguments = Get-LinuxTestArguments $Modes $Jobs $Distro (& $toWsl $Distro $script:RepoRoot)
+            Write-Step "$label in WSL ${Distro}: tools/build.sh $($arguments[-3]) --jobs $Jobs (bounded to $script:LinuxTestSeconds s)"
+            $result = & $run $label $arguments
+            $results.Add($result)
+            if ($result.Status -ne 'passed') { Write-TestFailure $result }
+        }
+    } catch {
+        $results.Add((New-FocusedResult $label 'failed' 1 $_.Exception.Message))
+        Write-TestFailure $results[$results.Count - 1]
+    }
+    return (Write-TestSummary $results)
 }
 
 # The report Worker's tests and the launcher's end-to-end tests run its code under Node; without Node they cannot pass.

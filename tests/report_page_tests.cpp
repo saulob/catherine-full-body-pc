@@ -2,6 +2,7 @@
 // Send report press sending the package the optional preview shows, one request at a time, failures that keep the form, the crash
 // report only after the report was accepted, My reports refreshes, replies and player tests, navigation, shutdown and
 // DPI. The report service is a scripted one in this process; synthetic logs and dumps in an isolated temporary folder.
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -10,6 +11,9 @@
 #endif
 #include <windows.h>
 #include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -898,7 +902,12 @@ void TestWrongService() {
 
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
-    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(_getpid()));
+#ifdef _WIN32
+    const int pid = _getpid();
+#else
+    const int pid = int(getpid());
+#endif
+    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(pid));
     std::error_code ec;
     if (!SafeRoot(g_root) || (fs::exists(g_root, ec) && !fs::remove_all(g_root, ec)) || !fs::create_directory(g_root, ec)) {
         std::printf("FAIL: could not create an isolated temporary folder\n");

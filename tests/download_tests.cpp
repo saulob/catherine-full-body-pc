@@ -19,23 +19,42 @@
 #include <utility>
 #include <vector>
 
+#if defined(_WIN32)
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
 #include <winioctl.h>
+#else
+#include <arpa/inet.h>
+#include <signal.h>
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <openssl/ssl.h>
+#include <openssl/x509v3.h>
+#include <sys/file.h>
+#include <sys/select.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 #include <trg/download.h>
 #include <trg/platform.h>
 
 #include "support/test_isolation.h"
+#if defined(_WIN32)
 #include "support/windows_junction.h"
+#endif
 
 namespace {
 
 int g_failures = 0;
 int g_checks = 0;
 std::atomic<bool> g_disk_full{false};
+#if !defined(_WIN32)
+std::atomic<bool> g_replace_blocked{false};
+#endif
 
 #define CHECK(cond)                                                 \
   do {                                                              \
@@ -49,6 +68,7 @@ std::atomic<bool> g_disk_full{false};
 }  // namespace
 
 // Stands in for the C library's fwrite in this program, so a download can meet a full disk.
+#if defined(_WIN32)
 extern "C" size_t __cdecl fwrite(const void* data, size_t size, size_t count, FILE* file) {
   using Write = size_t(__cdecl*)(const void*, size_t, size_t, FILE*);
   static const Write real = [] {
@@ -64,15 +84,55 @@ extern "C" size_t __cdecl fwrite(const void* data, size_t size, size_t count, FI
   }
   return real(data, size, count, file);
 }
+#else
+extern "C" size_t fwrite(const void* data, size_t size, size_t count, FILE* file) {
+  using Write = size_t (*)(const void*, size_t, size_t, FILE*);
+  static const Write real = reinterpret_cast<Write>(dlsym(RTLD_NEXT, "fwrite"));
+  if (g_disk_full.load() && file != stdout && file != stderr) {
+    errno = ENOSPC;
+    return 0;
+  }
+  return real(data, size, count, file);
+}
+
+// Linux lets a file in use be replaced, even by root: the replacement a Windows file lock refuses is refused here.
+extern "C" int rename(const char* from, const char* to) noexcept {
+  using Rename = int (*)(const char*, const char*);
+  static const Rename real = reinterpret_cast<Rename>(dlsym(RTLD_NEXT, "rename"));
+  if (g_replace_blocked.load()) {
+    errno = EBUSY;
+    return -1;
+  }
+  return real(from, to);
+}
+#endif
 
 namespace {
+
+#if defined(_WIN32)
+// WinHTTP reports a connection closed before any answer as an invalid response; curl as an empty reply.
+constexpr const char* kDroppedReason = "invalid";
+constexpr int kSendFlags = 0;
+constexpr const char* kBusyLockLine = "download request: failed stage=lock error=32 reason=busy";
+
+unsigned long ProcessNumber() { return GetCurrentProcessId(); }
+#else
+using SOCKET = int;
+constexpr SOCKET INVALID_SOCKET = -1;
+constexpr const char* kDroppedReason = "interrupted";
+constexpr int kSendFlags = MSG_NOSIGNAL;
+constexpr const char* kBusyLockLine = "download request: failed stage=lock error=11 reason=busy";
+
+void closesocket(SOCKET socket) { close(socket); }
+unsigned long ProcessNumber() { return static_cast<unsigned long>(getpid()); }
+#endif
 
 bool Readable(SOCKET socket, int milliseconds) {
   fd_set set;
   FD_ZERO(&set);
   FD_SET(socket, &set);
   timeval timeout{milliseconds / 1000, (milliseconds % 1000) * 1000};
-  return select(0, &set, nullptr, nullptr, &timeout) > 0;
+  return select(static_cast<int>(socket) + 1, &set, nullptr, nullptr, &timeout) > 0;
 }
 
 struct Step {
@@ -122,7 +182,7 @@ class Server {
     inet_pton(AF_INET, address, &where.sin_addr);
     where.sin_port = htons(port);
     bound_ = bind(listener_, reinterpret_cast<sockaddr*>(&where), sizeof(where)) == 0 && listen(listener_, 8) == 0;
-    int length = sizeof(where);
+    socklen_t length = sizeof(where);
     getsockname(listener_, reinterpret_cast<sockaddr*>(&where), &length);
     port_ = ntohs(where.sin_port);
     thread_ = std::thread([this] { Run(); });
@@ -192,13 +252,15 @@ class Server {
     }
   }
 
-  void Send(SOCKET client, const std::string& text) { send(client, text.data(), int(text.size()), 0); }
+  void Send(SOCKET client, const std::string& text) {
+    send(client, text.data(), static_cast<int>(text.size()), kSendFlags);
+  }
 
   void Serve(SOCKET client) {
     std::string request;
     char buffer[2048];
     while (request.find("\r\n\r\n") == std::string::npos && Readable(client, 2000)) {
-      const int count = recv(client, buffer, sizeof(buffer), 0);
+      const int count = static_cast<int>(recv(client, buffer, sizeof(buffer), 0));
       if (count <= 0) {
         return;
       }
@@ -318,7 +380,7 @@ class TempDir {
     const std::filesystem::path temp = Canonical(std::filesystem::temp_directory_path());
     const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
     const std::filesystem::path candidate =
-        temp / ("cfb-download-tests-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(now));
+        temp / ("cfb-download-tests-" + std::to_string(ProcessNumber()) + "-" + std::to_string(now));
     const std::filesystem::path source = Canonical(FromUtf8(CFB_SOURCE_DIR));
     std::error_code ec;
     if (!temp.empty() && !source.empty() && IsWithin(candidate, temp) && !IsWithin(candidate, source) &&
@@ -524,14 +586,21 @@ void TestContentLength() {
     fetched = get("/bad-length", Raw(std::string("HTTP/1.1 200 OK\r\nContent-Length: ") + length +
                                          "\r\nConnection: close\r\n",
                                      "hello"));
-    // WinHTTP refuses these itself, with the error it also gives a connection closed before any answer.
     CHECK(fetched.error == "The server sent an invalid response." && fetched.body.empty());
-    CHECK(fetched.report.reason == "invalid" && fetched.report.transient && fetched.report.bytes == 0);
-    CHECK(fetched.report.system_error == ERROR_WINHTTP_INVALID_SERVER_RESPONSE && fetched.report.attempts == 3);
+    CHECK(fetched.report.reason == "invalid" && fetched.report.bytes == 0);
+#if defined(_WIN32)
+    // WinHTTP refuses these itself, with the error it also gives a connection closed before any answer.
+    CHECK(fetched.report.transient && fetched.report.attempts == 3);
+    CHECK(fetched.report.system_error == ERROR_WINHTTP_INVALID_SERVER_RESPONSE);
+#else
+    // curl refuses some itself (exit 8); the transport's own Content-Length check refuses the rest.
+    CHECK(!fetched.report.transient && fetched.report.attempts == 1);
+    CHECK(fetched.report.system_error == 0 || fetched.report.system_error == 8);
+#endif
   }
   fetched = get("/conflict", Raw("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 6\r\nConnection: close\r\n",
                                  "hello!"));
-  // WinHTTP passes these two on; the transport's own Content-Length check refuses them.
+  // The transport's own Content-Length check refuses these two.
   CHECK(fetched.report.reason == "invalid" && fetched.body.empty() && !fetched.report.transient);
   CHECK(fetched.report.system_error == 0);
   fetched = get("/ambiguous", Raw("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n"
@@ -600,7 +669,7 @@ void TestStatusRetries() {
   server.Script("/dropped", {Drop(), Body("after drop")});
   const Fetched dropped = Fetch(server.Url("/dropped"), LoopbackOptions(server));
   CHECK(dropped.error.empty() && dropped.body == "after drop" && dropped.report.attempts == 2);
-  CHECK(Logged(dropped, "retry attempt=2 delay_ms=20 after=invalid"));
+  CHECK(Logged(dropped, std::string("retry attempt=2 delay_ms=20 after=") + kDroppedReason));
   server.Script("/cut-then-whole", {CutShort("0123456789"), Body("0123456789")});
   const Fetched rejoined = Fetch(server.Url("/cut-then-whole"), LoopbackOptions(server));
   CHECK(rejoined.error.empty() && rejoined.body == "0123456789" && Logged(rejoined, "after=interrupted"));
@@ -877,13 +946,20 @@ void TestDownloadDestination() {
     trg::HttpOptions logged = options;
     logged.operation = "asset";
     logged.log = [&lines](const std::string& line) { lines.push_back(line); };
+#if defined(_WIN32)
     const HANDLE lock = CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     CHECK(lock != INVALID_HANDLE_VALUE);
     const std::string error = Download(server, "/ok", Body("replacement"), target, logged, &report);
     CloseHandle(lock);
+    CHECK(report.system_error == ERROR_SHARING_VIOLATION || report.system_error == ERROR_ACCESS_DENIED);
+#else
+    g_replace_blocked = true;
+    const std::string error = Download(server, "/ok", Body("replacement"), target, logged, &report);
+    g_replace_blocked = false;
+    CHECK(report.system_error == EBUSY);
+#endif
     CHECK(error == "Cannot write " + Utf8(target) + ".");
-    CHECK(report.reason == "file" && (report.system_error == ERROR_SHARING_VIOLATION ||
-                                      report.system_error == ERROR_ACCESS_DENIED));
+    CHECK(report.reason == "file");
     CHECK(unchanged());
     CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& line) {
       return line.rfind("download asset: failed stage=replace error=", 0) == 0 && line.find("reason=file") != std::string::npos;
@@ -925,6 +1001,75 @@ void TestDownloadDestination() {
   CHECK(unchanged() && report.cancelled && report.reason == "cancelled" && report.bytes == 11);
 }
 
+// A directory link where a file goes: a junction on Windows, which needs no privilege, a symbolic link elsewhere.
+bool MakeDirectoryLink(const std::filesystem::path& link, const std::filesystem::path& target) {
+#if defined(_WIN32)
+  return MakeJunction(link, target);
+#else
+  std::error_code ec;
+  std::filesystem::create_directory_symlink(target, link, ec);
+  return !ec;
+#endif
+}
+
+void RemoveDirectoryLink(const std::filesystem::path& link) {
+#if defined(_WIN32)
+  RemoveDirectoryW(link.c_str());
+#else
+  std::error_code ec;
+  if (std::filesystem::is_symlink(link, ec)) {
+    std::filesystem::remove(link, ec);
+  }
+#endif
+}
+
+// Holds a destination's lock file the way another process downloading it would, and removes it on release.
+class ForeignLock {
+ public:
+  explicit ForeignLock(const std::filesystem::path& path) : path_(path) {
+#if defined(_WIN32)
+    handle_ = CreateFileW(path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE,
+                          nullptr);
+#else
+    descriptor_ = open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (descriptor_ >= 0 && flock(descriptor_, LOCK_EX | LOCK_NB) != 0) {
+      close(descriptor_);
+      descriptor_ = -1;
+    }
+#endif
+  }
+  ~ForeignLock() {
+#if defined(_WIN32)
+    if (handle_ != INVALID_HANDLE_VALUE) {
+      CloseHandle(handle_);
+    }
+#else
+    if (descriptor_ >= 0) {
+      unlink(path_.c_str());
+      close(descriptor_);
+    }
+#endif
+  }
+  ForeignLock(const ForeignLock&) = delete;
+  ForeignLock& operator=(const ForeignLock&) = delete;
+
+  bool held() const {
+#if defined(_WIN32)
+    return handle_ != INVALID_HANDLE_VALUE;
+#else
+    return descriptor_ >= 0;
+#endif
+  }
+
+ private:
+  std::filesystem::path path_;
+#if defined(_WIN32)
+  HANDLE handle_ = INVALID_HANDLE_VALUE;
+#else
+  int descriptor_ = -1;
+#endif
+};
+
 void TestLinksAndConcurrency() {
   std::printf("download file: links and simultaneous downloads\n");
   Server server;
@@ -938,19 +1083,29 @@ void TestLinksAndConcurrency() {
   std::filesystem::create_directories(real_dir);
   WriteText(real_dir / "keep.txt", "keep");
   const std::filesystem::path junction = temp.path / "junction";
-  CHECK(MakeJunction(junction, real_dir));
+  CHECK(MakeDirectoryLink(junction, real_dir));
   CHECK(Download(server, "/ok", Body("replacement"), junction, options, &report).rfind("Cannot write", 0) == 0);
   CHECK(report.reason == "file" && server.Requests("/ok") == 0);
   CHECK(ReadText(real_dir / "keep.txt") == "keep" && PartFiles(temp.path) == 0);
-  RemoveDirectoryW(junction.c_str());
+  RemoveDirectoryLink(junction);
 
   const std::filesystem::path real_file = temp.path / "real.txt";
   const std::filesystem::path link = temp.path / "link.txt";
   WriteText(real_file, "real");
-  if (CreateSymbolicLinkW(link.c_str(), real_file.c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)) {
+#if defined(_WIN32)
+  const bool linked =
+      CreateSymbolicLinkW(link.c_str(), real_file.c_str(), SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) != 0;
+#else
+  std::error_code link_error;
+  std::filesystem::create_symlink(real_file, link, link_error);
+  const bool linked = !link_error;
+  CHECK(linked);
+#endif
+  if (linked) {
     CHECK(Download(server, "/ok", Body("replacement"), link, options, &report).rfind("Cannot write", 0) == 0);
     CHECK(ReadText(real_file) == "real" && server.Requests("/ok") == 0);
-    DeleteFileW(link.c_str());
+    std::error_code ec;
+    std::filesystem::remove(link, ec);
   } else {
     std::printf("  file symbolic links need Developer Mode here; the junction covers the link check\n");
   }
@@ -985,7 +1140,7 @@ void TestLinksAndConcurrency() {
   CHECK(trg::DownloadFile(task, second.Url("/same"), Utf8(target), refused) ==
         "Another download is already writing this file.");
   CHECK(MillisecondsSince(asked) < 500 && second_report.reason == "busy" && second.Requests("/same") == 0);
-  CHECK(lines.size() == 1 && lines[0].rfind("download request: failed stage=lock error=32 reason=busy", 0) == 0);
+  CHECK(lines.size() == 1 && lines[0].rfind(kBusyLockLine, 0) == 0);
   CHECK(PartFiles(temp.path) == 1 && ReadText(target) == "previous");
   one.join();
   CHECK(first_error.empty() && ReadText(target) == a);
@@ -994,12 +1149,12 @@ void TestLinksAndConcurrency() {
 
   // Another process writing the same destination holds its lock file the same way.
   const std::filesystem::path lock_path = temp.path / "shared.bin.download-lock";
-  const HANDLE other = CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0, nullptr, CREATE_ALWAYS,
-                                   FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-  CHECK(other != INVALID_HANDLE_VALUE);
-  CHECK(trg::DownloadFile(task, first.Url("/same"), Utf8(target), refused) ==
-        "Another download is already writing this file.");
-  CloseHandle(other);
+  {
+    const ForeignLock other(lock_path);
+    CHECK(other.held());
+    CHECK(trg::DownloadFile(task, first.Url("/same"), Utf8(target), refused) ==
+          "Another download is already writing this file.");
+  }
   CHECK(ReadText(target) == b && LockFiles(temp.path) == 0);
 
   // A lock file left without an owner is taken over, and removed afterwards.
@@ -1011,10 +1166,10 @@ void TestLinksAndConcurrency() {
   // A link where the lock file goes is never followed.
   const std::filesystem::path lock_target = temp.path / "lock-target";
   std::filesystem::create_directories(lock_target);
-  CHECK(MakeJunction(lock_path, lock_target));
+  CHECK(MakeDirectoryLink(lock_path, lock_target));
   CHECK(trg::DownloadFile(task, second.Url("/after-stale"), Utf8(target), refused).rfind("Cannot write", 0) == 0);
   CHECK(second_report.reason == "file" && std::filesystem::is_empty(lock_target) && ReadText(target) == "fresh");
-  RemoveDirectoryW(lock_path.c_str());
+  RemoveDirectoryLink(lock_path);
 
   // Different destinations download side by side.
   first.Script("/left", {Drip(a, 10)});
@@ -1224,16 +1379,99 @@ void TestDiagnostics() {
   }
 }
 
+#if !defined(_WIN32)
+// A server certificate no trust store holds: curl must end the handshake and never send the request.
+void TestUntrustedCertificate() {
+  std::printf("https: a certificate that cannot be verified is refused\n");
+  EVP_PKEY* key = nullptr;
+  EVP_PKEY_CTX* generator = EVP_PKEY_CTX_new_id(EVP_PKEY_RSA, nullptr);
+  CHECK(generator && EVP_PKEY_keygen_init(generator) > 0 && EVP_PKEY_CTX_set_rsa_keygen_bits(generator, 2048) > 0 &&
+        EVP_PKEY_keygen(generator, &key) > 0);
+  EVP_PKEY_CTX_free(generator);
+  X509* certificate = X509_new();
+  X509_set_version(certificate, 2);
+  ASN1_INTEGER_set(X509_get_serialNumber(certificate), 1);
+  X509_gmtime_adj(X509_getm_notBefore(certificate), -60);
+  X509_gmtime_adj(X509_getm_notAfter(certificate), 3600);
+  X509_set_pubkey(certificate, key);
+  X509_NAME* name = X509_get_subject_name(certificate);
+  X509_NAME_add_entry_by_txt(name, "CN", MBSTRING_ASC, reinterpret_cast<const unsigned char*>("127.0.0.1"), -1, -1, 0);
+  X509_set_issuer_name(certificate, name);
+  X509_EXTENSION* address = X509V3_EXT_conf_nid(nullptr, nullptr, NID_subject_alt_name, "IP:127.0.0.1");
+  X509_add_ext(certificate, address, -1);
+  X509_EXTENSION_free(address);
+  CHECK(X509_sign(certificate, key, EVP_sha256()) > 0);
+  SSL_CTX* context = SSL_CTX_new(TLS_server_method());
+  CHECK(context && SSL_CTX_use_certificate(context, certificate) == 1 && SSL_CTX_use_PrivateKey(context, key) == 1);
+
+  const SOCKET listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  sockaddr_in where{};
+  where.sin_family = AF_INET;
+  inet_pton(AF_INET, "127.0.0.1", &where.sin_addr);
+  CHECK(bind(listener, reinterpret_cast<sockaddr*>(&where), sizeof(where)) == 0 && listen(listener, 4) == 0);
+  socklen_t length = sizeof(where);
+  getsockname(listener, reinterpret_cast<sockaddr*>(&where), &length);
+
+  std::atomic<bool> stop{false};
+  std::atomic<int> connections{0};
+  std::atomic<int> requests{0};
+  std::thread server([&] {
+    sigset_t pipe_signal;
+    sigemptyset(&pipe_signal);
+    sigaddset(&pipe_signal, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_signal, nullptr);
+    while (!stop) {
+      if (!Readable(listener, 20)) {
+        continue;
+      }
+      const SOCKET client = accept(listener, nullptr, nullptr);
+      if (client == INVALID_SOCKET) {
+        continue;
+      }
+      ++connections;
+      const timeval timeout{2, 0};
+      setsockopt(client, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+      SSL* session = SSL_new(context);
+      SSL_set_fd(session, client);
+      char buffer[256];
+      if (SSL_accept(session) == 1 && SSL_read(session, buffer, sizeof(buffer)) > 0) {
+        ++requests;
+      }
+      SSL_free(session);
+      closesocket(client);
+    }
+  });
+
+  trg::HttpOptions options;
+  options.connect_timeout_ms = 5000;
+  options.receive_timeout_ms = 5000;
+  options.total_timeout_ms = 10000;
+  const Fetched fetched = Fetch("https://127.0.0.1:" + std::to_string(ntohs(where.sin_port)) + "/asset", options);
+  CHECK(!fetched.error.empty() && fetched.body.empty() && fetched.report.status == 0);
+  CHECK(!fetched.report.transient && !fetched.report.timed_out && fetched.report.attempts == 1);
+  CHECK(fetched.report.reason == "network" && fetched.report.system_error == 60);
+  stop = true;
+  server.join();
+  CHECK(connections == 1 && requests == 0);
+  closesocket(listener);
+  SSL_CTX_free(context);
+  X509_free(certificate);
+  EVP_PKEY_free(key);
+}
+#endif
+
 }  // namespace
 
 int main() {
   std::setvbuf(stdout, nullptr, _IONBF, 0);
   isolation::TestTemporaryRoot temporary("cfb-dl", FromUtf8(CFB_SOURCE_DIR));
+#if defined(_WIN32)
   WSADATA data;
   if (WSAStartup(MAKEWORD(2, 2), &data) != 0) {
     std::printf("WSAStartup failed\n");
     return 1;
   }
+#endif
   TestTimeouts();
   TestContentLength();
   TestStatusRetries();
@@ -1248,7 +1486,11 @@ int main() {
   TestRedirectHeaders();
   TestRedirectPolicy();
   TestDiagnostics();
+#if defined(_WIN32)
   WSACleanup();
+#else
+  TestUntrustedCertificate();
+#endif
   const std::string temporary_folder = Utf8(temporary.path());
   if (!temporary.Cleanup()) {
     ++g_failures;

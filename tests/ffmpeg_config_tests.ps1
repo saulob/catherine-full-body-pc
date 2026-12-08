@@ -115,7 +115,7 @@ if (-not $tc) {
         $null = New-Item -ItemType Directory -Force -Path $other
         $stray = New-FakePrefix 'stray' @('avcodec', 'avutil', 'swscale') $other
         $strayResult = Invoke-Configure 'stray' $stray
-        Check ($strayResult.Code -ne 0 -and $strayResult.Out -match 'not in CFB_FFMPEG_PREFIX') "headers outside the prefix stop the configuration: $($strayResult.Out)"
+        Check ($strayResult.Code -ne 0 -and $strayResult.Out -match 'not\s+in\s+CFB_FFMPEG_PREFIX') "headers outside the prefix stop the configuration: $($strayResult.Out)"
         $partial = New-FakePrefix 'partial' @('avcodec', 'avutil')
         $partialResult = Invoke-Configure 'partial' $partial
         Check ($partialResult.Code -ne 0) "a prefix without swscale never falls back to another FFmpeg: $($partialResult.Out)"

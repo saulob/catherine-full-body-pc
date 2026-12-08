@@ -6,6 +6,7 @@
 static inline void ignore_broken_pipe(void) {}
 #else
 #include <signal.h>
+#include <stddef.h>
 static inline void ignore_broken_pipe(void) {
     struct sigaction ignore = {0};
     ignore.sa_handler = SIG_IGN;

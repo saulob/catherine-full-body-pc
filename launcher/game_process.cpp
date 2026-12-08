@@ -11,6 +11,12 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#else
+#include <cerrno>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <unistd.h>
 #endif
 
 #include "cfb_launcher.h"
@@ -131,12 +137,52 @@ bool CreateGameProcess(const std::filesystem::path& executable, const std::vecto
     return true;
 }
 #else
-std::filesystem::path CurrentExecutablePath() { return {}; }
-std::vector<std::string> CurrentProcessArguments() { return {}; }
+namespace {
 
-bool CreateGameProcess(const std::filesystem::path&, const std::vector<std::string>&, std::string& error) {
-    error = "The game runs in the launcher's process on this system.";
-    return false;
+std::vector<std::string> g_game_command;
+
+} // namespace
+
+std::filesystem::path CurrentExecutablePath() {
+    std::error_code ec;
+    const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", ec);
+    return ec ? std::filesystem::path() : self;
+}
+
+std::vector<std::string> CurrentProcessArguments() {
+    std::ifstream in("/proc/self/cmdline", std::ios::binary);
+    const std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::vector<std::string> arguments;
+    size_t start = 0;
+    for (size_t i = 0; i < data.size(); ++i) {
+        if (data[i] == '\0') {
+            if (start != 0) {
+                arguments.emplace_back(data, start, i - start);
+            }
+            start = i + 1;
+        }
+    }
+    return arguments;
+}
+
+bool CreateGameProcess(const std::filesystem::path& executable, const std::vector<std::string>& arguments,
+                       std::string& error) {
+    if (!g_game_command.empty()) {
+        error = "The game process was already created.";
+        return false;
+    }
+    if (executable.empty()) {
+        error = "The program's own path is unknown.";
+        return false;
+    }
+    if (access(executable.c_str(), X_OK) != 0) {
+        error = "The program cannot be started again (" + std::string(std::strerror(errno)) + ").";
+        return false;
+    }
+    g_game_command.push_back(executable.string());
+    g_game_command.insert(g_game_command.end(), arguments.begin(), arguments.end());
+    std::printf("Launcher: game process prepared; it replaces the launcher's process image\n");
+    return true;
 }
 #endif
 
@@ -157,6 +203,19 @@ extern "C" int cfb_resume_game_process(void) {
     g_game = {};
     return resumed ? 1 : 0;
 #else
+    std::vector<std::string>& command = cfb::g_game_command;
+    if (command.empty()) {
+        return 0;
+    }
+    std::vector<char*> argv;
+    for (std::string& argument : command) {
+        argv.push_back(argument.data());
+    }
+    argv.push_back(nullptr);
+    std::fflush(nullptr);
+    execv(argv[0], argv.data());
+    std::fprintf(stderr, "Launcher: the game process could not start (%s)\n", std::strerror(errno));
+    command.clear();
     return 0;
 #endif
 }

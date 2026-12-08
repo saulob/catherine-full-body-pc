@@ -3,20 +3,32 @@ project(catherine_full_body_pc LANGUAGES C CXX)
 set(CFB_PORT_VERSION "0.1.0")
 
 if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
-    message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1).")
+    message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1) on Windows, tools/build.sh on Linux.")
 endif()
-if (NOT WIN32)
-    message(FATAL_ERROR "Supported target: Windows x64.")
+if (NOT WIN32 AND NOT (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"))
+    message(FATAL_ERROR "Supported targets: Windows x64 and Linux x86_64.")
 endif()
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
+if (WIN32)
+    set(CMAKE_C_EXTENSIONS OFF)
+else()
+    set(CMAKE_C_EXTENSIONS ON) # POSIX interfaces (sigjmp_buf, memfd_create) are GNU extensions of C11.
+endif()
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 if (NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE RelWithDebInfo)
 endif()
 # Repository paths in __FILE__ and std::source_location stay out of the binary; debug info keeps them.
 add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=>")
+if (NOT WIN32)
+    # Non-PIE: the host heap and image stay below the PS4 user range (64 GiB - 1 TiB) the guest maps at fixed addresses.
+    set(CMAKE_POSITION_INDEPENDENT_CODE OFF)
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fno-pie>")
+    add_link_options(-no-pie)
+else()
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:-fstack-protector-strong>")
+endif()
 
 if (NOT CFB_PORT_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)")
     message(FATAL_ERROR "CFB_PORT_VERSION must start with MAJOR.MINOR.PATCH")
@@ -32,6 +44,25 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(Freetype REQUIRED)
 find_package(Threads REQUIRED)
 find_package(ZLIB REQUIRED)
+
+# Host services per platform: the log, the crypto backend and the system libraries behind them.
+if (WIN32)
+    set(CFB_LOG_SOURCE ${CMAKE_SOURCE_DIR}/src/runtime_log.c)
+    set(CFB_CRYPTO_SOURCE ${CMAKE_SOURCE_DIR}/launcher/crypto_win.cpp)
+    set(CFB_CRYPTO_LIBS bcrypt)
+    set(CFB_SOCKET_LIBS ws2_32)
+    set(CFB_MEMORY_LIBS onecore)
+    set(CFB_THREAD_LIBS -pthread)
+else()
+    find_package(OpenSSL REQUIRED COMPONENTS SSL Crypto)
+    set(CFB_LOG_SOURCE ${CMAKE_SOURCE_DIR}/src/runtime_log_posix.c)
+    set(CFB_CRYPTO_SOURCE ${CMAKE_SOURCE_DIR}/launcher/crypto_openssl.cpp)
+    set(CFB_CRYPTO_LIBS OpenSSL::Crypto)
+    set(CFB_SOCKET_LIBS)
+    set(CFB_MEMORY_LIBS)
+    set(CFB_THREAD_LIBS Threads::Threads ${CMAKE_DL_LIBS} m)
+endif()
+set(CFB_SYSTEM_LIBS ${CFB_MEMORY_LIBS} ${CFB_CRYPTO_LIBS} ${CFB_SOCKET_LIBS} ${CFB_THREAD_LIBS})
 
 # Keyboard bindings shared by the launcher, the runtime pad and the video core.
 add_library(cfb_keys STATIC src/cfb_keys.c src/cfb_pad_bindings.c)
@@ -63,7 +94,8 @@ target_link_libraries(cfb_game_patches PUBLIC ZLIB::ZLIB)
 # in it runs unless Online play is on.
 add_library(cfb_net STATIC src/net/addr.cpp src/net/connection_test.cpp src/net/crypto.cpp src/net/identity.cpp
     src/net/json.cpp src/net/lobby_link.cpp src/net/online_config.cpp src/net/online_version.cpp src/net/peer_socket.cpp
-    src/net/relay_frame.cpp src/net/stun.cpp src/net/upnp.cpp src/net/websocket.cpp src/net/websocket_win.cpp)
+    src/net/relay_frame.cpp src/net/stun.cpp src/net/upnp.cpp src/net/websocket.cpp
+    $<IF:$<BOOL:${WIN32}>,src/net/websocket_win.cpp,src/net/websocket_posix.cpp>)
 target_include_directories(cfb_net PUBLIC src)
 # The one online service (server/online): an https:// origin; its lobby is the same origin over wss://. Empty builds
 # without online play and without report sending.
@@ -89,7 +121,12 @@ target_compile_definitions(cfb_net PRIVATE CFB_PORT_VERSION="${CFB_PORT_VERSION}
     CFB_ONLINE_SERVICE_URL="${CFB_ONLINE_SERVICE_URL}")
 set_target_properties(cfb_net PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb_net PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb_net PUBLIC winhttp ws2_32 bcrypt)
+if (WIN32)
+    target_link_libraries(cfb_net PUBLIC winhttp ws2_32 bcrypt)
+else()
+    # The distribution's CA bundle verifies the service; TLS is never relaxed.
+    target_link_libraries(cfb_net PUBLIC OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
+endif()
 
 add_subdirectory(gpu)
 add_subdirectory(launcher)
@@ -139,24 +176,35 @@ set_source_files_properties(src/runtime_font.c PROPERTIES
     COMPILE_DEFINITIONS "CFB_NOTO_SANS_PATH=\"${CFB_NOTO_SANS}\";CFB_NOTO_SANS_TC_PATH=\"${CFB_NOTO_SANS_TC}\""
     OBJECT_DEPENDS "${CFB_NOTO_SANS};${CFB_NOTO_SANS_TC}")
 
-enable_language(RC)
-# Relink when the application icon, the manifest or the version changes.
-set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
-    "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
-set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
-add_executable(catherine_full_body WIN32 src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c
-    ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
+if (WIN32)
+    enable_language(RC)
+    # Relink when the application icon, the manifest or the version changes.
+    set_source_files_properties(src/catherine_full_body.rc PROPERTIES OBJECT_DEPENDS
+        "${CMAKE_SOURCE_DIR}/packaging/icons/app-icon.ico;${CMAKE_SOURCE_DIR}/src/catherine_full_body.manifest;${CMAKE_BINARY_DIR}/generated/cfb_version.h")
+    set(CFB_PLATFORM_SOURCES src/compat_win.c src/runtime_log.c src/hang_watchdog.c src/catherine_full_body.rc)
+    set(CFB_SUBSYSTEM WIN32)
+else()
+    set(CFB_PLATFORM_SOURCES src/runtime_log_posix.c src/hang_watchdog.c)
+    set(CFB_SUBSYSTEM)
+endif()
+add_executable(catherine_full_body ${CFB_SUBSYSTEM} src/loader.c src/crash_report.c src/crash_dump.c src/hang_report.c
+    src/isa_emulate.c ${CFB_RUNTIME_SOURCES} ${CFB_PLATFORM_SOURCES})
 set_target_properties(catherine_full_body PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(catherine_full_body PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
 target_compile_options(catherine_full_body PRIVATE $<$<COMPILE_LANGUAGE:C>:-Wall -Wextra -Werror -fno-omit-frame-pointer>)
 target_compile_options(catherine_full_body PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra>)
-# Windows 10 1903+ APIs (VirtualAlloc2, MapViewOfFile3).
-target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-# The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
-# The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
-target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
-target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches cfb_movie_overlay SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB onecore bcrypt
-    ws2_32 -pthread)
+if (WIN32)
+    # Windows 10 1903+ APIs (VirtualAlloc2, MapViewOfFile3).
+    target_compile_definitions(catherine_full_body PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+    # The PS4 user range (64 GiB - 1 TiB) must stay free of host allocations: no high-entropy ASLR.
+    # The guest main thread runs on the process stack: 16 MiB, committed (guest code has no stack probes).
+    target_link_options(catherine_full_body PRIVATE -Wl,--disable-high-entropy-va "SHELL:-Xlinker --stack -Xlinker 16777216,16777216")
+else()
+    # -rdynamic: fault reports name host symbols (dladdr).
+    target_link_options(catherine_full_body PRIVATE -rdynamic)
+endif()
+target_link_libraries(catherine_full_body PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches cfb_movie_overlay SDL3::SDL3
+    Freetype::Freetype ZLIB::ZLIB ${CFB_SYSTEM_LIBS})
 
 # The launcher reads its images next to the executable; each copy is a build output, so an image-only change syncs.
 set(CFB_LAUNCHER_ASSET_DIR "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/assets/launcher")
@@ -175,31 +223,41 @@ endforeach()
 add_custom_target(cfb_launcher_assets DEPENDS ${CFB_LAUNCHER_ASSET_COPIES})
 add_dependencies(catherine_full_body cfb_launcher_assets)
 
-# Release: ThinLTO across the program and the project libraries it is linked from, with the LTO backend at -O3 like the
-# compile. Without debug information the program has no use for a COFF symbol table or a build id.
-foreach(target catherine_full_body cfbgpu cfb_launcher cfb_launcher_core trg_launcher trg_core cfb_imgui_sdl cfb_keys cfb_startup)
-    target_compile_options(${target} PRIVATE "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=thin>")
-endforeach()
-set(CFB_RELEASE_LINK -flto=thin -Wl,--lto-O3 "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache" -Wl,--strip-all
-    -Wl,--build-id=none)
-target_link_options(catherine_full_body PRIVATE "$<$<CONFIG:Release>:${CFB_RELEASE_LINK}>")
+# Windows Release: ThinLTO across the program and the project libraries it is linked from, with the LTO backend at -O3
+# like the compile. Without debug information the program has no use for a COFF symbol table or a build id, and a
+# fixed PE time stamp makes the same inputs link to the same bytes.
+if (WIN32)
+    foreach(target catherine_full_body cfbgpu cfb_launcher cfb_launcher_core trg_launcher trg_core cfb_imgui_sdl cfb_keys
+            cfb_startup)
+        target_compile_options(${target} PRIVATE "$<$<AND:$<CONFIG:Release>,$<COMPILE_LANGUAGE:C,CXX>>:-flto=thin>")
+    endforeach()
+    set(CFB_RELEASE_LINK -flto=thin -Wl,--lto-O3 "-Wl,--thinlto-cache-dir=${CMAKE_BINARY_DIR}/lto-cache" -Wl,--strip-all
+        -Wl,--build-id=none -Wl,--no-insert-timestamp)
+    target_link_options(catherine_full_body PRIVATE "$<$<CONFIG:Release>:${CFB_RELEASE_LINK}>")
+endif()
 
 # tools\test.ps1 -UpdaterUI: the program with updates served from 127.0.0.1 only (tests/update_ui_config.cpp). Not part
 # of the default build and never packaged.
 get_target_property(CFB_PROGRAM_SOURCES catherine_full_body SOURCES)
-add_executable(cfb-updater-ui EXCLUDE_FROM_ALL WIN32 tests/update_ui_config.cpp ${CFB_PROGRAM_SOURCES})
+add_executable(cfb-updater-ui EXCLUDE_FROM_ALL ${CFB_SUBSYSTEM} tests/update_ui_config.cpp ${CFB_PROGRAM_SOURCES})
 set_source_files_properties(tests/update_ui_config.cpp PROPERTIES
     COMPILE_DEFINITIONS "CFB_PORT_VERSION=\"${CFB_PORT_VERSION}\"")
 foreach(property CXX_STANDARD CXX_STANDARD_REQUIRED CXX_EXTENSIONS INCLUDE_DIRECTORIES COMPILE_OPTIONS
         COMPILE_DEFINITIONS LINK_OPTIONS LINK_LIBRARIES)
     get_target_property(value catherine_full_body ${property})
-    set_property(TARGET cfb-updater-ui PROPERTY ${property} "${value}")
+    # Linux leaves some unset, and copying the NOTFOUND result would define a macro named value.
+    if (NOT value STREQUAL "value-NOTFOUND")
+        set_property(TARGET cfb-updater-ui PROPERTY ${property} "${value}")
+    endif()
 endforeach()
-add_dependencies(cfb-updater-ui cfb_launcher_assets trg-updater)
+add_dependencies(cfb-updater-ui cfb_launcher_assets)
+if (WIN32)
+    add_dependencies(cfb-updater-ui trg-updater)
+endif()
 
 # Focused tests of the game profile, the settings file, the keys and the window fit (tools\test.ps1);
 # not part of the default build.
-add_executable(cfb-tests EXCLUDE_FROM_ALL tests/game_tests.cpp src/runtime_log.c src/runtime_session_log.c
+add_executable(cfb-tests EXCLUDE_FROM_ALL tests/game_tests.cpp ${CFB_LOG_SOURCE} src/runtime_session_log.c
     src/crash_report.c src/hang_report.c)
 set_target_properties(cfb-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-tests PRIVATE src launcher gpu/shim)
@@ -207,15 +265,19 @@ target_compile_definitions(cfb-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DI
 target_compile_options(cfb-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-tests PRIVATE cfb_launcher_core SDL3::SDL3)
 
-# GUI-subsystem processes start with closed standard streams; the log must still work (tools\test.ps1).
-add_executable(cfb-log-tests EXCLUDE_FROM_ALL tests/log_tests.c src/runtime_log.c src/runtime_session_log.c)
+# Processes started with closed standard streams (GUI subsystem, desktop launchers); the log must still work, and its
+# numbering must follow the crash dumps beside it (tools\test.ps1).
+add_executable(cfb-log-tests EXCLUDE_FROM_ALL tests/log_tests.c ${CFB_LOG_SOURCE} src/runtime_session_log.c)
 target_include_directories(cfb-log-tests PRIVATE src)
 target_compile_definitions(cfb-log-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_compile_options(cfb-log-tests PRIVATE -Wall -Wextra -Werror)
+if (NOT WIN32)
+    target_link_libraries(cfb-log-tests PRIVATE Threads::Threads)
+endif()
 
 # Focused tests of the unsupported-build diagnostics (tools\test.ps1): synthetic SELFs, CPKs and fake PKGs in a
 # temporary folder; not part of the default build.
-add_executable(cfb-build-diagnostics-tests EXCLUDE_FROM_ALL tests/build_diagnostics_tests.cpp src/runtime_log.c
+add_executable(cfb-build-diagnostics-tests EXCLUDE_FROM_ALL tests/build_diagnostics_tests.cpp ${CFB_LOG_SOURCE}
     src/runtime_session_log.c)
 set_target_properties(cfb-build-diagnostics-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-build-diagnostics-tests PRIVATE src launcher)
@@ -226,14 +288,14 @@ target_link_libraries(cfb-build-diagnostics-tests PRIVATE cfb_launcher_core)
 # The runtime's import registry as the diagnostics use it: the production runtime and video core linked, only their
 # lookups run (tools\test.ps1); not part of the default build.
 add_executable(cfb-import-registry-tests EXCLUDE_FROM_ALL tests/import_registry_tests.cpp src/crash_report.c
-    src/crash_dump.c src/hang_report.c src/isa_emulate.c src/compat_win.c src/runtime_log.c src/hang_watchdog.c
+    src/crash_dump.c src/hang_report.c src/isa_emulate.c src/compat_win.c ${CFB_LOG_SOURCE} src/hang_watchdog.c
     ${CFB_RUNTIME_SOURCES})
 set_target_properties(cfb-import-registry-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-import-registry-tests PRIVATE src launcher ${CMAKE_BINARY_DIR}/generated)
 target_compile_options(cfb-import-registry-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(cfb-import-registry-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_link_libraries(cfb-import-registry-tests PRIVATE cfb_launcher_core cfbgpu cfb_startup cfb_game_patches SDL3::SDL3 Freetype::Freetype
-    ZLIB::ZLIB onecore bcrypt ws2_32 -pthread)
+    ZLIB::ZLIB ${CFB_SYSTEM_LIBS})
 
 # Focused tests of the GPU tiling parameters and macro-tiled addresses (tools\test.ps1); not part of the default build.
 add_executable(cfb-tiling-tests EXCLUDE_FROM_ALL tests/tiling_tests.cpp)
@@ -256,25 +318,25 @@ target_link_libraries(cfb-device-lost-tests PRIVATE cfbgpu)
 # Focused tests of crash detection: the previous session's ending, its minidump's association and checks, the attachment
 # the player may choose, log numbering and the startup stages, in isolated temporary folders and headless child processes
 # with synthetic minidumps (tools\test.ps1); not part of the default build.
-add_executable(cfb-crash-tests EXCLUDE_FROM_ALL tests/crash_tests.cpp src/crash_dump.c src/crash_report.c src/runtime_log.c
+add_executable(cfb-crash-tests EXCLUDE_FROM_ALL tests/crash_tests.cpp src/crash_dump.c src/crash_report.c ${CFB_LOG_SOURCE}
     src/runtime_session_log.c)
 set_target_properties(cfb-crash-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-crash-tests PRIVATE src launcher)
 target_compile_definitions(cfb-crash-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-crash-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-crash-tests PRIVATE cfb_launcher_core cfb_startup)
+target_link_libraries(cfb-crash-tests PRIVATE cfb_launcher_core cfb_startup $<$<NOT:$<BOOL:${WIN32}>>:Threads::Threads>)
 
 # Focused tests of Bug Report: privacy filter, bounded log, logs offered, package and preview, crash attachment, My reports,
 # the protocol client, TRG's POST on loopback and the launcher against the Worker run by Node on loopback (CFB_NODE), in
 # isolated temporary folders with synthetic logs and minidumps (tools\test.ps1); not part of the default build.
-add_executable(cfb-report-tests EXCLUDE_FROM_ALL tests/report_tests.cpp src/crash_dump.c src/crash_report.c src/runtime_log.c
+add_executable(cfb-report-tests EXCLUDE_FROM_ALL tests/report_tests.cpp src/crash_dump.c src/crash_report.c ${CFB_LOG_SOURCE}
     src/runtime_session_log.c)
 set_target_properties(cfb-report-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-report-tests PRIVATE src launcher)
 target_compile_definitions(cfb-report-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}"
     CFB_ONLINE_SERVICE_URL_FOR_TESTS="${CFB_ONLINE_SERVICE_URL}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
 target_compile_options(cfb-report-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-report-tests PRIVATE cfb_launcher_core cfb_startup ws2_32)
+target_link_libraries(cfb-report-tests PRIVATE cfb_launcher_core cfb_startup ${CFB_SOCKET_LIBS})
 
 # Focused tests of the swapchain policy and the vblank clock (tools\test.ps1); not part of the default build.
 add_executable(cfb-present-tests EXCLUDE_FROM_ALL tests/present_tests.cpp)
@@ -290,6 +352,9 @@ set_target_properties(cfb-frame-pacing-tests PROPERTIES CXX_STANDARD 20 CXX_STAN
 target_include_directories(cfb-frame-pacing-tests PRIVATE gpu/shim gpu/shadps4 src)
 target_compile_definitions(cfb-frame-pacing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-frame-pacing-tests PRIVATE -Wall -Wextra -Werror)
+if (NOT WIN32)
+    target_link_libraries(cfb-frame-pacing-tests PRIVATE Threads::Threads)
+endif()
 
 # Focused tests of the engine probe and its timeline, and the hang watchdog's engine-progress rule (tools\test.ps1);
 # not part of the default build.
@@ -308,12 +373,12 @@ target_include_directories(cfb-game-timing-tests PRIVATE src)
 target_compile_definitions(cfb-game-timing-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-game-timing-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-game-timing-tests PRIVATE cfb_game_patches)
-add_executable(cfb-gameplay-probe-tests EXCLUDE_FROM_ALL tests/gameplay_probe_tests.cpp launcher/crypto_win.cpp)
+add_executable(cfb-gameplay-probe-tests EXCLUDE_FROM_ALL tests/gameplay_probe_tests.cpp ${CFB_CRYPTO_SOURCE})
 set_target_properties(cfb-gameplay-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-gameplay-probe-tests PRIVATE src launcher)
 target_compile_definitions(cfb-gameplay-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-gameplay-probe-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-gameplay-probe-tests PRIVATE cfb_game_patches bcrypt)
+target_link_libraries(cfb-gameplay-probe-tests PRIVATE cfb_game_patches ${CFB_CRYPTO_LIBS} $<$<NOT:$<BOOL:${WIN32}>>:Threads::Threads>)
 
 # Focused tests of the low video memory fallbacks and sampler lifetime (tools\test.ps1); not part of the default build.
 add_executable(cfb-render-lifetime-tests EXCLUDE_FROM_ALL tests/render_lifetime_tests.cpp)
@@ -350,15 +415,38 @@ add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src
 target_include_directories(cfb-runtime-tests PRIVATE src)
 target_compile_options(cfb-runtime-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(cfb-runtime-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-runtime-tests PRIVATE onecore bcrypt -pthread)
+target_link_libraries(cfb-runtime-tests PRIVATE ${CFB_MEMORY_LIBS} ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
-# Focused tests of the sparse Windows guest memory backing (tools\test.ps1); not part of the default build.
-add_executable(cfb-memory-windows-tests EXCLUDE_FROM_ALL tests/memory_windows_tests.c)
-target_include_directories(cfb-memory-windows-tests PRIVATE src)
-target_compile_definitions(cfb-memory-windows-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_compile_options(cfb-memory-windows-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-memory-windows-tests PRIVATE onecore -pthread)
-target_link_options(cfb-memory-windows-tests PRIVATE -Wl,--disable-high-entropy-va)
+if (WIN32)
+    # Focused tests of the sparse Windows guest memory backing (tools\test.ps1); not part of the default build.
+    add_executable(cfb-memory-windows-tests EXCLUDE_FROM_ALL tests/memory_windows_tests.c)
+    target_include_directories(cfb-memory-windows-tests PRIVATE src)
+    target_compile_definitions(cfb-memory-windows-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+    target_compile_options(cfb-memory-windows-tests PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(cfb-memory-windows-tests PRIVATE onecore -pthread)
+    target_link_options(cfb-memory-windows-tests PRIVATE -Wl,--disable-high-entropy-va)
+
+    add_executable(cfb-windows-hardening-tests EXCLUDE_FROM_ALL tests/windows_hardening_tests.cpp gpu/shim/cfb_dual_code.cpp)
+    target_include_directories(cfb-windows-hardening-tests PRIVATE gpu/shim gpu/third_party/xbyak tests)
+    target_compile_definitions(cfb-windows-hardening-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_compile_definitions(cfb-windows-hardening-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+    set_target_properties(cfb-windows-hardening-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_compile_options(cfb-windows-hardening-tests PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(cfb-windows-hardening-tests PRIVATE onecore)
+else()
+    # The same requirements on the Linux backing (tools/build.sh --test).
+    add_executable(cfb-memory-posix-tests EXCLUDE_FROM_ALL tests/memory_posix_tests.c)
+    target_include_directories(cfb-memory-posix-tests PRIVATE src)
+    target_compile_options(cfb-memory-posix-tests PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(cfb-memory-posix-tests PRIVATE ${CFB_THREAD_LIBS})
+
+    # The POSIX hang watchdog against synthetic freezes (about a minute, headless).
+    add_executable(cfb-hang-watchdog-tests EXCLUDE_FROM_ALL tests/hang_watchdog_posix_tests.c src/hang_report.c)
+    target_include_directories(cfb-hang-watchdog-tests PRIVATE src)
+    target_compile_definitions(cfb-hang-watchdog-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    target_compile_options(cfb-hang-watchdog-tests PRIVATE -Wall -Wextra -Werror -fno-omit-frame-pointer)
+    target_link_libraries(cfb-hang-watchdog-tests PRIVATE SDL3::SDL3 ${CFB_THREAD_LIBS})
+endif()
 
 # Focused tests of the MOVBE and BMI1 emulation for hosts without them (tools\test.ps1); not part of the default build.
 add_executable(cfb-isa-tests EXCLUDE_FROM_ALL tests/isa_tests.c src/isa_emulate.c)
@@ -392,7 +480,7 @@ add_executable(cfb-file-overlay-tests EXCLUDE_FROM_ALL tests/file_overlay_tests.
 target_include_directories(cfb-file-overlay-tests PRIVATE src)
 target_compile_definitions(cfb-file-overlay-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_compile_options(cfb-file-overlay-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-file-overlay-tests PRIVATE bcrypt -pthread)
+target_link_libraries(cfb-file-overlay-tests PRIVATE ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 # Focused tests of the controller prompts: setting, archives, BC3 and the Xbox set (tools\test.ps1); not part of the
 # default build.
@@ -403,7 +491,7 @@ set_target_properties(cfb-controller-prompts-tests PROPERTIES CXX_STANDARD 20 CX
 target_compile_options(cfb-controller-prompts-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-controller-prompts-tests PRIVATE src launcher)
 target_compile_definitions(cfb-controller-prompts-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-controller-prompts-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-controller-prompts-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 add_executable(cfb-localization-tests EXCLUDE_FROM_ALL tests/localization_tests.cpp)
 set_target_properties(cfb-localization-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -411,7 +499,7 @@ target_compile_options(cfb-localization-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-localization-tests PRIVATE src launcher)
 target_compile_definitions(cfb-localization-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
     CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}" CFB_TRG_SOURCE="${CFB_SOURCE_DIR_trg-launcher}")
-target_link_libraries(cfb-localization-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-localization-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 # The pt-BR baked-text artwork (launcher/artwork_text.cpp) on the real archives when CFB_GAME_ROOT is set.
 add_executable(cfb-artwork-text-tests EXCLUDE_FROM_ALL tests/artwork_text_tests.cpp)
@@ -419,28 +507,28 @@ set_target_properties(cfb-artwork-text-tests PROPERTIES CXX_STANDARD 20 CXX_STAN
 target_compile_options(cfb-artwork-text-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-artwork-text-tests PRIVATE src launcher)
 target_compile_definitions(cfb-artwork-text-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-artwork-text-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-artwork-text-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 add_executable(cfb-rapunzel-font-tests EXCLUDE_FROM_ALL tests/rapunzel_font_tests.cpp)
 set_target_properties(cfb-rapunzel-font-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb-rapunzel-font-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-rapunzel-font-tests PRIVATE src launcher)
 target_compile_definitions(cfb-rapunzel-font-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-rapunzel-font-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-rapunzel-font-tests PRIVATE cfb_launcher_core SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 add_executable(cfb-native-text-tests EXCLUDE_FROM_ALL tests/native_text_tests.cpp)
 set_target_properties(cfb-native-text-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb-native-text-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-native-text-tests PRIVATE src launcher)
 target_compile_definitions(cfb-native-text-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-native-text-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-native-text-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 add_executable(cfb-movie-subtitles-tests EXCLUDE_FROM_ALL tests/movie_subtitles_tests.cpp)
 set_target_properties(cfb-movie-subtitles-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_options(cfb-movie-subtitles-tests PRIVATE -Wall -Wextra -Werror)
 target_include_directories(cfb-movie-subtitles-tests PRIVATE src launcher)
 target_compile_definitions(cfb-movie-subtitles-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
-target_link_libraries(cfb-movie-subtitles-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-movie-subtitles-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 # Focused tests of scePthreadCancel and its cancellation points (tools\test.ps1); not part of the default build.
 add_executable(cfb-thread-cancel-tests EXCLUDE_FROM_ALL tests/thread_cancel_tests.c src/runtime_thread.c src/runtime_kernel.c
@@ -448,14 +536,18 @@ add_executable(cfb-thread-cancel-tests EXCLUDE_FROM_ALL tests/thread_cancel_test
 target_include_directories(cfb-thread-cancel-tests PRIVATE src)
 target_compile_definitions(cfb-thread-cancel-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_compile_options(cfb-thread-cancel-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-thread-cancel-tests PRIVATE bcrypt -pthread)
+target_link_libraries(cfb-thread-cancel-tests PRIVATE ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 target_link_options(cfb-thread-cancel-tests PRIVATE -Wl,--wrap=runtime_thread_wait_enter)
+if (NOT WIN32)
+    # Guest thread stacks come from the memory manager on Linux.
+    target_sources(cfb-thread-cancel-tests PRIVATE src/runtime_memory.c)
+endif()
 
 # Focused test of the broken-connection handling (tools\test.ps1); not part of the default build.
 add_executable(cfb-broken-pipe-tests EXCLUDE_FROM_ALL tests/broken_pipe_tests.c)
 target_include_directories(cfb-broken-pipe-tests PRIVATE src)
 target_compile_options(cfb-broken-pipe-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-broken-pipe-tests PRIVATE ws2_32)
+target_link_libraries(cfb-broken-pipe-tests PRIVATE ${CFB_SOCKET_LIBS})
 
 # Focused tests of the Videodec2 structure sizes and NV12 frame buffer layout (tools\test.ps1); not part of the default build.
 add_executable(cfb-videodec-tests EXCLUDE_FROM_ALL tests/videodec_tests.cpp gpu/shadps4/core/libraries/videodec/video_utils.cpp)
@@ -485,6 +577,9 @@ target_compile_definitions(cfb-pad-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSI
     CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-pad-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pad-tests PRIVATE cfb_keys SDL3::SDL3 -pthread)
+if (NOT WIN32)
+    target_link_libraries(cfb-pad-tests PRIVATE m)
+endif()
 
 # Focused tests of the launcher window's renderer order and fallback, module pinning, open and release order, frame cap,
 # minimized behavior and loop telemetry on a simulated clock (tools\test.ps1); no window, no SDL. Not part of the default
@@ -509,7 +604,7 @@ target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launch
 # Focused tests of the Bug Report page on Dear ImGui and TRG's launcher without a window, against a scripted report
 # service in the same process (tools\test.ps1). Not part of the default build.
 add_executable(cfb-report-page-tests EXCLUDE_FROM_ALL tests/report_page_tests.cpp launcher/bug_report_page.cpp src/crash_dump.c
-    src/crash_report.c src/runtime_log.c src/runtime_session_log.c)
+    src/crash_report.c ${CFB_LOG_SOURCE} src/runtime_session_log.c)
 set_target_properties(cfb-report-page-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-report-page-tests PRIVATE launcher src)
 target_compile_definitions(cfb-report-page-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
@@ -534,7 +629,7 @@ set_target_properties(cfb-exit-game-tests PROPERTIES CXX_STANDARD 20 CXX_STANDAR
 target_include_directories(cfb-exit-game-tests PRIVATE src launcher gpu/shim)
 target_compile_definitions(cfb-exit-game-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}" _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
 target_compile_options(cfb-exit-game-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-exit-game-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB bcrypt -pthread)
+target_link_libraries(cfb-exit-game-tests PRIVATE cfb_launcher_core cfb_game_patches SDL3::SDL3 ZLIB::ZLIB ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
 
 # The builds of one executable family on their real boot images, when present (tools\test.ps1); not part of the
 # default build.
@@ -558,12 +653,16 @@ target_link_libraries(cfb-trophy-tests PRIVATE cfb_launcher_core PNG::PNG)
 
 # Focused tests of TRG's downloads against scripted loopback servers: timeouts, lengths and limits, redirects, statuses,
 # cancellation, the temporary file and the previous file, diagnostics (tools\test.ps1); files only in a temporary folder
-# outside the repository, nothing beyond 127.0.0.x. Not part of the default build.
+# outside the repository, nothing beyond 127.0.0.x. Not part of the default build. WinHTTP on Windows, curl on Linux,
+# where an untrusted certificate is refused too.
 add_executable(cfb-download-tests EXCLUDE_FROM_ALL tests/download_tests.cpp)
 set_target_properties(cfb-download-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_compile_definitions(cfb-download-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-download-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-download-tests PRIVATE trg_core ws2_32)
+target_link_libraries(cfb-download-tests PRIVATE trg_core ${CFB_SOCKET_LIBS})
+if (NOT WIN32)
+    target_link_libraries(cfb-download-tests PRIVATE OpenSSL::SSL OpenSSL::Crypto ${CFB_THREAD_LIBS})
+endif()
 
 # Focused tests of the windowed-mode size and centring arithmetic; not part of the default build.
 add_executable(cfb-window-tests EXCLUDE_FROM_ALL tests/window_fit_tests.cpp)

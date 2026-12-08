@@ -118,6 +118,19 @@ function(cfb_apply_patches source_dir patch_files out_dir out_error)
     file(REMOVE_RECURSE "${work}")
 endfunction()
 
+# The modified tracked files of a pinned checkout, and git's exit code.
+function(cfb_checkout_changes source_dir out_changes out_result)
+    set(status -C "${source_dir}" status --porcelain --untracked-files=no)
+    execute_process(COMMAND "${CFB_GIT_EXECUTABLE}" ${status} OUTPUT_VARIABLE changes RESULT_VARIABLE result)
+    # A checkout shared with Windows has the CRLF files of core.autocrlf, which only git for Windows expects.
+    if (NOT CMAKE_HOST_WIN32 AND result EQUAL 0 AND NOT changes STREQUAL "")
+        execute_process(COMMAND "${CFB_GIT_EXECUTABLE}" -c core.autocrlf=true ${status}
+                        OUTPUT_VARIABLE changes RESULT_VARIABLE result)
+    endif()
+    set(${out_changes} "${changes}" PARENT_SCOPE)
+    set(${out_result} "${result}" PARENT_SCOPE)
+endfunction()
+
 # Sets out_dir to the patched copy of source_dir, refreshed when its patches, its commit or the copy changed.
 function(cfb_patched_source name source_dir commit patch_dir out_dir)
     cfb_list_patches("${patch_dir}" patches error)
@@ -127,8 +140,7 @@ function(cfb_patched_source name source_dir commit patch_dir out_dir)
     foreach(patch IN LISTS patches)
         set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch}")
     endforeach()
-    execute_process(COMMAND "${CFB_GIT_EXECUTABLE}" -C "${source_dir}" status --porcelain --untracked-files=no
-                    OUTPUT_VARIABLE changes RESULT_VARIABLE result)
+    cfb_checkout_changes("${source_dir}" changes result)
     if (NOT result EQUAL 0 OR NOT changes STREQUAL "")
         message(FATAL_ERROR "${source_dir} is not the pristine pinned checkout (changes to it belong in ${patch_dir}): "
                             "delete it and run tools\\build.ps1 to fetch it again.")

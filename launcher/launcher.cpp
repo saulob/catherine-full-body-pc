@@ -877,19 +877,6 @@ private:
         return facts;
     }
 
-    // The desktop's chooser (Windows' own, zenity or kdialog) unless there is none or CFB_FILE_CHOOSER=builtin.
-    static bool UseBuiltInChooser() {
-#ifdef _WIN32
-        return false;
-#else
-        const std::string_view preference = FileChooserPreference();
-        if (preference != "") {
-            return preference == "builtin";
-        }
-        return std::system("command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1") != 0;
-#endif
-    }
-
     void BrowseAndInstall() {
         if (install_.running() || browser_.active()) {
             return;
@@ -1179,7 +1166,7 @@ private:
 #ifdef _WIN32
         const char* platform = "Windows x64";
 #else
-        const char* platform = "Linux x86-64 (experimental)";
+        const char* platform = "Linux x86-64";
 #endif
         view.facts = {{"Port version", CFB_PORT_VERSION},
                       {"Game", InstalledGameName(files_, build_)},

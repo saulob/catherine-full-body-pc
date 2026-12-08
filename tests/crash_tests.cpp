@@ -1,12 +1,20 @@
 // Crash detection without a crash: the previous session's ending read from its log, its minidump's association and
 // checks, the attachment the player may choose, the log numbering and the startup stages. Synthetic minidumps and logs in
 // an isolated temporary folder, and headless child processes: no window, no GPU, no real process memory.
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <process.h>
+#else
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <ucontext.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
@@ -50,6 +58,29 @@ int g_failures = 0;
         }                                                                                                      \
     } while (0)
 
+unsigned long ProcessId() {
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<unsigned long>(getpid());
+#endif
+}
+
+#ifndef _WIN32
+// Linux has no share modes: a file this process may not read stands for one another process holds. Root reads it
+// anyway, so the caller skips the case when it is still readable.
+bool MakeUnreadable(const fs::path& path) {
+    std::error_code ec;
+    fs::permissions(path, fs::perms::none, ec);
+    return !ec && access(path.c_str(), R_OK) != 0;
+}
+
+void MakeReadable(const fs::path& path) {
+    std::error_code ec;
+    fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, ec);
+}
+#endif
+
 constexpr const char* kRootPrefix = "cfb-crash-tests-";
 constexpr const char* kChildDirVariable = "CFB_CRASH_TEST_DIR";
 
@@ -79,7 +110,7 @@ bool SafeRoot(const fs::path& root) {
 }
 
 bool MakeRoot() {
-    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(_getpid()));
+    g_root = CanonicalTemp() / (std::string(kRootPrefix) + std::to_string(ProcessId()));
     if (!SafeRoot(g_root)) return false;
     std::error_code ec;
     if (fs::exists(g_root, ec)) fs::remove_all(g_root, ec);
@@ -254,7 +285,11 @@ void TestDumpNames() {
     CHECK(SessionLogName(7) == "catherine_full_body_007.log");
 
     // The crash handler and the launcher agree on every name the handler may use.
+#ifdef _WIN32
     const std::string log = "C:\\games\\cfb\\logs\\catherine_full_body_012.log";
+#else
+    const std::string log = "/games/cfb/logs/catherine_full_body_012.log";
+#endif
     for (int attempt = 1; attempt < CFB_CRASH_DUMP_ATTEMPTS; ++attempt) {
         char path[512];
         CHECK(cfb_crash_dump_path(path, sizeof(path), log.c_str(), attempt));
@@ -375,6 +410,10 @@ void TestDumpValidation() {
     WriteDump(other / "catherine_full_body_012.dmp", valid, kBase);
     CHECK(CheckCrashDump(log, pid, other / "catherine_full_body_012.dmp") == DumpProblem::kNotThisLog);
     CHECK(CheckCrashDump(log, pid, folder / ".." / "validation-other" / "catherine_full_body_012.dmp") == DumpProblem::kNotThisLog);
+#ifndef _WIN32
+    // POSIX resolves "sub/.." through sub itself.
+    fs::create_directories(folder / "sub", ec);
+#endif
     CHECK(CheckCrashDump(log, pid, folder / "sub" / ".." / "catherine_full_body_012.dmp") == DumpProblem::kNone);
     const fs::path nested = folder / "nested";
     fs::create_directories(nested / "catherine_full_body_012_2.dmp", ec);
@@ -393,21 +432,35 @@ void TestDumpValidation() {
     }
 
     // A dump another process holds without sharing cannot be read; once released it can.
+#ifdef _WIN32
     const HANDLE held = CreateFileW(dump.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(held != INVALID_HANDLE_VALUE);
     CHECK(CheckCrashDump(log, pid, dump) == DumpProblem::kUnreadable);
     CloseHandle(held);
+#else
+    if (MakeUnreadable(dump)) CHECK(CheckCrashDump(log, pid, dump) == DumpProblem::kUnreadable);
+    MakeReadable(dump);
+#endif
     CHECK(CheckCrashDump(log, pid, dump) == DumpProblem::kNone);
 
-    // Generation in progress: the crash handler creates the file, then MiniDumpWriteDump fills it.
+    // Generation in progress: the crash handler creates the file, then the dump writer fills it.
     const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
     const SessionLog current = LogAt(WriteLog(folder, 13, CrashLogText(4343, "guest entry"), now));
     const fs::path pending = folder / "catherine_full_body_013.dmp";
+#ifdef _WIN32
     const HANDLE fresh = CreateFileW(pending.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(fresh != INVALID_HANDLE_VALUE);
+#else
+    const int fresh = open(pending.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    CHECK(fresh >= 0);
+#endif
     const DumpProblem while_writing = CheckCrashDump(current, 4343, pending);
     CHECK(while_writing == DumpProblem::kEmpty || while_writing == DumpProblem::kUnreadable);
+#ifdef _WIN32
     CloseHandle(fresh);
+#else
+    if (fresh >= 0) close(fresh);
+#endif
     CHECK(CheckCrashDump(current, 4343, pending) == DumpProblem::kEmpty);
     WriteBytes(pending, MinidumpBytes(Spec(Comment(4343, SessionLogName(13)), now)).substr(0, 60));
     CHECK(CheckCrashDump(current, 4343, pending) == DumpProblem::kIncomplete);
@@ -621,11 +674,19 @@ void TestLauncherDetection() {
     // A log another process holds cannot be read: the session is there, its ending is unknown.
     WriteLog(folder, 8, CrashLogText(808, "guest entry"), kBase);
     const fs::path held_path = folder / SessionLogName(8);
+#ifdef _WIN32
     const HANDLE held = CreateFileW(held_path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     CHECK(held != INVALID_HANDLE_VALUE);
     s = FindPreviousSession(folder, folder / SessionLogName(9));
     CHECK(s && !s->log.readable && s->diagnostics.termination == Termination::kUnknown);
     CloseHandle(held);
+#else
+    if (MakeUnreadable(held_path)) {
+        s = FindPreviousSession(folder, folder / SessionLogName(9));
+        CHECK(s && !s->log.readable && s->diagnostics.termination == Termination::kUnknown);
+    }
+    MakeReadable(held_path);
+#endif
 
     // Missing: the previous session's log was discarded (a clean exit with Detailed logging off).
     CHECK(!FindPreviousSession(folder, folder / SessionLogName(31)));
@@ -742,7 +803,13 @@ void TestAttachment() {
 
 // ---- Log numbering and rotation -------------------------------------------------------------------------------------
 
-void CloseLog(void* handle) { CloseHandle(static_cast<HANDLE>(handle)); }
+void CloseLog(void* handle) {
+#ifdef _WIN32
+    CloseHandle(static_cast<HANDLE>(handle));
+#else
+    close(int(intptr_t(handle)));
+#endif
+}
 
 void TestLogNumbering() {
     const fs::path dir = Folder("numbering");
@@ -866,7 +933,7 @@ int RunStartupChild(const std::string& scenario) {
         report.event = "Windows unhandled exception";
         report.code = 0xC0000005u;
         report.startup_stage = cfb_startup_stage_last();
-        report.process_id = GetCurrentProcessId();
+        report.process_id = ProcessId();
         char block[4096];
         crash_report_format(&report, block, sizeof(block));
         std::fputs(block, stderr);
@@ -885,9 +952,16 @@ struct ChildRun {
 
 ChildRun RunChild(const std::string& self, const fs::path& folder, unsigned number, const char* scenario) {
     ChildRun run;
+#ifdef _WIN32
     _putenv_s(kChildDirVariable, Utf8(folder).c_str());
     const std::string command = "\"" + self + "\" --startup-child " + scenario + " >NUL 2>&1";
     run.status = std::system(command.c_str());
+#else
+    setenv(kChildDirVariable, Utf8(folder).c_str(), 1);
+    const std::string command = "'" + self + "' --startup-child " + scenario + " >/dev/null 2>&1";
+    const int status = std::system(command.c_str());
+    run.status = status != -1 && WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+#endif
     run.session = FindPreviousSession(folder, folder / SessionLogName(number + 1));
     run.text = ReadBytes(folder / SessionLogName(number));
     return run;
@@ -996,6 +1070,16 @@ void TestStagesFollowTheirSteps() {
     CHECK(fatal != std::string::npos && Find(loader, "fputs(CRASH_REPORT_RULE,stderr);", fatal) <
                                             Find(loader, "cfb_crash_dump_write(info,fatal_thread);", fatal));
     CHECK(Has(loader, "TerminateProcess(GetCurrentProcess(),3);"));
+    // Linux: the same order in the signal handler, which may fault again inside the GPU handler (SA_NODEFER).
+    const size_t fatal_signal = Find(loader, "static void fatal_signal(");
+    CHECK(fatal_signal != std::string::npos && Find(loader, "say_fault(CRASH_REPORT_RULE);", fatal_signal) <
+                                                   Find(loader, "cfb_crash_dump_write_fault(uc,", fatal_signal));
+    const size_t posix_setup = Find(loader, "page_size = (size_t)sysconf(_SC_PAGESIZE);");
+    CHECK(posix_setup != std::string::npos &&
+          Find(loader, "const int dumps = cfb_crash_dump_install();", posix_setup) <
+              Find(loader, "sa.sa_flags = SA_SIGINFO|SA_NODEFER;", posix_setup) &&
+          Find(loader, "sa.sa_flags = SA_SIGINFO|SA_NODEFER;", posix_setup) <
+              Find(loader, "cfb_startup_stage(CFB_STARTUP_CRASH_HANDLER,dumps", posix_setup));
     CHECK(Count(loader, "AddVectoredExceptionHandler(") == 1 && Count(loader, "SetUnhandledExceptionFilter(") == 1);
 
     const std::string instance = ReadSource("gpu/shadps4/video_core/renderer_vulkan/vk_instance.cpp");
@@ -1026,6 +1110,81 @@ void TestStagesFollowTheirSteps() {
     }
 }
 
+#ifndef _WIN32
+uint16_t Get16(const std::string& bytes, size_t at) {
+    return at + 2 <= bytes.size() ? uint16_t(uint8_t(bytes[at]) | uint8_t(bytes[at + 1]) << 8) : 0;
+}
+
+uint32_t Get32(const std::string& bytes, size_t at) { return Get16(bytes, at) | uint32_t(Get16(bytes, at + 2)) << 16; }
+
+uint64_t Get64(const std::string& bytes, size_t at) { return Get32(bytes, at) | uint64_t(Get32(bytes, at + 4)) << 32; }
+
+// The Linux writer on this thread's own context: the launcher's checks accept it, and each stream says what it should.
+void TestLinuxDumpWriter() {
+    const fs::path folder = Folder("linux-dump");
+    const int64_t now = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+    const std::string log_name = SessionLogName(70);
+    const SessionLog log = LogAt(WriteLog(folder, 70, CrashLogText(ProcessId(), "guest entry"), now));
+    const fs::path dump = folder / "catherine_full_body_070.dmp";
+    ucontext_t context{};
+    int target = 0;
+    // Before install there is no buffer: nothing is written.
+    CHECK(!cfb_crash_dump_write_file(dump.c_str(), &context, SIGSEGV, SEGV_MAPERR, &target, 77, log_name.c_str()) &&
+          !fs::exists(dump));
+    CHECK(cfb_crash_dump_install() && cfb_crash_dump_install());
+    CHECK(getcontext(&context) == 0);
+    CHECK(cfb_crash_dump_write_file(dump.c_str(), &context, SIGSEGV, SEGV_MAPERR, &target, 77, log_name.c_str()));
+    // Never over an existing dump.
+    CHECK(!cfb_crash_dump_write_file(dump.c_str(), &context, SIGSEGV, SEGV_MAPERR, &target, 77, log_name.c_str()));
+    CHECK(CheckCrashDump(log, ProcessId(), dump) == DumpProblem::kNone);
+    CHECK(CheckCrashDump(log, ProcessId() + 1, dump) != DumpProblem::kNone);
+
+    const std::string bytes = ReadBytes(dump);
+    CHECK(bytes.size() > 4096 && bytes.size() <= kMostDumpBytes && bytes.compare(0, 4, "MDMP") == 0 &&
+          Get32(bytes, 4) == 0xA793);
+    const int64_t stamp = Get32(bytes, 20);
+    CHECK(stamp >= now - 5 && stamp <= now + 60);
+    std::map<uint32_t, std::pair<uint32_t, uint32_t>> streams;
+    for (uint32_t i = 0, count = Get32(bytes, 8), directory = Get32(bytes, 12); i < count; ++i) {
+        const size_t entry = directory + size_t(i) * 12;
+        const uint32_t size = Get32(bytes, entry + 4), rva = Get32(bytes, entry + 8);
+        CHECK(size_t(rva) + size <= bytes.size());
+        streams[Get32(bytes, entry)] = {size, rva};
+    }
+    for (const uint32_t type : {3u, 4u, 5u, 6u, 7u, 10u, 0x47670009u}) CHECK(streams.count(type) == 1);
+    if (streams.size() != 7) return;
+
+    const uint32_t exception = streams[6].second;
+    CHECK(Get32(bytes, exception) == 77 && Get32(bytes, exception + 8) == uint32_t(SIGSEGV) &&
+          Get32(bytes, exception + 12) == uint32_t(SEGV_MAPERR) && Get64(bytes, exception + 24) == uint64_t(uintptr_t(&target)));
+    const uint32_t context_rva = Get32(bytes, exception + 164);
+    CHECK(Get32(bytes, exception + 160) == 1232 && Get32(bytes, context_rva + 0x30) == 0x10000F &&
+          Get64(bytes, context_rva + 0xF8) == uint64_t(context.uc_mcontext.gregs[REG_RIP]) &&
+          Get64(bytes, context_rva + 0x98) == uint64_t(context.uc_mcontext.gregs[REG_RSP]));
+
+    const uint32_t threads = streams[3].second;
+    const uint64_t stack_start = Get64(bytes, threads + 4 + 24);
+    const uint32_t stack_size = Get32(bytes, threads + 4 + 32), stack_rva = Get32(bytes, threads + 4 + 36);
+    const uint64_t rsp = uint64_t(context.uc_mcontext.gregs[REG_RSP]);
+    CHECK(Get32(bytes, threads) == 1 && stack_size >= 128 && stack_start <= rsp && rsp < stack_start + stack_size);
+    // The stack bytes are this thread's: `target` lives in this frame.
+    const uint64_t target_at = uint64_t(uintptr_t(&target));
+    if (target_at >= stack_start && target_at + 4 <= stack_start + stack_size) {
+        CHECK(int(Get32(bytes, stack_rva + size_t(target_at - stack_start))) == target);
+    }
+
+    const uint32_t system = streams[7].second;
+    CHECK(Get16(bytes, system) == 9 && Get32(bytes, system + 20) == 0x8201 && bytes[system + 6] != 0);
+    CHECK(Get32(bytes, streams[4].second) > 0);
+
+    char comment[512];
+    CHECK(cfb_crash_dump_comment(comment, sizeof(comment), ProcessId(), SIGSEGV, 77, log_name.c_str()));
+    CHECK(bytes.compare(streams[10].second, streams[10].first, std::string(comment) + '\0') == 0);
+    const std::string maps = bytes.substr(streams[0x47670009u].second, streams[0x47670009u].first);
+    CHECK(Has(maps, "[stack]") && maps.back() == '\n');
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1045,6 +1204,9 @@ int main(int argc, char** argv) {
     TestStageNames();
     TestStartupChildren(self);
     TestStagesFollowTheirSteps();
+#ifndef _WIN32
+    TestLinuxDumpWriter();
+#endif
     RemoveRoot();
     CHECK(!fs::exists(g_root));
     std::printf("crash tests: %d checks, %d failures\n", g_checks, g_failures);
