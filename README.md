@@ -12,7 +12,7 @@
 
 </div>
 
-<img width="2172" height="724" alt="Catherine: Full Body PC" src="assets/launcher/header-art.png" />
+<img width="1370" height="768" alt="2026-12-08_21-13" src="https://github.com/user-attachments/assets/3b5e3568-3d7d-4384-ac40-e046b15dd1b0" />
 
 ## Features
 
@@ -190,6 +190,12 @@ even without one.
 **Updates:** the launcher checks GitHub for a newer release and installs it only when you choose **UPDATE NOW** and
 **RESTART TO UPDATE**. A failed update is undone from a backup, and an interrupted one is undone at the next start of the
 launcher.
+
+## Screenshots
+
+<img width="1368" height="770" alt="2026-12-08_21-15_1" src="https://github.com/user-attachments/assets/6182b9a7-7a75-4778-855f-2c24d843d6c9" />
+
+<img width="1370" height="765" alt="2026-12-08_21-15" src="https://github.com/user-attachments/assets/b30506e5-3ced-48d6-b4e5-11e9a9b6e291" />
 
 ## Bug Report
 
