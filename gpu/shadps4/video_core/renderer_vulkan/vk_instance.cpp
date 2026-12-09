@@ -18,6 +18,7 @@
 #include "common/device_lost.h"
 #include "common/types.h"
 #include "imgui/renderer/imgui_core.h"
+#include "cfb_abi_probe.h"
 #include "cfb_graphics.h"
 #include "cfb_settings.h"
 #include "sdl_window.h"
@@ -309,7 +310,27 @@ bool InitializePipelineBinaryCache(vk::Device device, bool supported,
         LOG_WARNING(Render_Vulkan, "Pipeline binary cache functions unavailable; using normal compilation");
         return false;
     }
-    const auto result = device.getPipelineKeyKHR(nullptr, &global_key);
+    // NVIDIA 621.1 returns from the global-key query with rdi's low half zeroed, which breaks the
+    // caller's stack-protector check; the probe restores the callee-saved registers.
+    cfb::AbiProbeResult probe;
+    const auto raw = cfb::AbiProbeCall3(reinterpret_cast<const void*>(dispatch.vkGetPipelineKeyKHR),
+                                        reinterpret_cast<std::uintptr_t>(static_cast<VkDevice>(device)), 0,
+                                        reinterpret_cast<std::uintptr_t>(&global_key), probe);
+    if (probe.changed) {
+        std::string changed;
+        for (int i = 0; i < 8; ++i) {
+            if (probe.changed & (1u << i)) {
+                changed += fmt::format(" {} {:#x} -> {:#x}", cfb::kAbiProbeRegisters[i], probe.before[i],
+                                       probe.after[i]);
+            }
+        }
+        fmt::print("GPU: vkGetPipelineKeyKHR changed callee-saved registers:{}; the pipeline binary cache is off "
+                   "this session\n",
+                   changed);
+        global_key = {};
+        return false;
+    }
+    const auto result = static_cast<vk::Result>(static_cast<std::int32_t>(raw));
     if (result != vk::Result::eSuccess || !global_key.keySize ||
         global_key.keySize > VK_MAX_PIPELINE_BINARY_KEY_SIZE_KHR) {
         const auto key_size = global_key.keySize;

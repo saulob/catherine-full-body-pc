@@ -4,7 +4,7 @@
 #   updater-ui-linux.sh CFB_UPDATER_UI APPIMAGE
 set -euo pipefail
 
-ui_version=0.1.1
+ui_version=0.1.2
 ui_prefix=cfb-updater-ui-
 ui_minutes=30
 ui_asset=CatherineFullBodyPC-v$ui_version-x86_64.AppImage

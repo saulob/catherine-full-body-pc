@@ -51,19 +51,22 @@
 .PARAMETER BugReport
   Builds only the Bug Report tests and the Bug Report page tests (incremental), points them at Node.js 22.15 or later for the
   report Worker they run on loopback, runs both through the supervisor and prints the TEST RESULT summary. No game, no window.
+.PARAMETER Gpu
+  Builds only the driver call register probe, pipeline cache, device lost, presentation, shader interface, render lifetime
+  and crash detection tests, runs them through the supervisor and prints the TEST RESULT summary. No game, no window, no GPU.
 .PARAMETER Packaging
-  Builds only the installer and build diagnostics tests, runs the test supervisor, release check and release publishing
+  Builds only the installer, build diagnostics, Windows hardening and driver call register probe tests, runs the test supervisor, release check and release publishing
   tests with them through the supervisor and prints the TEST RESULT summary. Synthetic files in temporary folders only:
   nothing is packaged, no real release or player data is touched.
 .PARAMETER UpdaterUI
   Manual test, run by a person: it OPENS THE LAUNCHER. Builds trg-updater and cfb-updater-ui (the program with updates
-  served from this PC only), prepares a throwaway installation with synthetic player data and a synthetic 0.1.1 package
+  served from this PC only), prepares a throwaway installation with synthetic player data and a synthetic 0.1.2 package
   under the temporary folder, serves it on 127.0.0.1, and after the launcher is closed reports whether the update was
   installed and the player data kept. Nothing is published and no real installation is touched. With -Linux it does the
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Packaging, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Gpu, -Packaging, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -83,6 +86,7 @@ param(
     [switch]$Updater,
     [switch]$UpdaterUI,
     [switch]$BugReport,
+    [switch]$Gpu,
     [switch]$Packaging,
     [switch]$Linux,
     [string]$WslDistro = $env:CFB_WSL_DISTRO,
@@ -113,13 +117,13 @@ function Invoke-MsgDialogUnicorn($Python) {
 
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($GameplayProbe -or $Updater -or $BugReport -or $Packaging -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($GameplayProbe -or $Updater -or $BugReport -or $Gpu -or $Packaging -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Packaging', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Gpu', 'Packaging', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
     exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro)
@@ -129,7 +133,7 @@ $runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
 $callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
 foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Packaging) { 'Packaging' })
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' })
 if ($focused.Count) {
     if ($HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -HighRefresh, -Unicorn or -TimingValidation." }
     exit (Invoke-FocusedTests $focused $Jobs $buildDir)
@@ -275,7 +279,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Step 'Building the tests'
 $buildJobs = if ($PSBoundParameters.ContainsKey('Jobs')) { @('-j', "$Jobs") } else { @() }
-& ninja -C $buildDir @buildJobs cfb-memory-windows-tests cfb-windows-hardening-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-update-tests cfb-update-network-tests cfb-update-helper-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-movie-subtitles-tests cfb-native-text-tests cfb-movie-overlay-tests cfb-artwork-text-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
+& ninja -C $buildDir @buildJobs cfb-memory-windows-tests cfb-windows-hardening-tests cfb-abi-probe-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-update-tests cfb-update-network-tests cfb-update-helper-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-movie-subtitles-tests cfb-native-text-tests cfb-movie-overlay-tests cfb-artwork-text-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
 if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
 
 # avcodec-62.dll is also the name of MSYS2's GPL FFmpeg on PATH: the tests must find the LGPL build beside them first.
@@ -293,6 +297,7 @@ foreach ($library in 'avcodec', 'avutil', 'swscale') {
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
     'cfb-windows-hardening-tests' = 'Windows hardening tests (SRT walker code written through a read-write view and run from a read-execute view of the same pages, never both, fault patches through the writable alias; the game takes the current directory out of the DLL search path and the update helper loads later DLLs from System32 only; the game''s manifest declares asInvoker; stack protection in the Windows build)'
+    'cfb-abi-probe-tests'      = 'driver call register probe tests (a callee that changes rdi, rbx or r15 is reported and its registers put back, as after NVIDIA 621.1''s vkGetPipelineKeyKHR; the pipeline binary key is queried only through the probe)'
     'cfb-tests'                = 'game, settings and keys tests'
     'cfb-online-view-tests'    = 'launcher Online page model tests (connection status, Settings and Friends tabs, friends and Incompatible, an old online_match_code line ignored, online settings kept by Reset, Online play off holds no link)'
     'cfb-online-menu-tests'    = 'in-game Online overlay model tests (Invite Friend for the host alone in a Ranked or Casual room, Waiting or native puzzleSettingTask Character/Stage Select, or alone on the Friend Match room screen, never for a Friend Match guest, a connected opponent or Local Colosseum, never during gameplay, results or a full room, never while an accepted incoming invitation is being joined, Triangle (Y) taken only there, the friend picker listing every friend with Available/Playing/Busy/Offline/Incompatible status and letting only available ones be invited, surviving the host/search transitions, the status line naming acceptance, the guest finishing setup, the guest joining and the peer link, closing when an accepted invitation or an opponent takes the seat, opening and closing it inviting nobody, the Search friend list picking a friend waiting in a room or going back, a page never taking the press that opened it, global invitations in safe menus while blocked over gameplay, Accept/Decline not reopening and not leaking into the menu, NativeSelectionState transitions, effective Waiting transitions ignoring the raw state two native tasks alternate, short notices)'

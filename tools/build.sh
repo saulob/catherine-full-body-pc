@@ -11,6 +11,7 @@
 #   tools/build.sh --updater          build and run the self-update tests (the AppImage swap included)
 #   tools/build.sh --updater-ui       manual: the self-update of a copy of the dist/ AppImage; opens the launcher
 #   tools/build.sh --bug-report       build and run the Bug Report tests against the report Worker on loopback (Node.js)
+#   tools/build.sh --gpu              the driver call probe, pipeline cache and other headless graphics tests
 #   tools/build.sh --packaging        the packaging safety and test isolation checks
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
@@ -32,12 +33,13 @@ while (($#)); do
         --updater) mode=updater ;;
         --updater-ui) mode=updater-ui ;;
         --bug-report) mode=bug-report ;;
+        --gpu) mode=gpu ;;
         --packaging) mode=packaging ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -256,7 +258,7 @@ suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-te
     cfb-window-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-thread-cancel-tests cfb-broken-pipe-tests
     cfb-tiling-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests
     cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests
-    cfb-pipeline-cache-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
+    cfb-pipeline-cache-tests cfb-abi-probe-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
     cfb-launcher-render-tests cfb-launcher-ui-tests cfb-update-tests cfb-update-network-tests cfb-report-tests
     cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-savedata-tests cfb-addcont-tests
     cfb-build-compat-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests
@@ -373,11 +375,21 @@ case $mode in
         run_suite cfb-report-page-tests 600 "$(bin cfb-report-page-tests)"
         summary
         ;;
+    gpu)
+        gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
+            cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
+        build_targets "${gpu_suites[@]}"
+        for test in "${gpu_suites[@]}"; do
+            run_suite "$test" 600 "$(bin "$test")"
+        done
+        summary
+        ;;
     packaging)
         run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
         run_suite 'Linux test runner tests' 60 bash "$root/tests/linux_test_runner_tests.sh"
-        build_targets cfb-build-diagnostics-tests
+        build_targets cfb-build-diagnostics-tests cfb-abi-probe-tests
         run_suite cfb-build-diagnostics-tests 600 "$(bin cfb-build-diagnostics-tests)"
+        run_suite cfb-abi-probe-tests 60 "$(bin cfb-abi-probe-tests)"
         summary
         ;;
     timing-validation)

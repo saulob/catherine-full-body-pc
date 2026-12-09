@@ -278,7 +278,7 @@ try {
     $release = Get-Content -Raw -LiteralPath (Join-Path $Root 'tools\package-release.ps1')
     $helpers = Get-Content -Raw -LiteralPath (Join-Path $Root 'tools\_release.ps1')
     $version = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $Root 'CMakeLists.txt')), '(?m)^set\(CFB_PORT_VERSION "([0-9.]+)"\)').Groups[1].Value
-    if ($version -ne '0.1.0' -or -not $helpers.Contains('set\(CFB_PORT_VERSION') -or -not $package.Contains('Get-CfbVersion') -or
+    if ($version -ne '0.1.1' -or -not $helpers.Contains('set\(CFB_PORT_VERSION') -or -not $package.Contains('Get-CfbVersion') -or
         -not $release.Contains('Get-CfbVersion') -or $package -match "(?m)^\s*\`$DllPackages\s*=.*'ffmpeg'" -or
         $release -match 'virustotal\.com/api|Invoke-WebRequest|Invoke-RestMethod|curl ') {
         Write-Host '  FAIL packaging scripts: version source, FFmpeg refusal or no upload'

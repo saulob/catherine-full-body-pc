@@ -52,8 +52,11 @@ Check (@($plan.Scripts | Select-Object -Unique).Count -eq @($plan.Scripts).Count
 $plan = Get-FocusedPlan @('BugReport')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and
     @($plan.Scripts).Count -eq 0 -and $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'BugReport builds and runs only the two Bug Report suites, with Node'
+$plan = Get-FocusedPlan @('Gpu')
+Check ((@($plan.Suites) -join ',') -eq 'cfb-abi-probe-tests,cfb-pipeline-cache-tests,cfb-device-lost-tests,cfb-present-tests,cfb-shader-interface-tests,cfb-render-lifetime-tests,cfb-crash-tests' -and
+    (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'Gpu builds and runs only the graphics suites, without a game'
 $plan = Get-FocusedPlan @('Packaging')
-Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
+Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests,cfb-abi-probe-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
     @($plan.Scripts) -contains 'release_check_tests.ps1' -and @($plan.Scripts) -contains 'test_process_tests.ps1' -and -not $plan.NeedsNode -and
     -not $plan.NeedsPreparedImage) 'Packaging runs the publication, release check and isolation tests without a game'
 Check ($(try { Get-FocusedPlan @('Nothing'); $false } catch { $_.Exception.Message -like '*Unknown focused test mode*' })) 'an unknown mode is refused'
@@ -164,7 +167,7 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
 Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf('Initialize-BuildDependencies')) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'
@@ -217,7 +220,7 @@ try {
         $length = 4000
         Check ($text.StartsWith('HTTP/1.1 200 OK') -and $text.Contains("Content-Length: $length`r`n") -and
             $reply.Length -eq $text.IndexOf("`r`n`r`n") + 4 + $length -and $requests["/$($small.Name)"] -eq 1) 'the local server sends the whole package with its length'
-        Check ([Text.Encoding]::ASCII.GetString((& $ask '/notes')).Contains('Version 0.1.1')) 'the local server shows release notes for 0.1.1'
+        Check ([Text.Encoding]::ASCII.GetString((& $ask '/notes')).Contains("Version $script:UpdaterUiVersion")) 'the local server shows release notes for the offered version'
         Check ([Text.Encoding]::ASCII.GetString((& $ask '/../secret')).StartsWith('HTTP/1.1 404')) 'the local server serves nothing else'
     } finally { $listener.Stop() }
     $releaseFile = Join-Path $folder 'release.json'
@@ -248,7 +251,7 @@ try {
         $seen.Context = $context
         if ($seen.Scenario -eq 'closed') { return }
         $context.Requests["/$($context.Package.Name)"] = 1
-        Copy-Item -Path (Join-Path $context.Folder "package\$(Get-ReleaseName '0.1.1')\*") -Destination $context.Install.Path -Recurse -Force
+        Copy-Item -Path (Join-Path $context.Folder "package\$(Get-ReleaseName $script:UpdaterUiVersion)\*") -Destination $context.Install.Path -Recurse -Force
         Write-UpdaterUiText (Join-Path $context.Folder 'temp\work\trg-updater.log') "restart complete`nexit code: 0`n"
         if ($seen.Scenario -eq 'damaged') { [IO.File]::WriteAllText((Join-Path $context.Install.Path 'user\savedata\1\CUSA14836\SAVE0.DAT'), 'changed') }
     }

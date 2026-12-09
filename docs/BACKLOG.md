@@ -15,5 +15,6 @@ Work deliberately left out of 0.1.0. Nothing here is implemented or promised by 
 | Installer | a ZIP is the only distribution today |
 | New cheats | |
 | Discord presence | |
+| Loading time with Brazilian Portuguese | observed at 60 FPS, 1440p: 18563 ms to build the 188 translation resources and 1471 ms to compose the menu art, at start-up; measure and investigate before changing anything |
 | Translation revisions | Stray Sheep and the other proper names stay as they are |
 | Deleting the former Workers | `cfb-online`, `cfb-reports`, `cfb-lobby`: server/online/README.md, "Deleting the former Workers" |

@@ -110,14 +110,14 @@ try {
     if (-not $prepared) { Write-Host $output }
     else {
         $report = Get-Content -LiteralPath $env:UI_PREPARE_REPORT -Raw | ConvertFrom-Json
-        $name = Get-ReleaseName '0.1.1'
+        $name = Get-ReleaseName '0.1.2'
         $required = @(Get-UpdaterRequiredFiles $Root | ForEach-Object { $_.Replace('\', '/') }) + $dlls
         Check ($report.install.StartsWith($childTemp, [StringComparison]::OrdinalIgnoreCase) -and $report.program -eq (Join-Path $report.install $script:ReleaseExe) -and
             $report.arguments -eq '--launcher') 'the launcher would start from the throwaway installation in the isolated temporary folder'
         Check (@($required | Where-Object { @($report.installed) -notcontains $_ }).Count -eq 0) 'the installation holds every required file and every DLL of the closure'
-        Check (@($required | Where-Object { @($report.entries) -notcontains "$name/$_" }).Count -eq 0 -and @($report.entries) -contains "$name/UPDATED-TO-0.1.1.txt") 'the package holds every required file, every DLL and the update mark'
-        Check ($report.tag -eq 'v0.1.1' -and $report.version -eq (Get-CfbVersion $Root) -and $report.url -match '^http://127\.0\.0\.1:\d+/' -and
-            $report.url.EndsWith("/$name.zip")) 'the synthetic release offers 0.1.1 from this PC to the current version'
+        Check (@($required | Where-Object { @($report.entries) -notcontains "$name/$_" }).Count -eq 0 -and @($report.entries) -contains "$name/UPDATED-TO-0.1.2.txt") 'the package holds every required file, every DLL and the update mark'
+        Check ($report.tag -eq 'v0.1.2' -and $report.version -eq (Get-CfbVersion $Root) -and $report.url -match '^http://127\.0\.0\.1:\d+/' -and
+            $report.url.EndsWith("/$name.zip")) 'the synthetic release offers 0.1.2 from this PC to the current version'
         Check ($report.size -gt 0 -and $report.downloaded -eq $report.size) 'the local server delivers the whole package'
         Check ($report.expected.Length -eq 64 -and $report.sha256 -eq $report.expected) 'the downloaded package matches the SHA-256 given to the launcher'
         Check ($code -eq 1 -and $output.Contains('UPDATER UI TEST: FAILED') -and $output.Contains('The test folder was kept for inspection')) 'with no launcher to apply it the run fails and keeps its folder'

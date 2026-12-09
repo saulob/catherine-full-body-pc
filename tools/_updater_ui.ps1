@@ -1,8 +1,8 @@
 # tools\test.ps1 -UpdaterUI: a manual look at the self-update in a throwaway installation under the temporary folder,
-# with a synthetic 0.1.1 package served on 127.0.0.1. It opens the launcher, so only a person runs it. Dot-sourced after
+# with a synthetic 0.1.2 package served on 127.0.0.1. It opens the launcher, so only a person runs it. Dot-sourced after
 # _common.ps1, _high_refresh.ps1, _release.ps1 and _test_modes.ps1.
 
-$script:UpdaterUiVersion = '0.1.1'
+$script:UpdaterUiVersion = '0.1.2'
 $script:UpdaterUiPrefix = 'cfb-updater-ui-'
 $script:UpdaterUiIni = @("# Updater UI test: the player's settings", 'updater_ui_test = keep')
 
@@ -215,7 +215,7 @@ function Show-UpdaterUiSteps([string]$Folder) {
     Write-Host '    2. UPDATE NOW: the download progress, then the verification (it can be very brief)'
     Write-Host '    3. RESTART TO UPDATE: the launcher closes and opens again by itself'
     Write-Host "    4. close the reopened launcher and wait: the results are printed here a few seconds later"
-    Write-Host '  The reopened launcher still shows v0.1.0 in its header: the test package reuses the same build.'
+    Write-Host '  The reopened launcher still shows the current version in its header: the test package reuses the same build.'
     Write-Host '  Its log says "The update address is not secure": expected, this test build refuses everything but this PC.'
     Write-Host '  Do not use Play, Online or Bug Report in this test. Ctrl+C abandons the test: it fails and keeps its folder.'
     Write-Host ''

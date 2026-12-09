@@ -1,4 +1,4 @@
-# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Packaging): each builds only its own targets with the shared
+# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Gpu, -Packaging): each builds only its own targets with the shared
 # dependency preparation and CMake configuration, runs its suites through the test supervisor, and always ends with the
 # TEST RESULT summary; -Linux runs tools/build.sh in WSL instead. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
 
@@ -24,10 +24,17 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $false
         NeedsNode = $true
     }
+    Gpu = @{
+        Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        Scripts = @()
+        Suites = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        NeedsPreparedImage = $false
+        NeedsNode = $false
+    }
     Packaging = @{
-        Targets = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests')
+        Targets = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests', 'cfb-abi-probe-tests')
         Scripts = @('test_process_tests.ps1', 'release_check_tests.ps1', 'release_publish_tests.ps1', 'focused_test_modes_tests.ps1')
-        Suites = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests')
+        Suites = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests', 'cfb-abi-probe-tests')
         NeedsPreparedImage = $false
         NeedsNode = $false
     }
@@ -36,7 +43,7 @@ $script:FocusedModes = [ordered]@{
 # tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
 # WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
 $script:LinuxModeOptions = [ordered]@{
-    '' = '--test'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Packaging = '--packaging'
+    '' = '--test'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Gpu = '--gpu'; Packaging = '--packaging'
     TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
     UpdaterUI = '--updater-ui'
 }

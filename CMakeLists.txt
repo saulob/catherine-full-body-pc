@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(catherine_full_body_pc LANGUAGES C CXX)
-set(CFB_PORT_VERSION "0.1.0")
+set(CFB_PORT_VERSION "0.1.1")
 
 if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1) on Windows, tools/build.sh on Linux.")
@@ -408,6 +408,13 @@ target_include_directories(cfb-pipeline-cache-tests SYSTEM PRIVATE gpu/shadps4 g
 target_compile_definitions(cfb-pipeline-cache-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-pipeline-cache-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pipeline-cache-tests PRIVATE cfbgpu)
+
+# Focused tests of the callee-saved register probe around driver calls (tools\test.ps1); not part of the default build.
+add_executable(cfb-abi-probe-tests EXCLUDE_FROM_ALL tests/abi_probe_tests.cpp gpu/shim/cfb_abi_probe.cpp)
+set_target_properties(cfb-abi-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-abi-probe-tests PRIVATE gpu/shim)
+target_compile_definitions(cfb-abi-probe-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-abi-probe-tests PRIVATE -Wall -Wextra -Werror)
 
 # Focused tests of the runtime's locks and guest memory table (tools\test.ps1); not part of the default build.
 add_executable(cfb-runtime-tests EXCLUDE_FROM_ALL tests/runtime_sync_tests.c src/runtime_rwlock.c src/runtime_mutex.c

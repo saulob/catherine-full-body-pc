@@ -5,9 +5,9 @@ Linux x86_64 builds from the same sources as Windows (`tools/build.sh`: Clang, C
 emulation layer is involved: the game's x86-64 code runs directly, as on Windows, with the same runtime and the same
 Vulkan renderer.
 
-**State in 0.1.0.** The program builds and links on Ubuntu 20.04, and its headless suites pass there
-(RelWithDebInfo). Nothing has been played on real Linux or on a Steam Deck. Until the manual checks at the end pass,
-Linux is experimental.
+**State in 0.1.1.** The program builds and links on Ubuntu 20.04. Its headless suites passed there for 0.1.0, and the
+focused graphics, packaging and updater groups again for 0.1.1 (RelWithDebInfo). Nothing has been played on real Linux
+or on a Steam Deck. Until the manual checks at the end pass, Linux is experimental.
 
 **Players need** a 64-bit x86 Linux with glibc 2.31 or later, a GPU with a current Vulkan driver, X11 or Wayland, and
 the `curl` program for updates and Bug Report. FUSE is optional.
@@ -210,7 +210,7 @@ checked on a Deck yet.
 WSL with WSLg can show the launcher (A, and the update test). Its GPU path is not a player's, so B, C, D and the
 multiplayer test need a native Linux desktop or a Steam Deck.
 
-**A. Launcher.** Open the AppImage. Check version 0.1.0, the interface and artwork, Portuguese (Brazil), importing your
+**A. Launcher.** Open the AppImage. Check version 0.1.1, the interface and artwork, Portuguese (Brazil), importing your
 game copy, changing settings, and that they are still there after closing and opening again.
 
 **B. Game.** Start it. Check movies, sound and controls, play a stage (move, push and pull blocks), pause and the menus,

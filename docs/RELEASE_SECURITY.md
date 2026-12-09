@@ -7,7 +7,7 @@ anything.
 
 ```
 .\tools\package-release.ps1                 # both platforms: ZIP and AppImage, each with .sha256, VirusTotal checklist
-.\tools\package.ps1 -VerifyOnly dist\CatherineFullBodyPC-v0.1.0-windows-x64.zip
+.\tools\package.ps1 -VerifyOnly dist\CatherineFullBodyPC-v0.1.1-windows-x64.zip
 .\tests\release_check_tests.ps1             # the checker against synthetic releases (also in tools\test.ps1)
 ```
 

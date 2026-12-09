@@ -232,8 +232,8 @@ is read-only. More detail is in [docs/LINUX.md](docs/LINUX.md).
 ## Windows SmartScreen
 
 Windows may warn the first time you run the program, because the release is not digitally signed. If you downloaded it
-from this repository's releases page, choose **More info**, then **Run anyway**. The SHA-256 and VirusTotal link of every
-release file are in its [release notes](https://github.com/saulob/catherine-full-body-pc/releases/latest).
+from this repository's releases page, choose **More info**, then **Run anyway**. The SHA-256 of every release file is in
+its [release notes](https://github.com/saulob/catherine-full-body-pc/releases/latest).
 
 ## Reporting problems
 
@@ -254,7 +254,7 @@ The easiest way is the launcher's [Bug Report](#bug-report) page. You can also o
 - Only Ranked Match leaderboards are online; other score rankings and ranking replays are not kept online, and there is no
   voice chat
 - **Vulkan 1.3 is required.** Render resolutions other than Native are experimental
-- The first real self-update can only happen with a later release
+- Self-updating from a published release has not been confirmed in real use yet
 - On Linux a stack overflow ends the program without a crash report
 
 ## Building it yourself
