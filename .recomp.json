@@ -1,0 +1,65 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Catherine: Full Body",
+  "system": "PS4",
+  "type": "recomp",
+  "original": [
+    {
+      "region": "USA",
+      "revision": "1.00",
+      "serial": "CUSA14836"
+    },
+    {
+      "region": "Europe",
+      "revision": "1.00",
+      "serial": "CUSA15036"
+    },
+    {
+      "region": "Europe",
+      "revision": "1.01",
+      "serial": "CUSA15036"
+    }
+  ],
+  "project": "Catherine: Full Body PC Port",
+  "status": "released",
+  "targets": [
+    "Windows",
+    "Linux",
+    "Steam Deck"
+  ],
+  "toolchain": "shadPS4-derived runtime",
+  "approach": "Original PS4 x86-64 game code running directly on Windows and Linux through replacement PS4 system libraries and a Vulkan renderer derived from shadPS4",
+  "maintainers": [
+    {
+      "name": "saulob",
+      "link": "https://github.com/saulob"
+    }
+  ],
+  "links": [
+    {
+      "label": "Repository",
+      "url": "https://github.com/saulob/catherine-full-body-pc"
+    },
+    {
+      "label": "Latest release",
+      "url": "https://github.com/saulob/catherine-full-body-pc/releases/latest"
+    },
+    {
+      "label": "Reddit announcement",
+      "url": "https://www.reddit.com/r/catherinegame/comments/1ygdrkn/catherine_full_body_ps4_native_pc_port_is_out/"
+    }
+  ],
+  "tags": [
+    "launcher",
+    "Vulkan",
+    "4K",
+    "240 FPS",
+    "SMAA",
+    "FSR",
+    "online multiplayer",
+    "local multiplayer",
+    "leaderboards",
+    "Brazilian Portuguese"
+  ],
+  "notes": "Public native Windows x64 release with an experimental Linux and Steam Deck AppImage. Supports CUSA14836 1.00 USA and CUSA15036 1.00 and 1.01 Europe. Native rendering up to 240 FPS without frame interpolation on USA 1.00; the European builds run at 30 FPS. Render resolution up to 4K, SMAA, FSR 1, RCAS and anisotropic filtering. Local multiplayer and online multiplayer at 30 FPS with Ranked, Casual and Friend Matches, friends and invitations, and online leaderboards. Exclusive Brazilian Portuguese translation. Built-in DLC content support through Enable DLC Content, including additional characters and alternate voices from the game files. Controller support, local trophies, the TRG launcher with game installer, a self-updater and Bug Report. The European builds have not been play-tested for this release. No game files are included."
+}
