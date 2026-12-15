@@ -9,7 +9,13 @@ Controls, **Controller prompts**: `controller_prompts = auto | xbox | playstatio
 | Automatic | DualShock 3/4, DualSense | PlayStation |
 | Xbox / PlayStation | any | as requested |
 
-The game loads its textures and messages once, so the style is chosen at start (first connected SDL gamepad) and kept
+Automatic follows the controller that plays Player 1 (Controller Assignment), else the first connected SDL gamepad.
+Prompts are independent of **Nintendo Controls** (`nintendo_controls = 1` in `cfb.ini`, Off by default), which trades
+the positions of Cross with Circle and Square with Triangle for every controller: with Xbox prompts and Nintendo
+Controls On the prompts name the buttons of a Nintendo controller (confirm is **A**, east). There are no Nintendo
+prompts: they need Switch Pro artwork under a compatible licence and a regenerated pack checked in the game.
+
+The game loads its textures and messages once, so the style is chosen at start and kept
 for the session; a controller change applies at the next start. Prompts show the default layout: with custom
 bindings in `cfb.ini` the log says so and the Xbox art still names the default buttons. View is the Touchpad button
 (`pad_touchpad = back`); Share has no host binding and is never named.

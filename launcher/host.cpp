@@ -22,6 +22,7 @@
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_sdlrenderer3.h"
 #include "cfb_displays.h"
+#include "cfb_sdl_compat.h"
 #include "file_browser.h"
 
 namespace cfb {
@@ -262,6 +263,7 @@ bool LauncherHost::Open(const HostOptions& options, LauncherContent& content) {
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     }
 #endif
+    cfb_prepare_sdl_gamepad();
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     LogStartup(startup_.Reached(LauncherStage::kVideo, MonotonicNs()));
 

@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "controller_assignment.h"
 #include "trg/launcher.h"
 
 namespace cfb {
@@ -26,9 +27,11 @@ void GameplayRows(trg::Ui& ui, bool separate_process_available);
 // "None connected..." or the connected controllers' names, in order.
 std::string ControllersText(const std::vector<std::string>& names);
 
-// The connected controllers, Controller prompts, the optional gamecontrollerdb.txt with a button that opens the folder
-// that holds it, then the keyboard.
-void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder);
+// The connected controllers, Controller prompts, Nintendo Controls, the optional gamecontrollerdb.txt with a button that
+// opens the folder that holds it, Keyboard Player, then Controller Assignment with one row per connected model and the
+// reset of these options.
+void ControllerRows(trg::Ui& ui, const std::vector<DetectedController>& controllers,
+                    const std::function<void()>& open_mapping_folder);
 
 struct PadBindingRequest {
     int begin = -1;       // the PS4 button whose binding was clicked

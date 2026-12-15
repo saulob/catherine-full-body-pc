@@ -50,6 +50,11 @@ void cfb_keys_load(const char *path, CfbKeyMap *map);
 /* Calls `entry` for every "key = value" line of the cfb.ini at `path`, trimmed, comments skipped. */
 void cfb_ini_read(const char *path, void (*entry)(const char *key, const char *value, void *context), void *context);
 
+/* Nintendo Controls (src/cfb_pad_face.h): the saved cfb.ini line; 0 for a missing file, line or unusable value, and the
+ * vocabulary of the video core's boolean settings. */
+extern const char *const cfb_nintendo_controls_key;
+int cfb_nintendo_controls_load(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

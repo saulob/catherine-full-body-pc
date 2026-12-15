@@ -38,6 +38,8 @@
 #include "graphics_cards.h"
 #include "cfb_accent.h"
 #include "cfb_launcher.h"
+#include "cfb_pad_assign.h"
+#include "cfb_pad_face.h"
 #include "game_process.h"
 #include "header_art.h"
 #include "launcher_pages.h"
@@ -2384,7 +2386,7 @@ public:
     HeadlessPages(const HeadlessPages&) = delete;
     HeadlessPages& operator=(const HeadlessPages&) = delete;
 
-    std::vector<std::string> controllers;
+    std::vector<DetectedController> controllers;
     int folder_opens = 0;
     int capturing = -1;
     std::set<int> begins;
@@ -2612,12 +2614,20 @@ void TestSettingsPages() {
 
         // Controls: simulated controllers listed by name, Controller prompts bound, the mapping folder opened through the
         // callback.
-        ui.controllers = {"Xbox Series X Controller", "", "A controller with a rather long name that has to wrap in its row"};
+        ui.controllers = {{1, "Xbox Series X Controller", 0x045e, 0x0b12, "Xbox One", false, 1},
+                          {2, "Controller", 0x057e, 0x2009, "Nintendo Switch Pro", false, 1},
+                          {3, "A controller with a rather long name that has to wrap in its row", 0x28de, 0x11ff, "", true, 1},
+                          {3, "A controller with a rather long name that has to wrap in its row", 0x28de, 0x11ff, "", true, 1}};
         ui.GoTo(3);
         walk = WalkPage(ui);
         CheckLayout(ui, walk, "Controls");
-        // Controller prompts' next choice after Automatic is Xbox; nothing else on the page is a setting.
-        CHECK(walk.changed == std::set<std::string>{kControllerPromptsKey});
+        // Controller prompts' next choice after Automatic is Xbox and Nintendo Controls turns on; Keyboard Player and the
+        // assignments are the only other settings on the page.
+        CHECK(walk.changed.count(kControllerPromptsKey) == 1 && walk.changed.count(kNintendoControlsKey) == 1);
+        for (const std::string& key : walk.changed) {
+            CHECK(key == kControllerPromptsKey || key == kNintendoControlsKey || key == kKeyboardPlayerKey ||
+                  key == kControllerAssignmentsKey);
+        }
         CHECK(ui.settings().Get(kControllerPromptsKey, "") == "xbox");
         CHECK(ui.folder_opens >= 1);
 
@@ -2633,6 +2643,7 @@ void TestSettingsPages() {
         CHECK(core.anisotropy == reloaded.GetInt(kAnisotropyKey, 0) && core.anisotropy == 2);
         CHECK(core.show_fps && core.show_fps_title && core.show_resolution_title);
         CHECK(reloaded.Get(kControllerPromptsKey, "") == "xbox");
+        CHECK(reloaded.GetBool(kNintendoControlsKey, false) == ui.settings().GetBool(kNintendoControlsKey, false));
         CHECK(cfb_text_language(Utf8(file).c_str()) == 1 && cfb_text_language_is_pt_br(Utf8(file).c_str()) == 1 &&
               SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 1);
         CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
@@ -2820,6 +2831,53 @@ void TestGameProcess() {
           Contains(loader, "!cpu_only && !check_imports && !game_child") && Contains(loader, "cfb_resume_game_process()"));
 }
 
+// Nintendo Controls, Keyboard Player and the controller assignments: defaults, validation, the saved list the page edits, and
+// the reset that touches nothing else.
+void TestControllerOptions() {
+    for (const char* on : {"1", "on", "yes", "true", "0", "off"}) CHECK(IsValidSetting(kNintendoControlsKey, on));
+    CHECK(!IsValidSetting(kNintendoControlsKey, "sometimes"));
+    for (const char* player : {"1", "2", "disabled"}) CHECK(IsValidSetting(kKeyboardPlayerKey, player));
+    for (const char* player : {"", "3", "off", "Player 1"}) CHECK(!IsValidSetting(kKeyboardPlayerKey, player));
+    CHECK(IsValidSetting(kControllerAssignmentsKey, "") && IsValidSetting(kControllerAssignmentsKey, "not an entry"));
+    const auto managed = ManagedSettings();
+    const auto default_of = [&](const char* key) {
+        for (const ManagedSetting& setting : managed) {
+            if (setting.key == key) return std::string(setting.default_value);
+        }
+        return std::string("missing");
+    };
+    CHECK(default_of(kNintendoControlsKey) == "0" && default_of(kKeyboardPlayerKey) == "1" &&
+          default_of(kControllerAssignmentsKey).empty());
+
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) return;
+    LauncherSettings settings(temp.path / "cfb.ini");
+    const std::vector<DetectedController> found = {{0x1111, "Pad A", 0x045e, 0x0b12, "", false, 1},
+                                                   {0x2222, "Pad B", 0x057e, 0x2009, "", false, 1},
+                                                   {0x1111, "Pad A", 0x045e, 0x0b12, "", false, 1}};
+    const std::vector<DetectedController> grouped = GroupControllers(found);
+    CHECK(grouped.size() == 2 && grouped[0].count == 2 && grouped[1].count == 1);
+
+    CHECK(ApplyAssignment(settings, 0x1111, 2) && ApplyAssignment(settings, 0x2222, CFB_PAD_REQUEST_DISABLED));
+    CfbPadRequests saved;
+    cfb_pad_assign_parse(settings.Get(kControllerAssignmentsKey, "").c_str(), &saved);
+    CHECK(saved.count == 2 && cfb_pad_assign_lookup(&saved, 0x1111) == 2 &&
+          cfb_pad_assign_lookup(&saved, 0x2222) == CFB_PAD_REQUEST_DISABLED);
+    CHECK(ForgetAbsentAssignments(settings, {grouped[0]}) == 1);
+    cfb_pad_assign_parse(settings.Get(kControllerAssignmentsKey, "").c_str(), &saved);
+    CHECK(saved.count == 1 && cfb_pad_assign_lookup(&saved, 0x1111) == 2);
+    CHECK(OfferedRequests() == std::vector<int>({CFB_PAD_REQUEST_AUTO, 1, 2, CFB_PAD_REQUEST_DISABLED}));
+
+    settings.Set(kNintendoControlsKey, "1");
+    settings.Set(kKeyboardPlayerKey, "disabled");
+    settings.Set(kControllerPromptsKey, "playstation");
+    ResetControllerOptions(settings);
+    CHECK(settings.Get(kNintendoControlsKey, "") == "0" && settings.Get(kKeyboardPlayerKey, "") == "1" &&
+          settings.Get(kControllerAssignmentsKey, "none") == "none");
+    CHECK(settings.Get(kControllerPromptsKey, "") == "playstation");
+}
+
 void TestTextLanguage() {
     CHECK(SystemLanguageOf("english") == 1 && SystemLanguageOf("french") == 2 && SystemLanguageOf("italian") == 5 &&
           SystemLanguageOf("german") == 4 && SystemLanguageOf("spanish") == 3);
@@ -2942,6 +3000,16 @@ const char* ButtonEnumName(int source) {
     return "";
 }
 
+uint32_t PadActionBit(const std::string& name) {
+    static const std::map<std::string, uint32_t> bits = {
+        {"cross", BTN_CROSS}, {"circle", BTN_CIRCLE}, {"square", BTN_SQUARE}, {"triangle", BTN_TRIANGLE},
+        {"l1", BTN_L1}, {"r1", BTN_R1}, {"l2", BTN_L2}, {"r2", BTN_R2}, {"l3", BTN_L3}, {"r3", BTN_R3},
+        {"options", BTN_OPTIONS}, {"touchpad", BTN_TOUCHPAD}, {"up", BTN_UP}, {"down", BTN_DOWN}, {"left", BTN_LEFT},
+        {"right", BTN_RIGHT}};
+    const auto it = bits.find(name);
+    return it == bits.end() ? 0u : it->second;
+}
+
 void TestPadBindingTable() {
     // The launcher's table is the runtime's own: the CFB_PAD_MAP names and the built-in layout of src/runtime_pad.c.
     const std::string runtime = ReadSource("src/runtime_pad.c");
@@ -2953,9 +3021,16 @@ void TestPadBindingTable() {
             CHECK(Contains(runtime, std::string("if (d->") + (action.default_source == CFB_PAD_SOURCE_LEFT_TRIGGER ? "l2" : "r2") +
                                         ">CFB_TRIGGER_PRESS) d->buttons|=BTN_" + bit + ";"));
         } else {
-            CHECK(Contains(runtime, std::string("{") + ButtonEnumName(action.default_source) + ",BTN_" + bit + "}"));
+            CHECK(Contains(runtime, std::string("{") + ButtonEnumName(action.default_source) + ",BTN_" + bit + ",0}"));
         }
+        const uint32_t ps = PadActionBit(action.name);
+        const bool face = ps == BTN_CROSS || ps == BTN_CIRCLE || ps == BTN_SQUARE || ps == BTN_TRIANGLE;
+        CHECK(ps != 0 && cfb_pad_face_button(0, ps) == ps);
+        CHECK(face ? cfb_pad_face_button(1, ps) != ps && cfb_pad_face_button(1, cfb_pad_face_button(1, ps)) == ps
+                   : cfb_pad_face_button(1, ps) == ps);
     }
+    CHECK(cfb_pad_face_button(1, BTN_CROSS) == BTN_CIRCLE && cfb_pad_face_button(1, BTN_SQUARE) == BTN_TRIANGLE);
+    CHECK(Contains(runtime, "e->custom") && Contains(runtime, "(ButtonSource){source,ps,1}"));
     // Saved bindings reach the runtime as CFB_PAD_MAP entries before the environment's own, which keeps priority.
     CHECK(InOrder(Between(runtime, "static void load_button_maps(void) {", "static void key_axis("),
                   {"cfb_pad_bindings_load(keys_file,&saved);", "cfb_pad_bindings_spec(&saved,spec,sizeof(spec));",
@@ -3197,6 +3272,7 @@ int main() {
     TestPageOrder();
     TestGameProcess();
     TestTextLanguage();
+    TestControllerOptions();
     TestPadBindingTable();
     TestPadCapture();
     TestBindingPlayAboutPages();

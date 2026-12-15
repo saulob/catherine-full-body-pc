@@ -1,5 +1,8 @@
 #include "cfb_keys.h"
 
+#include "cfb_keyboard_player.h"
+#include "cfb_pad_assign.h"
+
 #include <SDL3/SDL.h>
 #include <string.h>
 
@@ -123,4 +126,39 @@ void cfb_ini_read(const char *path, void (*entry)(const char *key, const char *v
         line=next;
     }
     SDL_free(text);
+}
+
+const char *const cfb_nintendo_controls_key = "nintendo_controls";
+
+static void apply_nintendo_line(const char *key, const char *value, void *user) {
+    if (strcmp(key,cfb_nintendo_controls_key)) return;
+    if (!strcmp(value,"1") || !strcmp(value,"on") || !strcmp(value,"yes") || !strcmp(value,"true")) *(int *)user=1;
+    else if (!strcmp(value,"0") || !strcmp(value,"off") || !strcmp(value,"no") || !strcmp(value,"false")) *(int *)user=0;
+}
+
+int cfb_nintendo_controls_load(const char *path) {
+    int enabled=0;
+    cfb_ini_read(path,apply_nintendo_line,&enabled);
+    return enabled;
+}
+
+static void apply_keyboard_player_line(const char *key, const char *value, void *user) {
+    if (strcmp(key,cfb_keyboard_player_key)) return;
+    const int setting=cfb_keyboard_player_from_name(value);
+    if (setting>=0) *(int *)user=setting;
+}
+
+int cfb_keyboard_player_load(const char *path) {
+    int setting=CFB_KEYBOARD_PLAYER_1;
+    cfb_ini_read(path,apply_keyboard_player_line,&setting);
+    return setting;
+}
+
+static void apply_pad_assign_line(const char *key, const char *value, void *user) {
+    if (!strcmp(key,cfb_pad_assign_key)) cfb_pad_assign_parse(value,(CfbPadRequests *)user);
+}
+
+void cfb_pad_assign_load(const char *path, CfbPadRequests *out) {
+    memset(out,0,sizeof(*out));
+    cfb_ini_read(path,apply_pad_assign_line,out);
 }

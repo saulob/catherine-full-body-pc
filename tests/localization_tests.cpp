@@ -22,6 +22,8 @@
 
 #include "cfb_frame_rate.h"
 #include "cfb_launcher.h"
+#include "cfb_keyboard_player.h"
+#include "cfb_pad_assign.h"
 #include "cfb_pad_bindings.h"
 #include "options.h"
 #include "render_resolution.h"
@@ -649,7 +651,8 @@ void ScanProse(const Source& s, Coverage& c) {
 bool Intentional(std::string_view text) {
     static const std::set<std::string_view> kept = {
         "Catherine: Full Body PC", "Vulkan", "Windows x64", "Linux x86-64", "Linux (%s)", "Windows", "Linux", "FSR 1",
-        "SMAA", "VSync", "Xbox", "PlayStation", "DualShock", "DualSense", "PS4 packages (*.pkg)", "GitHub", "shadPS4", "shadPS4 (Flatpak)",
+        "SMAA", "VSync", "Xbox", "PlayStation", "DualShock", "DualSense", "Xbox 360", "Xbox One", "PlayStation 3",
+        "PlayStation 4", "PlayStation 5", "Nintendo Switch Pro", "Nintendo Joy-Con", "PS4 packages (*.pkg)", "GitHub", "shadPS4", "shadPS4 (Flatpak)",
         "L1", "R1", "L2", "R2", "Options", "PS4 %s", "different version", "read error", "BY SAULOB", "CATHERINE: FULL BODY",
         "LB", "RB", "LT", "RT", "Enter", "Generic PnP Monitor", "Display %s%s", "%s (build %s)", "Online session: ",
         "Log after privacy filtering", "Log shortened to fit", "Log file", "Game version", "Operating system",
@@ -675,7 +678,7 @@ void TestUiTextCoverage() {
     // is checked through the view-model samples, the second is not interface text.
     const char* const developer_files[] = {"launcher/session_diagnostics.cpp", "launcher/crash_session.cpp"};
     const char* const ui_files[] = {
-        "launcher/launcher.cpp", "launcher/launcher_pages.cpp", "launcher/online_page.cpp", "launcher/online_view.cpp",
+        "launcher/launcher.cpp", "launcher/launcher_pages.cpp", "launcher/controller_assignment.cpp", "launcher/online_page.cpp", "launcher/online_view.cpp",
         "launcher/trophy_page.cpp", "launcher/bug_report_page.cpp", "launcher/problem_dialog.cpp",
         "launcher/package_browser.cpp", "launcher/file_browser.cpp", "launcher/game_install.cpp", "launcher/game_files.cpp",
         "launcher/incident_report.cpp", "launcher/report_history.cpp", "launcher/options.cpp", "launcher/crash_session.cpp",
@@ -707,6 +710,9 @@ void TestUiTextCoverage() {
     for (const CfbResolution& resolution : cfb_resolutions) coverage.required.push_back({"render resolution", resolution.name});
     for (int action = 0; action < CFB_PAD_COUNT; ++action) coverage.required.push_back({"pad bindings", cfb_pad_actions[action].label});
     for (PageId page : kPageOrder) coverage.required.push_back({"pages", PageName(page)});
+    for (int request = CFB_PAD_REQUEST_DISABLED; request <= CFB_LOCAL_PLAYERS; ++request) coverage.required.push_back({"controller assignment", cfb_pad_request_label(request)});
+    for (int player = 0; player < CFB_KEYBOARD_PLAYER_COUNT; ++player)
+        coverage.required.push_back({"keyboard player", cfb_keyboard_player_label(player)});
 
     std::set<std::string> english;
     for (const localization::UiTextRow& row : localization::PortugueseBrazilUiText().rows) {

@@ -267,6 +267,7 @@ report() {
         for entry in "${skipped[@]}"; do
             IFS='|' read -r name status seconds detail entry_stage log <<<"$entry"
             printf '  [%s] %s: %s\n' "$status" "$name" "$detail"
+            [[ -z $log ]] || printf '      Log: %s\n' "$log"
         done
     fi
     printf '\nSummary: %s\nFull log: %s\n' "$validation_dir/summary.txt" "$validation_dir/validation.log"

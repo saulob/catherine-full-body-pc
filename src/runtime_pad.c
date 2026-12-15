@@ -7,9 +7,15 @@
 #include "runtime.h"
 #include "cfbgpu.h"
 #include "cfb_keys.h"
+#include "cfb_keyboard_player.h"
+#include "cfb_pad_assign.h"
 #include "cfb_pad_axes.h"
 #include "cfb_pad_bindings.h"
+#include "cfb_pad_buttons.h"
+#include "cfb_pad_face.h"
 #include "cfb_pad_mapping.h"
+#include "cfb_pad_owner.h"
+#include "cfb_sdl_compat.h"
 #include "interface_probe.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -29,11 +35,6 @@
 #define ERR_USER_NOT_LOGIN ((int32_t)0x809b0081)
 #define MAX_PADS 4
 
-enum {
-    BTN_L3=0x2, BTN_R3=0x4, BTN_OPTIONS=0x8, BTN_UP=0x10, BTN_RIGHT=0x20, BTN_DOWN=0x40, BTN_LEFT=0x80,
-    BTN_L2=0x100, BTN_R2=0x200, BTN_L1=0x400, BTN_R1=0x800, BTN_TRIANGLE=0x1000, BTN_CIRCLE=0x2000,
-    BTN_CROSS=0x4000, BTN_SQUARE=0x8000, BTN_TOUCHPAD=0x100000,
-};
 typedef struct { uint16_t x, y; uint8_t id, reserve[3]; } PadTouch;
 typedef struct {
     uint32_t buttons;
@@ -89,14 +90,29 @@ static void touch_click(PadData *d, int right) {
     d->touches[0]=(PadTouch){.x=right ? 1440 : 480,.y=471,.id=0};
 }
 
-static bool gamepad_assigned(SDL_JoystickID id) {
-    for (int i=0;i<MAX_PADS;++i) if (slots[i].gamepad && SDL_GetGamepadID(slots[i].gamepad)==id) return true;
-    return false;
+static CfbPadOwners owners;
+static int owners_ready;
+static int keyboard_slot;      /* the slot the keyboard plays, -1 when Keyboard Player is Disabled; set once with `owners` */
+static int nintendo_controls;  /* Nintendo Controls, read once with `owners` */
+static CfbPadRequests requests; /* the player each controller model was assigned in the launcher; set once with `owners` */
+static CfbPadTelemetry *telemetry;
+static int free_slot(void) { return cfb_pad_owners_free_slot(&owners); }
+
+/* Never logged: the path can carry a device serial on some platforms. */
+static uint64_t device_identity(SDL_JoystickID id) {
+    uint64_t hash=1469598103934665603ull;
+    const SDL_GUID guid=SDL_GetGamepadGUIDForID(id);
+    for (size_t i=0;i<sizeof(guid.data);++i) hash=(hash^guid.data[i])*1099511628211ull;
+    const char *path=SDL_GetGamepadPathForID(id);
+    for (; path && *path; ++path) hash=(hash^(uint8_t)*path)*1099511628211ull;
+    hash=(hash^(uint32_t)(SDL_GetGamepadPlayerIndexForID(id)+1))*1099511628211ull;
+    return hash ? hash : 1;
 }
-static int free_slot(void) {
-    for (int i=0;i<MAX_PADS;++i) if (!slots[i].gamepad) return i;
-    return -1;
+static uint64_t model_key(SDL_JoystickID id) {
+    const SDL_GUID guid=SDL_GetGamepadGUIDForID(id);
+    return cfb_pad_assign_key_from_guid(guid.data,sizeof(guid.data));
 }
+static bool steam_virtual(uint16_t vendor, uint16_t product) { return vendor==0x28de && product==0x11ff; }
 static char keys_file[4200];
 /* The player's own mappings, added to SDL's. SDL_GAMECONTROLLERCONFIG, read by SDL at init, keeps priority over them. */
 static void load_user_gamepad_mappings(void) {
@@ -126,10 +142,100 @@ static void log_unmapped_joysticks(void) {
     }
     SDL_free(ids);
 }
-/* Gives new gamepads, in SDL's order, the lowest slots without one; called under lock. A disconnected
- * gamepad frees its slot, but the player stays logged in, as on the PS4. */
+static const char *gamepad_type_name(SDL_GamepadType type) {
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_XBOX360: return "xbox360";
+    case SDL_GAMEPAD_TYPE_XBOXONE: return "xboxone";
+    case SDL_GAMEPAD_TYPE_PS3: return "ps3";
+    case SDL_GAMEPAD_TYPE_PS4: return "ps4";
+    case SDL_GAMEPAD_TYPE_PS5: return "ps5";
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: return "switch-pro";
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return "switch-joycon";
+    case SDL_GAMEPAD_TYPE_STANDARD: return "standard";
+    default: return "unknown";
+    }
+}
+static void release_gamepad(int slot) {
+    SDL_CloseGamepad(slots[slot].gamepad);
+    slots[slot].gamepad=NULL;
+    cfb_pad_owners_release(&owners,slot);
+}
+/* One line per change of the arrangement: the model, how SDL typed and connected it, and why it has this player. */
+static void assignment_note(const CfbPadAssignment *a, char *text, size_t size) {
+    text[0]=0;
+    if (a->displaced) snprintf(text,size,", Controller Assignment: moved off Player %d for the controller assigned to it",a->conflict_slot+1);
+    else if (a->reason==CFB_PAD_ASSIGN_REQUESTED) snprintf(text,size,", Controller Assignment: Player %d",a->requested);
+    else if (a->requested && a->conflict_slot>=0)
+        snprintf(text,size,", Controller Assignment: Player %d is kept by gamepad %d, using Player %d",a->requested,a->conflict_slot+1,a->slot+1);
+    else if (a->reason==CFB_PAD_ASSIGN_RECLAIM) snprintf(text,size,", reconnected");
+    else snprintf(text,size,", Auto");
+}
+static void open_assigned(const CfbPadAssignment *a) {
+    SDL_Gamepad *g=SDL_OpenGamepad(a->device.instance);
+    if (!g) {
+        cfb_pad_owners_release(&owners,a->slot);
+        return;
+    }
+    const int slot=a->slot;
+    slots[slot].gamepad=g;
+    ++slots[slot].connected_count;
+    const unsigned vendor=SDL_GetGamepadVendor(g), product=SDL_GetGamepadProduct(g);
+    const SDL_JoystickConnectionState state=SDL_GetGamepadConnectionState(g);
+    char guid[33], note[160], line[512];
+    SDL_GUIDToString(SDL_GetGamepadGUIDForID(a->device.instance),guid,sizeof(guid));
+    assignment_note(a,note,sizeof(note));
+    snprintf(line,sizeof(line),"Runtime: gamepad %d connected: %s (%04x:%04x, type %s, guid %s, model %016llx%s%s%s)%s",slot+1,
+             SDL_GetGamepadName(g),vendor,product,gamepad_type_name(SDL_GetGamepadType(g)),guid,
+             (unsigned long long)model_key(a->device.instance),
+             state==SDL_JOYSTICK_CONNECTION_WIRED ? ", wired" : state==SDL_JOYSTICK_CONNECTION_WIRELESS ? ", wireless" : "",
+             SDL_IsJoystickVirtual(a->device.instance) ? ", virtual device" : "",
+             steam_virtual(vendor,product) ? ", Steam Input virtual gamepad" : "",note);
+    pad_log(line);
+    char lines[CFB_PAD_EVENT_COUNT][CFB_PAD_TELEMETRY_LINE];
+    if (telemetry) {
+        const size_t due=cfb_pad_telemetry_lines(telemetry,a,lines);
+        for (size_t i=0;i<due;++i) pad_log(lines[i]);
+    }
+    runtime_user_login(slot+1);
+}
+static void init_owners(void) {
+    if (owners_ready) return;
+    owners_ready=1;
+    cfb_pad_owners_init(&owners);
+    cfb_pad_owners_limit(&owners,CFB_LOCAL_PLAYERS);
+    telemetry=cfb_pad_telemetry_new();
+    const int setting=cfb_keyboard_player_load(keys_file);
+    keyboard_slot=cfb_keyboard_player_slot(setting);
+    cfb_pad_owners_reserve(&owners,cfb_keyboard_player_reserved_slot(setting));
+    cfb_pad_assign_load(keys_file,&requests);
+    nintendo_controls=cfb_nintendo_controls_load(keys_file);
+    if (keyboard_slot>0) runtime_user_login(keyboard_slot+1);
+    char line[200];
+    snprintf(line,sizeof(line),"Runtime: Keyboard Player: %s, Nintendo Controls: %s, Controller Assignment: %d saved",
+             cfb_keyboard_player_name(setting),nintendo_controls ? "on" : "off",(int)requests.count);
+    pad_log(line);
+}
+/* Says once per connection what a controller that gets no player was left out for. */
+static void note_left_out(SDL_JoystickID id, const char *reason) {
+    static uint64_t noted[32];
+    static size_t next;
+    const uint64_t mark=(uint64_t)id<<1|(reason[0]=='d');
+    for (size_t i=0;i<sizeof(noted)/sizeof(*noted);++i) if (noted[i]==mark) return;
+    noted[next++%(sizeof(noted)/sizeof(*noted))]=mark;
+    const char *name=SDL_GetGamepadNameForID(id);
+    char line[300];
+    snprintf(line,sizeof(line),"Runtime: controller %s: %s (%04x:%04x, model %016llx)",reason,name ? name : "unknown",
+             SDL_GetGamepadVendorForID(id),SDL_GetGamepadProductForID(id),(unsigned long long)model_key(id));
+    pad_log(line);
+}
+/* Called under lock. Ownership rules: cfb_pad_owner.h. A disconnected gamepad frees its slot, but the player stays
+ * logged in, as on the PS4. */
 static void refresh_gamepads(void) {
+    init_owners();
     if (!sdl_ready) {
+        if (!SDL_WasInit(SDL_INIT_GAMEPAD)) cfb_prepare_sdl_gamepad();
         sdl_ready = SDL_WasInit(SDL_INIT_GAMEPAD) ? 1 : SDL_InitSubSystem(SDL_INIT_GAMEPAD) ? 1 : -1;
         if (sdl_ready>0) load_user_gamepad_mappings();
     }
@@ -139,8 +245,7 @@ static void refresh_gamepads(void) {
         if (!slots[i].gamepad || SDL_GamepadConnected(slots[i].gamepad)) continue;
         snprintf(line,sizeof(line),"Runtime: gamepad %d disconnected",i+1);
         pad_log(line);
-        SDL_CloseGamepad(slots[i].gamepad);
-        slots[i].gamepad=NULL;
+        release_gamepad(i);
     }
     static uint64_t last_scan, last_unmapped_scan;
     const uint64_t now=now_us();
@@ -148,22 +253,30 @@ static void refresh_gamepads(void) {
         last_unmapped_scan=now;
         log_unmapped_joysticks();
     }
-    if (free_slot()<0 || (last_scan && now-last_scan<250000)) return;
+    if ((free_slot()<0 && !requests.count) || (last_scan && now-last_scan<250000)) return;
     last_scan=now;
     int count=0;
     SDL_JoystickID *ids=SDL_GetGamepads(&count);
-    for (int j=0;ids && j<count && free_slot()>=0;++j) {
-        if (gamepad_assigned(ids[j])) continue;
-        SDL_Gamepad *g=SDL_OpenGamepad(ids[j]);
-        if (!g) continue;
-        const int slot=free_slot();
-        slots[slot].gamepad=g;
-        ++slots[slot].connected_count;
-        snprintf(line,sizeof(line),"Runtime: gamepad %d connected: %s",slot+1,SDL_GetGamepadName(g));
-        pad_log(line);
-        runtime_user_login(slot+1);
+    CfbPadDevice devices[CFB_PAD_OWNER_CANDIDATES];
+    uint64_t model_keys[CFB_PAD_OWNER_CANDIDATES];
+    int wanted[CFB_PAD_OWNER_CANDIDATES];
+    size_t found=0;
+    for (int j=0;ids && j<count && found<CFB_PAD_OWNER_CANDIDATES;++j) {
+        model_keys[found]=model_key(ids[j]);
+        devices[found++]=(CfbPadDevice){ids[j],device_identity(ids[j]),-1};
     }
     SDL_free(ids);
+    cfb_pad_assign_resolve(&requests,model_keys,found,wanted);
+    CfbPadArrangement plan;
+    cfb_pad_owners_arrange(&owners,devices,wanted,found,&plan);
+    for (size_t i=0;i<plan.released_count;++i) {
+        SDL_CloseGamepad(slots[plan.released[i]].gamepad);
+        slots[plan.released[i]].gamepad=NULL;
+    }
+    for (size_t i=0;i<plan.assigned_count;++i) open_assigned(&plan.assigned[i]);
+    for (size_t i=0;i<found;++i)
+        if (wanted[i]==CFB_PAD_REQUEST_DISABLED) note_left_out((SDL_JoystickID)devices[i].instance,"disabled by Controller Assignment");
+    for (size_t i=0;i<plan.unplaced_count;++i) note_left_out((SDL_JoystickID)plan.unplaced[i],"has no free player");
 }
 /* Button sources: a host button or key and the PS4 button it presses. The defaults below can be
  * changed per PS4 button with CFB_PAD_MAP (gamepad) and CFB_KEY_MAP (keyboard), e.g.
@@ -177,18 +290,24 @@ static const struct { const char *name; uint32_t ps; } ps_names[]={
     {"options",BTN_OPTIONS}, {"touchpad",BTN_TOUCHPAD},
     {"up",BTN_UP}, {"down",BTN_DOWN}, {"left",BTN_LEFT}, {"right",BTN_RIGHT},
 };
-typedef struct { int source; uint32_t ps; } ButtonSource;
+typedef struct { int source; uint32_t ps; int custom; } ButtonSource; /* custom: set by a binding or CFB_PAD_MAP, not a built-in default */
 typedef struct { ButtonSource entries[48]; size_t count; } ButtonMap;
 static ButtonMap pad_map={{
-    {SDL_GAMEPAD_BUTTON_SOUTH,BTN_CROSS}, {SDL_GAMEPAD_BUTTON_EAST,BTN_CIRCLE},
-    {SDL_GAMEPAD_BUTTON_WEST,BTN_SQUARE}, {SDL_GAMEPAD_BUTTON_NORTH,BTN_TRIANGLE},
-    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,BTN_L1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,BTN_R1},
-    {SDL_GAMEPAD_BUTTON_LEFT_STICK,BTN_L3}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK,BTN_R3},
-    {SDL_GAMEPAD_BUTTON_START,BTN_OPTIONS}, {SDL_GAMEPAD_BUTTON_BACK,BTN_TOUCHPAD},
-    {SDL_GAMEPAD_BUTTON_TOUCHPAD,BTN_TOUCHPAD},
-    {SDL_GAMEPAD_BUTTON_DPAD_UP,BTN_UP}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN,BTN_DOWN},
-    {SDL_GAMEPAD_BUTTON_DPAD_LEFT,BTN_LEFT}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,BTN_RIGHT},
+    {SDL_GAMEPAD_BUTTON_SOUTH,BTN_CROSS,0}, {SDL_GAMEPAD_BUTTON_EAST,BTN_CIRCLE,0},
+    {SDL_GAMEPAD_BUTTON_WEST,BTN_SQUARE,0}, {SDL_GAMEPAD_BUTTON_NORTH,BTN_TRIANGLE,0},
+    {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,BTN_L1,0}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,BTN_R1,0},
+    {SDL_GAMEPAD_BUTTON_LEFT_STICK,BTN_L3,0}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK,BTN_R3,0},
+    {SDL_GAMEPAD_BUTTON_START,BTN_OPTIONS,0}, {SDL_GAMEPAD_BUTTON_BACK,BTN_TOUCHPAD,0},
+    {SDL_GAMEPAD_BUTTON_TOUCHPAD,BTN_TOUCHPAD,0},
+    {SDL_GAMEPAD_BUTTON_DPAD_UP,BTN_UP,0}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN,BTN_DOWN,0},
+    {SDL_GAMEPAD_BUTTON_DPAD_LEFT,BTN_LEFT,0}, {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,BTN_RIGHT,0},
 },15};
+/* Only the built-in face positions trade places: a launcher binding or CFB_PAD_MAP choice for a face button stays as given. */
+static uint32_t pad_button(const ButtonSource *e) {
+    const bool face=!e->custom && ((e->source==SDL_GAMEPAD_BUTTON_SOUTH && e->ps==BTN_CROSS) || (e->source==SDL_GAMEPAD_BUTTON_EAST && e->ps==BTN_CIRCLE) ||
+                    (e->source==SDL_GAMEPAD_BUTTON_WEST && e->ps==BTN_SQUARE) || (e->source==SDL_GAMEPAD_BUTTON_NORTH && e->ps==BTN_TRIANGLE));
+    return face ? cfb_pad_face_button(nintendo_controls,e->ps) : e->ps;
+}
 static ButtonMap key_map;
 static CfbKeyMap keys;
 void runtime_pad_set_settings(const char *settings_file) { snprintf(keys_file,sizeof(keys_file),"%s",settings_file ? settings_file : ""); }
@@ -203,7 +322,7 @@ static void load_key_map(void) {
     cfb_keys_load(keys_file,&keys);
     key_map.count=0;
     for (size_t i=0;i<sizeof(key_buttons)/sizeof(*key_buttons);++i)
-        key_map.entries[key_map.count++]=(ButtonSource){keys.scancode[key_buttons[i].action],key_buttons[i].ps};
+        key_map.entries[key_map.count++]=(ButtonSource){keys.scancode[key_buttons[i].action],key_buttons[i].ps,0};
 }
 
 static char *trim(char *text) {
@@ -243,7 +362,7 @@ static int apply_button_map(ButtonMap *map, const char *spec, bool keyboard) {
         size_t kept=0;
         for (size_t i=0;i<map->count;++i) if (map->entries[i].ps!=ps) map->entries[kept++]=map->entries[i];
         map->count=kept;
-        if (map->count<sizeof(map->entries)/sizeof(*map->entries)) map->entries[map->count++]=(ButtonSource){source,ps};
+        if (map->count<sizeof(map->entries)/sizeof(*map->entries)) map->entries[map->count++]=(ButtonSource){source,ps,1};
         ++used;
     }
     return used;
@@ -288,8 +407,8 @@ static uint32_t stick_directions(uint8_t x, uint8_t y) {
     return (x<96 ? BTN_LEFT : 0u) | (x>160 ? BTN_RIGHT : 0u) | (y<96 ? BTN_UP : 0u) | (y>160 ? BTN_DOWN : 0u);
 }
 
-/* Player 1 is always connected: the keyboard stands in for a missing gamepad. */
-static bool slot_connected(int slot) { return slot==0 || slots[slot].gamepad; }
+/* Player 1 is always connected, so the game never stops at a reconnect prompt; the keyboard's player is too. */
+static bool slot_connected(int slot) { return slot==0 || slot==keyboard_slot || slots[slot].gamepad; }
 static void sample_host(int slot, PadData *d) {
     memset(d,0,sizeof(*d));
     d->left_x=d->left_y=d->right_x=d->right_y=128;
@@ -300,11 +419,11 @@ static void sample_host(int slot, PadData *d) {
     d->connected=slot_connected(slot);
     d->connected_count=slots[slot].connected_count ? slots[slot].connected_count : d->connected;
     if (cfbgpu_ui_captures_input()) return; /* game dialog open: neutral input */
-    const bool *k=slot==0 && SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
+    const bool *k=slot==keyboard_slot && SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     load_button_maps();
     if (g) {
         for (size_t i=0;i<pad_map.count;++i)
-            if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_map.entries[i].ps;
+            if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) d->buttons|=pad_button(&pad_map.entries[i]);
         const uint32_t mapped=d->buttons;
         d->left_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
         d->right_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
@@ -337,7 +456,7 @@ static void sample_host(int slot, PadData *d) {
     uint32_t keyboard=0;
     for (size_t i=0;i<key_map.count;++i) if (k[key_map.entries[i].source]) keyboard|=key_map.entries[i].ps;
     d->buttons|=keyboard;
-    note_directions(keyboard,CFB_PAD_SOURCE_KEYBOARD);
+    if (slot==0) note_directions(keyboard,CFB_PAD_SOURCE_KEYBOARD);
     if (k[keys.scancode[CFB_KEY_TOUCHPAD_LEFT]]) touch_click(d,0);
     if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0); /* a remapped touchpad key */
     if (k[keys.scancode[CFB_KEY_TOUCHPAD_RIGHT]]) touch_click(d,1);
@@ -347,10 +466,11 @@ static void sample_host(int slot, PadData *d) {
     key_axis(&d->left_y,k[keys.scancode[CFB_KEY_LEFT_STICK_UP]],k[keys.scancode[CFB_KEY_LEFT_STICK_DOWN]]);
     key_axis(&d->right_x,k[keys.scancode[CFB_KEY_RIGHT_STICK_LEFT]],k[keys.scancode[CFB_KEY_RIGHT_STICK_RIGHT]]);
     key_axis(&d->right_y,k[keys.scancode[CFB_KEY_RIGHT_STICK_UP]],k[keys.scancode[CFB_KEY_RIGHT_STICK_DOWN]]);
-    note_directions((k[keys.scancode[CFB_KEY_LEFT_STICK_LEFT]] ? BTN_LEFT : 0u) |
-                    (k[keys.scancode[CFB_KEY_LEFT_STICK_RIGHT]] ? BTN_RIGHT : 0u) |
-                    (k[keys.scancode[CFB_KEY_LEFT_STICK_UP]] ? BTN_UP : 0u) |
-                    (k[keys.scancode[CFB_KEY_LEFT_STICK_DOWN]] ? BTN_DOWN : 0u),CFB_PAD_SOURCE_KEYBOARD);
+    if (slot==0)
+        note_directions((k[keys.scancode[CFB_KEY_LEFT_STICK_LEFT]] ? BTN_LEFT : 0u) |
+                        (k[keys.scancode[CFB_KEY_LEFT_STICK_RIGHT]] ? BTN_RIGHT : 0u) |
+                        (k[keys.scancode[CFB_KEY_LEFT_STICK_UP]] ? BTN_UP : 0u) |
+                        (k[keys.scancode[CFB_KEY_LEFT_STICK_DOWN]] ? BTN_DOWN : 0u),CFB_PAD_SOURCE_KEYBOARD);
 }
 
 /* CFB_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
@@ -473,7 +593,7 @@ static uint32_t host_buttons(void) {
     refresh_gamepads();
     SDL_Gamepad *g=slots[0].gamepad;
     if (g) for (size_t i=0;i<pad_map.count;++i)
-        if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) buttons|=pad_map.entries[i].ps;
+        if (SDL_GetGamepadButton(g,(SDL_GamepadButton)pad_map.entries[i].source)) buttons|=pad_button(&pad_map.entries[i]);
     const bool *k=SDL_WasInit(SDL_INIT_VIDEO) ? SDL_GetKeyboardState(NULL) : NULL;
     if (k) for (size_t i=0;i<key_map.count;++i) if (k[key_map.entries[i].source]) buttons|=key_map.entries[i].ps;
     return buttons;
@@ -552,9 +672,11 @@ static ABI int32_t pad_open(int32_t user, int32_t type, int32_t index, const voi
     PadSlot *s=&slots[player-1];
     const bool already=s->opened;
     if (!already) { s->opened=true; s->user=user; }
+    init_owners();
+    const bool keyboard=player-1==keyboard_slot;
     pthread_mutex_unlock(&lock);
     if (already) return ERR_ALREADY_OPENED;
-    printf("Runtime: pad %d opened for user %d (%s)\n",player,user,player==1 ? "SDL gamepad or keyboard" : "SDL gamepad");
+    printf("Runtime: pad %d opened for user %d (%s)\n",player,user,keyboard ? "SDL gamepad or keyboard" : "SDL gamepad");
     return player;
 }
 static ABI int32_t pad_close(int32_t handle) {

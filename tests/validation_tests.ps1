@@ -129,6 +129,71 @@ exit (Complete-Validation)
     Check ($r.Code -eq 1 -and $r.Summary -like '*Build: FAIL*' -and $r.Summary -like '*error: simulated compile failure*') 'a compile failure fails the build and is quoted'
     Check ($r.Summary -like '*`[blocked`] bad.exe*' -and $r.Summary -notlike '*`[blocked`] good.exe*' -and $r.Summary -like '*Passed: 1 |*') 'only the stale program is blocked, the built one runs'
 
+    # The CMake globbed-directory check and re-run are the only steps a dry run lists, whatever failed to compile: only a
+    # real run of the target confirms it.
+    $blind = Join-Path $work.Path 'blind'
+    $null = New-Item -ItemType Directory -Path (Join-Path $blind 'bin') -Force
+    $program = Join-Path $env:SystemRoot 'System32\hostname.exe'
+    $manifest = @"
+rule verify
+  command = cmd /c echo checking
+  description = Re-checking globbed directories...
+  restat = 1
+rule regen
+  command = cmd /c echo regenerating
+  description = Re-running CMake...
+  generator = 1
+rule make
+  command = cmd /c copy /y "$program" "`$out" >nul
+rule broken
+  command = cmd /c echo main.cpp:3:1: error: simulated compile failure 1>&2 & exit 1
+build globs.stamp: verify
+build build.ninja: regen globs.stamp
+build bin/good.exe: make
+build bin/bad.exe: broken
+build good: phony bin/good.exe
+build bad: phony bin/bad.exe
+"@
+    [IO.File]::WriteAllText((Join-Path $blind 'build.ninja'), ($manifest -replace "`r", '') + "`n")
+    Copy-Item -LiteralPath $program -Destination (Join-Path $blind 'bin\bad.exe')
+    $dry = Wait-Bounded (Start-Bounded (Get-Command ninja).Source @('-C', $blind, '-n', 'bad') 60)
+    Check (@(Get-PendingBuildSteps $dry.Text).Count -eq 0) 'the blind manifest hides the failed object from a dry run, as CMake does'
+    $stale = @(Get-StaleTargets $blind 1 @('good', 'bad') 120)
+    Check ($stale.Count -eq 1 -and $stale[0] -eq 'bad') 'a target is confirmed by a real run: the failed one is stale, the built one is not'
+
+    $blindPath = $blind -replace "'", "''"
+    $r = Invoke-Scenario 'blind' @"
+Start-Validation 'Tests' @('Build', 'Standard tests') 4 `$false `$logs
+`$null = Invoke-ValidationBuild 'build-tests' 'Build' '$blindPath' 1 @('good', 'bad')
+foreach (`$name in 'good', 'bad') {
+    if (`$script:ValidationStale -contains `$name) { Add-ValidationSkip `$name 'Standard tests' 'blocked' 'its build failed (see build.log), so the old program was not run' }
+    else { `$null = Invoke-ValidationStep `$name 'Standard tests' (Join-Path '$blindPath' "bin\`$name.exe") @() 60 }
+}
+exit (Complete-Validation)
+"@
+    Check ($r.Code -eq 1 -and $r.Summary -like '*VALIDATION FAILED*' -and $r.Summary -like '*Build: FAIL*') 'a failed target build ends FAILED with a nonzero exit code'
+    Check ($r.Summary -like '*`[blocked`] bad:*' -and $r.Summary -notlike '*`[blocked`] good*' -and $r.Summary -like '*Passed: 1 |*' -and $r.Summary -like '*Blocked: 1*') 'the old program is blocked and the independent suite runs and passes'
+    Check ($r.Summary -like '*main.cpp:3:1: error: simulated compile failure*' -and $r.Summary -like '*Log: *build-tests.log*' -and $r.Summary -like '*Log: *bad.log*') 'the summary keeps the compile error with file and line, and the log paths'
+    Check ((& $r.Read 'build.log') -like '*`[build-tests`] bad: NOT BUILT*' -and (& $r.Read 'build.log') -like '*`[build-tests`] good: built*') 'the build log says which targets were confirmed'
+    Check ((& $r.Read 'suites\bad.log') -notlike '*bin\bad.exe*') 'the old program was never started'
+
+    $r = Invoke-Scenario 'blind-focused' @"
+. (Join-Path '$($Root -replace "'", "''")' 'tools\_test_modes.ps1')
+`$prepareBuild = { 'prepared' }
+`$script:FocusedModes['Blind'] = @{ Targets = @('good', 'bad'); Suites = @('good', 'bad'); Scripts = @(); NeedsPreparedImage = `$false; NeedsNode = `$false }
+Start-Validation 'Focused' @('Build', 'Standard tests') 5 `$false `$logs
+`$hooks = Get-ValidationFocusedHooks
+`$hooks.PreparedRoot = { `$null }
+`$code = 1
+Invoke-FocusedTests @('Blind') 1 '$blindPath' `$hooks 6>&1 | ForEach-Object {
+    if (`$_ -is [System.Management.Automation.InformationRecord]) { Add-ValidationStageLine 'Standard tests' "`$_" } else { `$code = [int]`$_ }
+}
+Add-ValidationBlockedPlan (Get-FocusedPlan @('Blind'))
+exit (Complete-Validation)
+"@
+    Check ($r.Code -eq 1 -and $r.Summary -like '*VALIDATION FAILED*' -and $r.Summary -like '*`[blocked`] bad:*' -and $r.Summary -like '*Passed: 1 |*') 'the focused modes block the target that failed and still run the other'
+    Check ($r.Text -notlike '*the suite printed nothing*' -and $r.Text -like '*main.cpp:3:1: error: simulated compile failure*') 'the console shows the failure lines of the build, not that nothing was printed'
+
     $r = Invoke-Scenario 'interrupted' @'
 Start-Validation 'Tests' @('Standard tests') 3 $false $logs
 try {

@@ -58,6 +58,9 @@ Check ((@($plan.Suites) -join ',') -eq 'cfb-localization-tests' -and (@($plan.Ta
 $plan = Get-FocusedPlan @('Gpu')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-abi-probe-tests,cfb-pipeline-cache-tests,cfb-device-lost-tests,cfb-present-tests,cfb-shader-interface-tests,cfb-render-lifetime-tests,cfb-crash-tests' -and
     (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'Gpu builds and runs only the graphics suites, without a game'
+$plan = Get-FocusedPlan @('Controllers')
+Check ((@($plan.Suites) -join ',') -eq 'cfb-tests,cfb-pad-logic-tests,cfb-pad-tests,cfb-launcher-ui-tests,cfb-localization-tests' -and (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and
+    @($plan.Scripts) -contains 'focused_test_modes_tests.ps1' -and -not $plan.NeedsNode) 'Controllers builds and runs the settings, controller, launcher page and localization suites'
 $plan = Get-FocusedPlan @('Packaging')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests,cfb-abi-probe-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
     @($plan.Scripts) -contains 'release_check_tests.ps1' -and @($plan.Scripts) -contains 'test_process_tests.ps1' -and -not $plan.NeedsNode -and
@@ -173,7 +176,7 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('[switch]$Controllers') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
 Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf("Invoke-ValidationBlock 'dependencies'")) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'

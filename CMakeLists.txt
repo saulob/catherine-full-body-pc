@@ -65,7 +65,7 @@ endif()
 set(CFB_SYSTEM_LIBS ${CFB_MEMORY_LIBS} ${CFB_CRYPTO_LIBS} ${CFB_SOCKET_LIBS} ${CFB_THREAD_LIBS})
 
 # Keyboard bindings shared by the launcher, the runtime pad and the video core.
-add_library(cfb_keys STATIC src/cfb_keys.c src/cfb_pad_bindings.c)
+add_library(cfb_keys STATIC src/cfb_keys.c src/cfb_pad_bindings.c src/cfb_pad_assign.c src/cfb_pad_owner.c src/cfb_keyboard_player.c)
 target_include_directories(cfb_keys PUBLIC src)
 target_link_libraries(cfb_keys PUBLIC SDL3::SDL3)
 target_compile_options(cfb_keys PRIVATE -Wall -Wextra -Werror)
@@ -576,6 +576,13 @@ target_include_directories(cfb-cursor-tests PRIVATE gpu/shim src)
 target_compile_definitions(cfb-cursor-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-cursor-tests PRIVATE -Wall -Wextra -Werror)
 
+# Nintendo Controls, Keyboard Player and Controller Assignment without SDL (tools\test.ps1 -Controllers): the face swap,
+# the saved list, which player each controller takes and the telemetry lines. Not part of the default build.
+add_executable(cfb-pad-logic-tests EXCLUDE_FROM_ALL tests/pad_logic_tests.c)
+target_include_directories(cfb-pad-logic-tests PRIVATE src)
+target_compile_options(cfb-pad-logic-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-pad-logic-tests PRIVATE cfb_keys)
+
 # Focused tests of the gamepad input on SDL virtual joysticks: user gamecontrollerdb.txt, unmapped joystick log, layout,
 # rebinding, sticks and triggers (tools\test.ps1); headless child processes. Not part of the default build.
 add_executable(cfb-pad-tests EXCLUDE_FROM_ALL tests/pad_tests.c src/runtime_pad.c)
@@ -601,7 +608,7 @@ target_compile_options(cfb-launcher-render-tests PRIVATE -Wall -Wextra -Werror)
 # first frame, Escape precedence, the deferred Vulkan probe and the scrolling sidebar, on Dear ImGui and TRG's launcher
 # without a window (tools\test.ps1); no SDL calls, no Vulkan. Not part of the default build.
 add_executable(cfb-launcher-ui-tests EXCLUDE_FROM_ALL tests/launcher_ui_tests.cpp launcher/problem_dialog.cpp
-    launcher/launcher_pages.cpp)
+    launcher/launcher_pages.cpp launcher/controller_assignment.cpp)
 set_target_properties(cfb-launcher-ui-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-launcher-ui-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")

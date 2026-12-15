@@ -187,6 +187,17 @@ function Get-ValidationFailures([string]$Path) {
     return @($found.Values)
 }
 
+# What the console shows for a failed step: its failure lines, else the end of its own log.
+function Get-ValidationStepTail($Step, [int]$Lines = 15) {
+    $found = @(foreach ($failure in $Step.Failures) {
+        $failure.Text
+        foreach ($context in $failure.Context) { $context.TrimEnd() }
+    })
+    if ($found.Count) { return @($found | Select-Object -First $Lines) }
+    if ($Step.Log -and (Test-Path -LiteralPath $Step.Log)) { return @(Get-Content -LiteralPath $Step.Log -Tail $Lines -Encoding UTF8) }
+    return @()
+}
+
 function Get-ValidationSource([string]$Name) {
     $base = ($Name -replace '^cfb-', '') -replace '-', '_'
     foreach ($candidate in "tests\$Name", "tests\$base.cpp", "tests\$base.c", "tests\$base.py", "tests\$Name.py") {
@@ -307,7 +318,10 @@ function Get-ValidationReport([string]$State, [int]$Shown = 100) {
     if ($skipped.Count) {
         ''
         'NOT EXECUTED'
-        foreach ($step in $skipped) { "  [$($step.Status)] $($step.Name): $($step.Detail)" }
+        foreach ($step in $skipped) {
+            "  [$($step.Status)] $($step.Name): $($step.Detail)"
+            if ($step.Log -and (Test-Path -LiteralPath $step.Log)) { "      Log: $($step.Log)" }
+        }
     }
     ''
     "Summary: $(Join-Path $v.Directory 'summary.txt')"
@@ -364,13 +378,19 @@ function Complete-Validation([switch]$Interrupted) {
     return @{ PASSED = 0; FAILED = 1; INTERRUPTED = 1; INCOMPLETE = 2 }[$state]
 }
 
-# Build steps. After a failed build only the targets ninja has nothing left to do for may run.
+# Build steps. After a failed build only the targets a real ninja run confirms as built may run; a timed out build
+# confirms nothing.
 function Invoke-ValidationBuild([string]$Name, [string]$Stage, [string]$BuildDir, [int]$Jobs, [string[]]$Targets) {
     $arguments = @('-C', $BuildDir, '-k', '0')
     if ($Jobs -gt 0) { $arguments += @('-j', "$Jobs") }
     $step = Invoke-ValidationStep $Name $Stage 'ninja' ($arguments + $Targets) $script:ValidationBuildSeconds @{ SharedTemporary = $true }
     if ($step.Status -ne 'passed') {
-        $script:ValidationStale = @($script:ValidationStale + (Get-StaleTargets $BuildDir 1 $Targets) | Select-Object -Unique)
+        $stale = if ($step.Status -eq 'timeout') { @($Targets) } else { @(Get-StaleTargets $BuildDir $Jobs $Targets) }
+        foreach ($target in $Targets) {
+            $line = if ($stale -contains $target) { 'NOT BUILT, its old program will not run' } else { 'built, up to date' }
+            Add-ValidationStageLine $Stage "[$Name] $target`: $line"
+        }
+        $script:ValidationStale = @($script:ValidationStale + $stale | Select-Object -Unique)
     }
     return $step
 }

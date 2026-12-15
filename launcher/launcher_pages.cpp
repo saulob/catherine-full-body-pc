@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include "cfb_frame_rate.h"
+#include "cfb_keyboard_player.h"
 #include "game_process.h"
 #include "localization/ui_text.h"
 #include "options.h"
@@ -60,6 +61,15 @@ constexpr char kControllerPromptsHelp[] =
     "The button art and button names the game shows. Automatic shows PlayStation buttons for a DualShock or DualSense "
     "controller and Xbox buttons for any other controller, or when none is connected. Only the pictures and words "
     "change, never the bindings. Applies at the next game start.";
+constexpr char kNintendoControlsHelp[] =
+    "Swaps the positions of the confirm and cancel buttons and of the two other face buttons, so the game's Cross, "
+    "Circle, Square and Triangle sit where a Nintendo controller's B, A, Y and X labels are. It follows the button "
+    "positions, not the controller's brand, so it also applies to Steam Input's Xbox virtual controller. Your own "
+    "bindings and CFB_PAD_MAP still apply on top. Applies at the next game start.";
+constexpr char kKeyboardPlayerHelp[] =
+    "The player the keyboard controls. Player 1 shares the first player with the first controller. Player 2 keeps "
+    "the second player for the keyboard. Disabled turns the keyboard off as a game control; the launcher, text entry and "
+    "hotkeys still work. Applies at the next game start.";
 constexpr char kMappingHelp[] =
     "A controller that does nothing needs a line in the optional gamecontrollerdb.txt beside cfb.ini. The log names its "
     "GUID (joystick without a gamepad mapping). Read when the game starts.";
@@ -129,15 +139,35 @@ std::string ControllersText(const std::vector<std::string>& names) {
     return text.empty() ? "None connected. Xbox and PlayStation controllers work without setup." : text;
 }
 
-void ControllerRows(trg::Ui& ui, const std::vector<std::string>& controllers, const std::function<void()>& open_mapping_folder) {
-    const std::string connected = ControllersText(controllers);
+void ControllerRows(trg::Ui& ui, const std::vector<DetectedController>& controllers,
+                    const std::function<void()>& open_mapping_folder) {
+    std::vector<std::string> names;
+    for (const DetectedController& controller : controllers) {
+        names.push_back(controller.name);
+    }
+    const std::string connected = ControllersText(names);
     ui.Info("Controller", connected.c_str());
     ui.Combo("Controller prompts", kControllerPromptsHelp, kControllerPromptsKey, "auto",
              {{"auto", "Automatic (Recommended)"}, {"xbox", "Xbox"}, {"playstation", "PlayStation"}});
+    ui.Toggle("Nintendo Controls", kNintendoControlsHelp, kNintendoControlsKey, false, "Off", "On");
     if (ui.ButtonRow("Controller mappings", kMappingHelp, "Open user folder") && open_mapping_folder) {
         open_mapping_folder();
     }
-    ui.Info("Keyboard", "Always on, together with the controller.");
+    std::vector<trg::Option> players;
+    for (int player = 0; player < CFB_KEYBOARD_PLAYER_COUNT; ++player) {
+        players.push_back({cfb_keyboard_player_name(player), cfb_keyboard_player_label(player)});
+    }
+    ui.Choice("Keyboard Player", kKeyboardPlayerHelp, kKeyboardPlayerKey, cfb_keyboard_player_name(CFB_KEYBOARD_PLAYER_1),
+              players);
+    if (ui.Section("Controller Assignment", true)) {
+        DrawControllerAssignments(ui, GroupControllers(controllers));
+        ui.EndRows();
+    }
+    if (ui.ConfirmRow("Controller options", "Puts Nintendo Controls, Keyboard Player and the controller assignments back to "
+                      "their defaults.", "Reset to defaults", "Put these controller options back to their defaults?", "Reset")) {
+        ResetControllerOptions(ui.settings());
+        ui.SetStatus("Controller options reset to defaults.");
+    }
 }
 
 PadBindingRequest ControllerBindingRows(trg::Ui& ui, int capturing) {

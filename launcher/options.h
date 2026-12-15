@@ -56,6 +56,8 @@ CfbPadBindings SavedPadBindings(const trg::SettingsStore& settings);
 bool SetPadSource(trg::SettingsStore& settings, CfbPadAction action, int source);
 // Puts every controller binding back to the runtime's built-in layout and nothing else.
 void ResetPads(trg::SettingsStore& settings);
+// Puts Nintendo Controls, Keyboard Player and the controller assignments back to their defaults and nothing else.
+void ResetControllerOptions(trg::SettingsStore& settings);
 // "A", "LB", "View", "LT", in Xbox terms like the rest of the page.
 std::string PadSourceLabel(int source);
 // The source's label, a reminder that L2/R2 keep their trigger, and the other PS4 buttons the source also presses.

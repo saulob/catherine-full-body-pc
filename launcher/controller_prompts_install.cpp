@@ -6,9 +6,12 @@
 #include <memory>
 #include <vector>
 
+#include "cfb_keys.h"
 #include "cfb_launcher.h"
 #include "cfb_online_view.h"
+#include "cfb_pad_assign.h"
 #include "cfb_pad_bindings.h"
+#include "cfb_sdl_compat.h"
 #include "controller_prompts.h"
 #include "game_translation.h"
 #include "settings.h"
@@ -20,15 +23,34 @@ extern "C" {
 namespace cfb {
 namespace {
 
-PadFamily DetectPad() {
-    if (!SDL_WasInit(SDL_INIT_GAMEPAD) && !SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return PadFamily::kNone;
+// The prompts follow the controller that plays Player 1: assigned to it, else the first one Auto leaves free.
+int PlayerOneIndex(const SDL_JoystickID* ids, int count, const char* settings_file) {
+    CfbPadRequests saved;
+    cfb_pad_assign_load(settings_file, &saved);
+    int automatic = -1, other = -1;
+    for (int i = 0; i < count; ++i) {
+        const SDL_GUID guid = SDL_GetGamepadGUIDForID(ids[i]);
+        const int request = cfb_pad_assign_lookup(&saved, cfb_pad_assign_key_from_guid(guid.data, sizeof(guid.data)));
+        if (request == 1) return i;
+        if (request == CFB_PAD_REQUEST_AUTO && automatic < 0) automatic = i;
+        if (request > 1 && other < 0) other = i;
+    }
+    return automatic >= 0 ? automatic : other;
+}
+
+PadFamily DetectPad(const char* settings_file) {
+    if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
+        cfb_prepare_sdl_gamepad();
+        if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) return PadFamily::kNone;
+    }
     SDL_UpdateGamepads();
     int count = 0;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
     PadFamily family = PadFamily::kNone;
-    if (ids && count > 0) {
-        family = PadFamilyOfType(SDL_GetGamepadTypeForID(ids[0]));
-        const char* name = SDL_GetGamepadNameForID(ids[0]);
+    const int first = ids ? PlayerOneIndex(ids, count, settings_file) : -1;
+    if (first >= 0) {
+        family = PadFamilyOfType(SDL_GetGamepadTypeForID(ids[first]));
+        const char* name = SDL_GetGamepadNameForID(ids[first]);
         std::printf("Controller prompts: detected %s controller (%s)\n", std::string(PadFamilyName(family)).c_str(),
                     name ? name : "unnamed");
     } else {
@@ -83,10 +105,12 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
     const PromptStyle requested = ParsePromptStyle(value);
     std::printf("Controller prompts: requested %s\n",
                 requested == PromptStyle::kAutomatic ? "automatic" : std::string(PromptStyleKey(requested)).c_str());
-    const PadFamily detected = requested == PromptStyle::kAutomatic ? DetectPad() : PadFamily::kNone;
+    const PadFamily detected = requested == PromptStyle::kAutomatic ? DetectPad(settings_file) : PadFamily::kNone;
     const bool xbox = UsesXboxPrompts(requested, detected);
     g_xbox_prompts = false;
     hud_artwork.reset();
+    std::printf("Controller prompts: Nintendo Controls %s\n",
+                settings_file && *settings_file && cfb_nintendo_controls_load(settings_file) ? "on" : "off");
     std::printf("Controller prompts: effective %s%s\n", xbox ? "Xbox" : "PlayStation",
                 requested == PromptStyle::kAutomatic ? " (kept for this session; a controller change applies at the next start)" : "");
     const bool pt_br = settings_file && *settings_file && cfb_text_language_is_pt_br(settings_file) != 0;

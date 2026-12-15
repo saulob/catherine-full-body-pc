@@ -12,7 +12,9 @@
 #include <vector>
 
 #include "cfb_frame_rate.h"
+#include "cfb_keyboard_player.h"
 #include "cfb_keys.h"
+#include "cfb_pad_assign.h"
 #include "cfb_pad_bindings.h"
 #include "cfb_launcher.h"
 #include "online_settings.h"
@@ -41,6 +43,9 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kFpsInTitleKey, "0"},
     {kResolutionInTitleKey, "0"},
     {kControllerPromptsKey, "auto"},
+    {kNintendoControlsKey, "0"},
+    {kKeyboardPlayerKey, "1"},
+    {kControllerAssignmentsKey, ""},
     {kAllowOverlayProgramsKey, "0"},
     {kRenderResolutionKey, kNativeResolution},
     {kSkipIntroKey, "0"},
@@ -158,6 +163,15 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     if (key == kControllerPromptsKey) {
         return one_of({"auto", "xbox", "playstation"});
     }
+    if (key == kKeyboardPlayerKey) {
+        return cfb_keyboard_player_from_name(std::string(value).c_str()) >= 0;
+    }
+    if (key == kControllerAssignmentsKey) {
+        // The game's contract (cfb_pad_assign_load): unusable entries are skipped, the usable ones still apply.
+        CfbPadRequests parsed;
+        cfb_pad_assign_parse(std::string(value).c_str(), &parsed);
+        return true;
+    }
     if (key == kAnisotropyKey) {
         return one_of({"0", "2", "4", "8", "16"});
     }
@@ -178,7 +192,8 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
     if (key == kUpscaleKey || key == kSharpenKey || key == kAntiAliasingKey || key == kFrameCounterKey ||
         key == kFpsInTitleKey || key == kResolutionInTitleKey ||
         key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
-        key == kSkipIntroKey || key == kEnableDlcContentKey || key == kTrophyNotificationsKey) {
+        key == kSkipIntroKey || key == kEnableDlcContentKey || key == kTrophyNotificationsKey ||
+        key == kNintendoControlsKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
         return one_of({"1", "on", "yes", "true", "0", "off", "no", "false"});
     }

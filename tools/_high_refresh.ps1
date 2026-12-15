@@ -41,11 +41,17 @@ function Invoke-Ninja([string]$BuildDir, [int]$Jobs, [string[]]$Targets, [bool]$
     return Wait-Bounded $job
 }
 
-# The targets ninja would still rebuild: after a failed build they hold old programs, which are never run.
-function Get-StaleTargets([string]$BuildDir, [int]$Jobs, [string[]]$Targets) {
+# A target is confirmed only by a real ninja run that succeeds now: a dry run lists nothing past the globbed directory
+# check and the CMake re-run, so it cannot tell that an object failed to compile. Anything not confirmed holds an old
+# program, which is never run.
+function Get-StaleTargets([string]$BuildDir, [int]$Jobs, [string[]]$Targets, [int]$Seconds = 1800) {
     return @(foreach ($target in $Targets) {
-        $check = Invoke-Ninja $BuildDir $Jobs @($target) $true 120
-        if ($check.TimedOut -or $check.Exit -ne 0 -or @(Get-PendingBuildSteps $check.Text).Count) { $target }
+        $confirmed = $false
+        try {
+            $check = Invoke-Ninja $BuildDir ([Math]::Max($Jobs, 1)) @($target) $false $Seconds
+            $confirmed = -not $check.TimedOut -and $check.Exit -eq 0
+        } catch { $confirmed = $false }
+        if (-not $confirmed) { $target }
     })
 }
 

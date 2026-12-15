@@ -42,6 +42,7 @@
 #include "graphics_cards.h"
 #include "header_art.h"
 #include "host.h"
+#include "cfb_pad_assign.h"
 #include "launcher_pages.h"
 #include "launcher_quit.h"
 #include "launcher_theme.h"
@@ -1059,7 +1060,7 @@ private:
     }
 
     void PageControls(trg::Ui& ui) {
-        ControllerRows(ui, ConnectedControllers(), [this] { OpenUserFolder(); });
+        ControllerRows(ui, DetectControllers(), [this] { OpenUserFolder(); });
         if (ui.ConfirmRow("Keyboard defaults", "Puts the keyboard controls and the port hotkeys back to their defaults.",
                           "Reset to defaults", "Put every key back to its default?", "Reset")) {
             ResetKeys(settings_);
@@ -1114,19 +1115,27 @@ private:
     }
 
     // The launcher's own SDL gamepad list: the names SDL knows, read only while the Controls page is drawn.
-    static std::vector<std::string> ConnectedControllers() {
-        std::vector<std::string> names;
+    static std::vector<DetectedController> DetectControllers() {
+        std::vector<DetectedController> found;
         if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {
-            return names;
+            return found;
         }
         int count = 0;
         SDL_JoystickID* ids = SDL_GetGamepads(&count);
         for (int i = 0; ids && i < count; ++i) {
+            DetectedController controller;
+            const SDL_GUID guid = SDL_GetGamepadGUIDForID(ids[i]);
+            controller.key = cfb_pad_assign_key_from_guid(guid.data, sizeof(guid.data));
             const char* name = SDL_GetGamepadNameForID(ids[i]);
-            names.emplace_back(name ? name : "");
+            controller.name = name && *name ? name : "Controller";
+            controller.vendor = SDL_GetGamepadVendorForID(ids[i]);
+            controller.product = SDL_GetGamepadProductForID(ids[i]);
+            controller.type = GamepadTypeLabel(SDL_GetGamepadTypeForID(ids[i]));
+            controller.virtual_device = SDL_IsJoystickVirtual(ids[i]) || (controller.vendor == 0x28de && controller.product == 0x11ff);
+            found.push_back(std::move(controller));
         }
         SDL_free(ids);
-        return names;
+        return found;
     }
 
     // Every frame, whatever page is shown: the link and a finished Connection test do not wait for the Online page.

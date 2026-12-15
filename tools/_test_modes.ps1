@@ -1,4 +1,4 @@
-# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging): each builds only its own targets with the shared
+# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers): each builds only its own targets with the shared
 # dependency preparation and CMake configuration, runs its suites through the test supervisor, and always ends with the
 # TEST RESULT summary; -Linux runs tools/build.sh in WSL instead. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
 
@@ -38,6 +38,13 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $false
         NeedsNode = $false
     }
+    Controllers = @{
+        Targets = @('cfb-tests', 'cfb-pad-logic-tests', 'cfb-pad-tests', 'cfb-launcher-ui-tests', 'cfb-localization-tests')
+        Scripts = @('focused_test_modes_tests.ps1')
+        Suites = @('cfb-tests', 'cfb-pad-logic-tests', 'cfb-pad-tests', 'cfb-launcher-ui-tests', 'cfb-localization-tests')
+        NeedsPreparedImage = $true
+        NeedsNode = $false
+    }
     Packaging = @{
         Targets = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests', 'cfb-abi-probe-tests')
         Scripts = @('test_process_tests.ps1', 'release_check_tests.ps1', 'release_publish_tests.ps1', 'focused_test_modes_tests.ps1')
@@ -50,7 +57,7 @@ $script:FocusedModes = [ordered]@{
 # tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
 # WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
 $script:LinuxModeOptions = [ordered]@{
-    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'
+    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'; Controllers = '--controllers'
     TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
     UpdaterUI = '--updater-ui'
 }
@@ -122,13 +129,15 @@ function Get-ValidationFocusedHooks {
             param($buildDir, $jobs, $targets)
             $step = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $jobs $targets
             $exit = if ($step.Status -eq 'passed') { 0 } elseif ($step.Code) { $step.Code } else { 1 }
-            return @{ Exit = $exit; TimedOut = ($step.Status -eq 'timeout'); Text = '' }
+            return @{ Exit = $exit; TimedOut = ($step.Status -eq 'timeout'); Text = ''; Tail = @(Get-ValidationStepTail $step 40) }
         }
         Stale = { param($buildDir, $jobs, $targets) @($script:ValidationStale) }
         Run = {
             param($name, $file, $arguments)
             $step = Invoke-ValidationStep $name 'Standard tests' $file $arguments
-            return New-FocusedResult $name $step.Status ([int]$step.Code) $step.Detail
+            $result = New-FocusedResult $name $step.Status ([int]$step.Code) $step.Detail @(Get-ValidationStepTail $step)
+            $result.Seconds = $step.Seconds
+            return $result
         }
     }
 }
@@ -171,6 +180,16 @@ function Get-FocusedPlan([string[]]$Modes) {
     return $plan
 }
 
+# Plan entries with no result of their own were not executed: blocked, with the reason that applies.
+function Add-ValidationBlockedPlan($Plan) {
+    foreach ($name in @($Plan.Scripts) + @($Plan.Suites)) {
+        if (Get-ValidationResult $name) { continue }
+        $reason = if ($script:ValidationStale -contains $name) { 'its build failed (see build.log), so the old program was not run' }
+                  else { 'a prerequisite failed (see validation.log)' }
+        Add-ValidationSkip $name 'Standard tests' 'blocked' $reason
+    }
+}
+
 # Hooks replace the build and process steps in the script tests; the defaults are the production steps.
 function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [hashtable]$Hooks = @{}) {
     # A missing dependency must end in the summary, not in the shared helper's exit.
@@ -203,7 +222,8 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
         $stale = @()
         if ($built.TimedOut -or $built.Exit -ne 0) {
             $detail = if ($built.TimedOut) { 'the build timed out and was stopped' } else { "ninja exit $($built.Exit)" }
-            $tail = @(($built.Text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 40)
+            $tail = @(if ($built -is [hashtable] -and $built.ContainsKey('Tail') -and @($built.Tail).Count) { $built.Tail }
+                      else { ($built.Text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 40 })
             $results.Add((New-FocusedResult 'build' 'failed' ([int]$built.Exit) $detail $tail))
             Write-TestFailure $results[0]
             $stale = @(& $findStale $BuildDir $Jobs $plan.Targets)

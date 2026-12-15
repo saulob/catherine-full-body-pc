@@ -14,6 +14,7 @@
 #   tools/build.sh --localization     build and run the localization tests only
 #   tools/build.sh --gpu              the driver call probe, pipeline cache and other headless graphics tests
 #   tools/build.sh --packaging        the packaging safety and test isolation checks
+#   tools/build.sh --controllers      the controller tests: Nintendo Controls, Keyboard Player, Controller Assignment
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
 #   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python with the unicorn module)
@@ -42,6 +43,7 @@ while (($#)); do
         --localization) mode=localization ;;
         --gpu) mode=gpu ;;
         --packaging) mode=packaging ;;
+        --controllers) mode=controllers ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
@@ -161,18 +163,21 @@ build_targets() {
     timeout --foreground 3600 ninja -C "$build_dir" -k 0 -j "$jobs" "$@"
 }
 
-# The build step of a run. After a failure only the targets ninja has nothing left to do for may run.
+# The build step of a run. After a failure only the targets a real ninja run confirms as built may run: a dry run lists
+# nothing past the globbed directory check and the CMake re-run, so it cannot see a failed object. A timed out build
+# confirms nothing.
 build_step() {
-    local name=$1 target pending
+    local name=$1 target
     shift
     set_stage Build
     if [[ -n $blocked_reason ]]; then record "$name" blocked 0 "$blocked_reason"; stale+=("$@"); return 0; fi
     run_step "$name" 3600 build_targets "$@"
     [[ ${results[-1]} != "$name|passed|"* ]] || return 0
     for target in "$@"; do
-        pending=$(ninja -C "$build_dir" -n "$target" 2>&1) || { stale+=("$target"); continue; }
-        ! grep -E '^\[[0-9]+/[0-9]+\] ' <<<"$pending" | grep -qvE 'Re-checking globbed directories|Re-running CMake' ||
+        if [[ ${results[-1]} == "$name|timed out|"* ]] ||
+           ! timeout --foreground 1800 ninja -C "$build_dir" -j "$jobs" "$target" >/dev/null 2>&1; then
             stale+=("$target")
+        fi
     done
 }
 
@@ -240,7 +245,7 @@ bin() { echo "$build_dir/bin/$1"; }
 # cfb-hang-watchdog-tests covers the POSIX watchdog. Windows-only: the trg-updater helper's tests (not built here).
 suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-tests cfb-log-tests cfb-online-view-tests
     cfb-online-menu-tests cfb-build-diagnostics-tests cfb-import-registry-tests
-    cfb-window-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-thread-cancel-tests cfb-broken-pipe-tests
+    cfb-window-tests cfb-cursor-tests cfb-pad-logic-tests cfb-pad-tests cfb-runtime-tests cfb-thread-cancel-tests cfb-broken-pipe-tests
     cfb-tiling-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests
     cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests
     cfb-pipeline-cache-tests cfb-abi-probe-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
@@ -426,6 +431,7 @@ game_root=$(prepared_root)
 eboot=$root/game/prepared/CUSA14836-1.00/eboot.bin
 gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
     cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
+controllers_suites=(cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-launcher-ui-tests cfb-localization-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
 full_steps=$((${#suites[@]} + 15))
@@ -437,6 +443,7 @@ case $mode in
     localization) title='Localization tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
     gpu) title='Graphics tests' steps=$((1 + ${#gpu_suites[@]})) ;;
     packaging) title='Packaging tests' steps=5 ;;
+    controllers) title='Controller tests' steps=$((1 + ${#controllers_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
     high-refresh) title='High refresh validation' steps=$((3 + ${#hr_native[@]})) ;;
     unicorn) title='Unicorn checks' steps=3 ;;
@@ -491,6 +498,12 @@ if ((!deps_only)); then
             set_stage 'Standard tests'
             run_suite cfb-build-diagnostics-tests 600 "$(bin cfb-build-diagnostics-tests)"
             run_suite cfb-abi-probe-tests 60 "$(bin cfb-abi-probe-tests)"
+            ;;
+        controllers)
+            build_step build-tests "${controllers_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${controllers_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
             ;;
         timing-validation)
             build_step build-tests "${timing_suites[@]}"

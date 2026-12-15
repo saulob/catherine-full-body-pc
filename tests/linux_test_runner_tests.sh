@@ -5,7 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/cfb-runner-tests-XXXXXX")
 trap '[[ $work == "${TMPDIR:-/tmp}"/cfb-runner-tests-?* && -d $work && ! -L $work ]] && rm -rf -- "$work"' EXIT
 source "$repo/tools/_validation.sh"
-eval "$(sed -n '/^step() /p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^hr_telemetry=/p;/^recorded_status() {/,/^}$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
+eval "$(sed -n '/^step() /p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^hr_telemetry=/p;/^recorded_status() {/,/^}$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^build_targets() {/,/^}$/p;/^build_step() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
 root=$repo
 
 mkdir "$work/bin"
@@ -94,6 +94,39 @@ run 'validation_start T 3 "$root/logs"; trap validation_abort EXIT; trap "exit 1
     echo not reached' || status=$?
 check 'an interrupted run is never a pass' '((status != 0)) && grep -q "VALIDATION INTERRUPTED" "$summary" && grep -q "cfb-running  (INTERRUPTED" "$summary"'
 check 'it keeps the log and names what is pending' 'grep -q "written while running" "$work/tree/logs/run_003/suites/cfb-running.log" && grep -q "Pending (never started): 1 of 3" "$summary"'
+
+# A failed build: a dry run lists only the globbed directory check and the CMake re-run, so only a real run of each
+# target confirms it. The old program of the failed target is never started; the independent suite runs.
+mkdir -p "$work/fakebin" "$work/tree/bd" "$work/tree/bin"
+cat >"$work/fakebin/ninja" <<'FAKE'
+#!/bin/sh
+case " $* " in *" -n "*) echo "[0/2] Re-checking globbed directories..."; echo "[1/2] Re-running CMake..."; exit 0 ;; esac
+echo "$*" >>"$FAKE_NINJA_LOG"
+case " $* " in *" cfb-bad-tests"*) echo "tests/bad.c:3:1: error: simulated compile failure" >&2; exit 1 ;; esac
+exit 0
+FAKE
+chmod +x "$work/fakebin/ninja"
+for suite in cfb-good-tests cfb-bad-tests; do
+    printf '#!/bin/sh\necho started >>"%s/started-%s"\n' "$work" "$suite" >"$work/tree/bin/$suite"
+    chmod +x "$work/tree/bin/$suite"
+done
+export buildfns=$(sed -n '/^build_targets() {/,/^}$/p;/^build_step() {/,/^}$/p' "$repo/tools/build.sh")
+status=0
+PATH="$work/fakebin:$PATH" FAKE_NINJA_LOG=$work/ninja.log progress=0 run 'step() { :; }; eval "$buildfns"
+    build_dir=$root/bd jobs=2 blocked_reason="" stale=()
+    bin() { echo "$root/bin/$1"; }
+    validation_start T 4 "$root/logs"; trap validation_abort EXIT
+    build_step build-tests cfb-good-tests cfb-bad-tests
+    set_stage "Standard tests"
+    run_suite cfb-good-tests 30 "$(bin cfb-good-tests)"
+    run_suite cfb-bad-tests 30 "$(bin cfb-bad-tests)"
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+summary=$work/tree/logs/latest/summary.txt
+check 'a failed target build ends FAILED with a nonzero exit code' '((status == 1)) && grep -q "VALIDATION FAILED" "$summary" && grep -q "Build: FAIL" "$summary"'
+check 'the old program of the failed target is blocked and never started' 'grep -q "\[blocked\] cfb-bad-tests" "$summary" && [[ ! -e $work/started-cfb-bad-tests ]]'
+check 'the independent suite runs and passes' 'grep -q "Passed: 1 |" "$summary" && grep -qx started "$work/started-cfb-good-tests"'
+check 'the compile error, its file and line, and the log paths are kept' 'grep -q "tests/bad.c:3:1: error: simulated compile failure" "$summary" && grep -q "Log: .*suites/build-tests.log" "$summary" && grep -q "Log: .*suites/cfb-bad-tests.log" "$summary"'
+check 'each target is confirmed by a real run' 'grep -q -- "-j 2 cfb-good-tests$" "$work/ninja.log" && grep -q -- "-j 2 cfb-bad-tests$" "$work/ninja.log"'
 
 echo "linux test runner: $checks checks, $failures failures"
 [[ $failures == 0 ]]

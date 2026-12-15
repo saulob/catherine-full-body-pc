@@ -4,6 +4,7 @@
 #include <SDL3/SDL_keyboard.h>
 
 #include "localization/ui_text.h"
+#include "settings.h"
 
 namespace cfb {
 namespace {
@@ -117,6 +118,12 @@ void ResetPads(trg::SettingsStore& settings) {
     for (int action = 0; action < CFB_PAD_COUNT; ++action) {
         SetPadSource(settings, static_cast<CfbPadAction>(action), cfb_pad_actions[action].default_source);
     }
+}
+
+void ResetControllerOptions(trg::SettingsStore& settings) {
+    settings.Set(kNintendoControlsKey, "0");
+    settings.Set(kKeyboardPlayerKey, "1");
+    settings.Set(kControllerAssignmentsKey, "");
 }
 
 std::string PadSourceLabel(int source) {

@@ -2,7 +2,9 @@
  * port's libScePad. The user gamecontrollerdb.txt is loaded once per process, so each mapping scenario runs in a fresh
  * child process of this executable with its own temporary folder. */
 #include "runtime.h"
+#include "cfb_pad_assign.h"
 #include "cfb_pad_axes.h"
+#include "cfb_pad_buttons.h"
 #include "cfb_pad_mapping.h"
 #include "interface_probe.h"
 #include <SDL3/SDL.h>
@@ -15,24 +17,21 @@
 
 static int checks, failures;
 #define CHECK(condition) do { ++checks; if (!(condition)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #condition); } } while (0)
+#define CHECK_EQ(actual,expected,what) do { const long long found_=(long long)(actual), wanted_=(long long)(expected); ++checks; \
+    if (found_!=wanted_) { ++failures; printf("FAIL line %d: %s: expected %lld, found %lld\n", __LINE__, what, wanted_, found_); } } while (0)
 
-#define BTN_L2 0x100u
-#define BTN_R2 0x200u
-#define BTN_CROSS 0x4000u
-#define BTN_CIRCLE 0x2000u
-#define BTN_SQUARE 0x8000u
-#define BTN_TRIANGLE 0x1000u
-#define BTN_OPTIONS 0x8u
 
 const char *runtime_symbol(const char *nid) { return nid; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *nid) {
     for (size_t i=0;i<count;++i) if (!strcmp(nid,table[i].name)) return (uintptr_t)table[i].function;
     return 0;
 }
-void runtime_user_login(int player) { (void)player; }
+static int logins[5]={0,1}; /* 1 once the player is logged in; player 1 from the start, as the user service keeps it */
+void runtime_user_login(int player) { if (player>=1 && player<=4) logins[player]=1; }
 int runtime_user_player(int32_t user) { return user>=1 && user<=4 ? user : 0; }
 int cfbgpu_ui_captures_input(void) { return 0; }
-void cfbgpu_choice_set_input(uint32_t (*buttons)(void)) { (void)buttons; }
+static uint32_t (*overlay_buttons)(void);
+void cfbgpu_choice_set_input(uint32_t (*buttons)(void)) { overlay_buttons=buttons; }
 
 typedef int32_t (ABI *Init)(void);
 typedef int32_t (ABI *Open)(int32_t, int32_t, int32_t, const void *);
@@ -50,6 +49,8 @@ static int lines_with(const char *a, const char *b) {
     for (int i=0;i<line_count;++i) n+=strstr(lines[i],a) && strstr(lines[i],b);
     return n;
 }
+#define CHECK_LINES(a,b,expected) do { const int found_=lines_with(a,b); ++checks; if (found_!=(expected)) { ++failures; \
+    printf("FAIL line %d: lines with \"%s\" and \"%s\": expected %d, found %d\n", __LINE__, a, b, (int)(expected), found_); } } while (0)
 static int first_line_with(const char *text) {
     for (int i=0;i<line_count;++i) if (strstr(lines[i],text)) return i;
     return -1;
@@ -352,18 +353,19 @@ static int scenario_valid(const char *dir) {
         char who[40], what[40];
         snprintf(who,sizeof(who),"gamepad %d connected",n+1);
         snprintf(what,sizeof(what),"Mapped %d",n+1);
-        CHECK(lines_with(who,what)==1);
+        CHECK_LINES(who,what,1);
     }
     for (int n=0;n<4;++n) {
         press(u[n],0,true);
-        for (int m=0;m<4;++m) CHECK(((read_state(handles[m]).buttons&BTN_CROSS)!=0)==(m==n));
+        for (int m=0;m<4;++m) CHECK_EQ((read_state(handles[m]).buttons&BTN_CROSS)!=0,m==n,"Cross reaches only the pressed player");
         press(u[n],0,false);
     }
 
     /* Hot-unplug frees the slot; the override device then takes it, with its mapping's a:b1. */
     detach(u[1]);
     scan_for(600,p1);
-    CHECK(lines_with("gamepad 2 disconnected","")==1 && lines_with("gamepad 2 connected","USER OVERRIDE")==1);
+    CHECK_LINES("gamepad 2 disconnected","",1);
+    CHECK_LINES("gamepad 2 connected","USER OVERRIDE",1);
     press(overridden,1,true);
     CHECK(read_state(handles[1]).buttons&BTN_CROSS);
     press(overridden,1,false);
@@ -536,6 +538,398 @@ static int scenario_legacy_rumble(const char *dir) {
     return 0;
 }
 
+/* Nintendo Controls, Keyboard Player and Controller Assignment on virtual gamepads. */
+static void write_ini(const char *dir, const char *text) {
+    char path[700];
+    snprintf(path,sizeof(path),"%s/cfb.ini",dir);
+    write_text(path,text);
+}
+static int pad_rumbles[4];
+static bool SDLCALL count_pad_rumble(void *userdata, Uint16 low, Uint16 high) {
+    (void)low; (void)high;
+    ++*(int *)userdata;
+    return true;
+}
+static Virtual attach_model(const char *name, Uint16 vendor, Uint16 product, int index) {
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.Rumble=count_pad_rumble;
+    desc.userdata=&pad_rumbles[index];
+    desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes=SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;
+    desc.vendor_id=vendor;
+    desc.product_id=product;
+    desc.name=name;
+    return attach_desc(&desc);
+}
+/* The player of the newest "gamepad N connected" line for the named controller, 0 when there is none. */
+static int slot_of(const char *name) {
+    for (int i=line_count-1;i>=0;--i) {
+        int n=0;
+        const char *at=strstr(lines[i],"gamepad ");
+        if (at && sscanf(at,"gamepad %d connected:",&n)==1 && n>=1 && n<=4 && strstr(at,name)) return n;
+    }
+    return 0;
+}
+static void model_key_text(Virtual v, char text[17]) {
+    const SDL_GUID guid=SDL_GetJoystickGUIDForID(v.id);
+    cfb_pad_assign_key_text(cfb_pad_assign_key_from_guid(guid.data,sizeof(guid.data)),text);
+}
+static void assignment_ini(const char *dir, const char *extra, Virtual a, const char *request_a, Virtual b, const char *request_b) {
+    char key_a[17], key_b[17], text[600];
+    model_key_text(a,key_a);
+    model_key_text(b,key_b);
+    if (key_a[0]==key_b[0] && !strcmp(key_a,key_b)) snprintf(text,sizeof(text),"controller_assignments = %s:%s\n%s",key_a,request_a,extra);
+    else snprintf(text,sizeof(text),"controller_assignments = %s:%s,%s:%s\n%s",key_a,request_a,key_b,request_b,extra);
+    write_ini(dir,text);
+}
+/* The four face buttons through the runtime: as SDL names them by position, or traded in pairs by Nintendo Controls. */
+static void check_faces(Virtual v, int32_t handle, bool nintendo) {
+    static const struct { int button; uint32_t plain, traded; } faces[]={
+        {SDL_GAMEPAD_BUTTON_SOUTH,BTN_CROSS,BTN_CIRCLE}, {SDL_GAMEPAD_BUTTON_EAST,BTN_CIRCLE,BTN_CROSS},
+        {SDL_GAMEPAD_BUTTON_WEST,BTN_SQUARE,BTN_TRIANGLE}, {SDL_GAMEPAD_BUTTON_NORTH,BTN_TRIANGLE,BTN_SQUARE},
+    };
+    for (size_t i=0;i<sizeof(faces)/sizeof(*faces);++i) {
+        press(v,faces[i].button,true);
+        CHECK(read_state(handle).buttons==(nintendo ? faces[i].traded : faces[i].plain));
+        press(v,faces[i].button,false);
+    }
+    CHECK(read_state(handle).buttons==0);
+}
+
+/* On: the same positional swap for every vendor and for Steam Input's virtual pad, applied once; other buttons stay. */
+static int scenario_nintendo(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"nintendo_controls = 1\n");
+    init_sdl();
+    Virtual xbox=attach_model("Pad Xbox",0x045e,0x0b12,0), pro=attach_model("Pad Switch Pro",0x057e,0x2009,1);
+    Virtual steam=attach_model("Pad Steam Virtual",0x28de,0x11ff,2);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    open_player(2);
+    open_player(3);
+    scan_for(700,p1);
+    CHECK(lines_with("Nintendo Controls: on","")==1 && lines_with("Nintendo Controls: off","")==0);
+    const int sx=slot_of("Pad Xbox"), sp=slot_of("Pad Switch Pro"), ss=slot_of("Pad Steam Virtual");
+    CHECK(sx>0 && sp>0 && ss>0 && sx!=sp && sx!=ss && sp!=ss);
+    CHECK(lines_with("connected: Pad Switch Pro","057e:2009")==1);
+    CHECK(lines_with("connected: Pad Steam Virtual","Steam Input virtual gamepad")==1);
+    check_faces(xbox,sx,true);
+    check_faces(pro,sp,true);
+    check_faces(steam,ss,true);
+    static const struct { int button; uint32_t ps; } unchanged[]={
+        {SDL_GAMEPAD_BUTTON_START,BTN_OPTIONS}, {SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,BTN_L1}, {SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,BTN_R1},
+        {SDL_GAMEPAD_BUTTON_LEFT_STICK,BTN_L3}, {SDL_GAMEPAD_BUTTON_RIGHT_STICK,BTN_R3}, {SDL_GAMEPAD_BUTTON_DPAD_UP,BTN_UP},
+        {SDL_GAMEPAD_BUTTON_DPAD_RIGHT,BTN_RIGHT}, {SDL_GAMEPAD_BUTTON_DPAD_DOWN,BTN_DOWN}, {SDL_GAMEPAD_BUTTON_DPAD_LEFT,BTN_LEFT},
+    };
+    for (size_t i=0;i<sizeof(unchanged)/sizeof(*unchanged);++i) {
+        press(pro,unchanged[i].button,true);
+        CHECK(read_state(sp).buttons==unchanged[i].ps);
+        press(pro,unchanged[i].button,false);
+    }
+    set_axis(pro,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);
+    set_axis(pro,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767);
+    State s=read_state(sp);
+    CHECK(s.l2==255 && s.r2==255 && s.buttons==(BTN_L2|BTN_R2));
+    set_axis(pro,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);
+    set_axis(pro,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);
+    CHECK(read_state(sp).buttons==0);
+    SDL_CloseJoystick(xbox.joystick); SDL_CloseJoystick(pro.joystick); SDL_CloseJoystick(steam.joystick);
+    return 0;
+}
+
+/* A binding or CFB_PAD_MAP choice for a face button is never traded again; the built-in positions still are. */
+static int scenario_nintendo_custom(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"nintendo_controls = 1\npad_cross = b\n");
+    CHECK(set_crt_env("CFB_PAD_MAP","square=a")==0);
+    init_sdl();
+    Virtual v=attach_model("Pad Custom",0x045e,0x0b12,0);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==BTN_SQUARE);
+    press(v,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    press(v,SDL_GAMEPAD_BUTTON_EAST,true);
+    CHECK(read_state(p1).buttons==BTN_CROSS);
+    press(v,SDL_GAMEPAD_BUTTON_EAST,false);
+    press(v,SDL_GAMEPAD_BUTTON_WEST,true);
+    CHECK(read_state(p1).buttons==0);
+    press(v,SDL_GAMEPAD_BUTTON_WEST,false);
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,true);
+    CHECK(read_state(p1).buttons==BTN_SQUARE);
+    press(v,SDL_GAMEPAD_BUTTON_NORTH,false);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
+/* The port's own lists confirm with the button the game confirms with, so Nintendo Controls reaches them too. */
+static int scenario_nintendo_lists(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"nintendo_controls = on\n");
+    init_sdl();
+    Virtual v=attach_model("Pad Lists",0x057e,0x2009,0);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    CHECK(overlay_buttons!=NULL);
+    if (overlay_buttons) {
+        press(v,SDL_GAMEPAD_BUTTON_EAST,true);
+        CHECK((overlay_buttons()&(BTN_CROSS|BTN_CIRCLE))==BTN_CROSS);
+        press(v,SDL_GAMEPAD_BUTTON_EAST,false);
+        press(v,SDL_GAMEPAD_BUTTON_SOUTH,true);
+        CHECK((overlay_buttons()&(BTN_CROSS|BTN_CIRCLE))==BTN_CIRCLE);
+        press(v,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    }
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
+/* Off by default and for any value that is not a yes: nothing moves. */
+static int scenario_nintendo_off(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"nintendo_controls = maybe\n");
+    init_sdl();
+    Virtual v=attach_model("Pad Off",0x057e,0x2009,0);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(300,p1);
+    CHECK(lines_with("Nintendo Controls: off","")==1);
+    check_faces(v,p1,false);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
+/* ZL and ZR that a mapping reports as buttons (a Nintendo layout in a user gamecontrollerdb.txt) are full triggers. */
+static int scenario_digital_triggers(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"nintendo_controls = 1\n");
+    init_sdl();
+    Virtual v=attach_unmapped_named("Pad Digital ZL ZR",0x057e,0x2009);
+    char line[700], guid[33];
+    guid_text(v.id,guid);
+    snprintf(line,sizeof(line),"%s,Pad Digital ZL ZR,a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
+             "back:b8,start:b9,leftx:a0,lefty:a1,rightx:a2,righty:a3,platform:%s,\n",guid,SDL_GetPlatform());
+    write_text(db_path,line);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(500,p1);
+    CHECK(SDL_IsGamepad(v.id) && lines_with("gamepad 1 connected","Pad Digital ZL ZR")==1);
+    press(v,6,true);
+    State s=read_state(p1);
+    CHECK(s.l2==255 && s.r2==0 && s.buttons==BTN_L2);
+    press(v,6,false);
+    press(v,7,true);
+    s=read_state(p1);
+    CHECK(s.r2==255 && s.l2==0 && s.buttons==BTN_R2);
+    press(v,7,false);
+    CHECK(read_state(p1).buttons==0);
+    press(v,0,true);
+    CHECK(read_state(p1).buttons==BTN_CIRCLE);
+    press(v,0,false);
+    SDL_CloseJoystick(v.joystick);
+    return 0;
+}
+
+/* Explicit players: each model plays the player it was given, whatever order SDL lists them in. */
+static int scenario_assign_explicit(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0), b=attach_model("Pad B",0x057e,0x2009,1);
+    assignment_ini(dir,"",a,"player2",b,"player1");
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(700,p1);
+    CHECK(lines_with("Controller Assignment: 2 saved","")==1);
+    CHECK(slot_of("Pad A")==2 && slot_of("Pad B")==1);
+    CHECK(lines_with("connected: Pad A","Controller Assignment: Player 2")==1 && lines_with("connected: Pad B","Controller Assignment: Player 1")==1);
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p2).buttons==BTN_CROSS && read_state(p1).buttons==0);
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    press(b,SDL_GAMEPAD_BUTTON_EAST,true);
+    CHECK(read_state(p1).buttons==BTN_CIRCLE && read_state(p2).buttons==0);
+    press(b,SDL_GAMEPAD_BUTTON_EAST,false);
+    CHECK(logins[1]>=1 && logins[2]>=1);
+    SDL_CloseJoystick(a.joystick); SDL_CloseJoystick(b.joystick);
+    return 0;
+}
+
+/* Disabled leaves the model out, once in the log, and the other controller plays Player 1. */
+static int scenario_assign_disabled(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0), b=attach_model("Pad B",0x057e,0x2009,1);
+    assignment_ini(dir,"",a,"disabled",b,"auto");
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(1200,p1);
+    CHECK(slot_of("Pad A")==0 && slot_of("Pad B")==1);
+    CHECK(lines_with("disabled by Controller Assignment","Pad A")==1);
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==0 && read_state(p2).buttons==0);
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    press(b,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==BTN_CROSS);
+    press(b,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    SDL_CloseJoystick(a.joystick); SDL_CloseJoystick(b.joystick);
+    return 0;
+}
+
+/* Two models ask for Player 1: the first detected keeps it, the other takes the free player, and the log says why. */
+static int scenario_assign_conflict(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0), b=attach_model("Pad B",0x057e,0x2009,1);
+    assignment_ini(dir,"",a,"player1",b,"player1");
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    open_player(2);
+    scan_for(700,p1);
+    CHECK(slot_of("Pad A")==1 && slot_of("Pad B")==2);
+    CHECK(lines_with("connected: Pad B","Player 1 is kept by gamepad 1, using Player 2")==1);
+    SDL_CloseJoystick(a.joystick); SDL_CloseJoystick(b.joystick);
+    return 0;
+}
+
+/* Identical controllers share one model: a player goes to the first one detected, the other stays Auto. */
+static int scenario_assign_identical(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    Virtual first=attach_model("Pad Twin",0x045e,0x0b01,0), second=attach_model("Pad Twin",0x045e,0x0b01,1);
+    assignment_ini(dir,"",first,"player2",second,"player2");
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(700,p1);
+    CHECK(lines_with("connected: Pad Twin","")==2);
+    press(first,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p2).buttons==BTN_CROSS && read_state(p1).buttons==0);
+    press(first,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    press(second,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p1).buttons==BTN_CROSS && read_state(p2).buttons==0);
+    press(second,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    SDL_CloseJoystick(first.joystick); SDL_CloseJoystick(second.joystick);
+    return 0;
+}
+
+/* Disconnect releases everything and rumble stays with its own controller; the other player does not move on a
+ * reconnect, and nobody is logged in a second time. */
+static int scenario_hotplug(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0), b=attach_model("Pad B",0x054c,0x09cc,1);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(700,p1);
+    CHECK(slot_of("Pad A")==1 && slot_of("Pad B")==2 && logins[1]==1 && logins[2]==1 && logins[3]==0);
+
+    const uint8_t on[2]={200,100};
+    CHECK(((Vibrate)pad("scePadSetVibration"))(p2,on)==0);
+    CHECK(pad_rumbles[0]==0 && pad_rumbles[1]==1);
+
+    press(b,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    set_axis(b,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);
+    set_axis(b,SDL_GAMEPAD_AXIS_LEFTX,32767);
+    State s=read_state(p2);
+    CHECK((s.buttons&BTN_CROSS) && s.l2==255 && s.lx>200);
+    detach(b);
+    scan_for(500,p1);
+    s=read_state(p2);
+    CHECK(lines_with("gamepad 2 disconnected","")==1);
+    CHECK(s.buttons==0 && s.l2==0 && s.r2==0 && s.lx==128 && s.ly==128 && s.connected==0);
+
+    press(a,SDL_GAMEPAD_BUTTON_EAST,true);
+    CHECK(read_state(p1).buttons==BTN_CIRCLE);
+    press(a,SDL_GAMEPAD_BUTTON_EAST,false);
+
+    b=attach_model("Pad B",0x054c,0x09cc,1);
+    scan_for(700,p1);
+    CHECK(slot_of("Pad B")==2 && lines_with("connected: Pad B","")==2 && lines_with("connected: Pad A","")==1);
+    CHECK(logins[1]==1 && logins[2]==1 && logins[3]==0 && logins[4]==0);
+    press(b,SDL_GAMEPAD_BUTTON_WEST,true);
+    CHECK(read_state(p2).buttons==BTN_SQUARE && read_state(p1).buttons==0);
+    press(b,SDL_GAMEPAD_BUTTON_WEST,false);
+    SDL_CloseJoystick(a.joystick); SDL_CloseJoystick(b.joystick);
+    return 0;
+}
+
+/* Devices keep SDL's enumeration order, whatever each one's own player index; a device beyond the fourth waits, never
+ * takes a player in use and takes a freed one, and the others stay where they are. */
+static int scenario_assign_order(const char *dir) {
+    scenario_start(dir);
+    init_sdl();
+    static const char *const names[]={"Pad 1","Pad 2","Pad 3","Pad 4","Pad 5","Pad 6"};
+    Virtual v[6];
+    for (int n=0;n<5;++n) v[n]=attach_model(names[n],0x045e,(Uint16)(0x0b01+n),n&1);
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1);
+    scan_for(900,p1);
+    for (int n=0;n<4;++n) CHECK_EQ(slot_of(names[n]),n+1,names[n]);
+    CHECK_EQ(slot_of(names[4]),0,"the fifth controller has no player");
+    CHECK_LINES("has no free player","Pad 5",1);
+
+    detach(v[1]);
+    scan_for(700,p1);
+    CHECK_EQ(slot_of(names[4]),2,"the waiting controller takes the freed player");
+    for (int n=0;n<4;++n) if (n!=1) CHECK_LINES("connected: ",names[n],1);
+
+    v[5]=attach_model(names[5],0x045e,0x0b06,1);
+    scan_for(700,p1);
+    CHECK_EQ(slot_of(names[5]),0,"a late controller takes no player in use");
+    CHECK_LINES("connected: ",names[5],0);
+    for (int n=0;n<5;++n) if (n!=1) CHECK_LINES("connected: ",names[n],1);
+    for (int n=0;n<6;++n) if (n!=1) SDL_CloseJoystick(v[n].joystick);
+    return 0;
+}
+
+/* Keyboard Player 2: the keyboard's player exists from the start, a controller takes Player 1 and a second one shares
+ * Player 2 with the keyboard instead of taking a player the game does not use. */
+static int scenario_keyboard_two(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"keyboard_player = 2\n");
+    init_sdl();
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(300,p1);
+    CHECK(lines_with("Keyboard Player: 2","")==1 && read_state(p1).connected==1 && read_state(p2).connected==1);
+    CHECK_EQ(logins[1],1,"Player 1 is logged in from the start");
+    CHECK_EQ(logins[2],1,"the keyboard's Player 2 is logged in without a controller");
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0);
+    scan_for(500,p1);
+    CHECK_EQ(slot_of("Pad A"),1,"the first controller takes Player 1");
+    CHECK(logins[1]==1 && logins[2]==1);
+    Virtual b=attach_model("Pad B",0x057e,0x2009,1);
+    scan_for(500,p1);
+    CHECK(slot_of("Pad B")==2 && logins[3]==0 && logins[4]==0);
+    press(b,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(read_state(p2).buttons==BTN_CROSS && read_state(p1).buttons==0);
+    press(b,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    SDL_CloseJoystick(a.joystick); SDL_CloseJoystick(b.joystick);
+    return 0;
+}
+
+/* Keyboard Player Disabled: no second player appears and Player 1 stays connected for a controller. */
+static int scenario_keyboard_disabled(const char *dir) {
+    scenario_start(dir);
+    write_ini(dir,"keyboard_player = disabled\n");
+    init_sdl();
+    CHECK(((Init)pad("scePadInit"))()==0);
+    const int32_t p1=open_player(1), p2=open_player(2);
+    scan_for(300,p1);
+    CHECK(lines_with("Keyboard Player: disabled","")==1 && read_state(p1).connected==1 && read_state(p2).connected==0);
+    CHECK_EQ(logins[1],1,"Player 1 is logged in from the start");
+    CHECK_EQ(logins[2],0,"Disabled adds no player");
+    Virtual a=attach_model("Pad A",0x045e,0x0b01,0);
+    scan_for(500,p1);
+    CHECK_EQ(logins[2],0,"a controller on Player 1 adds no player");
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,true);
+    CHECK(slot_of("Pad A")==1 && read_state(p1).buttons==BTN_CROSS);
+    press(a,SDL_GAMEPAD_BUTTON_SOUTH,false);
+    SDL_CloseJoystick(a.joystick);
+    return 0;
+}
+
 static int run_scenario(const char *name, const char *dir) {
     int result=0;
     if (!strcmp(name,"valid")) result=scenario_valid(dir);
@@ -544,6 +938,19 @@ static int run_scenario(const char *name, const char *dir) {
     else if (!strcmp(name,"saved")) result=scenario_saved(dir);
     else if (!strcmp(name,"saved_env")) result=scenario_saved_env(dir);
     else if (!strcmp(name,"legacy_rumble")) result=scenario_legacy_rumble(dir);
+    else if (!strcmp(name,"nintendo")) result=scenario_nintendo(dir);
+    else if (!strcmp(name,"nintendo_custom")) result=scenario_nintendo_custom(dir);
+    else if (!strcmp(name,"nintendo_lists")) result=scenario_nintendo_lists(dir);
+    else if (!strcmp(name,"nintendo_off")) result=scenario_nintendo_off(dir);
+    else if (!strcmp(name,"digital_triggers")) result=scenario_digital_triggers(dir);
+    else if (!strcmp(name,"assign_explicit")) result=scenario_assign_explicit(dir);
+    else if (!strcmp(name,"assign_disabled")) result=scenario_assign_disabled(dir);
+    else if (!strcmp(name,"assign_conflict")) result=scenario_assign_conflict(dir);
+    else if (!strcmp(name,"assign_identical")) result=scenario_assign_identical(dir);
+    else if (!strcmp(name,"hotplug")) result=scenario_hotplug(dir);
+    else if (!strcmp(name,"assign_order")) result=scenario_assign_order(dir);
+    else if (!strcmp(name,"keyboard_two")) result=scenario_keyboard_two(dir);
+    else if (!strcmp(name,"keyboard_disabled")) result=scenario_keyboard_disabled(dir);
     else result=scenario_unmapped(name,dir);
     printf("scenario %s: %s (%d checks, %d failures)\n",name,failures ? "FAILED" : "ok",checks,failures);
     SDL_Quit();
@@ -573,7 +980,9 @@ static void remove_scenario_files(const char *dir, const char *temp) {
 }
 
 static void run_scenarios(const char *self) {
-    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind","saved","saved_env","legacy_rumble"};
+    static const char *const names[]={"missing","empty","malformed","directory","inaccessible","valid","env","rebind","saved","saved_env","legacy_rumble","nintendo","nintendo_custom","nintendo_lists","nintendo_off",
+                                       "digital_triggers","assign_explicit","assign_disabled","assign_conflict","assign_identical","hotplug",
+                                       "assign_order","keyboard_two","keyboard_disabled"};
     const char *temp=SDL_getenv("TEMP");
     if (!temp || !*temp) temp=SDL_getenv("TMPDIR");
     if (!temp || !*temp) temp="/tmp";
@@ -672,7 +1081,16 @@ static void source_tests(void) {
     for (const char *p=src;(p=strstr(p,"load_user_gamepad_mappings()"));++p) ++calls;
     CHECK(calls==1);
     CHECK(!strstr(src,"SDL_OpenJoystick"));
+    int swaps=0, applications=0;
+    for (const char *p=src;(p=strstr(p,"cfb_pad_face_button("));++p) ++swaps;
+    for (const char *p=src;(p=strstr(p,"pad_button(&pad_map.entries[i])"));++p) ++applications;
+    CHECK(swaps==1 && applications==2);
+    CHECK(!strstr(src,"0x057e") && !strstr(src,"USE_BUTTON_LABELS"));
+    CHECK(strstr(src,"(CfbPadDevice){ids[j],device_identity(ids[j]),-1}"));
     SDL_free(src);
+    char *services=(char *)SDL_LoadFile(CFB_SOURCE_DIR "/src/runtime_services.c",NULL);
+    CHECK(services && strstr(services,"static unsigned logged_in=1;"));
+    SDL_free(services);
 }
 
 /* Defaults with no user file: layout, sticks, triggers, vibration and the keyboard's player 1. */
@@ -690,6 +1108,7 @@ static void default_input_tests(void) {
     Virtual v=attach_gamepad(1);
     scan_for(400,p1);
     CHECK(lines_with("gamepad 1 connected","Virtual pad 1")==1 && lines_with("gamepad mappings","")==0);
+    CHECK(lines_with("Keyboard Player: 1, Nintendo Controls: off, Controller Assignment: 0 saved","")==1 && logins[1]==1 && logins[2]==0);
     static const struct { int button; uint32_t ps; } layout[]={
         {SDL_GAMEPAD_BUTTON_SOUTH,BTN_CROSS}, {SDL_GAMEPAD_BUTTON_EAST,BTN_CIRCLE}, {SDL_GAMEPAD_BUTTON_WEST,BTN_SQUARE},
         {SDL_GAMEPAD_BUTTON_NORTH,BTN_TRIANGLE}, {SDL_GAMEPAD_BUTTON_START,BTN_OPTIONS},

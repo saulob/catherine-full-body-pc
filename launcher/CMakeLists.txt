@@ -107,7 +107,7 @@ add_custom_command(OUTPUT ${CFB_PT_BR_ARTWORK_SOURCE}
     COMMENT "Embedding the pt-BR artwork recipes")
 target_sources(cfb_launcher_core PRIVATE ${CFB_PT_BR_ARTWORK_SOURCE})
 
-add_library(cfb_launcher STATIC bug_report_page.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
+add_library(cfb_launcher STATIC bug_report_page.cpp controller_assignment.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
     launcher.cpp launcher_pages.cpp online_page.cpp
     package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp update_config.cpp
     updater/github_release.cpp updater/json.cpp updater/sha256.cpp updater/update_controller.cpp updater/update_job.cpp

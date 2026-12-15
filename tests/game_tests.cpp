@@ -34,7 +34,9 @@
 #include "cfb_accent.h"
 #include "cfb_instance.h"
 #include "cfb_graphics.h"
+#include "cfb_keyboard_player.h"
 #include "cfb_launcher.h"
+#include "cfb_pad_assign.h"
 #include "placement.h"
 #include "runtime_log.h"
 #include "settings.h"
@@ -392,6 +394,58 @@ void TestSettings() {
     CHECK(LauncherWanted(true, false, true, false));
     CHECK(!LauncherWanted(true, false, false, false));
     CHECK(LauncherWanted(false, false, false, true));
+}
+
+// The three controller lines of cfb.ini as the game reads them: defaults, spelling, unusable values and older files.
+void TestControllerSettings() {
+    const std::filesystem::path dir = TempDir("controller-settings");
+    const std::string missing = (dir / "missing.ini").string();
+    CHECK(cfb_nintendo_controls_load(missing.c_str()) == 0 && cfb_nintendo_controls_load(nullptr) == 0);
+    CHECK(cfb_keyboard_player_load(missing.c_str()) == CFB_KEYBOARD_PLAYER_1 && cfb_keyboard_player_load(nullptr) == CFB_KEYBOARD_PLAYER_1);
+    CfbPadRequests none;
+    cfb_pad_assign_load(missing.c_str(), &none);
+    CHECK(none.count == 0);
+
+    const std::filesystem::path file = dir / "cfb.ini";
+    const std::string path = file.string();
+    for (const char* on : {"1", "on", "yes", "true"}) {
+        std::ofstream(file) << "nintendo_controls = " << on << "\n";
+        CHECK(cfb_nintendo_controls_load(path.c_str()) == 1);
+    }
+    for (const char* off : {"0", "off", "no", "false", "maybe", ""}) {
+        std::ofstream(file) << "nintendo_controls = " << off << "\n";
+        CHECK(cfb_nintendo_controls_load(path.c_str()) == 0);
+    }
+    std::ofstream(file) << "nintendo_controls = 1\nnintendo_controls = maybe\n";
+    CHECK(cfb_nintendo_controls_load(path.c_str()) == 1);
+
+    std::ofstream(file) << "keyboard_player = 2\n";
+    CHECK(cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_2);
+    std::ofstream(file) << "keyboard_player = Disabled\n";
+    CHECK(cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_DISABLED);
+    std::ofstream(file) << "keyboard_player = 3\n";
+    CHECK(cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_1);
+
+    std::ofstream(file) << "controller_assignments = 00000000000000aa:player2,junk,00000000000000bb:disabled\n";
+    CfbPadRequests saved;
+    cfb_pad_assign_load(path.c_str(), &saved);
+    CHECK(saved.count == 2 && cfb_pad_assign_lookup(&saved, 0xaa) == 2 && cfb_pad_assign_lookup(&saved, 0xbb) == CFB_PAD_REQUEST_DISABLED);
+
+    // A file from before these settings holds none of them.
+    std::ofstream(file) << "skip_intro = 1\nframe_rate = 60\n";
+    CHECK(cfb_nintendo_controls_load(path.c_str()) == 0 && cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_1);
+    cfb_pad_assign_load(path.c_str(), &saved);
+    CHECK(saved.count == 0);
+
+    // The launcher writes them as the game reads them.
+    LauncherSettings launcher(file);
+    launcher.Set(kNintendoControlsKey, "1");
+    launcher.Set(kKeyboardPlayerKey, "2");
+    launcher.Set(kControllerAssignmentsKey, "00000000000000cc:player1");
+    CHECK(launcher.Save());
+    CHECK(cfb_nintendo_controls_load(path.c_str()) == 1 && cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_2);
+    cfb_pad_assign_load(path.c_str(), &saved);
+    CHECK(saved.count == 1 && cfb_pad_assign_lookup(&saved, 0xcc) == 1);
 }
 
 void TestDlcSetting() {
@@ -1117,6 +1171,7 @@ int main() {
     TestInstanceLabel();
     TestSettings();
     TestDlcSetting();
+    TestControllerSettings();
     TestDlcContent();
     TestNoUnsupportedOptions();
     TestGraphicsCard();

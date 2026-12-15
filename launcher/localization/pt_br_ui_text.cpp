@@ -195,7 +195,31 @@ How strong the sharpening is.	Quão forte é a nitidez aplicada.
 Automatic (Recommended)	Automático (recomendado)
 Controller mappings	Mapeamentos de controle
 Open user folder	Abrir pasta do usuário
-Always on, together with the controller.	Sempre ativo, junto com o controle.
+Nintendo Controls	Controles Nintendo
+Swaps the positions of the confirm and cancel buttons and of the two other face buttons, so the game's Cross, Circle, Square and Triangle sit where a Nintendo controller's B, A, Y and X labels are. It follows the button positions, not the controller's brand, so it also applies to Steam Input's Xbox virtual controller. Your own bindings and CFB_PAD_MAP still apply on top. Applies at the next game start.	Troca as posições dos botões de confirmar e cancelar e dos outros dois botões frontais, para que Cruz, Círculo, Quadrado e Triângulo do jogo fiquem onde estão os rótulos B, A, Y e X de um controle Nintendo. Segue a posição dos botões, não a marca do controle, então vale também para o controle virtual Xbox do Steam Input. Seus próprios mapeamentos e o CFB_PAD_MAP continuam valendo por cima. Vale a partir da próxima vez que o jogo for iniciado.
+Keyboard Player	Jogador do teclado
+The player the keyboard controls. Player 1 shares the first player with the first controller. Player 2 keeps the second player for the keyboard. Disabled turns the keyboard off as a game control; the launcher, text entry and hotkeys still work. Applies at the next game start.	O jogador controlado pelo teclado. Jogador 1 divide o primeiro jogador com o primeiro controle. Jogador 2 reserva o segundo jogador para o teclado. Desativado desliga o teclado como comando do jogo; o launcher, a digitação de texto e as teclas de atalho continuam funcionando. Vale a partir da próxima vez que o jogo for iniciado.
+Controller Assignment	Atribuição de controles
+Controller options	Opções de controle
+Puts Nintendo Controls, Keyboard Player and the controller assignments back to their defaults.	Restaura os Controles Nintendo, o Jogador do teclado e as atribuições de controles para o padrão.
+Put these controller options back to their defaults?	Restaurar estas opções de controle para o padrão?
+Controller options reset to defaults.	Opções de controle restauradas para o padrão.
+Chooses the player each connected controller plays. Auto keeps the automatic order. Controllers that Steam Input, DS4Windows or ViGEm add are listed like any other; set one to Disabled to leave it out. An assignment covers every controller of the same model, is kept while the controller is unplugged and applies at the next game start. The game has two players. Keyboard Player set to Player 2 keeps the second player for the keyboard unless a controller is assigned to it.	Escolhe qual jogador cada controle conectado controla. Auto mantém a ordem automática. Os controles que o Steam Input, o DS4Windows ou o ViGEm adicionam aparecem como qualquer outro; coloque um em Desativado para deixá-lo de fora. Uma atribuição vale para todos os controles do mesmo modelo, é mantida enquanto o controle está desconectado e vale a partir da próxima vez que o jogo for iniciado. O jogo tem dois jogadores. Jogador do teclado em Jogador 2 reserva o segundo jogador para o teclado, a menos que um controle seja atribuído a ele.
+Two controllers ask for the same player: the first one detected gets it, and the other takes a free player.	Dois controles pedem o mesmo jogador: o primeiro detectado fica com ele, e o outro assume um jogador livre.
+identical controllers: Disabled covers all of them, a player goes to the first detected.	controles idênticos: Desativado vale para todos, um jogador vai para o primeiro detectado.
+saved for controllers that are not connected.	salvas para controles que não estão conectados.
+virtual device	dispositivo virtual
+Detected controllers	Controles detectados
+None. Connect a controller to assign it a player.	Nenhum. Conecte um controle para atribuí-lo a um jogador.
+The list of saved assignments is full. Forget the ones that are not connected first.	A lista de atribuições salvas está cheia. Esqueça primeiro as de controles que não estão conectados.
+Saved assignments	Atribuições salvas
+Forget	Esquecer
+Forget the assignments of controllers that are not connected?	Esquecer as atribuições de controles que não estão conectados?
+Forgot the assignments of controllers that are not connected.	As atribuições de controles não conectados foram esquecidas.
+Auto (Default)	Automático (padrão)
+Player 1	Jogador 1
+Player 2	Jogador 2
+Disabled	Desativado
 Controller defaults	Padrões do controle
 Puts every controller binding back to the standard layout.	Restaura todos os mapeamentos do controle para o layout padrão.
 Put every controller button back to its default?	Restaurar todos os botões do controle para o padrão?

@@ -33,6 +33,14 @@ inline constexpr char kFpsInTitleKey[] = "show_fps_title";
 inline constexpr char kResolutionInTitleKey[] = "show_resolution_title";
 // The button art the game shows (launcher/controller_prompts.h), read when the game starts. Automatic by default.
 inline constexpr char kControllerPromptsKey[] = "controller_prompts";
+// Trades Cross with Circle and Square with Triangle on every gamepad (src/cfb_pad_face.h), read when the game starts. Off
+// by default.
+inline constexpr char kNintendoControlsKey[] = "nintendo_controls";
+// Which player the keyboard plays: 1, 2 or disabled (src/cfb_keyboard_player.h), read when the game starts. 1 by default.
+inline constexpr char kKeyboardPlayerKey[] = "keyboard_player";
+// The player each controller model plays, "<model key>:player1" entries joined by commas (src/cfb_pad_assign.h); models that
+// are not listed are Auto. Read when the game starts.
+inline constexpr char kControllerAssignmentsKey[] = "controller_assignments";
 // Windows: Play starts the game as a process of its own (launcher/game_process.h). Off by default.
 inline constexpr char kAllowOverlayProgramsKey[] = "allow_overlay_programs";
 // A cfb_resolutions key (src/render_resolution.h), read when the game starts. Native by default.

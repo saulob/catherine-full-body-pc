@@ -34,6 +34,7 @@ real Linux session.
 | Settings (`cfb.ini`, same file) | yes | yes | yes | no |
 | Trophies and Trophy Key import | system file dialog | desktop dialog, or the launcher's own chooser (see below) | trophy tests; chooser rules in the game tests | no |
 | Controls and rebinding (SDL3), Steam Deck controls | yes | yes | pad tests | no |
+| Nintendo Controls, Controller Assignment, Keyboard Player | yes | yes (shared code) | `--controllers` (virtual controllers, no Nintendo hardware) | no |
 | Local multiplayer (a second controller signs in a second user) | yes | yes (shared code) | pad tests | no |
 | Online multiplayer: every mode of the Windows build, friends and invites (30 FPS) | yes | yes (same client code; OpenSSL TLS, certificate checked) | Worker tests, online HLE tests against the development lobby | no |
 | Cross-platform multiplayer (Windows with Linux) | yes | yes (same service and protocol) | none across the two systems | no |

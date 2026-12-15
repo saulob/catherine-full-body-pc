@@ -160,7 +160,20 @@ On the **Gameplay** page:
 - **Xbox**, **DualShock 4**, **DualSense** and other SDL gamepads, plus keyboard
 - **Rebinding** for controller and keyboard on the launcher's **Controls** page
 - **Controller prompts**: **Automatic**, **Xbox** or **PlayStation**, in the game's own menus and prompts
+- **Nintendo Controls** (Off by default): trades Cross with Circle and Square with Triangle, so the game's confirm and
+  cancel sit where a Nintendo controller's **A** and **B** are. It follows the button positions, not the controller's
+  brand, so it also applies to Steam Input's Xbox virtual controller. Your own bindings and `CFB_PAD_MAP` are not traded
+  again. Nintendo button prompts are not available: the game shows the Xbox or PlayStation prompts, and Xbox prompts
+  name the right buttons on a Nintendo controller with Nintendo Controls On
+- **Controller Assignment**: for each connected controller model, **Auto**, **Player 1**, **Player 2** or **Disabled**,
+  kept for later sessions and while the controller is unplugged. The game has two local players. Identical controllers
+  share one assignment: Disabled covers all of them and a player goes to the first one detected
+- **Keyboard Player**: **Player 1** (default, shared with the first controller), **Player 2** or **Disabled** (the
+  keyboard stops controlling the game; the launcher, text entry and hotkeys keep working)
 - A second controller signs in a second player for local multiplayer
+
+Nintendo Controls, Keyboard Player and Controller Assignment apply at the next game start. Nintendo controllers are read
+through SDL's own drivers; these options have only been tested here with virtual controllers, not Nintendo hardware.
 
 If a controller does nothing, the log names it under `joystick without a gamepad mapping`. Add a
 [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for its GUID, ending in `platform:Windows,`

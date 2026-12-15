@@ -10,6 +10,7 @@
 #include "common/assert.h"
 #include "cfb_displays.h"
 #include "cfb_instance.h"
+#include "cfb_sdl_compat.h"
 #include "cfb_window_fit.h"
 #include "common/logging/log.h"
 #include "sdl_window.h"
@@ -67,6 +68,7 @@ void IdleInBackground(SDL_Window* window) {
 
 WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}, height{height_} {
     // Gamepads are sampled by runtime_pad.c; their events are pumped here with the window's.
+    cfb_prepare_sdl_gamepad();
     if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
         ExitNoWindow("Cannot initialize SDL video", SDL_GetError());
     }
