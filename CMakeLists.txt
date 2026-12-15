@@ -76,7 +76,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/interface_probe.c src/menu_probe.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c)
 target_sources(cfb_game_patches PRIVATE src/timing_validation.cpp)
 target_compile_features(cfb_game_patches PRIVATE cxx_std_17)
 # The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
@@ -702,3 +702,10 @@ set_target_properties(cfb-online-menu-tests PROPERTIES CXX_STANDARD 20 CXX_STAND
 target_compile_options(cfb-online-menu-tests PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(cfb-online-menu-tests PRIVATE _WIN32_WINNT=0x0A00)
 target_link_libraries(cfb-online-menu-tests PRIVATE cfb_net)
+
+get_property(cfb_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+foreach(target IN LISTS cfb_targets)
+    if (target MATCHES "^cfb-.*-tests$" AND NOT target STREQUAL "cfb-log-tests")
+        target_sources(${target} PRIVATE tests/support/unbuffered_output.c)
+    endif()
+endforeach()

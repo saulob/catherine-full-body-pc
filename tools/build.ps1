@@ -23,6 +23,12 @@
   Diagnostic for automated tests only: with -Run, kills the loader after this many seconds (and skips the launcher).
 .PARAMETER LoaderArgs
   Extra arguments for catherine_full_body.exe (with -Run).
+.PARAMETER Jobs
+  Maximum concurrent build jobs (1-4; Ninja's default without it).
+.PARAMETER Verbose
+  Also prints every log line; by default the terminal shows the progress area and the result.
+.NOTES
+  The build's complete output is in build\logs\validation\run_NNN (build.log, summary.txt); latest\ holds the newest.
 .EXAMPLE
   .\tools\build.ps1
   .\tools\build.ps1 -Run
@@ -36,10 +42,17 @@ param(
     [switch]$CheckImports,
     [string]$Version = '',
     [int]$TimeoutSeconds = 0,
+    [ValidateRange(0, 4)][int]$Jobs = 0,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$LoaderArgs = @()
 )
 
 . (Join-Path $PSScriptRoot '_common.ps1')
+. (Join-Path $PSScriptRoot '_high_refresh.ps1')
+. (Join-Path $PSScriptRoot '_validation.ps1')
+$showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundParameters['Verbose'])
+$VerbosePreference = 'SilentlyContinue'
+# Inside tools\test.ps1 -All the calling run owns the log and the progress display.
+$ownRun = -not $env:CFB_VALIDATION_SESSION
 $root = $script:RepoRoot
 if ($Release) {
     $config = 'Release'
@@ -84,40 +97,63 @@ function Get-ImageProblem {
     return $null
 }
 
-$dependencies = Initialize-BuildDependencies
-$ffmpegPrefix = $dependencies.FFmpegPrefix
-
-if ($Clean -and (Test-Path -LiteralPath $buildDir)) {
-    Write-Step "Cleaning $buildDir"
-    Remove-Item -LiteralPath $buildDir -Recurse -Force
+function Invoke-BuildStage([string]$Name, [scriptblock]$Block) {
+    if (-not $ownRun) { & $Block; return }
+    if (-not (Invoke-ValidationBlock $Name 'Build' $Block)) { exit (Complete-Validation) }
 }
-Write-Step "Configuration $config"
-$null = Initialize-CMakeBuild $config $buildDir $ffmpegPrefix
+
+$prepare = {
+    $script:ffmpegPrefix = (Initialize-BuildDependencies).FFmpegPrefix
+    if ($Clean -and (Test-Path -LiteralPath $buildDir)) {
+        Write-Step "Cleaning $buildDir"
+        Remove-Item -LiteralPath $buildDir -Recurse -Force
+    }
+    Write-Step "Configuration $config"
+    $null = Initialize-CMakeBuild $config $buildDir $script:ffmpegPrefix
+}
+$finish = {
+    if (-not (Test-Path -LiteralPath $loader)) { Stop-Tool "Missing $loader" }
+    Install-FFmpegRuntime $script:ffmpegPrefix (Split-Path $loader -Parent)
+    $imageProblem = if (Test-Path -LiteralPath $marker) { Get-ImageProblem } else { $null }
+    if (-not (Test-Path -LiteralPath $marker)) {
+        Write-Warn 'The game is not installed yet: start the game and use Install game... on the launcher''s Play page.'
+    }
+    elseif ($imageProblem) {
+        Write-Step "Updating the boot image ($Version): $imageProblem"
+        if (Test-Path -LiteralPath $imageStamp) { Remove-Item -LiteralPath $imageStamp }
+        # Piping output makes PowerShell wait for the Windows-subsystem boot-image builder.
+        & $loader --prepare-image $view $image | ForEach-Object { "$_" }
+        if ($LASTEXITCODE -ne 0) { Stop-Tool 'Boot image build failed' }
+        [System.IO.File]::WriteAllText($imageStamp, (Get-ImageInputs), [System.Text.Encoding]::ASCII)
+    }
+    else {
+        Write-Step "Boot image ($Version): current"
+    }
+}
+
 # Ninja re-runs CMake first when a CMake input changed (CMakeLists, gpu\deps.txt, a fetched commit, a patch).
-Write-Step 'Building incrementally'
-& ninja -C $buildDir catherine_full_body
-if ($LASTEXITCODE -ne 0) { Stop-Tool 'Build failed' }
-if (-not (Test-Path -LiteralPath $loader)) { Stop-Tool "Missing $loader" }
-Install-FFmpegRuntime $ffmpegPrefix (Split-Path $loader -Parent)
-
-$imageProblem = if (Test-Path -LiteralPath $marker) { Get-ImageProblem } else { $null }
-if (-not (Test-Path -LiteralPath $marker)) {
-    Write-Warn 'The game is not installed yet: start the game and use Install game... on the launcher''s Play page.'
-}
-elseif ($imageProblem) {
-    Write-Step "Updating the boot image ($Version): $imageProblem"
-    if (Test-Path -LiteralPath $imageStamp) { Remove-Item -LiteralPath $imageStamp }
-    # Piping output makes PowerShell wait for the Windows-subsystem boot-image builder.
-    & $loader --prepare-image $view $image | Out-Host
-    if ($LASTEXITCODE -ne 0) { Stop-Tool 'Boot image build failed' }
-    [System.IO.File]::WriteAllText($imageStamp, (Get-ImageInputs), [System.Text.Encoding]::ASCII)
-}
-else {
-    Write-Step "Boot image ($Version): current"
+$ninjaArguments = @('-C', $buildDir) + @(if ($Jobs) { '-j', "$Jobs" }) + 'catherine_full_body'
+try {
+    if ($ownRun) {
+        Start-Validation "Build ($config)" @('Build') 3 $showVerbose
+        function Stop-Tool([string]$Text) { throw [System.InvalidOperationException]::new($Text) }
+    }
+    Invoke-BuildStage 'dependencies' $prepare
+    if ($ownRun) {
+        $built = Invoke-ValidationStep 'build-game' 'Build' 'ninja' $ninjaArguments $script:ValidationBuildSeconds @{ SharedTemporary = $true }
+        if ($built.Status -ne 'passed') { exit (Complete-Validation) }
+    } else {
+        & ninja @ninjaArguments
+        if ($LASTEXITCODE -ne 0) { Stop-Tool 'Build failed' }
+    }
+    Invoke-BuildStage 'boot-image' $finish
+    if ($ownRun) { $null = Complete-Validation }
+} finally {
+    if ($script:Validation -and -not $script:Validation.Closed) { $null = Complete-Validation -Interrupted }
 }
 Write-Host ''
 Write-Host "Built $loader" -ForegroundColor Green
-if (-not $Run) { return }
+if (-not $Run) { exit 0 }
 
 $running = @(Get-Process catherine_full_body -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $loader })
 if ($running.Count -gt 0) {

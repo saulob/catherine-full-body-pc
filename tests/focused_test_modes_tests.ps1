@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Checks the focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Packaging) with recorded build and process steps: target and
+  Checks the focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Packaging) with recorded build and process steps: target and
   suite selection, -Jobs, environment restoration on every path, build and dependency failures, a crashing suite, a missing
   prepared image and the final TEST RESULT summary, and the -Linux runner's WSL arguments and outcomes with recorded steps.
   Nothing is compiled, no game or window is started, WSL is not called.
@@ -52,6 +52,9 @@ Check (@($plan.Scripts | Select-Object -Unique).Count -eq @($plan.Scripts).Count
 $plan = Get-FocusedPlan @('BugReport')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-report-tests,cfb-report-page-tests' -and
     @($plan.Scripts).Count -eq 0 -and $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'BugReport builds and runs only the two Bug Report suites, with Node'
+$plan = Get-FocusedPlan @('Localization')
+Check ((@($plan.Suites) -join ',') -eq 'cfb-localization-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-localization-tests' -and
+    @($plan.Scripts).Count -eq 0 -and $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'Localization builds and runs only the localization suite, with the prepared image'
 $plan = Get-FocusedPlan @('Gpu')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-abi-probe-tests,cfb-pipeline-cache-tests,cfb-device-lost-tests,cfb-present-tests,cfb-shader-interface-tests,cfb-render-lifetime-tests,cfb-crash-tests' -and
     (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'Gpu builds and runs only the graphics suites, without a game'
@@ -116,15 +119,18 @@ try {
     $recorder = New-Recorder
     $recorder.Hooks.Prepare = { param($buildDir) $env:PATH = "T:\fake;$env:PATH"; $env:CFB_NEW_VAR = '1' }
     $recorder.Hooks.Build = { param($buildDir, $jobs, $targets) @{ Exit = 1; TimedOut = $false; Text = "FAILED: x.obj`nerror: simulated compile failure" } }
+    $recorder.Hooks.Stale = { param($buildDir, $jobs, $targets) @($targets) }
     $out = Invoke-Captured { Invoke-FocusedTests @('GameplayProbe') 1 'T:\build' $recorder.Hooks }
     Check ($out.Code -eq 1 -and $out.Text -like '*simulated compile failure*' -and $out.Text -like '*ninja exit 1*' -and $out.Text -like '*TEST RESULT: FAILED*' -and
-        $recorder.Runs.Count -eq 0) 'a compilation failure is reported, nothing runs and the summary is printed'
+        @($recorder.Runs | Where-Object { $_.Name -like 'cfb-*' }).Count -eq 0 -and $recorder.Runs.Count -eq 2 -and $out.Text -like '*blocked*cfb-gameplay-probe-tests*') 'a compilation failure blocks its suites, the independent scripts still run'
     Check ($env:PATH -eq $originalPath -and -not $env:CFB_NEW_VAR) 'the environment is restored after a build failure'
 
     $recorder = New-Recorder
     $recorder.Hooks.Build = { param($buildDir, $jobs, $targets) @{ Exit = -1; TimedOut = $true; Text = '' } }
+    $recorder.Hooks.Stale = { param($buildDir, $jobs, $targets) @($targets | Where-Object { $_ -eq 'cfb-update-tests' }) }
     $out = Invoke-Captured { Invoke-FocusedTests @('Updater') 1 'T:\build' $recorder.Hooks }
     Check ($out.Code -eq 1 -and $out.Text -like '*timed out*' -and $out.Text -like '*TEST RESULT: FAILED*') 'a build timeout is reported with the summary'
+    Check (@($recorder.Runs.Name) -notcontains 'cfb-update-tests' -and @($recorder.Runs.Name) -contains 'cfb-download-tests') 'only the targets the build left stale are not run'
 
     $recorder = New-Recorder
     $recorder.Hooks.Prepare = { param($buildDir) $env:PATH = "T:\fake;$env:PATH"; Stop-Tool 'MSYS2 is not installed' }
@@ -139,7 +145,7 @@ try {
         New-FocusedResult $name 'passed' 0 'exit code 0' }.GetNewClosure()
     $out = Invoke-Captured { Invoke-FocusedTests @('Updater') 1 'T:\build' $recorder.Hooks }
     Check ($out.Code -eq 1 -and $out.Text -like '*TEST SUITE CRASHED: cfb-update-network-tests*0xC0000005*' -and $out.Text -like '*last words*' -and
-        $out.Text -like '*TEST RESULT: FAILED (1 of 5 suites did not pass)*' -and -not (@($recorder.Runs.Name) -contains 'cfb-update-helper-tests')) 'a crashing suite is named with its exception code, output and the summary, and later suites do not run'
+        $out.Text -like '*TEST RESULT: FAILED (1 of 7 suites did not pass)*' -and @($recorder.Runs.Name) -contains 'cfb-download-tests') 'a crashing suite is named with its exception code and output, and the later suites still run'
 } finally {
     $env:PATH = $originalPath
     Remove-Item Env:CFB_TEST_SENTINEL, Env:CFB_NEW_VAR -ErrorAction SilentlyContinue
@@ -167,9 +173,9 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
-Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf('Initialize-BuildDependencies')) 'the focused dispatch precedes the full suite''s own preparation'
+Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf("Invoke-ValidationBlock 'dependencies'")) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'
 if (Test-Path -LiteralPath $agentsFile -PathType Leaf) {
     $agents = Get-Content -LiteralPath $agentsFile -Raw
@@ -345,13 +351,32 @@ function Invoke-Ninja([string]$BuildDir, [int]$Jobs, [string[]]$Targets, [bool]$
     if ($env:CFB_FAKE_SCENARIO -eq 'build-fail') { return @{ Exit = 1; TimedOut = $false; Text = 'error: simulated compile failure' } }
     @{ Exit = 0; TimedOut = $false; Text = 'ninja: no work to do.' }
 }
-function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = 600, [string]$WorkingDirectory = '') {
-    Add-Content -LiteralPath $env:CFB_FAKE_LOG -Value "run $Name game=$env:CFB_GAME_ROOT"
-    if ($env:CFB_FAKE_SCENARIO -eq "crash:$Name") {
-        return [pscustomobject]@{ Name = $Name; Code = -1073741819; Status = 'crashed'; Seconds = 0.1; Tail = @('last words'); Detail = 'exit code -1073741819, 0xC0000005 (Windows exception: access violation)' }
+function Start-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = 600, [string]$WorkingDirectory = '',
+                           [hashtable]$Environment = @{}, [switch]$SharedTemporary) {
+    $result = [pscustomobject]@{ Name = $Name; Code = 0; Status = 'passed'; Seconds = 0.1; Tail = @(); Detail = 'exit code 0' }
+    if ($File -eq 'ninja') {
+        Add-Content -LiteralPath $env:CFB_FAKE_LOG -Value "ninja jobs=$($Arguments[5]) targets=$($Arguments[6..($Arguments.Count - 1)] -join ',')"
+        if ($env:CFB_FAKE_SCENARIO -eq 'build-fail') { $result.Code = 1; $result.Status = 'failed'; $result.Detail = 'error: simulated compile failure' }
+    } else {
+        Add-Content -LiteralPath $env:CFB_FAKE_LOG -Value "run $Name game=$env:CFB_GAME_ROOT"
+        if ($env:CFB_FAKE_SCENARIO -eq "crash:$Name") {
+            $result.Code = -1073741819; $result.Status = 'crashed'; $result.Detail = 'exit code -1073741819, 0xC0000005 (Windows exception: access violation)'
+        }
     }
-    [pscustomobject]@{ Name = $Name; Code = 0; Status = 'passed'; Seconds = 0.1; Tail = @(); Detail = 'exit code 0' }
+    $lines = @()
+    if ($Name -eq 'cfb-game-timing-tests') {
+        $lines = @(foreach ($fps in $script:HrRates) { foreach ($category in $script:HrCategories.Keys) { "MATRIX $fps $category PASS unicorn x" } }) + 'MATRIX 0 refused PASS native x'
+    }
+    return @{ Process = $null; OnLine = $null; Tag = $null; Clock = [System.Diagnostics.Stopwatch]::StartNew(); Pending = @(); Result = $result; Lines = $lines }
 }
+function Read-TestProcess($Job) { foreach ($line in $Job.Lines) { & $Job.OnLine $line $Job }; $Job.Lines = @(); return $false }
+function Complete-TestProcess($Job) { return $Job.Result }
+function Get-TestNode { [pscustomobject]@{ Source = 'X:\node.exe'; Version = '22.15.0' } }
+function Get-Python { @{ Exe = 'X:\python.exe'; Args = @() } }
+function Get-UnicornPython { @{ Exe = 'X:\python.exe'; Args = @() } }
+function Test-LgplFFmpegDll { $true }
+function npx { $global:LASTEXITCODE = 1 }
+function Start-Process { @{ HasExited = $true; Id = 0 } }
 '@
 $entryTemp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $entryDir = [IO.Path]::GetFullPath((Join-Path $entryTemp ('cfb-focused-entry-tests-' + [guid]::NewGuid().ToString('N'))))
@@ -380,24 +405,59 @@ try {
     }
 
     $r = & $runEntry 'pass' @('-GameplayProbe', '-Jobs', '4')
-    Check ($r.Code -eq 1 -and $r.Text -like '*prepared game image*did NOT execute*' -and $r.Text -like '*TEST RESULT: FAILED*' -and
+    Check ($r.Code -eq 1 -and $r.Text -like '*prepared game image*did NOT execute*' -and $r.Text -like '*VALIDATION FAILED*' -and
         $r.Text -notlike '*cannot be found on this object*') 'the real entry point without a prepared image reports it and fails'
     New-Item -ItemType Directory -Path $image -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $image 'Base.cpk'), 'x')
     $r = & $runEntry 'pass' @('-GameplayProbe', '-Jobs', '4')
-    Check ($r.Code -eq 0 -and $r.Text -like '*TEST RESULT: ALL 3 SUITES PASSED*' -and $r.Text -notlike '*cannot be found on this object*') 'the real entry point runs GameplayProbe and passes'
+    Check ($r.Code -eq 0 -and $r.Text -like '*VALIDATION PASSED*' -and $r.Text -like '*Test suites: 3*' -and $r.Text -notlike '*cannot be found on this object*') 'the real entry point runs GameplayProbe and passes'
     Check ($r.Calls[0] -eq 'deps' -and $r.Calls[1] -eq 'configure' -and $r.Calls -contains 'ninja jobs=4 targets=cfb-gameplay-probe-tests' -and
         $r.Calls -contains 'runtime' -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 3 -and
         $r.Calls[-1] -eq "run cfb-gameplay-probe-tests game=$(Join-Path $tree 'game\prepared\CUSA14836-1.00')") 'GameplayProbe prepares, configures, builds with -Jobs 4 and runs the probe last with the prepared image'
     $r = & $runEntry 'pass' @('-Updater', '-Jobs', '2')
-    Check ($r.Code -eq 0 -and $r.Text -like '*TEST RESULT: ALL 7 SUITES PASSED*' -and $r.Calls -contains 'ninja jobs=2 targets=trg-updater,cfb-updater-ui,cfb-update-restart-marker,cfb-update-tests,cfb-update-network-tests,cfb-update-helper-tests,cfb-download-tests' -and
+    Check ($r.Code -eq 0 -and $r.Text -like '*VALIDATION PASSED*' -and $r.Text -like '*Test suites: 7*' -and $r.Calls -contains 'ninja jobs=2 targets=trg-updater,cfb-updater-ui,cfb-update-restart-marker,cfb-update-tests,cfb-update-network-tests,cfb-update-helper-tests,cfb-download-tests' -and
         @($r.Calls | Where-Object { $_ -like 'run cfb-update-*' -or $_ -like 'run cfb-download-tests*' }).Count -eq 4) 'the real entry point runs Updater and passes'
     $r = & $runEntry 'build-fail' @('-Updater')
-    Check ($r.Code -eq 1 -and $r.Text -like '*simulated compile failure*' -and $r.Text -like '*TEST RESULT: FAILED*' -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 0) 'a compilation failure through the real entry point prints TEST RESULT: FAILED and runs nothing'
+    Check ($r.Code -eq 1 -and $r.Text -like '*simulated compile failure*' -and $r.Text -like '*VALIDATION FAILED*' -and $r.Text -like '*blocked*cfb-update-tests*' -and
+        @($r.Calls | Where-Object { $_ -like 'run cfb-*' }).Count -eq 0) 'a compilation failure through the real entry point blocks the suites it left stale'
     $r = & $runEntry 'deps-fail' @('-GameplayProbe')
-    Check ($r.Code -eq 1 -and $r.Text -like '*MSYS2 is not installed*' -and $r.Text -like '*TEST RESULT: FAILED*') 'a dependency failure through the real entry point prints TEST RESULT: FAILED'
+    Check ($r.Code -eq 1 -and $r.Text -like '*MSYS2 is not installed*' -and $r.Text -like '*VALIDATION FAILED*') 'a dependency failure through the real entry point fails the report'
     $r = & $runEntry 'crash:cfb-update-network-tests' @('-Updater')
-    Check ($r.Code -eq 1 -and $r.Text -like '*TEST SUITE CRASHED: cfb-update-network-tests*0xC0000005*' -and $r.Text -like '*TEST RESULT: FAILED*') 'a crashing suite through the real entry point is named with its exception code'
+    Check ($r.Code -eq 1 -and $r.Text -like '*cfb-update-network-tests  (CRASHED*0xC0000005*' -and $r.Text -like '*VALIDATION FAILED*' -and
+        @($r.Calls | Where-Object { $_ -like 'run cfb-download-tests*' }).Count -eq 1) 'a crashing suite through the real entry point is named and the next one still runs'
+
+    $bin = Join-Path $tree 'build\cmake\clang64\bin'
+    New-Item -ItemType Directory -Path $bin, (Join-Path $tree 'server\online\test') -Force | Out-Null
+    foreach ($library in 'avcodec', 'avutil', 'swscale') { [IO.File]::WriteAllText((Join-Path $bin "$library-1.dll"), 'x') }
+    [IO.File]::WriteAllText((Join-Path $bin '..\CMakeCache.txt'), 'CFB_FFMPEG_PREFIX:PATH=X:/ffmpeg')
+    [IO.File]::WriteAllText((Join-Path $tree 'server\online\test\a.test.js'), '')
+    $report = {
+        Get-Content -LiteralPath (Join-Path $tree 'build\logs\validation\latest\summary.txt') -Raw
+        $latest = Get-ChildItem -LiteralPath (Join-Path $tree 'build\logs\validation') -Directory -Filter 'run_*' | Sort-Object Name | Select-Object -Last 1
+        Get-Content -LiteralPath (Join-Path $latest.FullName 'summary.json') -Raw | ConvertFrom-Json
+    }
+
+    $r = & $runEntry 'pass' @('-Jobs', '2')
+    $text, $json = & $report
+    Check ($r.Code -eq 2 -and $text -like '*VALIDATION INCOMPLETE*' -and $text -like '*`[not run`] unicorn_msg_dialog*') 'without the original executable the tests are incomplete, never passed'
+    Check ($json.completed -eq $json.total) "every planned step is accounted for ($($json.completed)/$($json.total))"
+
+    [IO.File]::WriteAllText((Join-Path $tree 'game\prepared\CUSA14836-1.00\eboot.bin'), 'x')
+    $r = & $runEntry 'pass' @('-All', '-Jobs', '2')
+    $text, $json = & $report
+    $ran = @($r.Calls | Where-Object { $_ -like 'run *' } | ForEach-Object { $_.Substring(4) -replace ' game=.*$', '' })
+    Check ($r.Code -eq 0 -and $text -like '*VALIDATION PASSED*' -and $text -like '*Build: PASS*Standard tests: PASS*HighRefresh: PASS*' -and
+        $text -like '*HighRefresh matrix: 30 PASS | 60 PASS*240 PASS*') "-All passes with one report for the three stages ($($r.Code): $($r.Text))"
+    Check ($json.completed -eq $json.total -and $ran[0] -eq 'build-game' -and @($ran | Group-Object | Where-Object Count -gt 1).Count -eq 0) '-All builds the game first and runs every suite exactly once'
+
+    $r = & $runEntry 'crash:cfb-game-patch-tests' @('-Jobs', '2')
+    $text, $json = & $report
+    Check ($r.Code -eq 1 -and $text -like '*Standard tests: FAIL*HighRefresh: FAIL*' -and $text -like '*cfb-game-patch-tests  (CRASHED*' -and
+        @($r.Calls | Where-Object { $_ -like 'run cfb-game-patch-tests *' }).Count -eq 1 -and @($r.Calls | Where-Object { $_ -like 'run cfb-online-hle-tests *' }).Count -eq 1) 'a crash fails both stages that need the suite, which ran once, and the rest still run'
+
+    $r = & $runEntry 'pass' @('-HighRefresh', '-Jobs', '2')
+    $text, $json = & $report
+    Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and $text -like '*HighRefresh: PASS*' -and $r.Calls -contains 'ninja jobs=2 targets=cfb-game-timing-tests,cfb-frame-pacing-tests,cfb-game-patch-tests,cfb-engine-probe-tests,cfb-gameplay-probe-tests,cfb-present-tests,cfb-jaguar-recip-tests,cfb-build-compat-tests') "-HighRefresh builds only its targets ($($r.Code): $($r.Text))"
     Check ($env:PATH -eq $entryPath) 'the child runs did not change this environment'
     Check (@(Get-ChildItem -LiteralPath $childTemp -Force).Count -eq 0) 'every run, passing or failing, removed its own temporary folder'
 } finally {

@@ -115,11 +115,15 @@ so a distribution's GPL FFmpeg is never picked up. The AppImage carries the thre
 
 ## Commands
 
+Build and test commands print a short progress view and keep the full output under `build/logs/validation/run_NNN`;
+`build/logs/validation/latest/summary.txt` lists the last run's failures. `--verbose` also prints everything.
+
 | Command | Result |
 | --- | --- |
 | `tools/build.sh` | fetches `gpu/deps.txt` and FFmpeg, builds `build/cmake/linux/bin/catherine_full_body` |
 | `tools/build.sh --test` | builds and runs the headless suites, the Worker tests, the Unicorn checks, the 30–240 FPS matrix and the online tests |
-| `tools/build.sh --updater` (`--bug-report`, `--packaging`, `--gameplay-probe`, `--timing-validation`, `--high-refresh`, `--unicorn`) | one focused mode, as on Windows |
+| `tools/build.sh --updater` (`--bug-report`, `--localization`, `--packaging`, `--gameplay-probe`, `--timing-validation`, `--high-refresh`, `--unicorn`) | one focused mode, as on Windows |
+| `tools/build.sh --validate-all` (`.\tools\test.ps1 -All`) | builds the game, then runs the tests and the high refresh matrix once each, with one report |
 | `.\tools\test.ps1 -Linux [-Updater …] [-WslDistro NAME] [-Jobs 4]` | the same, from Windows through WSL, with `DISPLAY` and `WAYLAND_DISPLAY` cleared so nothing opens a window |
 | `tools/package-linux.sh` | builds the Release configuration, then writes `dist/CatherineFullBodyPC-v<version>-x86_64.AppImage` and its `.sha256` |
 | `tools/package-linux.sh --verify-appimage FILE` | extracts an AppImage with `unsquashfs`, never starting it, and checks everything in it |

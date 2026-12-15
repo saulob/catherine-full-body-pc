@@ -11,17 +11,23 @@
 #   tools/build.sh --updater          build and run the self-update tests (the AppImage swap included)
 #   tools/build.sh --updater-ui       manual: the self-update of a copy of the dist/ AppImage; opens the launcher
 #   tools/build.sh --bug-report       build and run the Bug Report tests against the report Worker on loopback (Node.js)
+#   tools/build.sh --localization     build and run the localization tests only
 #   tools/build.sh --gpu              the driver call probe, pipeline cache and other headless graphics tests
 #   tools/build.sh --packaging        the packaging safety and test isolation checks
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
 #   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python with the unicorn module)
+#   tools/build.sh --validate-all     build the program, then every suite and the matrix, with one log and report
 #   tools/build.sh --jobs N           at most N build jobs (1-4, default 4)
+#   tools/build.sh --verbose          also print every log line; by default only the progress area and the report
 #
-# Exit codes of the test modes: 0 everything ran and passed, 1 a failure, 2 a prerequisite was missing (NOT a pass).
+# Every run writes build/logs/validation/run_NNN (validation.log, summary.txt, summary.json and one log per step in
+# suites/); latest/ holds the newest. A failed step never stops the independent ones.
+# Exit codes: 0 everything ran and passed, 1 a failure or interruption, 2 a prerequisite was missing (NOT a pass).
 # Missing tools or libraries are listed; packaging/linux/ci-deps.sh prepares the Ubuntu 20.04 release environment.
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
+source "$root/tools/_validation.sh"
 config=RelWithDebInfo clean=0 deps_only=0 jobs=4 mode=build
 while (($#)); do
     case $1 in
@@ -33,13 +39,16 @@ while (($#)); do
         --updater) mode=updater ;;
         --updater-ui) mode=updater-ui ;;
         --bug-report) mode=bug-report ;;
+        --localization) mode=localization ;;
         --gpu) mode=gpu ;;
         --packaging) mode=packaging ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
+        --validate-all) mode=validate-all ;;
+        --verbose) verbose=1 ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,23p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -149,7 +158,34 @@ configure() {
 
 build_targets() {
     step "Building $* (ninja -j $jobs: only what is out of date)"
-    timeout 3600 ninja -C "$build_dir" -j "$jobs" "$@"
+    timeout --foreground 3600 ninja -C "$build_dir" -k 0 -j "$jobs" "$@"
+}
+
+# The build step of a run. After a failure only the targets ninja has nothing left to do for may run.
+build_step() {
+    local name=$1 target pending
+    shift
+    set_stage Build
+    if [[ -n $blocked_reason ]]; then record "$name" blocked 0 "$blocked_reason"; stale+=("$@"); return 0; fi
+    run_step "$name" 3600 build_targets "$@"
+    [[ ${results[-1]} != "$name|passed|"* ]] || return 0
+    for target in "$@"; do
+        pending=$(ninja -C "$build_dir" -n "$target" 2>&1) || { stale+=("$target"); continue; }
+        ! grep -E '^\[[0-9]+/[0-9]+\] ' <<<"$pending" | grep -qvE 'Re-checking globbed directories|Re-running CMake' ||
+            stale+=("$target")
+    done
+}
+
+prepare() {
+    check_tools
+    step "Toolchain $(${CC:-clang} --version | head -1), $config, -j $jobs"
+    step 'Pinned sources (gpu/deps.txt)'
+    sync_pinned_sources
+    step "FFmpeg $ffmpeg_version (gpu/ffmpeg.txt, LGPL)"
+    sync_ffmpeg
+    ((deps_only)) && return 0
+    ((clean)) && { step "Cleaning $build_dir"; safe_remove "$build_dir"; }
+    configure
 }
 
 prepared_root() {
@@ -169,43 +205,6 @@ node_tool() {
     version=$("$node" --version | sed 's/^v//')
     [[ $(printf '%s\n22.15\n' "$version" | sort -V | head -1) == 22.15 ]] || return 1
     echo "$node"
-}
-
-# Suite results: name|status|seconds|detail, printed as tools\test.ps1's TEST RESULT summary.
-results=()
-failed=0 incomplete=0
-record() { results+=("$1|$2|$3|$4"); case $2 in failed|"timed out") failed=1 ;; "not run") incomplete=1 ;; esac; }
-now_ms() { local now=${EPOCHREALTIME/[.,]/}; echo $((now / 1000)); }
-
-# run_suite <name> <seconds> <command...>: bounded in time, its process group stopped on a timeout.
-run_suite() {
-    local name=$1 seconds=$2 begin code=0 elapsed temporary base=${TMPDIR:-/tmp}
-    shift 2
-    step "Running $name (bounded to $seconds s)"
-    temporary=$(mktemp -d "$base/cfb-run-XXXXXX") || { record "$name" failed 0 'no temporary folder'; return 0; }
-    begin=$(now_ms)
-    TMPDIR=$temporary TMP=$temporary TEMP=$temporary timeout --kill-after=10 "$seconds" "$@" || code=$?
-    elapsed=$(( ($(now_ms) - begin) / 1000 ))
-    case $temporary in "$base"/cfb-run-??????) [[ -L $temporary ]] || rm -rf -- "$temporary" ;; esac
-    if ((code == 0)); then record "$name" passed "$elapsed" ''
-    elif ((code == 124 || code == 137)); then record "$name" 'timed out' "$elapsed" "no result within $seconds s; stopped"
-    elif ((code == 77)); then record "$name" 'not run' "$elapsed" 'its inputs are unavailable'
-    else record "$name" failed "$elapsed" "exit code $code"
-    fi
-    return 0
-}
-
-summary() {
-    local entry name status seconds detail
-    printf '\nTEST RESULT\n'
-    for entry in "${results[@]}"; do
-        IFS='|' read -r name status seconds detail <<<"$entry"
-        printf '  %-10s %-34s %4ss %s\n' "${status^^}" "$name" "$seconds" "$detail"
-    done
-    if ((failed)); then echo 'FAILED'; exit 1; fi
-    if ((incomplete)); then echo 'INCOMPLETE: a check did NOT execute; this is not a pass'; exit 2; fi
-    echo 'PASSED'
-    exit 0
 }
 
 # The development lobby (server/online/local) on a free loopback port, stopped whatever happens.
@@ -237,20 +236,6 @@ stop_lobby() {
 
 bin() { echo "$build_dir/bin/$1"; }
 
-check_tools
-step "Toolchain $(${CC:-clang} --version | head -1), $config, -j $jobs"
-step 'Pinned sources (gpu/deps.txt)'
-sync_pinned_sources
-step "FFmpeg $ffmpeg_version (gpu/ffmpeg.txt, LGPL)"
-sync_ffmpeg
-((deps_only)) && exit 0
-((clean)) && { step "Cleaning $build_dir"; safe_remove "$build_dir"; }
-configure
-
-game_root=$(prepared_root)
-[[ -n $game_root ]] && export CFB_GAME_ROOT=$game_root
-eboot=$root/game/prepared/CUSA14836-1.00/eboot.bin
-
 # The suites of tools\test.ps1 that run on Linux. cfb-memory-posix-tests stands for cfb-memory-windows-tests;
 # cfb-hang-watchdog-tests covers the POSIX watchdog. Windows-only: the trg-updater helper's tests (not built here).
 suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-tests cfb-log-tests cfb-online-view-tests
@@ -263,8 +248,19 @@ suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-te
     cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-savedata-tests cfb-addcont-tests
     cfb-build-compat-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests
     cfb-rapunzel-font-tests cfb-native-text-tests cfb-movie-subtitles-tests cfb-movie-overlay-tests cfb-artwork-text-tests)
-hr_native=(cfb-game-timing-tests cfb-frame-pacing-tests cfb-game-patch-tests cfb-engine-probe-tests cfb-present-tests
-    cfb-jaguar-recip-tests cfb-build-compat-tests)
+hr_native=(cfb-game-timing-tests cfb-frame-pacing-tests cfb-game-patch-tests cfb-engine-probe-tests
+    cfb-gameplay-probe-tests cfb-present-tests cfb-jaguar-recip-tests cfb-build-compat-tests)
+# Suites whose checks cover the telemetry of every rate at once.
+hr_telemetry=(cfb-gameplay-probe-tests 'timing baseline self-test')
+
+# The status run_suite recorded for a suite, empty when it did not run.
+recorded_status() {
+    local entry name status rest
+    for entry in "${results[@]}"; do
+        IFS='|' read -r name status rest <<<"$entry"
+        [[ $name != "$1" ]] || echo "$status"
+    done
+}
 
 python_self_tests() {
     if ! command -v python3 >/dev/null; then
@@ -277,6 +273,7 @@ python_self_tests() {
 
 unicorn_msg_dialog() {
     local python=$1
+    if [[ " ${stale[*]} " == *" cfb-import-registry-tests "* ]]; then record 'Unicorn MsgDialog check' blocked 0 'its exporter was not built'; return; fi
     if [[ -z $python ]]; then record 'Unicorn MsgDialog check' 'not run' 0 'Python with the unicorn module is unavailable'; return; fi
     if [[ ! -f $eboot ]]; then record 'Unicorn MsgDialog check' 'not run' 0 'the USA 1.00 eboot.bin is unavailable'; return; fi
     run_suite 'Unicorn MsgDialog check' 120 "$python" -I -B "$root/tests/unicorn_msg_dialog.py" "$eboot" "$(bin cfb-import-registry-tests)"
@@ -309,7 +306,9 @@ high_refresh() {
             run_native "$test" "$log"
         done
     fi
-    if [[ -n $python && -f $eboot ]]; then
+    if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
+        record 'Unicorn differential run' blocked 0 'its exporter was not built'
+    elif [[ -n $python && -f $eboot ]]; then
         run_suite 'Unicorn differential run' 600 bash -c 'set -o pipefail; "$1" -I -B -u "$2" "$3" "$4" | tee "$5"' _ "$python" \
             "$root/tests/unicorn_gameplay_probe.py" "$eboot" "$(bin cfb-gameplay-probe-tests)" "$log/unicorn.log"
     else
@@ -323,18 +322,46 @@ high_refresh() {
         record 'session fixture regression' 'not run' 0 'python3 not found'
     fi
     matrix=$(cat "$log"/*.log 2>/dev/null | grep -E '^MATRIX [0-9]+ \S+ (PASS|FAIL|SKIP) ' || true)
-    printf '\n%-5s | %-14s | %-16s | %-12s | %-13s | %-8s\n' FPS 'Native patches' 'Gameplay cadence' 'Block timing' 'Script timing' Pacing
+    local shared=() shared_telemetry=0 suite name file cause
+    for suite in "${hr_native[@]}" 'timing baseline self-test' 'Unicorn differential run' 'session fixture regression'; do
+        case $(recorded_status "$suite") in failed|crashed|'timed out'|blocked) ;; *) continue ;; esac
+        case $suite in
+            'Unicorn differential run') file=$log/unicorn.log ;;
+            'session fixture regression') file=$log/fixtures.log ;;
+            *) file=$log/$suite.log ;;
+        esac
+        ! grep -qsE '^MATRIX [0-9]+ \S+ FAIL ' "$file" || continue
+        cause=$(grep -sm1 '^FAIL ' "$file" || true)
+        shared+=("$suite $(recorded_status "$suite")${cause:+; first failure: $cause}")
+        for name in "${hr_telemetry[@]}"; do
+            [[ $name != "$suite" ]] || shared_telemetry=1
+        done
+    done
+    local row='%-5s | %-14s | %-16s | %-12s | %-13s | %-10s | %-15s | %-13s | %-18s | %-9s | %-6s | %-10s\n'
+    printf "\n$row" FPS 'Native patches' 'Gameplay cadence' 'Block timing' 'Script timing' 'Menu input' \
+        'Menu animations' 'Dialog timing' 'Puzzle icon timing' Telemetry Pacing Result
     for fps in 30 60 90 120 144 165 240; do
-        local cells=()
-        for category in patches cadence block script pacing; do
+        local cells=() result=PASS
+        for category in patches cadence block script input menu dialog puzzle telemetry pacing; do
             local rows
             rows=$(awk -v f="$fps" -v c="$category" '$2 == f && $3 == c { print $4 }' <<<"$matrix")
-            if [[ -z $rows ]]; then cells+=(MISSING); incomplete=1
-            elif grep -q FAIL <<<"$rows"; then cells+=(FAIL); failed=1
-            elif grep -q SKIP <<<"$rows"; then cells+=(SKIP); incomplete=1
-            else cells+=(PASS); fi
+            local value=PASS
+            if [[ -z $rows ]]; then value=MISSING; incomplete=1
+            elif grep -q FAIL <<<"$rows"; then value=FAIL; failed=1
+            elif grep -q SKIP <<<"$rows"; then value=SKIP; incomplete=1
+            fi
+            if [[ $value == FAIL ]]; then result=FAIL
+            elif [[ $value != PASS && $result == PASS ]]; then result=INCOMPLETE
+            fi
+            [[ $category != telemetry || $value == FAIL ]] || ((!shared_telemetry)) || value='FAIL*'
+            cells+=("$value")
         done
-        printf '%-5s | %-14s | %-16s | %-12s | %-13s | %-8s\n' "$fps" "${cells[@]}"
+        if ((${#shared[@]})) && [[ $result != FAIL ]]; then result='FAIL*'; fi
+        printf "$row" "$fps" "${cells[@]}" "$result"
+        matrix_rates+=("$fps $result")
+    done
+    for cause in "${shared[@]}"; do
+        echo "FAIL* shared by every FPS, not specific to one: $cause"
     done
     awk '$2 == 0 && $3 == "refused" { found = 1; if ($4 == "FAIL") bad = 1 }
          END { print "Unl.  | Unlimited is unsupported: " (!found ? "MISSING" : bad ? "FAIL" : "refused safely") }' <<<"$matrix"
@@ -342,108 +369,164 @@ high_refresh() {
     case $log in "${TMPDIR:-/tmp}"/cfb-high-refresh-?*) rm -rf -- "$log" ;; esac
 }
 
-case $mode in
-    build)
-        build_targets catherine_full_body
-        printf '\nBuilt %s\n' "$(bin catherine_full_body)"
-        exit 0
-        ;;
-    gameplay-probe)
-        build_targets cfb-gameplay-probe-tests
-        run_suite cfb-gameplay-probe-tests 600 "$(bin cfb-gameplay-probe-tests)"
-        [[ -n $game_root ]] || record 'prepared game image' 'not run' 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
-        summary
-        ;;
-    updater)
-        build_targets cfb-update-tests cfb-update-network-tests cfb-download-tests
-        run_suite cfb-update-tests 600 "$(bin cfb-update-tests)"
-        run_suite cfb-update-network-tests 600 "$(bin cfb-update-network-tests)"
-        run_suite cfb-download-tests 600 "$(bin cfb-download-tests)"
-        summary
-        ;;
-    updater-ui)
-        build_targets cfb-updater-ui
-        port_version=$(sed -n 's/^set(CFB_PORT_VERSION "\([0-9.]*\)").*/\1/p' "$root/CMakeLists.txt")
-        exec bash "$root/tools/updater-ui-linux.sh" "$(bin cfb-updater-ui)" \
-            "$root/dist/CatherineFullBodyPC-v$port_version-x86_64.AppImage"
-        ;;
-    bug-report)
-        node=$(node_tool) || { record 'Bug Report tests' 'not run' 0 'Node.js 22.15 or later is needed'; summary; }
-        export CFB_NODE=$node
-        build_targets cfb-report-tests cfb-report-page-tests
-        run_suite cfb-report-tests 600 "$(bin cfb-report-tests)"
-        run_suite cfb-report-page-tests 600 "$(bin cfb-report-page-tests)"
-        summary
-        ;;
-    gpu)
-        gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
-            cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
-        build_targets "${gpu_suites[@]}"
-        for test in "${gpu_suites[@]}"; do
-            run_suite "$test" 600 "$(bin "$test")"
-        done
-        summary
-        ;;
-    packaging)
-        run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
-        run_suite 'Linux test runner tests' 60 bash "$root/tests/linux_test_runner_tests.sh"
-        build_targets cfb-build-diagnostics-tests cfb-abi-probe-tests
-        run_suite cfb-build-diagnostics-tests 600 "$(bin cfb-build-diagnostics-tests)"
-        run_suite cfb-abi-probe-tests 60 "$(bin cfb-abi-probe-tests)"
-        summary
-        ;;
-    timing-validation)
-        build_targets cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests
-        for test in cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests; do
-            run_suite "$test" 600 "$(bin "$test")"
-        done
-        python_self_tests
-        summary
-        ;;
-    high-refresh)
-        build_targets cfb-game-timing-tests cfb-frame-pacing-tests cfb-game-patch-tests cfb-engine-probe-tests \
-            cfb-gameplay-probe-tests cfb-present-tests cfb-jaguar-recip-tests cfb-build-compat-tests
-        high_refresh
-        summary
-        ;;
-    unicorn)
-        python=$(unicorn_python)
-        build_targets cfb-gameplay-probe-tests cfb-import-registry-tests
-        if [[ -z $python || ! -f $eboot ]]; then
-            record 'Unicorn gameplay probe' 'not run' 0 'needs Python with the unicorn module and the USA 1.00 eboot.bin'
-        else
-            run_suite 'Unicorn gameplay probe' 600 "$python" -I -B "$root/tests/unicorn_gameplay_probe.py" "$eboot" \
-                "$(bin cfb-gameplay-probe-tests)"
-        fi
-        unicorn_msg_dialog "$python"
-        summary
-        ;;
-    test)
-        node=$(node_tool) || die 'Node.js 22.15 or later is needed for the report Worker tests: install it from https://nodejs.org.'
-        export CFB_NODE=$node
-        step "Running the cfb Worker tests (Node.js $("$node" --version), in-memory storage)"
-        mapfile -t worker_tests < <(find "$root/server/online/test" -name '*.test.js' | sort)
+# The high refresh matrix goes to its log; the report keeps one result per rate.
+high_refresh_step() {
+    set_stage HighRefresh
+    high_refresh "$1" >>"$validation_dir/high-refresh.log"
+}
+
+full_tests() {
+    local node=$1 test
+    set_stage 'Standard tests'
+    mapfile -t worker_tests < <(find "$root/server/online/test" -name '*.test.js' | sort)
+    if [[ -n $node ]]; then
         run_suite 'cfb Worker tests' 900 bash -c 'cd "$1" && "$2" --test "${@:3}"' _ "$root/server/online" "$node" "${worker_tests[@]}"
-        run_suite 'patch workflow tests' 300 cmake "-DCFB_TEST_DIR=$build_dir/patch-workflow-tests" -P "$root/tests/patch_workflow_tests.cmake"
-        run_suite 'Linux FFmpeg script tests' 300 bash "$root/tests/linux_ffmpeg_tests.sh"
-        run_suite 'Linux lobby stop tests' 60 bash "$root/tests/linux_lobby_stop_tests.sh"
-        run_suite 'Linux test runner tests' 60 bash "$root/tests/linux_test_runner_tests.sh"
-        run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
-        run_suite 'Linux updater UI script tests' 60 bash "$root/tests/linux_updater_ui_tests.sh"
-        build_targets "${suites[@]}" cfb-online-hle-tests
-        run_suite 'updater test target settings' 60 bash -c 'commands=$(ninja -C "$1" -t commands cfb-updater-ui) && ! grep -q -- -NOTFOUND <<<"$commands"' _ "$build_dir"
-        hr_log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
-        run_suites "$hr_log"
-        unicorn_msg_dialog "$(unicorn_python)"
-        high_refresh "$hr_log"
-        python_self_tests
+    else
+        record 'cfb Worker tests' blocked 0 'Node.js 22.15 or later is needed'
+    fi
+    run_suite 'patch workflow tests' 300 cmake "-DCFB_TEST_DIR=$build_dir/patch-workflow-tests" -P "$root/tests/patch_workflow_tests.cmake"
+    run_suite 'Linux FFmpeg script tests' 300 bash "$root/tests/linux_ffmpeg_tests.sh"
+    run_suite 'Linux lobby stop tests' 60 bash "$root/tests/linux_lobby_stop_tests.sh"
+    run_suite 'Linux test runner tests' 120 bash "$root/tests/linux_test_runner_tests.sh"
+    run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
+    run_suite 'Linux updater UI script tests' 60 bash "$root/tests/linux_updater_ui_tests.sh"
+    build_step build-tests "${suites[@]}" cfb-online-hle-tests
+    set_stage 'Standard tests'
+    run_suite 'updater test target settings' 60 bash -c 'commands=$(ninja -C "$1" -t commands cfb-updater-ui) && ! grep -q -- -NOTFOUND <<<"$commands"' _ "$build_dir"
+    hr_log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
+    run_suites "$hr_log"
+    unicorn_msg_dialog "$(unicorn_python)"
+    python_self_tests
+    if [[ -z $node || -n $blocked_reason || " ${stale[*]} " == *" cfb-online-hle-tests "* ]]; then
+        record cfb-online-hle-tests blocked 0 "${blocked_reason:-it was not built or Node.js is missing}"
+    else
         start_lobby "$node"
+        trap 'stop_lobby; validation_abort' EXIT
         if [[ -n $lobby_address ]]; then
             run_suite cfb-online-hle-tests 600 env CFB_TEST_LOBBY="ws://$lobby_address/" "$(bin cfb-online-hle-tests)"
         else
             record cfb-online-hle-tests 'not run' 0 'the development lobby did not start'
         fi
         stop_lobby
-        summary
-        ;;
+        trap validation_abort EXIT
+    fi
+    high_refresh_step "$hr_log"
+}
+
+if [[ $mode == updater-ui ]]; then
+    prepare
+    build_targets cfb-updater-ui
+    port_version=$(sed -n 's/^set(CFB_PORT_VERSION "\([0-9.]*\)").*/\1/p' "$root/CMakeLists.txt")
+    exec bash "$root/tools/updater-ui-linux.sh" "$(bin cfb-updater-ui)" \
+        "$root/dist/CatherineFullBodyPC-v$port_version-x86_64.AppImage"
+fi
+
+game_root=$(prepared_root)
+[[ -n $game_root ]] && export CFB_GAME_ROOT=$game_root
+eboot=$root/game/prepared/CUSA14836-1.00/eboot.bin
+gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
+    cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
+timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
+# Besides the preparation: the steps each mode records.
+full_steps=$((${#suites[@]} + 15))
+case $mode in
+    build) title="Build ($config)" steps=1 ;;
+    gameplay-probe) title='Gameplay probe tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
+    updater) title='Updater tests' steps=4 ;;
+    bug-report) title='Bug Report tests' steps=3 ;;
+    localization) title='Localization tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
+    gpu) title='Graphics tests' steps=$((1 + ${#gpu_suites[@]})) ;;
+    packaging) title='Packaging tests' steps=5 ;;
+    timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
+    high-refresh) title='High refresh validation' steps=$((3 + ${#hr_native[@]})) ;;
+    unicorn) title='Unicorn checks' steps=3 ;;
+    test) title='Tests' steps=$full_steps ;;
+    validate-all) title='Full validation' steps=$((full_steps + 1)) ;;
 esac
+((!deps_only)) || steps=0
+
+validation_start "$title" $((steps + 1))
+trap validation_abort EXIT
+trap 'exit 130' INT TERM
+run_step dependencies 3600 prepare
+[[ ${results[-1]} == 'dependencies|passed|'* ]] || blocked_reason='the dependencies or the configuration failed'
+
+if ((!deps_only)); then
+    case $mode in
+        build) build_step build-game catherine_full_body ;;
+        gameplay-probe)
+            build_step build-tests cfb-gameplay-probe-tests
+            set_stage 'Standard tests'
+            run_suite cfb-gameplay-probe-tests 600 "$(bin cfb-gameplay-probe-tests)"
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            ;;
+        updater)
+            build_step build-tests cfb-update-tests cfb-update-network-tests cfb-download-tests
+            set_stage 'Standard tests'
+            for test in cfb-update-tests cfb-update-network-tests cfb-download-tests; do run_suite "$test" 600 "$(bin "$test")"; done
+            ;;
+        bug-report)
+            node=$(node_tool) || { node=''; blocked_reason='Node.js 22.15 or later is needed'; }
+            export CFB_NODE=$node
+            build_step build-tests cfb-report-tests cfb-report-page-tests
+            set_stage 'Standard tests'
+            for test in cfb-report-tests cfb-report-page-tests; do run_suite "$test" 600 "$(bin "$test")"; done
+            ;;
+        localization)
+            build_step build-tests cfb-localization-tests
+            set_stage 'Standard tests'
+            run_suite cfb-localization-tests 600 "$(bin cfb-localization-tests)"
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            ;;
+        gpu)
+            build_step build-tests "${gpu_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${gpu_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
+            ;;
+        packaging)
+            set_stage 'Standard tests'
+            run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
+            run_suite 'Linux test runner tests' 120 bash "$root/tests/linux_test_runner_tests.sh"
+            build_step build-tests cfb-build-diagnostics-tests cfb-abi-probe-tests
+            set_stage 'Standard tests'
+            run_suite cfb-build-diagnostics-tests 600 "$(bin cfb-build-diagnostics-tests)"
+            run_suite cfb-abi-probe-tests 60 "$(bin cfb-abi-probe-tests)"
+            ;;
+        timing-validation)
+            build_step build-tests "${timing_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${timing_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
+            python_self_tests
+            ;;
+        high-refresh)
+            build_step build-tests "${hr_native[@]}"
+            set_stage HighRefresh
+            hr_log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
+            for test in "${hr_native[@]}"; do run_native "$test" "$hr_log"; done
+            high_refresh_step "$hr_log"
+            ;;
+        unicorn)
+            python=$(unicorn_python)
+            build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests
+            set_stage 'Standard tests'
+            if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
+                record 'Unicorn gameplay probe' blocked 0 'its exporter was not built'
+            elif [[ -z $python || ! -f $eboot ]]; then
+                record 'Unicorn gameplay probe' 'not run' 0 'needs Python with the unicorn module and the USA 1.00 eboot.bin'
+            else
+                run_suite 'Unicorn gameplay probe' 600 "$python" -I -B "$root/tests/unicorn_gameplay_probe.py" "$eboot" \
+                    "$(bin cfb-gameplay-probe-tests)"
+            fi
+            unicorn_msg_dialog "$python"
+            ;;
+        test|validate-all)
+            [[ $mode != validate-all ]] || build_step build-game catherine_full_body
+            node=$(node_tool) || node=''
+            export CFB_NODE=$node
+            full_tests "$node"
+            ;;
+    esac
+fi
+code=0
+validation_finish || code=$?
+exit "$code"

@@ -47,16 +47,17 @@ function Remove-RunTemporaryFolder($Temporary) {
     catch { Write-Host "  temporary folder kept: $($Temporary.Path) ($($_.Exception.Message))" -ForegroundColor Yellow }
 }
 
-# Output goes to the console as it arrives. Result: Name, Code, Status (passed, failed, crashed, timeout, not started),
-# Seconds, Tail (the last lines), Detail.
-function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = $script:DefaultTestSeconds,
-                            [string]$WorkingDirectory = '') {
-    $clock = [System.Diagnostics.Stopwatch]::StartNew()
-    $tail = New-Object System.Collections.Generic.Queue[string]
-    $result = [pscustomobject]@{ Name = $Name; Code = -1; Status = 'not started'; Seconds = 0.0; Tail = @(); Detail = '' }
+# A started test program. Read-TestProcess moves its output to OnLine (the console without one) until it ends or exceeds
+# its limit, so several can run at once; Complete-TestProcess returns the result.
+function Start-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = $script:DefaultTestSeconds,
+                           [string]$WorkingDirectory = '', [hashtable]$Environment = @{}, [switch]$SharedTemporary) {
+    $job = @{ Process = $null; Temporary = $null; TimedOut = $false; OnLine = $null; Tag = $null; Timeout = $TimeoutSeconds
+              Clock = [System.Diagnostics.Stopwatch]::StartNew(); Tail = New-Object System.Collections.Generic.Queue[string]
+              Readers = @(); Pending = @($null, $null)
+              Result = [pscustomobject]@{ Name = $Name; Code = -1; Status = 'not started'; Seconds = 0.0; Tail = @(); Detail = '' } }
     if (-not (Test-Path -LiteralPath $File -PathType Leaf) -and -not (Get-Command $File -ErrorAction SilentlyContinue)) {
-        $result.Detail = "the program was not found: $File"
-        return $result
+        $job.Result.Detail = "the program was not found: $File"
+        return $job
     }
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = $File
@@ -65,61 +66,94 @@ function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments =
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
+    $info.StandardOutputEncoding = New-Object System.Text.UTF8Encoding($false)
+    $info.StandardErrorEncoding = New-Object System.Text.UTF8Encoding($false)
     $info.CreateNoWindow = $true
-    try { $temporary = New-TestTempDirectory 'cfb-run' (Split-Path $PSScriptRoot -Parent) }
-    catch {
-        $result.Detail = "no isolated temporary folder: $($_.Exception.Message)"
-        return $result
-    }
-    foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { $info.EnvironmentVariables[$variable] = $temporary.Path }
-    try { $process = [System.Diagnostics.Process]::Start($info) }
-    catch {
-        $result.Detail = "could not start ${File}: $($_.Exception.Message)"
-        Remove-RunTemporaryFolder $temporary
-        return $result
-    }
-    $readers = @($process.StandardOutput, $process.StandardError)
-    $pending = @($readers[0].ReadLineAsync(), $readers[1].ReadLineAsync())
-    $timedOut = $false
-    try {
-        while ($pending[0] -or $pending[1]) {
-            foreach ($slot in 0, 1) {
-                while ($pending[$slot] -and $pending[$slot].IsCompleted) {
-                    $line = $pending[$slot].Result
-                    if ($null -eq $line) { $pending[$slot] = $null; break }
-                    $pending[$slot] = $readers[$slot].ReadLineAsync()
-                    Write-Host $line
-                    $tail.Enqueue($line)
-                    while ($tail.Count -gt $script:TestTailLines) { $null = $tail.Dequeue() }
-                }
-            }
-            if ($clock.Elapsed.TotalSeconds -ge $TimeoutSeconds) { $timedOut = $true; break }
-            $active = @($pending | Where-Object { $_ })
-            if ($active.Count) { $null = [System.Threading.Tasks.Task]::WaitAny([System.Threading.Tasks.Task[]]$active, 200) }
+    if (-not $SharedTemporary) {
+        try { $job.Temporary = New-TestTempDirectory 'cfb-run' (Split-Path $PSScriptRoot -Parent) }
+        catch {
+            $job.Result.Detail = "no isolated temporary folder: $($_.Exception.Message)"
+            return $job
         }
-        if (-not $timedOut) {
-            $remaining = [int][Math]::Max(1000, ($TimeoutSeconds - $clock.Elapsed.TotalSeconds) * 1000)
-            if (-not $process.WaitForExit($remaining)) { $timedOut = $true }
-        }
-    } finally {
-        if ($timedOut -or -not $process.HasExited) { Stop-TestProcessTree $process }
+        foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { $info.EnvironmentVariables[$variable] = $job.Temporary.Path }
     }
-    $result.Seconds = [Math]::Round($clock.Elapsed.TotalSeconds, 1)
-    $result.Tail = $tail.ToArray()
-    if ($timedOut) {
-        $null = $process.WaitForExit(5000)
+    foreach ($variable in $Environment.Keys) { $info.EnvironmentVariables[$variable] = [string]$Environment[$variable] }
+    try { $job.Process = [System.Diagnostics.Process]::Start($info) }
+    catch {
+        $job.Result.Detail = "could not start ${File}: $($_.Exception.Message)"
+        if ($job.Temporary) { Remove-RunTemporaryFolder $job.Temporary }
+        return $job
+    }
+    $job.Readers = @($job.Process.StandardOutput, $job.Process.StandardError)
+    $job.Pending = @($job.Readers[0].ReadLineAsync(), $job.Readers[1].ReadLineAsync())
+    return $job
+}
+
+# True while the program is still running or has output to read.
+function Read-TestProcess($Job) {
+    if (-not $Job.Process -or $Job.TimedOut) { return $false }
+    foreach ($slot in 0, 1) {
+        for ($count = 0; $count -lt 500 -and $Job.Pending[$slot] -and $Job.Pending[$slot].IsCompleted; $count++) {
+            $line = $Job.Pending[$slot].Result
+            if ($null -eq $line) { $Job.Pending[$slot] = $null; break }
+            $Job.Pending[$slot] = $Job.Readers[$slot].ReadLineAsync()
+            if ($Job.OnLine) { & $Job.OnLine $line $Job } else { Write-Host $line }
+            $Job.Tail.Enqueue($line)
+            while ($Job.Tail.Count -gt $script:TestTailLines) { $null = $Job.Tail.Dequeue() }
+        }
+    }
+    if (-not ($Job.Pending[0] -or $Job.Pending[1]) -and $Job.Process.HasExited) { $Job.Clock.Stop(); return $false }
+    if ($Job.Clock.Elapsed.TotalSeconds -ge $Job.Timeout) {
+        $Job.TimedOut = $true
+        Stop-TestProcessTree $Job.Process
+        return $false
+    }
+    return $true
+}
+
+function Wait-TestOutput($Jobs, [int]$Milliseconds = 200) {
+    $active = @(foreach ($job in $Jobs) { $job.Pending | Where-Object { $_ } })
+    if ($active.Count) { $null = [System.Threading.Tasks.Task]::WaitAny([System.Threading.Tasks.Task[]]$active, $Milliseconds) }
+    else { Start-Sleep -Milliseconds 20 }
+}
+
+function Complete-TestProcess($Job) {
+    $result = $Job.Result
+    if (-not $Job.Process) { return $result }
+    $result.Seconds = [Math]::Round($Job.Clock.Elapsed.TotalSeconds, 1)
+    $result.Tail = $Job.Tail.ToArray()
+    if ($Job.TimedOut) {
+        $null = $Job.Process.WaitForExit(5000)
         $result.Status = 'timeout'
-        $result.Detail = "no result within $TimeoutSeconds s; the process and its children were stopped"
+        $result.Detail = "no result within $($Job.Timeout) s; the process and its children were stopped"
+    } elseif (-not $Job.Process.HasExited) {
+        Stop-TestProcessTree $Job.Process
+        $result.Status = 'interrupted'
+        $result.Detail = 'stopped before it ended'
     } else {
-        $process.WaitForExit()
-        $result.Code = $process.ExitCode
+        $Job.Process.WaitForExit()
+        $result.Code = $Job.Process.ExitCode
         $unsigned = [uint32]($result.Code -band 0xFFFFFFFFL)
         $result.Status = if ($result.Code -eq 0) { 'passed' } elseif ($unsigned -ge [uint32]3221225472 -or $unsigned -eq [uint32]2147483651) { 'crashed' } else { 'failed' }
         $result.Detail = Format-ExitCode $result.Code
     }
-    $process.Dispose()
-    Remove-RunTemporaryFolder $temporary
+    $Job.Process.Dispose()
+    $Job.Process = $null
+    if ($Job.Temporary) { Remove-RunTemporaryFolder $Job.Temporary }
     $result
+}
+
+# Output goes to the console as it arrives. Result: Name, Code, Status (passed, failed, crashed, timeout, not started),
+# Seconds, Tail (the last lines), Detail.
+function Invoke-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = @(), [int]$TimeoutSeconds = $script:DefaultTestSeconds,
+                            [string]$WorkingDirectory = '') {
+    $job = Start-TestProcess $Name $File $Arguments $TimeoutSeconds $WorkingDirectory
+    try {
+        while (Read-TestProcess $job) { Wait-TestOutput @($job) }
+    } finally {
+        if ($job.Process -and -not $job.TimedOut -and -not $job.Process.HasExited) { Stop-TestProcessTree $job.Process }
+    }
+    Complete-TestProcess $job
 }
 
 function Write-TestFailure($Result) {

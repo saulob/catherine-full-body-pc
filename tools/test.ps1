@@ -36,10 +36,11 @@
   The automated validation of the 30, 60, 90, 120, 144, 165 and 240 FPS matrix and the refused Unlimited: builds only
   the targets it needs that are out of date, then runs the native timing, patch-safety and frame pacing tests, the
   Unicorn differential run of the original and production instructions at every rate, and the regression of the approved
-  Autoplay sessions 067, 068 (negative), 069 and 071 against tests\fixtures\timing_sessions.json (also against
-  build\logs when present). Every process is bounded in time. It prints the FPS matrix and the failed, skipped,
-  unsupported and runtime-only sections. A missing dependency, a stale binary or a skipped check is never a pass: the
-  exit code is 0 only when everything ran and passed (1 failed, 2 incomplete, 3 not started). No game, no window.
+  Autoplay sessions 067, 068 (negative), 069 and 071 against tests\fixtures\timing_sessions.json and of the interface
+  sessions 059 to 062 against tests\fixtures\interface_sessions.json (also against build\logs when present). Every
+  process is bounded in time. It prints the FPS matrix and the failed, skipped, unsupported and runtime-only sections.
+  A missing dependency, a stale binary or a skipped check is never a pass: the exit code is 0 only when everything ran
+  and passed (1 failed, 2 incomplete, 3 not started). No game, no window.
 .PARAMETER GameplayProbe
   Builds only the gameplay probe test (incremental), sets up its environment and the prepared game image by itself, runs the
   test supervisor tests and the probe through the supervisor, and prints the TEST RESULT summary. No game, no window.
@@ -51,6 +52,9 @@
 .PARAMETER BugReport
   Builds only the Bug Report tests and the Bug Report page tests (incremental), points them at Node.js 22.15 or later for the
   report Worker they run on loopback, runs both through the supervisor and prints the TEST RESULT summary. No game, no window.
+.PARAMETER Localization
+  Builds only the localization tests (incremental) and runs them through the supervisor, with the prepared game image for
+  the real-archive checks. No game, no window.
 .PARAMETER Gpu
   Builds only the driver call register probe, pipeline cache, device lost, presentation, shader interface, render lifetime
   and crash detection tests, runs them through the supervisor and prints the TEST RESULT summary. No game, no window, no GPU.
@@ -66,7 +70,7 @@
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Gpu, -Packaging, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -76,9 +80,20 @@
   environment of packaging/linux/ci-deps.sh).
 .PARAMETER Jobs
   Maximum concurrent build jobs, in every mode; with 2 or more the Unicorn run overlaps the native tests (at most two Python processes).
+.PARAMETER All
+  The whole validation in one command: the incremental game build (tools\build.ps1), then every test and the high refresh
+  matrix, with one log folder and one final report. With -Linux it runs tools/build.sh --validate-all.
+.PARAMETER Verbose
+  Also prints every log line. The default terminal shows only the progress area and the final report.
+.NOTES
+  Every run writes build\logs\validation\run_NNN (validation.log, summary.txt, summary.json, build.log, tests.log,
+  high-refresh.log and one log per suite in suites\); build\logs\validation\latest holds the newest summary.txt and
+  validation.log. A failed, crashed or timed out suite never stops the others; a suite whose build failed is BLOCKED.
+  Exit code: 0 everything ran and passed, 1 a failure or interruption, 2 incomplete.
 #>
 [CmdletBinding()]
 param(
+    [switch]$All,
     [switch]$TimingValidation,
     [switch]$Unicorn,
     [switch]$HighRefresh,
@@ -86,6 +101,7 @@ param(
     [switch]$Updater,
     [switch]$UpdaterUI,
     [switch]$BugReport,
+    [switch]$Localization,
     [switch]$Gpu,
     [switch]$Packaging,
     [switch]$Linux,
@@ -96,202 +112,59 @@ param(
 . (Join-Path $PSScriptRoot '_common.ps1')
 . (Join-Path $PSScriptRoot '_high_refresh.ps1')
 . (Join-Path $PSScriptRoot '_test_process.ps1')
+. (Join-Path $PSScriptRoot '_validation.ps1')
 . (Join-Path $PSScriptRoot '_test_modes.ps1')
 
-# The game's offline start-up network check executed under Unicorn with the production MsgDialog answer; a missing
-# prerequisite is never a pass (2).
-function Invoke-MsgDialogUnicorn($Python) {
-    $label = 'Unicorn MsgDialog check (session 073''s sign-in dialog loop)'
-    $eboot = Join-Path $script:RepoRoot 'game\prepared\CUSA14836-1.00\eboot.bin'
-    if (-not $Python) { Write-Bad "$label NOT EXECUTED: Python with the Unicorn bindings is unavailable"; return 2 }
-    if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) { Write-Bad "$label NOT EXECUTED: the USA 1.00 eboot.bin is unavailable"; return 2 }
-    Write-Step "Running the $label (bounded to 2 minutes)"
-    $script = Join-Path $script:RepoRoot 'tests\unicorn_msg_dialog.py'
-    $exporter = Join-Path $buildDir 'bin\cfb-import-registry-tests.exe'
-    $result = Wait-Bounded (Start-Bounded $Python.Exe (@($Python.Args) + @('-I', '-B', $script, $eboot, $exporter)) 120)
-    Write-Host $result.Text
-    if ($result.TimedOut) { Write-Bad "$label timed out after 2 minutes"; return 1 }
-    if ($result.Exit -eq 77) { Write-Bad "$label NOT EXECUTED"; return 2 }
-    return $result.Exit
-}
-
+$showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundParameters['Verbose'])
+$VerbosePreference = 'SilentlyContinue'
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($GameplayProbe -or $Updater -or $BugReport -or $Gpu -or $Packaging -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Gpu', 'Packaging', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
-    exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro)
+    exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro -ShowVerbose $showVerbose)
 }
-# Everything started from here works below one temporary folder of this run; the caller's variables come back at the end.
-$runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
-$callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
-try {
-foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' })
-if ($focused.Count) {
-    if ($HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -HighRefresh, -Unicorn or -TimingValidation." }
-    exit (Invoke-FocusedTests $focused $Jobs $buildDir)
+
+# Preparation shared by every mode; the runtime DLLs go beside the test programs.
+$prepareBuild = {
+    $script:dependencies = Initialize-BuildDependencies
+    $null = Initialize-CMakeBuild 'RelWithDebInfo' $buildDir $script:dependencies.FFmpegPrefix
+    Install-FFmpegRuntime $script:dependencies.FFmpegPrefix (Join-Path $buildDir 'bin')
 }
-$dependencies = Initialize-BuildDependencies
-$null = Initialize-CMakeBuild 'RelWithDebInfo' $buildDir $dependencies.FFmpegPrefix
-if ($HighRefresh) {
-    Write-Step 'Running the high refresh orchestration tests (staleness, incremental build, build failure, timeout, failure reports; no game compiled)'
-    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\high_refresh_script_tests.ps1')
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    exit (Invoke-HighRefresh $buildDir $Jobs $true)
+$pwsh = (Get-Process -Id $PID).Path
+$buildJobs = if ($PSBoundParameters.ContainsKey('Jobs')) { $Jobs } else { 0 }
+
+function Invoke-ScriptStep([string]$Name, [string]$Stage) {
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:RepoRoot "tests\$Name"))
+    $null = Invoke-ValidationStep $Name $Stage $pwsh $arguments 900
 }
-if ($Unicorn) {
-    $candidates = @(Get-Python) + @(Get-Command python -CommandType Application -All -ErrorAction SilentlyContinue |
-        ForEach-Object { @{ Exe = $_.Source; Args = @() } })
-    $python = $null
-    foreach ($candidate in $candidates) {
-        if (-not $candidate) { continue }
-        try {
-            $null = & $candidate.Exe @($candidate.Args) '-I' '-c' 'import unicorn' 2>&1
-        } catch {
-            continue
-        }
-        if ($LASTEXITCODE -eq 0) {
-            $python = $candidate
-            break
-        }
-    }
-    if (-not $python) {
-        Stop-Tool 'Unicorn gameplay probe NOT EXECUTED: Python bindings are unavailable.'
-    }
+
+function Invoke-SuiteStep([string]$Name, [string]$Prerequisite = '', [hashtable]$Options = @{}) {
+    if ($Prerequisite) { Add-ValidationSkip $Name 'Standard tests' 'blocked' $Prerequisite }
+    elseif ($script:ValidationStale -contains $Name) { Add-ValidationSkip $Name 'Standard tests' 'blocked' 'its build failed (see build.log), so the old program was not run' }
+    else { $null = Invoke-ValidationStep $Name 'Standard tests' (Join-Path $buildDir "bin\$Name.exe") @() $script:DefaultTestSeconds $Options }
+}
+
+function Invoke-PythonStep([string]$Name, [string]$Stage, $Python, [string[]]$Arguments, [int]$Seconds) {
+    if (-not $Python) { Add-ValidationSkip $Name $Stage 'not run' 'Python 3 (with the unicorn module for emulation) is unavailable'; return }
+    $null = Invoke-ValidationStep $Name $Stage $Python.Exe (@($Python.Args) + @('-I', '-B') + $Arguments) $Seconds
+}
+
+# The Unicorn checks read the USA 1.00 executable and a test program that exports what it emits.
+function Invoke-UnicornStep([string]$Name, [string]$Script, [string]$Exporter, [int]$Seconds) {
     $eboot = Join-Path $script:RepoRoot 'game\prepared\CUSA14836-1.00\eboot.bin'
-    if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) {
-        Stop-Tool 'Unicorn gameplay probe NOT EXECUTED: the USA 1.00 eboot.bin is unavailable.'
+    if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) { Add-ValidationSkip $Name 'Standard tests' 'not run' 'the USA 1.00 eboot.bin is unavailable' }
+    elseif ($script:ValidationStale -contains $Exporter) { Add-ValidationSkip $Name 'Standard tests' 'blocked' "$Exporter was not built" }
+    else {
+        Invoke-PythonStep $Name 'Standard tests' (Get-UnicornPython) @((Join-Path $script:RepoRoot "tests\$Script"), $eboot,
+            (Join-Path $buildDir "bin\$Exporter.exe")) $Seconds
     }
-    & ninja -C $buildDir -j $Jobs cfb-gameplay-probe-tests cfb-import-registry-tests
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $exporter = Join-Path $buildDir 'bin\cfb-gameplay-probe-tests.exe'
-    & $python.Exe @($python.Args) '-B' (Join-Path $script:RepoRoot 'tests\unicorn_gameplay_probe.py') $eboot $exporter
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    $msgDialog = Invoke-MsgDialogUnicorn $python
-    if ($msgDialog -ne 0) { exit $msgDialog }
-    if (-not $TimingValidation) { exit 0 }
-}
-if ($TimingValidation) {
-    $targets = 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests'
-    & ninja -C $buildDir -j $Jobs @targets
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    foreach ($target in $targets) {
-        & (Join-Path $buildDir "bin\$target.exe")
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    }
-    if (-not (Get-Python)) { Stop-Tool 'Timing baseline import self-test NOT EXECUTED: Python 3 not found.' }
-    if ((Invoke-Script 'timing_baseline_import.py' @('--self-test')) -ne 0) { exit 1 }
-    if ((Invoke-Script 'puzzle_capture.py' @('--self-test')) -ne 0) { exit 1 }
-    exit 0
-}
-
-$node = Get-TestNode
-$nodeVersion = $node.Version
-$env:CFB_NODE = $node.Source
-$workerDir = Join-Path $script:RepoRoot 'server\online'
-
-Write-Step "Running the cfb Worker tests (Node.js $nodeVersion, in-memory storage: routing of the lobby WebSocket, the report routes and the one dashboard with nothing shadowed; the lobby: hello and compatibility keys, two-seat rooms, private match codes stored only as hashes, member data, endpoints and relay, match lifecycle and rankings from agreeing results only, connection reports, presence, cleanup, limits; the reports: receipts, repeated requests, statuses, player feedback, crash dumps, retention, limits, online diagnostics and the first release's data read back; one token for every admin API; both storages initialized and kept across restarts)"
-Push-Location -LiteralPath $workerDir
-try {
-    & $node.Source --test (Get-ChildItem -LiteralPath (Join-Path $workerDir 'test') -Recurse -Filter '*.test.js' | ForEach-Object { $_.FullName })
-    $workerTests = $LASTEXITCODE
-} finally {
-    Pop-Location
-}
-if ($workerTests -ne 0) { exit $workerTests }
-
-Write-Step 'Running the tools\worker.ps1 tests (configuration checks, missing npx, working directory, first and later deployments, dashboard secret, dry run, exit code; a recording npx, nothing deployed)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\worker_script_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the high refresh orchestration tests (no game compiled)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\high_refresh_script_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Checking that tools\build.ps1 waits for boot-image preparation before checking for duplicate game processes'
-& (Join-Path $script:RepoRoot 'tests\build_script_tests.ps1')
-
-Write-Step 'Running the tools\online-instance.ps1 tests (its build table against launcher\game_profile.cpp; prepared builds resolved by their eboot.bin, a core folder, another eboot, a missing report, an unknown key and a missing executable refused; invalid instance names; the two documented commands with Start-Process recorded: separate user and log folders, settings and saves seeded once and kept, no identity, trophies or reports copied, the per-process online, name, build, match code and instance variables, the service override left to the caller; the main user folder, the game folders and the environment unchanged)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\online_instance_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the online service configuration tests (CFB_ONLINE_SERVICE_URL: the cfb default, the former cfb-online default moved to it, a value kept by later configurations and Ninja, empty for none, an older folder''s CFB_REPORT_SERVICE_URL removed with a warning, retired Workers refused; a throwaway CMake project in a temporary folder)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\online_endpoint_config_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the release check tests (tools\check-release-folder.ps1 against synthetic releases: player data, saves, game files, logs, dumps, debug markers, local paths in ASCII and UTF-16, secrets, missing licences and damaged ZIPs refused; nothing built or packaged)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\release_check_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the test supervisor tests (tools\_test_process.ps1 with synthetic suites: a pass, a failure, a Windows exception exit code, a hang stopped with its child, a program that never starts, and a summary that names every failure)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\test_process_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the focused test mode tests (-GameplayProbe and -Updater: target and suite selection, -Jobs, environment restoration, build and dependency failures, a crashing suite, a missing prepared image and the final summary; recorded steps, nothing compiled)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\focused_test_modes_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the FFmpeg selection tests (the LGPL pin, its build and packaging scripts, and the FFmpeg lines of gpu\CMakeLists.txt against fake prefixes: no prefix, headers elsewhere and an incomplete prefix refused; nothing compiled)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\ffmpeg_config_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Running the dependency preparation tests (MSYS2 packages and NASM, the FFmpeg cache, a wrong version, GPL, interrupted preparation, install failures, the CMake configuration, build/test/package sharing the preparation; fake MSYS2 and prefixes in a temporary folder)'
-& (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tests\dependency_prep_tests.ps1')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-# The real dry run only with a Wrangler already installed: the tests never download one.
-$env:WRANGLER_SEND_METRICS = 'false'
-Push-Location -LiteralPath $workerDir
-$preference = $ErrorActionPreference
-try {
-    $ErrorActionPreference = 'Continue'
-    $null = & npx --no-install wrangler --version 2>&1
-    $wranglerHere = $LASTEXITCODE -eq 0
-} catch {
-    $wranglerHere = $false
-} finally {
-    $ErrorActionPreference = $preference
-    Pop-Location
-}
-if ($wranglerHere) {
-    Write-Step 'Running tools\worker.ps1 -DryRun (npx wrangler deploy --dry-run: bundles and checks the Worker, uploads nothing)'
-    & (Get-Process -Id $PID).Path -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $script:RepoRoot 'tools\worker.ps1') -DryRun
-    $dryRun = $LASTEXITCODE
-    $cache = [IO.Path]::GetFullPath((Join-Path $workerDir '.wrangler'))
-    if ($cache -eq [IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'server\online\.wrangler')) -and (Test-Path -LiteralPath $cache)) {
-        Remove-Item -LiteralPath $cache -Recurse -Force
-    }
-    if ($dryRun -ne 0) { exit $dryRun }
-} else {
-    Write-Warn 'Wrangler is not installed on this PC, so the real Wrangler dry run was NOT run (install it with npm install -g wrangler)'
-}
-
-Write-Step 'Running the patch workflow tests'
-& cmake "-DCFB_TEST_DIR=$((Join-Path $buildDir 'patch-workflow-tests').Replace('\', '/'))" -P (Join-Path $script:RepoRoot 'tests\patch_workflow_tests.cmake')
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-Write-Step 'Building the tests'
-$buildJobs = if ($PSBoundParameters.ContainsKey('Jobs')) { @('-j', "$Jobs") } else { @() }
-& ninja -C $buildDir @buildJobs cfb-memory-windows-tests cfb-windows-hardening-tests cfb-abi-probe-tests cfb-tests cfb-build-diagnostics-tests cfb-import-registry-tests cfb-window-tests cfb-tiling-tests cfb-cursor-tests cfb-pad-tests cfb-runtime-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-savedata-tests cfb-addcont-tests cfb-build-compat-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests cfb-pipeline-cache-tests cfb-thread-cancel-tests cfb-broken-pipe-tests cfb-crash-tests cfb-log-tests cfb-launcher-render-tests cfb-launcher-ui-tests cfb-download-tests cfb-update-tests cfb-update-network-tests cfb-update-helper-tests cfb-report-tests cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-movie-subtitles-tests cfb-native-text-tests cfb-movie-overlay-tests cfb-artwork-text-tests cfb-online-view-tests cfb-online-menu-tests cfb-online-hle-tests
-if ($LASTEXITCODE -ne 0) { Stop-Tool 'Test build failed' }
-
-# avcodec-62.dll is also the name of MSYS2's GPL FFmpeg on PATH: the tests must find the LGPL build beside them first.
-Write-Step 'Checking that the build links and loads the LGPL FFmpeg of gpu\ffmpeg.txt'
-$ffmpegPrefix = $dependencies.FFmpegPrefix
-if (-not (Select-String -LiteralPath (Join-Path $buildDir 'CMakeCache.txt') -SimpleMatch "CFB_FFMPEG_PREFIX:PATH=$($ffmpegPrefix.Replace('\', '/'))" -Quiet)) {
-    Stop-Tool 'The build is not configured with the LGPL FFmpeg of gpu\ffmpeg.txt'
-}
-Install-FFmpegRuntime $ffmpegPrefix (Join-Path $buildDir 'bin')
-foreach ($library in 'avcodec', 'avutil', 'swscale') {
-    $dll = @(Get-ChildItem -LiteralPath (Join-Path $buildDir 'bin') -Filter "$library-*.dll" -File)
-    if ($dll.Count -ne 1 -or -not (Test-LgplFFmpegDll $dll[0].FullName)) { Stop-Tool "bin holds no single LGPL $library DLL" }
 }
 
 $tests = [ordered]@{
@@ -345,61 +218,166 @@ $tests = [ordered]@{
     'cfb-movie-subtitles-tests'    = 'pt-BR movie subtitle tests (the English cue table''s text slots pointed at Portuguese rows on a synthetic image; another build, a cut image, a changed code site, row, cue or language pointer, an unrelocated image, another table header, no usable row and a second apply refused with nothing written; table lines too long, over three lines, not UTF-8 or outside the BMP, duplicate or for other English text left out; when present, the real executable mapped by the boot image builder and relocated: all 931 rows the cues reach resolve to their Portuguese rows, only those slots change, the rows untouched, and font/Catherine.ttf draws every character of the table, read only)'
     'cfb-movie-overlay-tests'      = 'pt-BR movie picture text tests (movie names matched in any case and folder, the head CRC of a file, every table rectangle erasing English-looking pixels of a synthetic picture with nothing outside it changed; with the prepared game, every covered movie verified by size and CRC, decoded chunk by chunk by the port''s Videodec2 and painted through the runtime observers: no pixel outside the rectangles changed, the English inside them replaced, every rectangle used, and the per-frame cost reported; read only)'
     'cfb-artwork-text-tests'       = 'pt-BR baked-text artwork tests (the embedded recipes parse, five verified sources each, no 1P/2P/J1/J2 indicators, nothing for Model.cpk; when present, every recipe''s resource taken from the real pt-BR installation''s patch bytes: dimensions, format, mip levels, headers and sprite tables unchanged, blocks outside the labels untouched and no new ink outside a sprite rectangle at any level, the English lettering replaced, the same labels with the Xbox prompts merged; previews of every edited texture and label, read only)'
+    'cfb-log-tests'                = 'Windows log tests (closed standard streams, raw writes, direct log writes)'
+    'cfb-online-hle-tests'         = 'online HLE tests (Matching2 A requests and events, a casual room hosted and joined, Ranked Match with the game''s own room attributes and the exact tier and mode predicates from its logs, a room found, joined and started, a casual room''s tier sentinel and a higher tier left out until the bound widens, a kept P2P socket replaced by the next session and bidirectional datagrams there, Ranked and Casual invitations before matchmaking and while waiting with the logical intent following temporary rooms, the highlighted native mode overriding an obsolete room, automatic joining from the main menu into the invited Casual room with the Invite Friend shortcut hidden from acceptance through Character and Stage Select, the invited guest''s native Make joining the intended room directly with no temporary room or public search, a Friend Match host inviting from its room and the guest joining it, a Friend Match invitation accepted from the Online menu with the guest''s native Make joining the inviter, no Invite Friend for a Friend Match guest or a connected opponent, busy presence to other friends, and restoration only after the invitation ends, safe-menu availability and blocked gameplay, repeated Ranked create/leave/search cycles, a room held from another mode released before the next create, the mode labels of ranked, casual and friend rooms, two seats and a full room, other gameplay rates and DLC settings kept apart, signaling to per-member addresses, 1600-byte datagrams both ways with MSG_PEEK, member data updates, match statistics from the game''s own result boards: no match from an unused room, board 505 and native battle rounds, casual completion from five and two rounds, ranked completion from 600-610 with ranking writes/reads, the client following an active Ranked result until the lobby reports completed, pagination, friends and empty boards, a normal departure keeping completed rounds, a disconnect abandoning without erasing them, Leave Room answered without a peer result, malformed calls, an unreachable lobby, shutdown)'
 }
-$prepared = Get-PreparedGameRoot
-if ($prepared) { $env:CFB_GAME_ROOT = $prepared }
-$suiteResults = New-Object System.Collections.Generic.List[object]
-foreach ($test in $tests.Keys) {
-    Write-Step "Running the $($tests[$test])"
-    $suite = Invoke-TestProcess $test (Join-Path $buildDir "bin\$test.exe")
-    $suiteResults.Add($suite)
-    if ($suite.Status -ne 'passed') {
-        Write-TestFailure $suite
-        $null = Write-TestSummary $suiteResults
-        exit 1
+
+# Everything started from here works below one temporary folder of this run; the caller's variables come back at the end.
+$runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
+$callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
+try {
+foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' })
+if ($focused.Count -and ($All -or $HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -All, -HighRefresh, -Unicorn or -TimingValidation." }
+if ($All -and ($HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool '-All already includes -HighRefresh, -Unicorn and -TimingValidation.' }
+# Inside a run a failing helper throws, so it is recorded and the other steps still run.
+function Stop-Tool([string]$Text) { throw [System.InvalidOperationException]::new($Text) }
+
+if ($focused.Count) {
+    $plan = Get-FocusedPlan $focused
+    $needsRoot = $plan.NeedsPreparedImage -and -not (Get-PreparedGameRoot)
+    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot) $showVerbose
+    $code = 1
+    Invoke-FocusedTests $focused $Jobs $buildDir (Get-ValidationFocusedHooks) 6>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.InformationRecord]) { Add-ValidationStageLine 'Standard tests' "$_" } else { $code = [int]$_ }
+    }
+    if ($needsRoot) { Add-ValidationSkip 'prepared game image' 'Standard tests' 'blocked' 'game\prepared\CUSA14836-1.00\data\Base.cpk is missing: the real-image checks did NOT execute' }
+    foreach ($name in @($plan.Scripts) + @($plan.Suites)) {
+        if (-not (Get-ValidationResult $name)) { Add-ValidationSkip $name 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
+    }
+    $script:Validation.StageCodes['Standard tests'] = $code
+    exit (Complete-Validation)
+}
+
+if ($Unicorn -or $TimingValidation) {
+    $targets = @(if ($Unicorn) { 'cfb-gameplay-probe-tests', 'cfb-import-registry-tests' }
+        if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' }) | Select-Object -Unique
+    $suites = @(if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' })
+    $total = 2 + $suites.Count + $(if ($Unicorn) { 2 } else { 0 }) + $(if ($TimingValidation) { 2 } else { 0 })
+    Start-Validation 'Timing validation' @('Build', 'Standard tests') $total $showVerbose
+    $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
+    if ($prepared) { $null = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $buildJobs $targets }
+    else { Add-ValidationSkip 'build-tests' 'Build' 'blocked' 'dependencies or configuration failed'; $script:ValidationStale = @($targets) }
+    if ($Unicorn) {
+        Invoke-UnicornStep 'unicorn_gameplay_probe' 'unicorn_gameplay_probe.py' 'cfb-gameplay-probe-tests' 600
+        Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120
+    }
+    foreach ($name in $suites) { Invoke-SuiteStep $name }
+    if ($TimingValidation) {
+        Invoke-PythonStep 'timing_baseline_import' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'scripts\timing_baseline_import.py'), '--self-test') 120
+        Invoke-PythonStep 'puzzle_capture' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'scripts\puzzle_capture.py'), '--self-test') 120
+    }
+    exit (Complete-Validation)
+}
+
+if ($HighRefresh) {
+    Start-Validation 'High refresh validation' @('Build', 'Standard tests', 'HighRefresh') (3 + $script:HrNativeTests.Count + 3) $showVerbose
+    Invoke-ScriptStep 'high_refresh_script_tests.ps1' 'Standard tests'
+    $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
+    if ($prepared) { $null = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $Jobs $script:HrTargets }
+    else { Add-ValidationSkip 'build-tests' 'Build' 'blocked' 'dependencies or configuration failed'; $script:ValidationStale = @($script:HrTargets) }
+    Invoke-ValidationHighRefresh $buildDir $Jobs
+    exit (Complete-Validation)
+}
+
+$scripts = 'worker_script_tests.ps1', 'high_refresh_script_tests.ps1', 'build_script_tests.ps1', 'online_instance_tests.ps1',
+    'online_endpoint_config_tests.ps1', 'release_check_tests.ps1', 'test_process_tests.ps1', 'focused_test_modes_tests.ps1',
+    'validation_tests.ps1', 'ffmpeg_config_tests.ps1', 'dependency_prep_tests.ps1'
+$suites = @($tests.Keys)
+# Besides the scripts and suites: preparation, test build, FFmpeg check, Worker tests, Worker dry run, patch workflow,
+# the Unicorn MsgDialog check, the session log self-test and the three high refresh runs.
+$total = $scripts.Count + $suites.Count + 11 + [int][bool]$All
+Start-Validation $(if ($All) { 'Full validation' } else { 'Tests' }) @('Build', 'Standard tests', 'HighRefresh') $total $showVerbose
+$prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
+if ($All) {
+    $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:RepoRoot 'tools\build.ps1'))
+    if ($buildJobs) { $arguments += @('-Jobs', "$buildJobs") }
+    $null = Invoke-ValidationStep 'build-game' 'Build' $pwsh $arguments $script:ValidationBuildSeconds @{ SharedTemporary = $true; Environment = @{ CFB_VALIDATION_SESSION = '1' } }
+}
+
+$workerDir = Join-Path $script:RepoRoot 'server\online'
+$node = $null
+$nodeProblem = ''
+try { $node = Get-TestNode; $env:CFB_NODE = $node.Source } catch { $nodeProblem = $_.Exception.Message }
+if ($node) {
+    $files = @(Get-ChildItem -LiteralPath (Join-Path $workerDir 'test') -Recurse -Filter '*.test.js' | ForEach-Object { $_.FullName })
+    $null = Invoke-ValidationStep 'cfb Worker tests' 'Standard tests' $node.Source (@('--test') + $files) 900 @{ Directory = $workerDir }
+} else { Add-ValidationSkip 'cfb Worker tests' 'Standard tests' 'blocked' $nodeProblem }
+foreach ($name in $scripts) { Invoke-ScriptStep $name 'Standard tests' }
+
+# The real dry run only with a Wrangler already installed: the tests never download one.
+$env:WRANGLER_SEND_METRICS = 'false'
+Push-Location -LiteralPath $workerDir
+$preference = $ErrorActionPreference
+try {
+    $ErrorActionPreference = 'Continue'
+    $null = & npx --no-install wrangler --version 2>&1
+    $wranglerHere = $LASTEXITCODE -eq 0
+} catch {
+    $wranglerHere = $false
+} finally {
+    $ErrorActionPreference = $preference
+    Pop-Location
+}
+if ($wranglerHere) {
+    $null = Invoke-ValidationStep 'worker dry run' 'Standard tests' $pwsh @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:RepoRoot 'tools\worker.ps1'), '-DryRun') 300
+    $cache = [IO.Path]::GetFullPath((Join-Path $workerDir '.wrangler'))
+    if ($cache -eq [IO.Path]::GetFullPath((Join-Path $script:RepoRoot 'server\online\.wrangler')) -and (Test-Path -LiteralPath $cache)) {
+        Remove-Item -LiteralPath $cache -Recurse -Force
+    }
+} else {
+    Add-ValidationSkip 'worker dry run' 'Standard tests' 'skipped' 'Wrangler is not installed on this PC (npm install -g wrangler)'
+}
+$null = Invoke-ValidationStep 'patch workflow tests' 'Standard tests' 'cmake' @("-DCFB_TEST_DIR=$((Join-Path $buildDir 'patch-workflow-tests').Replace('\', '/'))", '-P', (Join-Path $script:RepoRoot 'tests\patch_workflow_tests.cmake')) 300
+
+if ($prepared) { $null = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $buildJobs $suites }
+else { Add-ValidationSkip 'build-tests' 'Build' 'blocked' 'dependencies or configuration failed'; $script:ValidationStale = @($suites) }
+# avcodec-62.dll is also the name of MSYS2's GPL FFmpeg on PATH: the tests must find the LGPL build beside them first.
+$lgpl = $prepared -and (Invoke-ValidationBlock 'ffmpeg-check' 'Build' {
+    $ffmpegPrefix = $script:dependencies.FFmpegPrefix
+    if (-not (Select-String -LiteralPath (Join-Path $buildDir 'CMakeCache.txt') -SimpleMatch "CFB_FFMPEG_PREFIX:PATH=$($ffmpegPrefix.Replace('\', '/'))" -Quiet)) {
+        Stop-Tool 'The build is not configured with the LGPL FFmpeg of gpu\ffmpeg.txt'
+    }
+    Install-FFmpegRuntime $ffmpegPrefix (Join-Path $buildDir 'bin')
+    foreach ($library in 'avcodec', 'avutil', 'swscale') {
+        $dll = @(Get-ChildItem -LiteralPath (Join-Path $buildDir 'bin') -Filter "$library-*.dll" -File)
+        if ($dll.Count -ne 1 -or -not (Test-LgplFFmpegDll $dll[0].FullName)) { Stop-Tool "bin holds no single LGPL $library DLL" }
+    }
+})
+if (-not $prepared) { Add-ValidationSkip 'ffmpeg-check' 'Build' 'blocked' 'dependencies or configuration failed' }
+$unusable = if ($lgpl) { '' } else { 'the build preparation or the LGPL FFmpeg check failed' }
+
+$root = Get-PreparedGameRoot
+if ($root) { $env:CFB_GAME_ROOT = $root }
+foreach ($name in $suites) {
+    if ($name -in 'cfb-log-tests', 'cfb-online-hle-tests') { continue }
+    Invoke-SuiteStep $name $(if ($name -like 'cfb-report*' -and -not $node) { $nodeProblem } else { $unusable })
+}
+if ($unusable) { Add-ValidationSkip 'unicorn_msg_dialog' 'Standard tests' 'blocked' $unusable }
+else { Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120 }
+Invoke-PythonStep 'puzzle_capture' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'scripts\puzzle_capture.py'), '--self-test') 120
+# The GUI-subsystem executable starts with closed standard streams; its log must still be written.
+Invoke-SuiteStep 'cfb-log-tests' $unusable
+# The game's online entry points against a development lobby on a free loopback port, stopped whatever happens.
+if ($unusable -or -not $node) { Invoke-SuiteStep 'cfb-online-hle-tests' $(if ($unusable) { $unusable } else { $nodeProblem }) }
+else {
+    $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+    $probe.Start()
+    $lobbyPort = $probe.LocalEndpoint.Port
+    $probe.Stop()
+    $suiteLogs = Join-Path $script:Validation.Directory 'suites'
+    $lobby = Start-Process -FilePath $node.Source -ArgumentList @((Join-Path $workerDir 'local\server.js'), '--host', '127.0.0.1', '--port', "$lobbyPort", '--db', ':memory:') -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $suiteLogs 'lobby.log') -RedirectStandardError (Join-Path $suiteLogs 'lobby-errors.log')
+    try {
+        Start-Sleep -Milliseconds 1500
+        Invoke-SuiteStep 'cfb-online-hle-tests' '' @{ Environment = @{ CFB_TEST_LOBBY = "ws://127.0.0.1:$lobbyPort/" } }
+    } finally {
+        if (-not $lobby.HasExited) { Stop-Process -Id $lobby.Id -Force }
     }
 }
-$msgDialog = Invoke-MsgDialogUnicorn (Get-UnicornPython)
-if ($msgDialog -ne 0) { exit $msgDialog }
-Write-Step 'Running the high refresh validation (the whole FPS matrix; the targets were just built)'
-$highRefresh = Invoke-HighRefresh $buildDir $Jobs $false
-if ($highRefresh -ne 0) { exit $highRefresh }
-Write-Step 'Running the timing baseline import self-test (a synthetic 30 FPS puzzle capture in a temporary folder)'
-if (-not (Get-Python)) { Stop-Tool 'Timing baseline import self-test NOT EXECUTED: Python 3 not found.' }
-if ((Invoke-Script 'timing_baseline_import.py' @('--self-test')) -ne 0) { exit 1 }
-Write-Step 'Running the unified session log self-test (puzzle capture sections in the log: lossless round trip, crash and hang rebuilds, interrupted and damaged sections, edited records, legacy side files, extraction without overwriting; a temporary folder)'
-if ((Invoke-Script 'puzzle_capture.py' @('--self-test')) -ne 0) { exit 1 }
-
-# The GUI-subsystem executable starts with closed standard streams; its log must still be written.
-Write-Step 'Running the Windows log tests (closed standard streams, raw writes, direct log writes)'
-$suite = Invoke-TestProcess 'cfb-log-tests' (Join-Path $buildDir 'bin\cfb-log-tests.exe')
-$suiteResults.Add($suite)
-if ($suite.Status -ne 'passed') {
-    Write-TestFailure $suite
-    $null = Write-TestSummary $suiteResults
-    exit 1
-}
-
-# The game's Matching2, P2P socket and score entry points against a development lobby on a free loopback port, stopped
-# whatever happens; nothing leaves 127.0.0.1.
-Write-Step 'Running the online HLE tests (Matching2 A requests and events, a casual room hosted and joined, Ranked Match with the game''s own room attributes and the exact tier and mode predicates from its logs, a room found, joined and started, a casual room''s tier sentinel and a higher tier left out until the bound widens, a kept P2P socket replaced by the next session and bidirectional datagrams there, Ranked and Casual invitations before matchmaking and while waiting with the logical intent following temporary rooms, the highlighted native mode overriding an obsolete room, automatic joining from the main menu into the invited Casual room with the Invite Friend shortcut hidden from acceptance through Character and Stage Select, the invited guest''s native Make joining the intended room directly with no temporary room or public search, a Friend Match host inviting from its room and the guest joining it, a Friend Match invitation accepted from the Online menu with the guest''s native Make joining the inviter, no Invite Friend for a Friend Match guest or a connected opponent, busy presence to other friends, and restoration only after the invitation ends, safe-menu availability and blocked gameplay, repeated Ranked create/leave/search cycles, a room held from another mode released before the next create, the mode labels of ranked, casual and friend rooms, two seats and a full room, other gameplay rates and DLC settings kept apart, signaling to per-member addresses, 1600-byte datagrams both ways with MSG_PEEK, member data updates, match statistics from the game''s own result boards: no match from an unused room, board 505 and native battle rounds, casual completion from five and two rounds, ranked completion from 600-610 with ranking writes/reads, the client following an active Ranked result until the lobby reports completed, pagination, friends and empty boards, a normal departure keeping completed rounds, a disconnect abandoning without erasing them, Leave Room answered without a peer result, malformed calls, an unreachable lobby, shutdown)'
-$probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
-$probe.Start()
-$lobbyPort = $probe.LocalEndpoint.Port
-$probe.Stop()
-$lobby = Start-Process -FilePath $node.Source -ArgumentList @((Join-Path $workerDir 'local\server.js'), '--host', '127.0.0.1', '--port', "$lobbyPort", '--db', ':memory:') -PassThru -NoNewWindow
-try {
-    Start-Sleep -Milliseconds 1500
-    $env:CFB_TEST_LOBBY = "ws://127.0.0.1:$lobbyPort/"
-    $suite = Invoke-TestProcess 'cfb-online-hle-tests' (Join-Path $buildDir 'bin\cfb-online-hle-tests.exe')
-    $suiteResults.Add($suite)
+Invoke-ValidationHighRefresh $buildDir $Jobs
+exit (Complete-Validation)
 } finally {
-    Remove-Item Env:CFB_TEST_LOBBY -ErrorAction SilentlyContinue
-    if (-not $lobby.HasExited) { Stop-Process -Id $lobby.Id -Force }
-}
-if ($suite.Status -ne 'passed') { Write-TestFailure $suite }
-exit (Write-TestSummary $suiteResults)
-} finally {
+    if ($script:Validation -and -not $script:Validation.Closed) { $null = Complete-Validation -Interrupted }
     foreach ($variable in $callerTemporary.Keys) {
         if ($null -eq $callerTemporary[$variable]) { Remove-Item -LiteralPath "Env:$variable" -ErrorAction SilentlyContinue }
         else { Set-Item -LiteralPath "Env:$variable" -Value $callerTemporary[$variable] }

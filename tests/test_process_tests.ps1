@@ -165,9 +165,9 @@ foreach ($script in 'tools\test.ps1', 'tools\_test_process.ps1') {
 }
 
 $wiring = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($wiring.Contains("_test_process.ps1") -and $wiring.Contains('Invoke-TestProcess $test (Join-Path $buildDir "bin\$test.exe")') -and
-    $wiring.Contains('exit (Write-TestSummary $suiteResults)')) 'tools\test.ps1 runs every suite through the supervisor and ends with the summary'
-Check (-not ($wiring -match '(?m)^\s*& \(Join-Path \$buildDir "bin\\\$test\.exe"\)')) 'no suite is run bare again'
+Check ($wiring.Contains("_test_process.ps1") -and $wiring.Contains('Invoke-ValidationStep $Name ''Standard tests'' (Join-Path $buildDir "bin\$Name.exe")') -and
+    $wiring.Contains('exit (Complete-Validation)')) 'tools\test.ps1 runs every suite through the supervisor and ends with the report'
+Check (-not ($wiring -match '(?m)^\s*& \(Join-Path \$buildDir "bin\\\$(test|Name|target)\.exe"\)')) 'no suite is run bare again'
 
 "test process tests: $checks checks, $failures failures"
 if ($failures) { exit 1 }

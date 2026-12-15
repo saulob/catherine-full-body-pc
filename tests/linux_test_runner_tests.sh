@@ -4,7 +4,8 @@ set -euo pipefail
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/cfb-runner-tests-XXXXXX")
 trap '[[ $work == "${TMPDIR:-/tmp}"/cfb-runner-tests-?* && -d $work && ! -L $work ]] && rm -rf -- "$work"' EXIT
-eval "$(sed -n '/^step() /p;/^results=/p;/^failed=0/p;/^record() /p;/^now_ms() /p;/^run_suite() {/,/^}$/p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
+source "$repo/tools/_validation.sh"
+eval "$(sed -n '/^step() /p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^hr_telemetry=/p;/^recorded_status() {/,/^}$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
 root=$repo
 
 mkdir "$work/bin"
@@ -15,6 +16,7 @@ for suite in "${suites[@]}"; do
 done
 bin() { echo "$work/bin/$1"; }
 mkdir "$work/matrix"
+root=$work validation_start 'Runner tests' "${#suites[@]}" "$work/logs" >/dev/null
 run_suites "$work/matrix" >/dev/null
 eboot=$work/missing-eboot.bin
 high_refresh "$work/matrix" >"$work/matrix.txt"
@@ -34,6 +36,64 @@ for test in "${hr_native[@]}"; do
 done
 check 'a failing native test still fails the run' '((failed == 1)) && printf "%s\n" "${results[@]}" | grep -q "^cfb-present-tests|failed|"'
 check 'other suites keep no matrix log' '[[ ! -e $work/matrix/cfb-tests.log ]]'
+check 'a failed suite without its own rows is shared by every rate' 'grep -q "^FAIL\* shared by every FPS, not specific to one: cfb-present-tests failed" "$work/matrix.txt" && grep -qE "^240 .*\| FAIL\* +$" "$work/matrix.txt"'
+check 'a suite outside the telemetry leaves its column alone' '! grep -qE "^[0-9]+ .*\| FAIL\* +\|" "$work/matrix.txt"'
+
+# A failed telemetry suite never leaves a rate shown as passing.
+mkdir "$work/shared"
+for fps in 30 60 90 120 144 165 240; do
+    for category in patches cadence block script input menu dialog puzzle telemetry pacing; do
+        echo "MATRIX $fps $category PASS native x"
+    done
+done >"$work/shared/cfb-game-timing-tests.log"
+echo 'FAIL line 1987: probe' >"$work/shared/cfb-gameplay-probe-tests.log"
+results=() failed=0 incomplete=0 matrix_rates=()
+record cfb-gameplay-probe-tests failed 1 'exit code 1'
+high_refresh "$work/shared" >"$work/shared.txt"
+check 'the telemetry column and every result are marked' '[[ $(grep -cE "^[0-9]+ +(\| PASS +){8}\| FAIL\* +\| PASS +\| FAIL\* +$" "$work/shared.txt") -eq 7 ]]'
+check 'the telemetry suite and its cause are named' 'grep -q "not specific to one: cfb-gameplay-probe-tests failed; first failure: FAIL line 1987" "$work/shared.txt"'
+
+
+# The run itself, with simulated steps: logs, report, blocked and interrupted steps, exit codes.
+run() {
+    CFB_PROGRESS=${progress:-0} timeout 60 bash -c 'set -euo pipefail; root=$1; source "$2/tools/_validation.sh"; eval "$3"' _ \
+        "$work/tree" "$repo" "$1" >"$work/out.txt" 2>&1
+}
+mkdir -p "$work/tree"
+status=0
+run 'validation_start T 6 "$root/logs"; trap validation_abort EXIT
+    set_stage "Standard tests"
+    run_suite cfb-good 30 bash -c "for i in {1..3000}; do echo MATRIX PASS \$i; done"
+    run_suite cfb-bad 30 bash -c "echo FAIL line 7: x; echo FAIL line 7: x; echo área de trabalho ção; echo from stderr >&2; exit 1"
+    run_suite cfb-crash 30 bash -c "kill -SEGV \$\$"
+    run_suite cfb-hang 2 bash -c "echo started; sleep 30"
+    stale=(cfb-stale); run_suite cfb-stale 30 true
+    run_suite cfb-after 30 true
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+summary=$work/tree/logs/latest/summary.txt
+check 'a failing run exits 1' '((status == 1))'
+check 'every outcome is counted and later suites run' 'grep -q "Passed: 2 | Failed: 1 | Crashed: 1 | Timed out: 1 | Blocked: 1" "$summary"'
+check 'repeated assertions are grouped with their log' 'grep -q "FAIL line 7: x  (x2)" "$summary" && grep -q "Log: .*suites/cfb-bad.log" "$summary"'
+check 'stdout, stderr and UTF-8 are kept' 'grep -q "área de trabalho ção" "$work/tree/logs/latest/validation.log" && grep -q "^\[cfb-bad\] from stderr" "$work/tree/logs/latest/validation.log"'
+check 'a timeout keeps the output before it' 'grep -qx started "$work/tree/logs/run_001/suites/cfb-hang.log"'
+check 'the default output is short and has no suite output' '! grep -q "MATRIX PASS" "$work/out.txt" && (($(wc -l <"$work/out.txt") < 60))'
+check 'the large output is complete in the logs' 'grep -qx "\[cfb-good\] MATRIX PASS 3000" "$work/tree/logs/run_001/tests.log"'
+
+status=0
+progress=1 run 'validation_start T 2 "$root/logs"; trap validation_abort EXIT
+    run_suite cfb-one 30 true; progress_lines; run_suite cfb-two 30 true
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+check 'a passing run exits 0 and keeps earlier runs' '((status == 0)) && [[ -f $work/tree/logs/run_001/summary.txt ]] && grep -q "VALIDATION PASSED" "$summary"'
+check 'a terminal redraws one area with a real percentage' 'grep -q "\[===============---------------\] 50%" "$work/out.txt" && grep -q "100%" "$work/out.txt" && grep -q $'"'"'\033\[6A'"'"' "$work/out.txt"'
+
+status=0
+run 'validation_start T 3 "$root/logs"; trap validation_abort EXIT; trap "exit 130" INT TERM
+    run_suite cfb-done 30 true
+    (sleep 2; kill -TERM $$) &
+    run_suite cfb-running 30 bash -c "echo written while running; sleep 20"
+    echo not reached' || status=$?
+check 'an interrupted run is never a pass' '((status != 0)) && grep -q "VALIDATION INTERRUPTED" "$summary" && grep -q "cfb-running  (INTERRUPTED" "$summary"'
+check 'it keeps the log and names what is pending' 'grep -q "written while running" "$work/tree/logs/run_003/suites/cfb-running.log" && grep -q "Pending (never started): 1 of 3" "$summary"'
 
 echo "linux test runner: $checks checks, $failures failures"
 [[ $failures == 0 ]]

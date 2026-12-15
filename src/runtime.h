@@ -85,6 +85,8 @@ void runtime_pad_set_settings(const char *settings_file);
 /* Also receives the pad's connection and mapping log lines (tests). */
 void runtime_pad_set_log_sink(void (*sink)(const char *line));
 uintptr_t runtime_pad_resolve(const char *name);
+/* Where player 1's directions came from since the previous call, by CFB_PAD_SOURCE_* (interface_probe.h). */
+uint32_t runtime_pad_take_direction_sources(void);
 void runtime_pad_report(void);
 void runtime_sema_report(void);
 unsigned runtime_sema_waiters(uint32_t id);

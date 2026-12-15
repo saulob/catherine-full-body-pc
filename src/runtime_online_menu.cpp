@@ -1,5 +1,5 @@
 // The in-game Online overlay's model on the game thread: fed from the local player's pad samples, read by the runtime
-// UI on the present thread. Nothing exists with Online play off.
+// UI on the present thread. With Online play off only the screen tracking runs, for the interface probe.
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -72,6 +72,7 @@ BattleUpdate g_battle_update = nullptr;
 MenuUpdate g_options_update = nullptr;
 MenuUpdate g_options_save = nullptr;
 MenuUpdate g_ranking_update = nullptr;
+void (*g_title_observer)(const char*, uint32_t, int, int) = nullptr;
 const void* g_last_battle = nullptr;
 int g_last_round = -1;
 uint64_t g_online_timing_state = 0;
@@ -100,6 +101,11 @@ uint64_t NowMs() {
                         std::chrono::steady_clock::now().time_since_epoch())
                         .count());
 }
+
+const char* PrefixForLog() { return runtime_online_active() ? "online_menu" : "menu"; }
+
+// An invitation is only ever joined with Online play on.
+int JoinMode() { return runtime_online_active() ? cfb::online::runtime_online_native_join_mode() : -1; }
 
 const char* ActivityToken(Activity activity) {
     switch (activity) {
@@ -139,8 +145,8 @@ void ObserveFrom(Source source, Activity activity, int state = -1, int cursor = 
                              cursor, mode) ||
                          (source == Source::kSelection && g_native_menu.state != state);
     if (changed) {
-        std::printf("Online menu [t=%llu ms]: %s state %d cursor %d mode %d\n",
-                    (unsigned long long)now, ActivityToken(activity), state, cursor, mode);
+        std::printf("%s [t=%llu ms]: %s state %d cursor %d mode %d\n", PrefixForLog(), (unsigned long long)now,
+                    ActivityToken(activity), state, cursor, mode);
     }
     g_native_menu.activity = activity;
     g_native_menu.state = state;
@@ -162,7 +168,7 @@ bool SaveInProgress() {
 }
 
 int StartInvitedMatch(Activity activity, int16_t* cursor, int can_cancel) {
-    const int join_mode = cfb::online::runtime_online_native_join_mode();
+    const int join_mode = JoinMode();
     if (join_mode != 0 && join_mode != 1 && join_mode != 2) return 0;
     if (activity == Activity::MainMenu) {
         *cursor = 3;
@@ -180,12 +186,7 @@ int StartInvitedMatch(Activity activity, int16_t* cursor, int can_cancel) {
     return 1;
 }
 
-CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* table, int count, int can_cancel) {
-    const auto rva = reinterpret_cast<uintptr_t>(table) - g_image_base;
-    Activity activity = Activity::Unknown;
-    if (cfb_exit_game_main_menu(cfb_exit_game_sites("CUSA14836-1.00"), rva, count)) activity = Activity::MainMenu;
-    if (rva == 0x83b5a0 || rva == 0x83b5f0 || rva == 0x83b760) activity = Activity::ModeSelect;
-    if (rva == 0x83b690 && count == 5) activity = Activity::OnlineMenu;
+int RunTitleSelect(Activity activity, void* title, int16_t* cursor, const void* table, int count, int can_cancel) {
     if (activity == Activity::Unknown) {
         ObserveFrom(Source::kTitle, activity);
         return g_title_select(title, cursor, table, count, can_cancel);
@@ -208,6 +209,18 @@ CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* tabl
                     activity == Activity::OnlineMenu && selected < 3 ? selected : -1);
     else
         ObserveFrom(Source::kTitle, Activity::Loading);
+    return accepted;
+}
+
+CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* table, int count, int can_cancel) {
+    const auto rva = reinterpret_cast<uintptr_t>(table) - g_image_base;
+    Activity activity = Activity::Unknown;
+    if (cfb_exit_game_main_menu(cfb_exit_game_sites("CUSA14836-1.00"), rva, count)) activity = Activity::MainMenu;
+    if (rva == 0x83b5a0 || rva == 0x83b5f0 || rva == 0x83b760) activity = Activity::ModeSelect;
+    if (rva == 0x83b690 && count == 5) activity = Activity::OnlineMenu;
+    const int accepted = RunTitleSelect(activity, title, cursor, table, count, can_cancel);
+    if (g_title_observer)
+        g_title_observer(ActivityToken(activity), static_cast<uint32_t>(rva), count, cursor ? *cursor : -1);
     return accepted;
 }
 
@@ -271,7 +284,7 @@ CFB_GUEST_ABI bool PuzzleSettingUpdateHook(void* setting) {
             cur_screen == cfb::online::SelectionScreen::kStageSelect ||
             cur_screen == cfb::online::SelectionScreen::kWaiting) {
             ObserveFrom(Source::kSelection, Activity::Waiting, state, -1, committed_mode);
-            if (committed_mode >= 0 && cfb::online::runtime_online_native_join_mode() == committed_mode)
+            if (committed_mode >= 0 && JoinMode() == committed_mode)
                 cfb::online::runtime_online_native_join_begin(committed_mode);
         } else if (cur_screen == cfb::online::SelectionScreen::kPreparing ||
                    cur_screen == cfb::online::SelectionScreen::kFriendMatch) {
@@ -316,7 +329,7 @@ CFB_GUEST_ABI void OptionsUpdateHook(void* config) {
             ObserveFrom(Source::kTitle, Activity::Saving);
         } else if (state == 4) {
             ObserveFrom(Source::kTitle, Activity::Options);
-            if (cfb::online::runtime_online_native_join_mode() >= 0) {
+            if (JoinMode() >= 0) {
                 ObserveFrom(Source::kTitle, Activity::Saving);
                 g_options_save(config);
                 return;
@@ -335,7 +348,7 @@ CFB_GUEST_ABI void RankingUpdateHook(void* ranking) {
             ObserveFrom(Source::kTitle, Activity::Saving);
         } else if (state == 3 || state == 6) {
             ObserveFrom(Source::kTitle, Activity::Ranking);
-            if (cfb::online::runtime_online_native_join_mode() >= 0) {
+            if (JoinMode() >= 0) {
                 ObserveFrom(Source::kTitle, Activity::Loading);
                 GuestCode<MenuUpdate>(0x314630)(static_cast<uint8_t*>(ranking) + 0xc10);
                 SetNative<uint8_t>(ranking, 0x4fa14, 7);
@@ -531,11 +544,15 @@ extern "C" int runtime_online_native_committed_mode(void) {
     return g_matchmaking_mode;
 }
 
-extern "C" void runtime_online_native_menu_init(void) {
-    const auto& build = cfb::online::settings().build;
+extern "C" void runtime_online_native_set_title_observer(void (*observer)(const char*, uint32_t, int, int)) {
+    g_title_observer = observer;
+}
+
+extern "C" void runtime_online_native_menu_init(const char* build_key) {
+    const std::string build = build_key ? build_key : "";
     const bool full = build == "CUSA14836-1.00";
     if (!full && build != "CUSA15036-1.00" && build != "CUSA15036-1.01") {
-        std::printf("Online menu: native activity and automatic join unavailable for %s\n", build.c_str());
+        std::printf("%s: native screen tracking unavailable for %s\n", PrefixForLog(), build.c_str());
         return;
     }
     g_image_base = cfb_guest_image_base();
@@ -558,7 +575,7 @@ extern "C" void runtime_online_native_menu_init(void) {
                                                 0x49, 0x8d, 0xbf, 0x10, 0x01, 0x00, 0x00, 0xbe, 0x05, 0x00, 0x00, 0x00};
     static const uint8_t friend_room_dispatch[] = {0xc7, 0x02, 0xb5, 0xff};
     if (full && std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x41076, save_branch, sizeof(save_branch)) != 0) {
-        std::printf("Online menu: options save branch not verified\n");
+        std::printf("%s: options save branch not verified\n", PrefixForLog());
         FreePage(page);
         return;
     }
@@ -572,7 +589,7 @@ extern "C" void runtime_online_native_menu_init(void) {
         std::memcmp(reinterpret_cast<uint8_t*>(g_image_base) + 0x172383, friend_room_case,
                     sizeof(friend_room_case)) == 0;
     if (!puzzle_setting_ok) {
-        std::printf("Online menu: puzzleSettingTask RVA 0x1720c0 fingerprint mismatch\n");
+        std::printf("%s: puzzleSettingTask RVA 0x1720c0 fingerprint mismatch\n", PrefixForLog());
         FreePage(page);
         return;
     }
@@ -596,7 +613,7 @@ extern "C" void runtime_online_native_menu_init(void) {
         AddHook(set, page + 384, 0x30f3e0, "coliseum ranking", dispatcher, &RankingUpdateHook, g_ranking_update, error, sizeof(error)));
     if (!selection_hook || !full_hooks ||
         !cfb_patch_apply(reinterpret_cast<uint8_t*>(g_image_base), size, &set, error, sizeof(error))) {
-        std::printf("Online menu: native hooks refused (%s)\n", error);
+        std::printf("%s: native hooks refused (%s)\n", PrefixForLog(), error);
         FreePage(page);
         return;
     }
@@ -621,8 +638,8 @@ extern "C" void runtime_online_native_menu_init(void) {
             std::printf("Online timing: native position check fingerprint differs\n");
         }
     }
-    std::printf("Online menu: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
-                "battle hooks active\n");
+    std::printf("%s: title, puzzleSettingTask (RVA 0x1720c0, fingerprint verified), matching and "
+                "battle hooks active\n", PrefixForLog());
 }
 
 

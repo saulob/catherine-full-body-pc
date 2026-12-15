@@ -10,10 +10,12 @@
 #include "cfb_pad_axes.h"
 #include "cfb_pad_bindings.h"
 #include "cfb_pad_mapping.h"
+#include "interface_probe.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
 #include <string.h>
+#include <stdatomic.h>
 #include <pthread.h>
 #include <time.h>
 #include <SDL3/SDL.h>
@@ -273,6 +275,19 @@ static void load_button_maps(void) {
 static void key_axis(uint8_t *axis, bool negative, bool positive) {
     if (negative || positive) *axis=(uint8_t)(128-(negative ? 128 : 0)+(positive ? 127 : 0));
 }
+static atomic_uint direction_sources;
+uint32_t runtime_pad_take_direction_sources(void) {
+    return atomic_exchange_explicit(&direction_sources,0,memory_order_relaxed);
+}
+static void note_directions(uint32_t buttons, int source) {
+    atomic_fetch_or_explicit(&direction_sources,(buttons&(BTN_UP|BTN_RIGHT|BTN_DOWN|BTN_LEFT))<<source,
+                             memory_order_relaxed);
+}
+/* Past a quarter of its travel: enough to tell a deflected stick from a resting one. */
+static uint32_t stick_directions(uint8_t x, uint8_t y) {
+    return (x<96 ? BTN_LEFT : 0u) | (x>160 ? BTN_RIGHT : 0u) | (y<96 ? BTN_UP : 0u) | (y>160 ? BTN_DOWN : 0u);
+}
+
 /* Player 1 is always connected: the keyboard stands in for a missing gamepad. */
 static bool slot_connected(int slot) { return slot==0 || slots[slot].gamepad; }
 static void sample_host(int slot, PadData *d) {
@@ -293,6 +308,10 @@ static void sample_host(int slot, PadData *d) {
         const uint32_t mapped=d->buttons;
         d->left_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTX)); d->left_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFTY));
         d->right_x=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTX)); d->right_y=cfb_stick_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHTY));
+        if (slot==0) {
+            note_directions(mapped,CFB_PAD_SOURCE_DPAD);
+            note_directions(stick_directions(d->left_x,d->left_y),CFB_PAD_SOURCE_STICK);
+        }
         d->l2=cfb_trigger_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_LEFT_TRIGGER)); d->r2=cfb_trigger_axis(SDL_GetGamepadAxis(g,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER));
         if (d->l2>CFB_TRIGGER_PRESS) d->buttons|=BTN_L2;
         if (d->r2>CFB_TRIGGER_PRESS) d->buttons|=BTN_R2;
@@ -315,7 +334,10 @@ static void sample_host(int slot, PadData *d) {
     /* The keyboard works with or without a gamepad: its buttons add to the pad's, and a stick
      * follows the keys only while one of them is held. */
     if (!k) return;
-    for (size_t i=0;i<key_map.count;++i) if (k[key_map.entries[i].source]) d->buttons|=key_map.entries[i].ps;
+    uint32_t keyboard=0;
+    for (size_t i=0;i<key_map.count;++i) if (k[key_map.entries[i].source]) keyboard|=key_map.entries[i].ps;
+    d->buttons|=keyboard;
+    note_directions(keyboard,CFB_PAD_SOURCE_KEYBOARD);
     if (k[keys.scancode[CFB_KEY_TOUCHPAD_LEFT]]) touch_click(d,0);
     if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0); /* a remapped touchpad key */
     if (k[keys.scancode[CFB_KEY_TOUCHPAD_RIGHT]]) touch_click(d,1);
@@ -325,6 +347,10 @@ static void sample_host(int slot, PadData *d) {
     key_axis(&d->left_y,k[keys.scancode[CFB_KEY_LEFT_STICK_UP]],k[keys.scancode[CFB_KEY_LEFT_STICK_DOWN]]);
     key_axis(&d->right_x,k[keys.scancode[CFB_KEY_RIGHT_STICK_LEFT]],k[keys.scancode[CFB_KEY_RIGHT_STICK_RIGHT]]);
     key_axis(&d->right_y,k[keys.scancode[CFB_KEY_RIGHT_STICK_UP]],k[keys.scancode[CFB_KEY_RIGHT_STICK_DOWN]]);
+    note_directions((k[keys.scancode[CFB_KEY_LEFT_STICK_LEFT]] ? BTN_LEFT : 0u) |
+                    (k[keys.scancode[CFB_KEY_LEFT_STICK_RIGHT]] ? BTN_RIGHT : 0u) |
+                    (k[keys.scancode[CFB_KEY_LEFT_STICK_UP]] ? BTN_UP : 0u) |
+                    (k[keys.scancode[CFB_KEY_LEFT_STICK_DOWN]] ? BTN_DOWN : 0u),CFB_PAD_SOURCE_KEYBOARD);
 }
 
 /* CFB_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
@@ -481,6 +507,10 @@ static void sample_player1_scripts(PadData *d) {
     if (injected.buttons & BTN_R2) d->r2=255;
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
     for (int i=0;i<4;++i) if (injected.stick[i]>=0) *axes[i]=(uint8_t)injected.stick[i];
+    uint32_t scripted=injected.buttons;
+    if (replay_armed==1) scripted|=d->buttons | stick_directions(d->left_x,d->left_y);
+    if (injected.stick[0]>=0 || injected.stick[1]>=0) scripted|=stick_directions(d->left_x,d->left_y);
+    note_directions(scripted,CFB_PAD_SOURCE_SCRIPT);
 }
 
 /* Weak: the pad is also linked into tests without the online overlay. */

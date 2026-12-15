@@ -83,6 +83,9 @@ Choose **30 (Original, default), 60, 90, 120, 144, 165 or 240 FPS** on the launc
 - **The game renders new frames**, with the whole engine running at the chosen rate. It does not repeat the previous
   frame to reach the number, and there is **no frame interpolation or frame generation**
 - Timing corrections keep the original speed of gameplay, block movement and falls, puzzle input, timers and scripts
+- Menu cursor repeat, held scrolling in the ranking name entry, menu transitions, dialogs, the save and load screens, the
+  ranking screens, the game over panel, the Rapunzel stage map, and the corrected interface animations (slides,
+  scrolling, blinks, pulses, fades and background effects) also keep their 30 FPS speed, and tweens, transitions and slides move smoothly at the selected rate; these still need play testing
 - **CUSA14836 USA 1.00 only.** The European builds run at 30 FPS
 - **60 FPS has been played through.** 90 to 240 FPS are verified by automated emulation tests and still need play testing
 - Your PC must sustain the chosen rate, otherwise the game runs slower
@@ -269,6 +272,7 @@ Install [MSYS2](https://www.msys2.org); the scripts install the missing packages
 .\tools\setup.ps1             # reports what is missing
 .\tools\build.ps1             # incremental build into build\cmake\clang64\bin
 .\tools\test.ps1              # headless tests
+.\tools\test.ps1 -All         # build, tests and high refresh, with one report
 .\tools\package-release.ps1   # the Windows ZIP and the Linux AppImage, with their checks
 ```
 
@@ -277,6 +281,7 @@ Install [MSYS2](https://www.msys2.org); the scripts install the missing packages
 ```sh
 tools/build.sh                # build/cmake/linux/bin/catherine_full_body
 tools/build.sh --test         # headless suites
+tools/build.sh --validate-all # build, tests and high refresh, with one report
 tools/package-linux.sh        # dist/CatherineFullBodyPC-v<version>-x86_64.AppImage
 ```
 

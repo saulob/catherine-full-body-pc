@@ -4,11 +4,13 @@
 . (Join-Path $PSScriptRoot '_test_process.ps1')
 
 $script:HrRates = 30, 60, 90, 120, 144, 165, 240
-$script:HrCategories = [ordered]@{ patches = 'Native patches'; cadence = 'Gameplay cadence'; block = 'Block timing'; script = 'Script timing'; pacing = 'Pacing' }
+$script:HrCategories = [ordered]@{ patches = 'Native patches'; cadence = 'Gameplay cadence'; block = 'Block timing'; script = 'Script timing'; input = 'Menu input'; menu = 'Menu animations'; dialog = 'Dialog timing'; puzzle = 'Puzzle icon timing'; telemetry = 'Telemetry'; pacing = 'Pacing' }
 $script:HrTargets = 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-game-patch-tests', 'cfb-engine-probe-tests',
     'cfb-gameplay-probe-tests', 'cfb-present-tests', 'cfb-jaguar-recip-tests', 'cfb-build-compat-tests'
+# Suites whose checks cover the telemetry of every rate at once.
+$script:HrTelemetrySuites = 'cfb-gameplay-probe-tests', 'timing_baseline_import'
 $script:HrNativeTests = 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-game-patch-tests', 'cfb-engine-probe-tests',
-    'cfb-present-tests', 'cfb-jaguar-recip-tests', 'cfb-build-compat-tests'
+    'cfb-gameplay-probe-tests', 'cfb-present-tests', 'cfb-jaguar-recip-tests', 'cfb-build-compat-tests'
 $script:HrBuilds = [ordered]@{ 'CUSA14836-1.00' = 'USA'; 'CUSA15036-1.00' = 'EU 1.00'; 'CUSA15036-1.01' = 'EU 1.01' }
 
 function Get-UnicornPython {
@@ -37,6 +39,14 @@ function Invoke-Ninja([string]$BuildDir, [int]$Jobs, [string[]]$Targets, [bool]$
     if ($DryRun) { $arguments += '-n' } else { $arguments += @('-j', "$Jobs") }
     $job = Start-Bounded (Get-Command ninja -ErrorAction Stop).Source ($arguments + $Targets) $Seconds
     return Wait-Bounded $job
+}
+
+# The targets ninja would still rebuild: after a failed build they hold old programs, which are never run.
+function Get-StaleTargets([string]$BuildDir, [int]$Jobs, [string[]]$Targets) {
+    return @(foreach ($target in $Targets) {
+        $check = Invoke-Ninja $BuildDir $Jobs @($target) $true 120
+        if ($check.TimedOut -or $check.Exit -ne 0 -or @(Get-PendingBuildSteps $check.Text).Count) { $target }
+    })
 }
 
 # A child process of this run with output captured and a hard time limit; killed, with its children, when it expires.
@@ -89,14 +99,19 @@ function Get-FailureReason($Result) {
     return $reason
 }
 
-function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
+# Hooks let the validation run own the processes and their logs; without them the run logs below build\logs\high-refresh.
+function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build, [hashtable]$Hooks = @{}) {
+    $hosted = $Hooks.ContainsKey('Start')
+    $start = if ($hosted) { $Hooks.Start } else { { param($label, $exe, $arguments, $seconds) Start-Bounded $exe $arguments $seconds } }
+    $wait = if ($hosted) { $Hooks.Wait } else { { param($started) Wait-Bounded $started } }
     $rows = [System.Collections.Generic.List[object]]::new()
     $problems = [System.Collections.Generic.List[string]]::new()
     $incomplete = [System.Collections.Generic.List[string]]::new()
     $notes = [System.Collections.Generic.List[string]]::new()
     $coverage = [System.Collections.Generic.List[string]]::new()
+    $shared = [System.Collections.Generic.List[object]]::new()
 
-    $logDir = New-HighRefreshLogDir
+    $logDir = if ($hosted) { $Hooks.LogDir } else { New-HighRefreshLogDir }
     Write-Step "High refresh logs: $logDir"
     $memory = Get-MemoryUse
     Write-Step ('High refresh validation: -Jobs {0} (RAM {1:N1}% in use, for information only)' -f $Jobs, $memory)
@@ -118,12 +133,14 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         if ($built.TimedOut) { Write-Warn 'The test build timed out and was stopped.'; return 1 }
         if ($built.Exit -ne 0) { Write-Warn "The test build failed (ninja exit $($built.Exit)); the compiler output is above."; return 1 }
     }
-    $check = Invoke-Ninja $BuildDir $Jobs $script:HrTargets $true 120
-    $pending = @(Get-PendingBuildSteps $check.Text)
-    if ($check.TimedOut -or $check.Exit -ne 0 -or $pending.Count) {
-        Write-Warn "The test binaries are stale (ninja -n exit $($check.Exit), $($pending.Count) steps pending). Nothing was run."
-        foreach ($step in $pending | Select-Object -First 8) { Write-Host "  $step" }
-        return 3
+    if (-not $hosted) {
+        $check = Invoke-Ninja $BuildDir $Jobs $script:HrTargets $true 120
+        $pending = @(Get-PendingBuildSteps $check.Text)
+        if ($check.TimedOut -or $check.Exit -ne 0 -or $pending.Count) {
+            Write-Warn "The test binaries are stale (ninja -n exit $($check.Exit), $($pending.Count) steps pending). Nothing was run."
+            foreach ($step in $pending | Select-Object -First 8) { Write-Host "  $step" }
+            return 3
+        }
     }
 
     $prepared = Get-PreparedGameRoot
@@ -133,13 +150,18 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
     $take = {
         param($result, $label)
         $log = Join-Path $logDir "$label.log"
-        [IO.File]::WriteAllText($log, $result.Text)
+        if (-not $hosted) { [IO.File]::WriteAllText($log, $result.Text) }
         foreach ($line in ($result.Text -split "`r?`n")) {
             if ($line -match $pattern) {
                 $rows.Add([pscustomobject]@{ Fps = [int]$Matches[1]; Category = $Matches[2]; Status = $Matches[3]; Kind = $Matches[4]; Detail = $Matches[5]; Source = $label })
             } elseif ($line -match '^(COVERAGE|LIMIT|BUILD) ') {
                 $coverage.Add("$($Matches[1]) [$label] " + $line.Substring($Matches[0].Length))
             }
+        }
+        if ($result['Blocked']) {
+            $problems.Add("$label BLOCKED: its build failed")
+            $shared.Add([pscustomobject]@{ Suite = $label; Reason = 'blocked: its build failed' })
+            return
         }
         if ($result.Exit -eq 0 -and -not $result.TimedOut) {
             $rows.Add([pscustomobject]@{ Fps = -1; Category = 'run'; Status = 'PASS'; Kind = 'native'; Detail = "$label exit 0"; Source = $label })
@@ -148,36 +170,40 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         if ($result.Exit -eq 77 -and -not $result.TimedOut) { $incomplete.Add("$label reported its inputs unavailable (log: $log)"); return }
         $reason = Get-FailureReason $result
         $problems.Add("$label $reason (log: $log)")
-        Write-Warn "$label $reason. Its complete output:"
-        Write-Host $result.Text
+        if (-not ($rows | Where-Object { $_.Source -eq $label -and $_.Status -eq 'FAIL' })) {
+            $shared.Add([pscustomobject]@{ Suite = $label; Reason = $reason })
+        }
+        Write-Warn "$label $reason (complete output: $log)"
+        if (-not $hosted) { Write-Host $result.Text }
     }
 
     $exporter = Join-Path $BuildDir 'bin\cfb-gameplay-probe-tests.exe'
     $unicorn = $null
     if ($python -and $present['CUSA14836-1.00']) {
         Write-Step 'Starting the Unicorn differential run (bounded to 10 minutes)'
-        $unicorn = Start-Bounded $python.Exe (@($python.Args) + @('-I', '-B', '-u', (Join-Path $script:RepoRoot 'tests\unicorn_gameplay_probe.py'), $eboot, $exporter)) 600
-        if ($Jobs -lt 2) { & $take (Wait-Bounded $unicorn) 'unicorn_gameplay_probe'; $unicorn = $null }
+        $unicorn = & $start 'unicorn_gameplay_probe' $python.Exe (@($python.Args) + @('-I', '-B', '-u', (Join-Path $script:RepoRoot 'tests\unicorn_gameplay_probe.py'), $eboot, $exporter)) 600
+        if ($Jobs -lt 2) { & $take (& $wait $unicorn) 'unicorn_gameplay_probe'; $unicorn = $null }
     }
     foreach ($test in $script:HrNativeTests) {
         Write-Step "Running $test (bounded to 10 minutes)"
-        $job = Start-Bounded (Join-Path $BuildDir "bin\$test.exe") @() 600
-        & $take (Wait-Bounded $job) $test
+        $job = & $start $test (Join-Path $BuildDir "bin\$test.exe") @() 600
+        & $take (& $wait $job) $test
     }
-    if ($unicorn) { Write-Step 'Waiting for the Unicorn differential run'; & $take (Wait-Bounded $unicorn) 'unicorn_gameplay_probe' }
+    if ($unicorn) { Write-Step 'Waiting for the Unicorn differential run'; & $take (& $wait $unicorn) 'unicorn_gameplay_probe' }
     if ($python) {
-        Write-Step 'Running the session fixture regression (sessions 067, 068, 069 and 071)'
+        Write-Step 'Running the session fixture regression (sessions 059 to 062, 067, 068, 069 and 071)'
         $logs = Join-Path $script:RepoRoot 'build\logs'
         $arguments = @('-I', '-B', (Join-Path $script:RepoRoot 'scripts\timing_session_regression.py'))
         if (Test-Path -LiteralPath $logs -PathType Container) { $arguments += @('--logs', $logs) }
-        & $take (Wait-Bounded (Start-Bounded $python.Exe (@($python.Args) + $arguments) 120)) 'timing_session_regression'
+        & $take (& $wait (& $start 'timing_session_regression' $python.Exe (@($python.Args) + $arguments) 120)) 'timing_session_regression'
         Write-Step 'Running the timing baseline importer self-test'
-        & $take (Wait-Bounded (Start-Bounded $python.Exe (@($python.Args) + @('-I', '-B', (Join-Path $script:RepoRoot 'scripts\timing_baseline_import.py'), '--self-test')) 120)) 'timing_baseline_import'
+        & $take (& $wait (& $start 'timing_baseline_import' $python.Exe (@($python.Args) + @('-I', '-B', (Join-Path $script:RepoRoot 'scripts\timing_baseline_import.py'), '--self-test')) 120)) 'timing_baseline_import'
     } else {
         $incomplete.Add('Python is unavailable: the session fixture regression and the importer self-test did NOT execute')
     }
 
-    # The matrix: a cell passes only with at least one passing row and no failed or skipped one.
+    # A cell passes only with a passing row and no failed or skipped one. FAIL* marks a failed suite that reported no
+    # rate of its own: it taints every rate's result.
     $cell = {
         param($fps, $category)
         $found = @($rows | Where-Object { $_.Fps -eq $fps -and $_.Category -eq $category })
@@ -186,18 +212,30 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
         if ($found | Where-Object Status -eq 'SKIP') { return 'SKIP' }
         return 'PASS'
     }
+    $titles = @('FPS') + @($script:HrCategories.Values) + @('Result')
+    $sharedTelemetry = @($shared | Where-Object { $_.Suite -in $script:HrTelemetrySuites }).Count
+    $line = { param($cells) ($cells | ForEach-Object -Begin { $i = 0 } -Process { $_.ToString().PadRight($titles[$i++].Length) }) -join ' | ' }
     Write-Host ''
-    Write-Host ('{0,-5} | {1,-14} | {2,-16} | {3,-12} | {4,-13} | {5,-8} | {6}' -f 'FPS', 'Native patches', 'Gameplay cadence', 'Block timing', 'Script timing', 'Pacing', 'Result')
+    Write-Host (& $line $titles)
     foreach ($fps in $script:HrRates) {
         $values = foreach ($category in $script:HrCategories.Keys) { & $cell $fps $category }
         $result = if ($values -contains 'FAIL') { 'FAIL' } elseif (@($values | Where-Object { $_ -ne 'PASS' }).Count) { 'INCOMPLETE' } else { 'PASS' }
-        $native = foreach ($category in 'patches', 'cadence', 'block', 'script') {
+        $native = foreach ($category in @($script:HrCategories.Keys | Where-Object { $_ -ne 'pacing' })) {
             if (-not ($rows | Where-Object { $_.Fps -eq $fps -and $_.Category -eq $category -and $_.Kind -eq 'unicorn' })) { $category }
         }
         if ($native -and $result -eq 'PASS') { $result = 'INCOMPLETE' }
         if ($native) { $incomplete.Add("$fps FPS has no Unicorn differential row for $($native -join ', ')") }
         if ($result -eq 'INCOMPLETE') { $incomplete.Add("$fps FPS has a missing or skipped check ($($values -join '/'))") }
-        Write-Host ('{0,-5} | {1,-14} | {2,-16} | {3,-12} | {4,-13} | {5,-8} | {6}' -f $fps, $values[0], $values[1], $values[2], $values[3], $values[4], $result)
+        if ($shared.Count -and $result -ne 'FAIL') { $result = 'FAIL*' }
+        $i = 0
+        $shown = foreach ($category in $script:HrCategories.Keys) {
+            $value = @($values)[$i++]
+            if ($category -eq 'telemetry' -and $sharedTelemetry -and $value -ne 'FAIL') { 'FAIL*' } else { $value }
+        }
+        Write-Host (& $line (@($fps) + @($shown) + @($result)))
+    }
+    foreach ($failure in $shared) {
+        Write-Host "FAIL* shared by every FPS, not specific to one: $($failure.Suite) $($failure.Reason)"
     }
     $unlimited = @($rows | Where-Object { $_.Fps -eq 0 -and $_.Category -eq 'refused' })
     $unlimitedState = if (-not $unlimited) { 'MISSING' } elseif ($unlimited.Status -contains 'FAIL') { 'FAIL' } else { 'refused safely' }
@@ -217,7 +255,7 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build) {
     & $section 'Native execution checks' { $_.Kind -eq 'native' }
     & $section 'Unicorn differential checks (original and production instructions executed)' { $_.Kind -eq 'unicorn' }
     & $section 'Synthetic checks' { $_.Kind -eq 'synthetic' }
-    & $section 'Fixture comparisons (captured sessions 067, 068, 069, 071)' { $_.Kind -eq 'fixture' }
+    & $section 'Fixture comparisons (captured sessions 059-062, 067, 068, 069, 071)' { $_.Kind -eq 'fixture' }
     $failed = @($rows | Where-Object Status -eq 'FAIL')
     $skipped = @($rows | Where-Object Status -eq 'SKIP')
     Write-Host ''

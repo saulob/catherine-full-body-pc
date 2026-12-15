@@ -25,6 +25,7 @@
 #include "engine_probe.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "interface_probe.h"
 #include "puzzle_log.h"
 #include "jaguar_recip.h"
 #include "timing_validation.h"
@@ -68,7 +69,9 @@ static char (*names)[128];
 static uint64_t import_count;
 static unsigned char *image;
 static uint64_t image_bytes;
-void runtime_online_native_menu_init(void) __attribute__((weak));
+void runtime_online_native_menu_init(const char *build) __attribute__((weak));
+void runtime_online_native_set_title_observer(void (*observer)(const char *, uint32_t, int, int)) __attribute__((weak));
+const char *runtime_online_native_activity(void) __attribute__((weak));
 void runtime_online_install_score_hook(void) __attribute__((weak));
 static const CfbEngineSites *engine_sites; /* verified before the image runs */
 static size_t page_size;
@@ -170,7 +173,7 @@ static unsigned dev_timing_groups(void) {
     return groups;
 }
 
-#define THUNK_PAGE_BYTES 8192
+#define THUNK_PAGE_BYTES 32768
 static size_t round_page(size_t size);
 /* Patched guest code reaches the thunks through absolute jumps, so the page may be anywhere. */
 static uint8_t *executable_thunks(void) {
@@ -209,8 +212,35 @@ static int plan_timing(unsigned char *image, uint64_t size, const char *build, i
     }
     const uint64_t constants=timing_constants_offset(size);
     cfb_timing_build_constants(image+constants,engine_hz);
+    cfb_timing_ui_cells(page,(float *)(void *)(image+constants+CFB_TIMING_RATE_BYTES));
     const CfbTimingTarget target={engine_hz,(uint64_t)(uintptr_t)page,constants};
     return cfb_timing_plan_target(image,size,sites,timing_groups,&target,timing,error,error_size);
+}
+
+static int interface_planned, interface_clock;
+
+/* The observation thunks share the timing page; at a higher rate the tween thunk and the ui-frames gates observe their
+ * own sites. */
+static void plan_interface_probe(const unsigned char *image, uint64_t size, int engine_hz, const uint64_t *targets,
+                                 uint64_t nr, CfbPatchSet *patches) {
+    char error[256]="";
+    CfbPatchSet set;
+    uint8_t *page=executable_thunks();
+    const int tween=engine_hz==30 || !(timing_groups&CFB_TIMING_TWEENS);
+    const int gates=engine_hz!=30 && (timing_groups&CFB_TIMING_UI_FRAMES);
+    interface_planned=0;
+    if (!page) snprintf(error,sizeof(error),"no executable memory for its thunks");
+    else if (cfb_timing_build_observers(page,image) &&
+             cfb_timing_plan_observers(image,size,(uint64_t)(uintptr_t)page,tween,gates,&set,error,sizeof(error)) &&
+             cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
+             cfb_patch_merge(patches,&set,error,sizeof(error))) {
+        flush_code(page+CFB_TIMING_OBSERVER_OFFSET,CFB_TIMING_UI_CALL_BYTES+CFB_UI_OBSERVED*CFB_TIMING_OBSERVER_BYTES);
+        interface_planned=1;
+        puts("Interface probe: menu input, cursor moves, transitions, title, options, saving, dialogs, popups, "
+             "Autoplay panel and tutorial prompt observed");
+        return;
+    }
+    printf("Interface probe: unavailable (%s)\n",error[0] ? error : "the observation thunks do not fit");
 }
 
 static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const char *build, int engine_hz,
@@ -239,6 +269,7 @@ static void plan_gameplay_probe(const unsigned char *image, uint64_t size, const
         if (engine_hz!=30) snprintf(probe_mode+strlen(probe_mode),sizeof(probe_mode)-strlen(probe_mode),"%s",
                                     cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
         puts("Gameplay probe: entry counters verified");
+        plan_interface_probe(image,size,engine_hz,targets,nr,patches);
         if (engine_hz==30) {
             morph_planned = cfb_morph_plan(image,size,sites,probe_block+CFB_PROBE_BLOCK_BYTES,&set,error,sizeof(error)) &&
                             cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) &&
@@ -377,7 +408,7 @@ static void note_puzzle_at_crash(void) {
 }
 
 static void report_timing_validation(void) {
-    static char actions[65536];
+    static char actions[131072];
     char frame[2048], gameplay[1024];
     cfb_probe_stop();
     const int writer=puzzle_started && puzzle_writer_take(1u<<24);
@@ -403,6 +434,8 @@ static void report_timing_validation(void) {
     }
 }
 
+static uint64_t interface_ticks(void) { return cfb_timing_ui_clock(executable_thunks())->firsts; }
+
 static int debug_report(double seconds, char *line, size_t size) {
     size_t at=0;
     persist_puzzle_checkpoint();
@@ -411,6 +444,26 @@ static int debug_report(double seconds, char *line, size_t size) {
         if (at) line[at++]='\n';
         line[at]=0;
         at+=cfb_probe_report(seconds,line+at,size-at);
+    }
+    if (interface_clock && at+2<size) {
+        uint64_t recorded=0,rejected=0;
+        if (at) line[at++]='\n';
+        line[at]=0;
+        at+=cfb_timing_ui_report(executable_thunks(),seconds,line+at,size-at);
+        cfb_interface_probe_counts(&recorded,&rejected);
+        if (at+2<size)
+            at+=(size_t)snprintf(line+at,size-at,"; interface samples %" PRIu64 " recorded, %" PRIu64 " rejected",
+                                 recorded,rejected);
+        if (at>=size) at=size-1;
+    }
+    if (interface_planned && at+2<size) {
+        const size_t start=at;
+        if (at) line[at++]='\n';
+        line[at]=0;
+        const size_t written=cfb_interface_probe_report(seconds,line+at,size-at);
+        if (!written) line[at=start]=0;
+        else at+=written;
+        if (at && line[at-1]=='\n') line[--at]=0;
     }
     return at>0;
 }
@@ -1621,6 +1674,20 @@ int main(int argc, char **argv) {
                     printf("Timing validation: script wait hooks unavailable (%s)\n",error);
                 cfb_probe_start(&context);
                 puzzle_note_start(engine_hz);
+                if (interface_planned) {
+                    const CfbTimingSites *ts=cfb_timing_sites(game_build.key);
+                    const int clocked=engine_hz!=30 &&
+                        (timing_groups&(CFB_TIMING_MENU_INPUT|CFB_TIMING_TWEENS|CFB_TIMING_UI_FRAMES));
+                    const CfbInterfaceProbe ui={(uint64_t)(uintptr_t)image,read_guest,NULL,cfb_validation_now_ns,
+                                                cfbgpu_rendered_frames,NULL,NULL,
+                                                ts ? (uint64_t)(uintptr_t)image+ts->framework : 0,
+                                                clocked ? interface_ticks : NULL,runtime_pad_take_direction_sources,
+                                                runtime_online_native_activity};
+                    cfb_interface_probe_start(&ui);
+                    cfb_timing_set_ui_observer(cfb_interface_observed);
+                    if (runtime_online_native_set_title_observer)
+                        runtime_online_native_set_title_observer(cfb_interface_title_menu);
+                }
                 if (morph_planned) {
                     const CfbMorphSink sink = gpu_enabled && engine_sites ? cfbgpu_note_native_morph : NULL;
                     cfb_morph_start(probe_block+CFB_PROBE_BLOCK_BYTES,read_guest,sink);
@@ -1645,12 +1712,14 @@ int main(int argc, char **argv) {
             }
             if (engine_hz!=30) {
                 char groups[192];
+                interface_clock=(timing_groups&(CFB_TIMING_MENU_INPUT|CFB_TIMING_TWEENS|CFB_TIMING_UI_FRAMES))!=0;
                 if (gpu_enabled) cfbgpu_set_engine_rate(engine_hz);
                 printf("Frame rate: %d FPS active: the whole engine at %d Hz; timing corrections: %s\n",engine_hz,
                        engine_hz,cfb_timing_groups_text(timing_groups,groups,sizeof(groups)));
             }
         } else {
             printf("Game patches: none applied (%s); the game runs as it was made\n",error);
+            interface_planned=0;
             render=&cfb_resolutions[0];
             runtime_memory_hide_direct_extra();
             engine_hz=30;
@@ -1701,9 +1770,12 @@ int main(int argc, char **argv) {
             printf("Localization: pt-BR picture text ready for %d movies\n",pictures);
         }
     }
+    /* The screen tracking serves Online play and, offline, the interface probe. */
+    if (runtime_online_active() || interface_planned) {
+        void (*online_menu)(const char *) = runtime_online_native_menu_init;
+        if (online_menu) online_menu(game_build.key);
+    }
     if (runtime_online_active()) {
-        void (*online_menu)(void) = runtime_online_native_menu_init;
-        if (online_menu) online_menu();
         void (*online_score)(void) = runtime_online_install_score_hook;
         if (online_score) online_score();
     }

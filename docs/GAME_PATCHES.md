@@ -313,6 +313,16 @@ are written in place (the 60 FPS bytes are those of the approved 60 FPS sessions
 | native-60 | per-frame spin step (`0xd2980`) | `0xd29bf` | speed x 1/30 a frame | speed x 1/H (1/60, the table's native-60 value) |
 | event-frames | event actor durations (`0xa1fe5`, `0xa22a9`, `0xa27d6`) | `je` after the flag call | doubled only with the native-60 flag | ge(duration) (always doubled) |
 | event-frames | event actor sway (`0xa2cce`) | `0xa2cf5` | frames x 0.9 | frames x 0.9 x 30 / H (0.45, the table's native-60 value) |
+| menu-input (default) | menu game pad repeat (`0x169c20`): delay `[0x97014c]` 7, interval `[0x970150]` 3, one count a call | four sites, to a thunk | first repeat after 7 frames, then every 3 | counted in 1/(30 x H) s of measured frame time, the remainder kept: each repeat falls at its 30 FPS instant |
+| tweens (default) | shared tween update (`0x80a40`, 11 callers: title, main menu, menus, cameras) | to a thunk | one step a call | one step on each 30 Hz tick; every frame answers that value moved toward the next step's by the time since the tick |
+| ui-frames (default) | 105 frame-counted windows: dialog opening, closing, frames, input and auto close; Autoplay pulse, blink and banner; options cursor pulse, glow and fades; saving icon; cellphone effect; tutorial prompt; title intro and exit; puzzle trails; replay ticker and result; message pop; save screen intro, wait, fades, shake and fall; popup open, close and scale; gauge; banner; the ranking name entry's held up and down; the save list's highlight delay and the save slot's pulse delay; the option selector's and a panel's blinks; the game over panel's fades; an arcade fade; the motion trails' history; the title filter's and the cellphone pulse's start delays; a material colour fade; the game over panel's letters; the Rapunzel stage map's 34 frame-driven steps (state machine, sub-states, counters, scroll, walk and walk frames, trail, arrival, markers, fades, effects, sparkles, actor, component motion and particles, each behind the game's own pause test); the ranking windows' four open and close delays, their two background loops and the Coliseum ranking's start delay | the first 14 bytes of each window, to a thunk; a call inside a window is made from the thunk to its original target | one count a frame | counted on 30 Hz ticks; between them the stored state is drawn and any test of a count sees the original's value; on the Rapunzel map a frame between ticks takes the game's paused path, so its random draws, walk and effects follow the 30 Hz ticks; the Coliseum delay counts on the last frame before each tick, so it ends on the original's instant |
+| tweens | shared widget tween (`0x10300`, 26 callers) | 17 bytes, to host code | one frame of the duration a call | the original runs on 30 Hz ticks; other frames write the same curve at the time since the tick, completion unchanged |
+| tweens | 86 per-frame float steps of widgets and effects (cellphone, save and load, boxes, scrolling, sea particles, bounce, ranking reveal, title scene, event overlays, net sync icon, game over, puzzle spirits, countdown) | the `rip` displacement of each 8-byte instruction | a fixed step a frame | the step x the frame's time in 30 Hz updates, from a per-frame cell after the rate constants |
+| tweens | 18 windows stepping by a field or register (box open and close, scroll, spring, slide, list rise and fall, particles, bounce, ranking entries, sea, save screen fades) | their windows, to a thunk | value +/- step a frame | the step scaled by the same frame time |
+| tweens | widget frame counters: the base update (`0xf5`, `0x14b`) and six tests of a frames-in-state value | their windows, to a thunk | one count a frame, acting at one value | counted on 30 Hz ticks (entering a state counts at once); a test acts on its tick only |
+| tweens | interface clock (`0x169c20`, the game pad module's entry, once an engine frame) | 17 bytes, to a thunk | - | advances the clock and the step cells |
+| ui-frames | Autoplay panel slide in and out | `0x2f6e0d`, `0x2f70de` (load and step, 14 bytes, to a thunk) | 32 units an update, the last update the rest (16 from -400: 13 updates, 433.33 ms) | the same path by the frame's share of an update (its measured time x 30, at most one update), so every frame moves; the panel arrives within the clock's quarter-frame tolerance of the 13th update and the game's own clamp ends the slide |
+| ui-frames | banner fade (`0xf123a`) | 14 bytes, to a thunk | 16 x its frame count | 16 x its frame count x 30 / H |
 
 The app object (`[0xb3cd28]`) holds the game's step: `+0x64` base, `+0x68` current, `+0x70`/`+0x74`/`+0x78` a
 slow-motion easing; each frame `+0x6c += step` (`0xde9b3`). About 450 game sites subtract or add that step to their
@@ -320,7 +330,7 @@ timers and deadlines. The play-time counter `+0x7c` counts 60 Hz units: its read
 (`0x33b19`, `0x3328fd`) and keep its highest value (`0x335360`). The script VM (`0x3372f0`) counts the frames its
 command has waited at `+0x214`; `SYNC` waits a number of them, while `SCR_TIME`, `GET_TIME` and `IFTIME_START` act once
 at exactly 2 and then wait for a time-based fade, so a halved count would act twice and they are left alone. GFD
-animation, the pad repeat (`0x3f12d0`), fades (`FADE_IN`, `FADE_SYNC` convert frames to seconds) and the logo and title
+animation, the framework pad repeat (`0x3f12d0`), fades (`FADE_IN`, `FADE_SYNC` convert frames to seconds) and the logo and title
 waits (`WaitFrame` then the frame's elapsed time, `0x3a9da0`) already use the elapsed time and are not changed. The
 native-60 flag also halves motion multipliers that GFD already applies per elapsed time, so it is not set.
 
@@ -356,6 +366,35 @@ engine frame after them). The board's stage
 timer (a stage time in seconds x 30, plus a difficulty bonus) and its unsupported-block fall delays count board
 updates the same way and are kept at their 30 FPS times. The block wobble before a fall is timed on the game clock and
 is not changed. Other frame counters of special blocks, enemies and bosses are not verified.
+
+**Menus, dialogs and interface animation.** The interface keeps its own 30 Hz clock, advanced once each engine frame
+from the frame's measured time (framework `+0x8`) by the first interface thunk that runs in it, so the menus keep 30
+ticks a second as long as the engine reaches 30 FPS, whatever the selected rate; below 30 FPS it ticks once a frame, as
+the original slows under 30 FPS, and a frame of over 0.25 s (a pause, a load, a stall) is one tick without catch-up.
+A tick may come up to a quarter of an engine frame (4 ms at most) before its instant, so jittered frames keep an even
+cadence. The game pad module (`0x169c20`) counts its repeat delay and interval in calls; menu-input counts them in the
+measured time instead, so a short stick tilt moves one item and holding repeats after 233 ms and then every 100 ms for
+the stick, the D-pad and the keyboard, which reach the same module. The shared tween (`0x80a40`) integrates one step a
+call and its eased modes depend on the number of steps, so it still steps on 30 Hz ticks; each frame answers the
+committed value moved toward the next step's (computed on a copy of the tween) by the time since the tick, so
+transitions move every frame with the original's values at every tick and its end at the same instant. The answer
+reaches 1.0 only once the committed value has, and the callers test the value against 1.0 only, so nothing they
+trigger comes earlier. Frame-counted windows run on the ticks: a count read after its update ticks on the first frame
+of each interval, one read only before it on the last (predicted from the frame's time, a missed prediction is taken
+with the next tick, never twice in an interval). Where a test of a count runs before its update (the dialog and the
+popup taking input), the frames between ticks test the stored count less one, so input opens at the original's
+instant. A cyclic pulse restarted by an event starts on the next tick, as the original starts it on its next frame.
+The banner fade's counter is incremented at an exit two paths share, with no window that fits, so its reader converts
+frames to 30 Hz frames at the selected rate; below the rate that one fade slows with the frames. Counters checked and
+left unchanged: `0x46195` (a voice sample index, one step per button press), `0x37c4` (written, never read),
+`0x17a5c7`/`0x17a604` (a list cursor moved by input), `0x2b6289`/`0x2b6339` (a state index), `0x32ad47` (written,
+never read in its module), `0x56bee` (the debug menu's cursor, moved by input). On the Rapunzel stage map the
+process's own pause and resume (`0x129346`, `0x12939e`), the step `0x137624` already scaled by the step cells and the
+tests whose blocks read the app step (`0x139325`..`0x139419`, `0x13fcac`..`0x13fdcb`) stay as they are. The Rapunzel
+puzzle's title, begin, result and game over processes run on the app step, and its stages on the puzzle corrections.
+Checked and left unchanged: `0x34e850` (a subtitle process whose only creator, `0x34e7a0`, nothing calls or refers to),
+`0x49a850` (the movie player's playback statistics, measured times only) and the ranking screens' selection, which
+reacts to button edges.
 
 The puzzle characters (Vincent, the other climbers
 and the sheep share `pzlCharacterGame`; their update `0x199310` runs the action step `0x19e9c0` `+0x240` times a frame)
@@ -394,7 +433,7 @@ whose time already advances by the frame's real time, so they stay off.
 | the sheep patrol and the facing request the Switch port holds per tick | | not mapped to PS4 code |
 
 `CFB_DEV_TIMING_GROUPS` (`all`, `none`, or names joined by `+`: `step`, `easing`, `counter`, `script-waits`,
-`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`, `puzzle-frames`; `default` is every group but
+`player-actions`, `script-timers`, `native-60`, `event-frames`, `player-ticks`, `input-repeat`, `puzzle-frames`, `menu-input`, `tweens`, `ui-frames`; `default` is every group but
 `player-actions`) narrows the groups for a test run. The Timing, Phases, Gameplay and VideoOut lines use ten-second
 windows at every rate. Phases reports engine elapsed time and counts task updates, process dispatches,
 render preparation, scene draws, animation evaluations and final render worker jobs. The worker count measures native
@@ -424,9 +463,79 @@ to the step that sees the block as the destination's primary object, in player t
 that commit fell against the player's action: at its completion (as at 30 FPS), before it (premature), or after it,
 and whether the source cell was cleared by then, so a premature commit shows even when the player's own timing
 passes. Falling, landing, releasing a ledge, other movement variants, block falls and collapse, enemies,
-bosses, event duration, the puzzle timer, input repeat and camera timing still need runtime evidence. The script probes time SYNC, SCR_TIME, GET_TIME and IFTIME_START from their
+bosses, event duration, the puzzle timer and camera timing still need runtime evidence. The script probes time SYNC, SCR_TIME, GET_TIME and IFTIME_START from their
 first waiting call through completion. Script VM frames count waiting yields. The engine elapsed time, app game
 clock, play counter and command waits are reported independently.
+
+The interface probe observes, at any rate and always on, the pad module, the dialog and the Autoplay panel where the
+game holds them in `r15`, the options fade, the options cursor pulse and glow, the title intro and exit, the puzzle
+tutorial prompt, the saving icon, the popup opening, the save and load list's rows and the walk between two stages of
+the Rapunzel stage map (at a higher rate inside their frame gates), and the tween before each update it commits with
+the call site it came from. A save or load row is
+timed from leaving a resting state to reaching the next one, one baseline per moving state, with the y it is drawn
+at. Each element is measured on the property the game
+draws: scale, alpha, offset, lit state or progress. A cycle records its period, the share of it spent rising (duty) and
+the drawn range; a span records its duration, its curve and its first and last drawn values. Menu input reads the
+game's own combined pad state: a direction's press starts a sequence and each repeat bit is one step, so the initial
+repeat (7 ticks, 233.33 ms) and the interval (3 ticks, 100 ms) are kept per device. A step belongs to the D-pad, the
+analog stick or the keyboard only when the game's button word agrees with the physical source the pad module recorded
+(D-pad buttons, the stick past a quarter of its travel, or keys); otherwise, as with scripted input, it is
+unattributed. Each press is classified as short (released before its first repeat is due) or held, with its duration,
+the repeats due since the held buttons last changed against those the game produced (a missing one is a missed repeat,
+one more than an update early is premature) and direction changes. An observation gap of over 0.25 s invalidates the
+sample.
+
+**Screens.** The probe names the screen from the game's task list (options, save and load, yes/no and list boxes, the
+shown pause menu, game over, the puzzle menu, results and rankings), from the title menu routine's table (main menu,
+mode select, online menu), from the title intro and exit, and from the Online play screen tracking (loading, saving,
+story, Babel, Colosseum, versus, preparing, room). That tracking's hooks are installed for the probe with Online play
+off too; nothing online runs then.
+
+**Cursor.** A direction step is a move only when the screen's own selection changes. Readable selections: the title
+menus (a press wraps, a held repeat stops at the ends), options (a ring over the rows shown; a hidden record shortens
+it), the shown pause menu (four or five rows by the mode, two choices in its confirmations), list boxes (a ring, D-pad
+only), yes/no boxes (the enabled choices), save and load (rows and pages, no wrap), the ranking name entry, and the
+game's generic cursor (puzzle menu, Rapunzel title, game over). A step without a move is legitimately blocked (list
+limit, screen change, busy menu, unused direction) or unexplained; when the limit or the state that would block it
+cannot be read, it is `UNVERIFIED`, never a limit. Two moves for one step, the wrong direction and a jump are defects.
+A held direction that changes a selection without a step (the ranking name entry) counts separately, and a second
+change within one tick is a defect. The system sound routine (`0x33b470`, which some menus call directly) gives the
+cursor sound of each step, to report a move without its sound and a sound without a move. Results and the puzzle and
+Colosseum rankings have no readable selection: their steps are reported as `movement UNVERIFIED`, with or without the
+sound.
+
+**Screen changes** are timed from the confirm or cancel press to the arrived screen once it holds for 3 ticks, one
+baseline for each origin and destination. A change without a press is listed with its duration and is not compared:
+only the tasks change, so an animation cannot be told apart from disk or shader time. A change through a load, or of
+over 5 s, is no sample; the report gives the time from the loading screen to the arrival. The tween, fade, dialog opening and closing and popup samples are also kept by the screens
+they ran on. Updates the game skips in the middle of an animation (a suspended panel) leave its duration and are
+reported; an animation suspended for at least as long as it was active is rejected, and updates that ran without moving
+it stay in the duration, so a stall still reads slow. The dialog's automatic close counter (`+0x174`) is used by the
+game only in dialog type `0x30`; in other types the field is never written and is not measured.
+
+The final report lists them by name in five sections, `MENU INPUT VALIDATION`, `MENU ANIMATION VALIDATION`,
+`DIALOG TIMING VALIDATION`, `PUZZLE ICON TIMING VALIDATION` and `RAPUNZEL MAP TIMING VALIDATION` (the walk between two
+stages: 69 updates, 2300 ms), followed by `MENU NAVIGATION` (the current screen and selection, the screens entered, each screen's submenu and latest selection change,
+each screen's steps, moves and blocked steps by device, and each screen change with its duration and cursor), each
+line of the first five with the 30 FPS original, the current
+median, the difference and speed, the samples, FPS, ticks, frequency, duty and drawn range, and a result: `BASELINE
+SAMPLE`, `PASS`, `FAST`, `SLOW`, `MISMATCH` (same duration, different drawn shape or update count), `INSUFFICIENT
+DATA` (one or two samples are a preliminary observation; a 30 FPS baseline of fewer than three is reported as such)
+or, for an entry without a comparison, what the session showed of it: `NOT EXERCISED`, `OBSERVED WITHOUT COMPLETE
+SAMPLES`, `REJECTED SAMPLES`, `INSTRUMENTATION FAILURE` (its reads failed), `INSUFFICIENT DATA` (for menu input, such
+as "28 short presses, 0 held presses eligible for repeat") or `REPEAT DEFECT` (a missed or premature repeat above 30
+FPS; at 30 FPS it is the telemetry's failure). Ticks are 30 Hz updates, reported apart from engine frames. `FAST`,
+`SLOW`, `MISMATCH` and `REPEAT DEFECT` are confirmed regressions in the overall result, and an `Interface coverage` line
+counts the entries approved, not exercised, observed without complete samples, with an insufficient baseline,
+preliminary, rejected, failed and defective. Every 10 s the periodic report adds an `Interface` line (30 Hz ticks
+against engine frames, stalls, tween updates, frame counters run and held, widget tween updates, step cell updates a
+second, widget tweens completed with their measured time against their 30 Hz length, and the gated sites of the
+interface, the Rapunzel map and the rankings run and held a second with the rate each site ran at, 30 Hz when the gates
+hold, samples), one `Interface
+telemetry` line per active element (samples, last period or duration, observer calls, visual changes, logical updates
+a second and a tick, duplicate logical updates, which are logical updates repeated within one tick, and the drawn
+range) and a `Menu navigation` line (screen, presses, repeats, cursor moves, menu sounds and extra passes of the pad module).
+Interface elements without an observer, such as the puzzle trail and the gauges, are not named in the report.
 
 Select **30 FPS (Original)** and play about 20–30 seconds on the first story puzzle. Use the same
 difficulty on both runs. Walk left and right on flat blocks several times, climb at least three similar ledges
@@ -434,7 +543,11 @@ from the same direction, and try pushing, pulling and a short drop if the board 
 repeat the sequence at another frame rate. The baseline lives in the user's
 local `timing-baseline-<build>.txt`. Comparisons require at least three matching samples per run and baseline,
 with tolerance for a 30 Hz tick and observed variability. Unknown and unobserved actions remain `UNVERIFIED`.
-Version 4 of the baseline format records a gameplay identifier: `ps4-estimates.r1` when the game's RSQRTPS/RCPPS
+Version 5 of the baseline format adds the drawn shape of each interface sample; a version 4 file is still read, and
+its interface groups from the earlier telemetry are dropped. The entries whose measurement was revised since (menu
+input, the Autoplay slides, the dialog's automatic close and the entries kept by screen) carry their own revision, so only their stored groups are
+dropped (the next 30 FPS capture rewrites the file as version 5,
+keeping the gameplay groups). Both record a gameplay identifier: `ps4-estimates.r1` when the game's RSQRTPS/RCPPS
 give the PS4's results (the processor's own or the Jaguar correction). Earlier formats and other identifiers are
 `incompatible`, and a session without the PS4's results (`host-estimates`) never updates the baseline; the report
 names the identifier and why a capture was withheld. The baseline measures timing. Puzzle mechanics need their own
@@ -499,7 +612,7 @@ Before reusing a GPU context (`+0xe8` + index x `0xcbd8`), the flip waits until 
 
 ### High refresh validation
 
-`tools\test.ps1 -HighRefresh -Jobs 2` builds only the out-of-date test targets and validates 30, 60, 90, 120, 144, 165 and 240 FPS without the game: the native timing, patch-safety and frame pacing tests, the Unicorn run of the original and production instructions at equal elapsed time (game clock, slow motion, play counter over 10 s and from every reachable phase, SYNC, event frame checks and durations, held repeat, callee-saved registers, RSP and call alignment against the original, block moves, stage timer, unsupported-block delays), and the regression of the approved sessions (30, 60 and 90 FPS actions, ticks, cells and block commit timing; a premature commit is rejected) against `tests\fixtures\timing_sessions.json`. The matrix and the failed, skipped, unsupported and runtime-only sections are printed at the end. A missing input, a stale binary or a skipped check is reported as incomplete, never as a pass. Unlimited stays unavailable and is checked as refused. Each run keeps the full output of every test under `build\logs\high-refresh\run_NNN`, and a failed test's output is also printed.
+`tools\test.ps1 -HighRefresh -Jobs 2` builds only the out-of-date test targets and validates 30, 60, 90, 120, 144, 165 and 240 FPS without the game: the native timing, patch-safety and frame pacing tests, the Unicorn run of the original and production instructions at equal elapsed time (game clock, slow motion, play counter over 10 s and from every reachable phase, SYNC, event frame checks and durations, held repeat, callee-saved registers, RSP and call alignment against the original, block moves, stage timer, unsupported-block delays, the menu pad repeat for short and held stick and D-pad input, the dialog's input instant, every tween mode against the original's curve with its interpolated frames, the interface counters, the interface clock with steady, jittered, 40 FPS, 20 FPS and stalled frames, every register across its host call, the uncorrected instructions, which must fail, and the earlier stepped tween, frame-counted ticks and early dialog input, which the checks must reject), and the regression of the approved sessions (30, 60 and 90 FPS actions, ticks, cells and block commit timing; a premature commit is rejected) against `tests\fixtures\timing_sessions.json`. The matrix and the failed, skipped, unsupported and runtime-only sections are printed at the end. A missing input, a stale binary or a skipped check is reported as incomplete, never as a pass. Unlimited stays unavailable and is checked as refused. Each run keeps the full output of every test under `build\logs\high-refresh\run_NNN`, and a failed test's output is also printed.
 
 Gameplay stays at its original speed only while the host sustains the rate. The player clock follows real time; block moves, waits, events and the stage timer count engine frames. When frames take over 15% longer than the rate for a sustained period the 30 Hz ticks follow the frames instead, so the player and the board stay together at a lower speed, and the Frame rate report states the speed. Flips land on vblanks, so a host just under the rate runs at half of it. Only the USA 1.00 executable has timing sites; the EU builds run at 30 FPS. Real GPU throughput, monitor output and visuals are tested by hand.
 

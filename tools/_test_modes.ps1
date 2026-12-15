@@ -1,4 +1,4 @@
-# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Gpu, -Packaging): each builds only its own targets with the shared
+# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging): each builds only its own targets with the shared
 # dependency preparation and CMake configuration, runs its suites through the test supervisor, and always ends with the
 # TEST RESULT summary; -Linux runs tools/build.sh in WSL instead. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
 
@@ -24,6 +24,13 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $false
         NeedsNode = $true
     }
+    Localization = @{
+        Targets = @('cfb-localization-tests')
+        Scripts = @()
+        Suites = @('cfb-localization-tests')
+        NeedsPreparedImage = $true
+        NeedsNode = $false
+    }
     Gpu = @{
         Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
         Scripts = @()
@@ -43,13 +50,13 @@ $script:FocusedModes = [ordered]@{
 # tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
 # WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
 $script:LinuxModeOptions = [ordered]@{
-    '' = '--test'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Gpu = '--gpu'; Packaging = '--packaging'
+    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'
     TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
     UpdaterUI = '--updater-ui'
 }
 $script:LinuxTestSeconds = 5400
 
-function Get-LinuxTestArguments([string[]]$Modes, [int]$Jobs, [string]$Distro, [string]$RepoWsl) {
+function Get-LinuxTestArguments([string[]]$Modes, [int]$Jobs, [string]$Distro, [string]$RepoWsl, [bool]$ShowVerbose = $false) {
     $Modes = @($Modes | Where-Object { $_ })
     if ($Modes.Count -gt 1) { throw "-Linux runs one mode at a time (given: -$($Modes -join ', -'))." }
     $mode = if ($Modes.Count) { $Modes[0] } else { '' }
@@ -57,11 +64,11 @@ function Get-LinuxTestArguments([string[]]$Modes, [int]$Jobs, [string]$Distro, [
     if (-not $RepoWsl.StartsWith('/')) { throw "The repository has no Linux path in $Distro ($RepoWsl)." }
     $headless = if ($mode -eq 'UpdaterUI') { @() } else { @('/usr/bin/env', '-u', 'DISPLAY', '-u', 'WAYLAND_DISPLAY') }
     return @('-d', $Distro, '--exec') + $headless + @('/bin/bash', "$RepoWsl/tools/build.sh",
-        $script:LinuxModeOptions[$mode], '--jobs', "$Jobs")
+        $script:LinuxModeOptions[$mode], '--jobs', "$Jobs") + @(if ($ShowVerbose) { '--verbose' })
 }
 
 # Hooks replace the WSL probe, the path conversion and the run in the script tests; the defaults are the production steps.
-function Invoke-LinuxTests([string[]]$Modes, [int]$Jobs, [string]$Distro, [hashtable]$Hooks = @{}) {
+function Invoke-LinuxTests([string[]]$Modes, [int]$Jobs, [string]$Distro, [hashtable]$Hooks = @{}, [bool]$ShowVerbose = $false) {
     $probe = if ($Hooks.ContainsKey('Probe')) { $Hooks['Probe'] } else {
         { param($distro)
             if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return 'wsl.exe was not found' }
@@ -82,8 +89,8 @@ function Invoke-LinuxTests([string[]]$Modes, [int]$Jobs, [string]$Distro, [hasht
         if ($problem) {
             $results.Add((New-FocusedResult $label 'not started' 3 "$problem; prepare it as docs/LINUX.md describes or name one with -WslDistro"))
         } else {
-            $arguments = Get-LinuxTestArguments $Modes $Jobs $Distro (& $toWsl $Distro $script:RepoRoot)
-            Write-Step "$label in WSL ${Distro}: tools/build.sh $($arguments[-3]) --jobs $Jobs (bounded to $script:LinuxTestSeconds s)"
+            $arguments = Get-LinuxTestArguments $Modes $Jobs $Distro (& $toWsl $Distro $script:RepoRoot) $ShowVerbose
+            Write-Step "$label in WSL ${Distro}: tools/build.sh $($script:LinuxModeOptions["$(@($Modes | Where-Object { $_ })[0])"]) --jobs $Jobs (bounded to $script:LinuxTestSeconds s)"
             $result = & $run $label $arguments
             $results.Add($result)
             if ($result.Status -ne 'passed') { Write-TestFailure $result }
@@ -102,6 +109,28 @@ function Get-TestNode {
     $version = (& $node.Source --version) -replace '^v', ''
     if ([version]$version -lt [version]'22.15') { Stop-Tool "Node.js $version is too old for the report Worker tests: 22.15 or later is needed." }
     return [pscustomobject]@{ Source = $node.Source; Version = $version }
+}
+
+# The focused modes inside a validation run: the same steps, each with its own log.
+function Get-ValidationFocusedHooks {
+    return @{
+        Prepare = {
+            param($buildDir)
+            if (-not (Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild)) { throw (Get-ValidationResult 'dependencies').Detail }
+        }
+        Build = {
+            param($buildDir, $jobs, $targets)
+            $step = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $jobs $targets
+            $exit = if ($step.Status -eq 'passed') { 0 } elseif ($step.Code) { $step.Code } else { 1 }
+            return @{ Exit = $exit; TimedOut = ($step.Status -eq 'timeout'); Text = '' }
+        }
+        Stale = { param($buildDir, $jobs, $targets) @($script:ValidationStale) }
+        Run = {
+            param($name, $file, $arguments)
+            $step = Invoke-ValidationStep $name 'Standard tests' $file $arguments
+            return New-FocusedResult $name $step.Status ([int]$step.Code) $step.Detail
+        }
+    }
 }
 
 function Save-TestEnvironment {
@@ -154,6 +183,7 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
     }
     $build = if ($Hooks.ContainsKey('Build')) { $Hooks['Build'] } else { { param($buildDir, $jobs, $targets) Invoke-Ninja $buildDir $jobs $targets $false } }
     $run = if ($Hooks.ContainsKey('Run')) { $Hooks['Run'] } else { { param($name, $file, $arguments) Invoke-TestProcess $name $file $arguments } }
+    $findStale = if ($Hooks.ContainsKey('Stale')) { $Hooks['Stale'] } else { { param($buildDir, $jobs, $targets) Get-StaleTargets $buildDir $jobs $targets } }
     $preparedRoot = if ($Hooks.ContainsKey('PreparedRoot')) { $Hooks['PreparedRoot'] } else { { Get-PreparedGameRoot } }
     $findNode = if ($Hooks.ContainsKey('Node')) { $Hooks['Node'] } else { { (Get-TestNode).Source } }
 
@@ -170,12 +200,13 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
         Write-Step "Building $($plan.Targets -join ', ') (only what is out of date)"
         $built = & $build $BuildDir $Jobs $plan.Targets
         Write-Host $built.Text
+        $stale = @()
         if ($built.TimedOut -or $built.Exit -ne 0) {
             $detail = if ($built.TimedOut) { 'the build timed out and was stopped' } else { "ninja exit $($built.Exit)" }
             $tail = @(($built.Text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 40)
             $results.Add((New-FocusedResult 'build' 'failed' ([int]$built.Exit) $detail $tail))
             Write-TestFailure $results[0]
-            return (Write-TestSummary $results)
+            $stale = @(& $findStale $BuildDir $Jobs $plan.Targets)
         }
         $root = & $preparedRoot
         if ($root) { $env:CFB_GAME_ROOT = $root }
@@ -185,18 +216,18 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
             Write-Step "Running tests\$name"
             $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:RepoRoot "tests\$name"))
             $results.Add((& $run $name $pwsh $arguments))
-            if ($results[$results.Count - 1].Status -ne 'passed') { break }
+            if ($results[$results.Count - 1].Status -ne 'passed') { Write-TestFailure $results[$results.Count - 1] }
         }
-        if (-not $results.Count -or $results[$results.Count - 1].Status -eq 'passed') {
-            foreach ($name in $plan.Suites) {
-                Write-Step "Running $name"
-                $results.Add((& $run $name ([IO.Path]::Combine($BuildDir, 'bin', "$name.exe")) @()))
-                if ($results[$results.Count - 1].Status -ne 'passed') { break }
+        foreach ($name in $plan.Suites) {
+            if ($stale -contains $name) {
+                $results.Add((New-FocusedResult $name 'blocked' 1 'its build failed, so the old program was not run'))
+                continue
             }
+            Write-Step "Running $name"
+            $results.Add((& $run $name ([IO.Path]::Combine($BuildDir, 'bin', "$name.exe")) @()))
+            if ($results[$results.Count - 1].Status -ne 'passed') { Write-TestFailure $results[$results.Count - 1] }
         }
-        $last = $results[$results.Count - 1]
-        if ($last.Status -ne 'passed') { Write-TestFailure $last }
-        elseif ($plan.NeedsPreparedImage -and -not $root) {
+        if ($plan.NeedsPreparedImage -and -not $root) {
             $results.Add((New-FocusedResult 'prepared game image' 'not run' 1 'game\prepared\CUSA14836-1.00\data\Base.cpk is missing: the real-image checks did NOT execute; prepare the game first'))
         }
     } catch {

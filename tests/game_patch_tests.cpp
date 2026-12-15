@@ -32,6 +32,7 @@
 #include "settings.h"
 #include "skip_intro.h"
 #include "utf8.h"
+#include "support/interface_sites.h"
 
 namespace fs = std::filesystem;
 
@@ -293,6 +294,7 @@ std::vector<uint8_t> SupportedImage() {
         if (slot == 4) code[12] = 0x3c;
         Put(image, delays[slot], code);
     }
+    for (const auto& site : cfb_test::kInterfaceSites) Put(image, site.at, Hex(site.bytes));
     return image;
 }
 

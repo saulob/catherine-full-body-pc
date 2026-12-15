@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,8 @@
 
 #include "frame_timing.h"
 #include "game_timing.h"
+#include "interface_probe.h"
+#include "support/interface_sites.h"
 
 namespace {
 
@@ -45,9 +48,16 @@ void Cell(int fps, const char* category, const char* kind, const char* detail, i
     std::printf("MATRIX %d %s %s %s %s\n", fps, category, g_failures == before ? "PASS" : "FAIL", kind, detail);
 }
 
+// The interface's matrix categories: menu input, menu animations, dialog timing and puzzle icon timing.
+void InterfaceCells(int fps, const char* kind, const char* detail, int before) {
+    for (const char* category : {"input", "menu", "dialog", "puzzle"}) Cell(fps, category, kind, detail, before);
+}
 bool IsMatrixRate(int hz) { return std::find(std::begin(kMatrixRates), std::end(kMatrixRates), hz) != std::end(kMatrixRates); }
 constexpr uint64_t kImageSize = 0xd50000;
 constexpr uint64_t kFallDelays[5] = {0x22a2ea, 0x22a344, 0x22a3a4, 0x22a404, 0x22a464};
+constexpr size_t kWidgetPatches = 86 + CFB_TIMING_STEP_WINDOWS + CFB_TIMING_COUNTER_TESTS + 4;
+// The other groups, the menu input, the tween and the widgets, the gates with the fade and the slides.
+constexpr size_t kDefaultPatches = 36 + 4 + 1 + kWidgetPatches + CFB_TIMING_FRAME_GATES + 3;
 
 std::vector<uint8_t> Hex(const char* text) {
     std::vector<uint8_t> bytes;
@@ -226,6 +236,7 @@ std::vector<uint8_t> SupportedImage() {
         if (slot == 4) code[12] = 0x3c;
         Put(image, kFallDelays[slot], code);
     }
+    for (const auto& site : cfb_test::kInterfaceSites) Put(image, site.at, Hex(site.bytes));
     return image;
 }
 
@@ -418,8 +429,8 @@ void CheckGroupBytes(const std::vector<uint8_t>& image, const std::vector<uint8_
 }
 
 // A code page standing in for the image when the thunks are built: it must reach every site the builder reads, the
-// last being the SYNC call.
-constexpr size_t kImageStandIn = 0x340000;
+// last being the title filter's delay.
+constexpr size_t kImageStandIn = 0x3a0000;
 
 uint8_t* AllocateCode(size_t size) {
 #ifdef _WIN32
@@ -635,7 +646,7 @@ void TestSitesAndPlan() {
     std::vector<uint8_t> image = original;
     CfbPatchSet set{};
     std::string why;
-    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == 36);
+    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == kDefaultPatches);
     if (!why.empty()) std::printf("  plan: %s\n", why.c_str());
     CHECK(Apply(image, set));
     CheckGroupBytes(image, original, CFB_TIMING_DEFAULT);
@@ -653,7 +664,8 @@ void TestSitesAndPlan() {
           cfb_rel32_target(image.data(), image.size(), 0x335b59, 7) == 0x3371d0);
     size_t changed = 0;
     for (uint64_t i = 0; i < kImageSize; ++i) changed += image[i] != original[i];
-    CHECK(changed <= 8 + 4 + 4 + 7 * 4 + 5 + 9 + 2 * 4 + 21 + 6 + 2 + 4 + 3 * 2 + 2 + 14 + 5 + 15);
+    CHECK(changed <= 8 + 4 + 4 + 7 * 4 + 5 + 9 + 2 * 4 + 21 + 6 + 2 + 4 + 3 * 2 + 2 + 14 + 5 + 15 + 4 * 14 + 14 + (CFB_TIMING_FRAME_GATES + 3) * 14 +
+                     86 * 4 + (CFB_TIMING_STEP_WINDOWS + CFB_TIMING_COUNTER_TESTS + 4) * 14);
     CHECK(!Plan(image, set) && set.count == 0); // a patched image is not the verified one
 
     // SYNC: the original waits `argument` script frames, the corrected one twice as many, for every count it meets.
@@ -755,7 +767,7 @@ void TestGroups() {
     char wide[160];
     CHECK(std::string(cfb_timing_groups_text(CFB_TIMING_ALL, wide, sizeof(wide))) ==
           "step+easing+counter+script-waits+player-actions+script-timers+native-60+event-frames+player-ticks+input-repeat+"
-          "puzzle-frames");
+          "puzzle-frames+menu-input+tweens+ui-frames");
     CHECK(std::string(cfb_timing_groups_text(0, text, sizeof(text))) == "none");
     CHECK(std::string(cfb_timing_groups_text(CFB_TIMING_COUNTER, text, sizeof(text))) == "counter");
     unsigned groups = 99;
@@ -847,8 +859,11 @@ void TestRefusals() {
     CfbPatchSet all{}, flip{};
     CHECK(cfb_frame_timing_plan_every_vblank(original.data(), original.size(), cfb_frame_timing_sites(kBuild), &flip,
                                              error, sizeof(error)) &&
-          cfb_patch_merge(&all, &flip, error, sizeof(error)) && Plan(original, set) &&
-          cfb_patch_merge(&all, &set, error, sizeof(error)) && all.count == 37);
+          flip.count == 1);
+    CHECK(cfb_patch_merge(&all, &flip, error, sizeof(error)));
+    CHECK(Plan(original, set) && set.count == kDefaultPatches);
+    CHECK(cfb_patch_merge(&all, &set, error, sizeof(error)));
+    CHECK(all.count == kDefaultPatches + 1);
     for (const uint64_t over : {uint64_t(0xddd30), uint64_t(0xddd48), uint64_t(0x2cafe7), uint64_t(0xde6bb),
                                 uint64_t(0x334970), uint64_t(0x19e7f8), uint64_t(0xa1fec), uint64_t(0xab5b8),
                                 uint64_t(0x18ea18), uint64_t(0x18ea30), uint64_t(0x2bf895)}) {
@@ -880,7 +895,7 @@ void TestRealImage() {
     const std::vector<uint8_t> original = image;
     CfbPatchSet set{};
     std::string why;
-    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == 36);
+    CHECK(Plan(image, set, CFB_TIMING_DEFAULT, &why) && set.count == kDefaultPatches);
     if (!why.empty()) std::printf("  real image: %s\n", why.c_str());
     CHECK(cfb_timing_online_state_rva(image.data(), image.size(), kBuild) == 0xb5d0e0);
     CHECK(cfb_timing_online_state_rva(image.data(), image.size(), "CUSA15036-1.00") == 0);
@@ -1011,7 +1026,8 @@ void TestTelemetry() {
     CHECK(cfb_timing_report(10.0, line, sizeof(line)));
     const int reported = g_failures;
     CHECK(Has(line, "Timing (10.0 s): groups step+easing+counter+script-waits+player-actions+script-timers+"
-                    "native-60+event-frames+player-ticks+input-repeat+puzzle-frames; engine 60.0 frames/s") &&
+                    "native-60+event-frames+player-ticks+input-repeat+puzzle-frames+menu-input+tweens+ui-frames; "
+                    "engine 60.0 frames/s") &&
           Has(line, "game clock +10.00 s over 10.00 s of engine time (1.00x; 1.00x its 600 stepped frames), step 16.67 "
                     "ms (base 16.67 ms)") &&
           Has(line, "play counter 60.0/s (1.00 a frame, 1.00 expected)") && Has(line, "script frames 60.0/s (1.00 a frame)") &&
@@ -1418,6 +1434,7 @@ void TestRateFormulas() {
 
 // The per-frame factors the game's two-entry tables read above 60 Hz: the fade divisor 20 per 30 Hz frame, the spin step
 // and the sway phase of one engine frame. Both entries are equal, so the game's own flag select reads the rate's value.
+// The Autoplay slides read none: their thunks answer the offset (TestInterfaceNative).
 void TestRateConstants() {
     for (const int hz : {60, 90, 120, 144, 165, 240}) {
         uint8_t bytes[CFB_TIMING_CONSTANT_BYTES];
@@ -1462,6 +1479,10 @@ void TestEveryRatePlan() {
         CHECK(Plan(approved, a) && Apply(approved, a));
         CHECK(cfb_timing_plan_target(general.data(), general.size(), sites, CFB_TIMING_DEFAULT, &target, &g, error,
                                      sizeof(error)) && Apply(general, g));
+        // Both jump to the same Autoplay slide thunks: the general entry is the approved plan byte for byte.
+        CHECK(JumpTarget(general, 0x2f6e0d) == kTickThunk + CFB_TIMING_SLIDE_THUNK_OFFSET + CFB_TIMING_UI_CALL_BYTES &&
+              JumpTarget(general, 0x2f70de) ==
+                  kTickThunk + CFB_TIMING_SLIDE_THUNK_OFFSET + CFB_TIMING_UI_CALL_BYTES + CFB_TIMING_SLIDE_THUNK_BYTES);
         CHECK(a.count == g.count && approved == general);
         const CfbTimingTarget missing{120, 0, kConstants}, no_table{120, kTickThunk, 0}, slow{30, kTickThunk, kConstants};
         CHECK(!cfb_timing_plan_target(original.data(), original.size(), sites, CFB_TIMING_DEFAULT, &missing, &g, error,
@@ -1911,6 +1932,33 @@ void TestWiring() {
                            "cfb_timing_build_constants(image+constants,engine_hz);",
                            "const CfbTimingTarget target={engine_hz,(uint64_t)(uintptr_t)page,constants};",
                            "cfb_timing_plan_target(image,size,sites,timing_groups,&target,timing,"}));
+    // The slides read no constant: their thunks share the page with the interface clock and the probe's observers.
+    CHECK(!Has(loader, "cfb_timing_ui_constants") && !Has(ReadSource("src/game_timing.h"), "cfb_timing_ui_constants"));
+    CHECK(InOrder(loader, {"static void plan_interface_probe(", "cfb_timing_build_observers(page,image)",
+                           "cfb_timing_plan_observers(image,size,(uint64_t)(uintptr_t)page,tween,gates,&set,",
+                           "cfb_patch_check_relocations(&set,targets,", "cfb_patch_merge(patches,&set,",
+                           "static void plan_gameplay_probe(", "plan_interface_probe(image,size,engine_hz,targets,nr,patches);",
+                           "cfb_probe_start(&context);", "cfb_interface_probe_start(&ui);",
+                           "cfb_timing_set_ui_observer(cfb_interface_observed);"}));
+    // Screen tracking needs the menu hooks offline too; everything that acts online stays behind an active session.
+    CHECK(InOrder(loader, {"if (runtime_online_active() || interface_planned) {", "online_menu(game_build.key);",
+                           "if (runtime_online_active()) {"}));
+    const std::string menu_hooks = ReadSource("src/runtime_online_menu.cpp");
+    // Offline the hooks only identify screens: the title observer runs after the game's own selection, and the
+    // invitation's join mode and the overlay answer only with Online play on.
+    CHECK(Has(loader, "runtime_online_native_set_title_observer(cfb_interface_title_menu);"));
+    CHECK(InOrder(menu_hooks, {"const int accepted = RunTitleSelect(", "if (g_title_observer)",
+                               "g_title_observer(ActivityToken(activity)", "return accepted;"}));
+    const std::string native_join = "runtime_online_native_join_mode()";
+    CHECK(Has(menu_hooks, "int JoinMode() { return runtime_online_active() ? cfb::online::" + native_join + " : -1; }"));
+    CHECK(menu_hooks.find(native_join) == menu_hooks.rfind(native_join));
+    for (const char* kept :
+         {"const int join_mode = JoinMode();", "JoinMode() == committed_mode", "if (JoinMode() >= 0) {",
+          "runtime_online_native_join_begin(committed_mode)", "if (!runtime_online_active()) return buttons;",
+          "if (!runtime_online_active()) return 0;", "if (!view || !runtime_online_active()) return 0;"})
+        CHECK(Has(menu_hooks, kept));
+    CHECK(Has(loader, "#define THUNK_PAGE_BYTES 32768") &&
+          Has(loader, "at+=cfb_timing_ui_report(executable_thunks(),seconds,line+at,size-at);"));
     CHECK(Has(loader, "round_page((size_t)size)+CFB_NATIVE_TEXT_POOL-CFB_TIMING_CONSTANT_BYTES") &&
           Has(loader, "CFB_NATIVE_TEXT_POOL-CFB_TIMING_CONSTANT_BYTES,game_build.key,"));
     CHECK(InOrder(loader, {"if (cfb_patch_apply(image,size,&game_patches,error,sizeof(error))) {",
@@ -1936,6 +1984,2239 @@ void TestWiring() {
           !Has(loader, "cfbgpu_set_timing_report(cfb_timing_report)"));
     CHECK(InOrder(ReadSource("gpu/shadps4/core/libraries/videoout/driver.cpp"),
                   {"timeline_.Report(now, seconds)", "Engine().timing_report.load(", "timing(seconds, line, sizeof(line))"}));
+}
+
+// The interface groups: the game pad's repeat counts, the shared tween, the frame gates and the banner fade's reader.
+constexpr uint64_t kPadSites[4][2] = {{0x169ca8, 16}, {0x169cd9, 19}, {0x169d4c, 16}, {0x169d7f, 19}};
+constexpr uint64_t kTweenUpdateAt = 0x80a40, kTweenInitAt = 0x809c0, kBannerFadeAt = 0xf123a;
+// Each gate's window: its start and length; only its first 14 bytes change.
+constexpr uint64_t kGateSites[CFB_TIMING_FRAME_GATES][2] = {
+    {0xa3bd8, 20}, {0xa3f95, 19}, {0xa44b3, 23}, {0xa4445, 22}, {0x2f6dfa, 19}, {0x2f6e6b, 15}, {0x2f70c7, 23},
+    {0x2f7126, 19}, {0x2f6a66, 14}, {0x46392, 18}, {0x463ea, 17}, {0x46fca, 18}, {0x47018, 17}, {0x45ed0, 14},
+    {0x45ef4, 14}, {0x45f1b, 15}, {0xa4399, 14}, {0xa6583, 20}, {0x3d1d0, 16}, {0x14cc4c, 22}, {0x17a869, 14},
+    {0x17a8c2, 14}, {0x2755ba, 23}, {0x2754bd, 17}, {0x276234, 16}, {0x27713a, 16}, {0x277c6f, 16}, {0x2f7cf9, 16},
+    {0x2f8014, 17}, {0x334187, 15}, {0x40d5f, 15}, {0x40dbd, 21}, {0x40ddf, 16}, {0x40dfe, 18}, {0x40b85, 18},
+    {0x40bbd, 19}, {0xf19b4, 15}, {0xf1a22, 15}, {0xf1a59, 17}, {0xea776, 17}, {0xeaa1d, 46}, {0xf107d, 18},
+    {0xf10b4, 22}, {0xf117d, 25}, {0xf12ba, 33}, {0xf12fe, 33}, {0xf1387, 20}, {0xf13f7, 33}, {0xf149d, 33},
+    {0xf1544, 20}, {0x285103, 16}, {0x284869, 14}, {0x2aa10, 34}, {0x2c2d9, 18},
+    {0x17f1f, 14}, {0x25104, 18}, {0x12b0a5, 16}, {0x12b103, 21}, {0x138ca9, 14}, {0x27ce10, 16}, {0x389fa5, 19},
+    {0x11da2, 18}, {0x791e1, 17}, {0x12b164, 42}, {0x12f474, 18}, {0x137421, 16}, {0x137456, 14}, {0x13b053, 14},
+    {0x13b213, 15}, {0x13b421, 16}, {0x13b4f4, 14}, {0x13b537, 22}, {0x13b651, 17}, {0x13b6fc, 14}, {0x13b77b, 14},
+    {0x13b806, 15}, {0x13ec53, 16}, {0x13ed0e, 17}, {0x13ed34, 14}, {0x13edba, 14}, {0x13ee97, 14}, {0x13f6b2, 15},
+    {0x13f705, 18}, {0x13ff73, 17}, {0x1402a1, 16}, {0x140321, 16}, {0x14036c, 16}, {0x1403dd, 16}, {0x140426, 14},
+    {0x140510, 14}, {0x140577, 14}, {0x1405b1, 14}, {0x140667, 14}, {0x140702, 14}, {0x140743, 14}, {0x140842, 15},
+    {0x14093f, 26}, {0x141444, 15}, {0x30e719, 18}, {0x31380a, 19}, {0x313f28, 17}, {0x314224, 17}, {0x314604, 17},
+    {0x3147d5, 21}, {0x31488d, 27}};
+// The pad module's entry, the tween's update, the dialog and Autoplay panel windows where r15 holds the object, the
+// fade's entry, the save list, then the gated counters' windows.
+constexpr uint64_t kObservedSites[CFB_UI_OBSERVED][2] = {
+    {0x169c20, 17}, {0x80a40, 17}, {0xa3ad5, 17}, {0x2f6cad, 14}, {0x45eb0, 23}, {0x33b470, 17}, {0x32e5a5, 16},
+    {0x46392, 18},  {0x46fca, 18}, {0x17a869, 14}, {0x17a8c2, 14}, {0x14cc4c, 22}, {0xa6583, 20}, {0xf1a22, 15},
+    {0x13b4f4, 14}};
+// The Autoplay slides' windows (load and step, before the original's clamp) and their thunks.
+constexpr uint64_t kSlideInAt = 0x2f6e0d, kSlideOutAt = 0x2f70de;
+uint64_t SlideThunk(int out, uint64_t thunk = kTickThunk) {
+    return thunk + CFB_TIMING_SLIDE_THUNK_OFFSET + CFB_TIMING_UI_CALL_BYTES + uint64_t(out) * CFB_TIMING_SLIDE_THUNK_BYTES;
+}
+constexpr unsigned kGatedObserved = CFB_UI_OBSERVED - CFB_UI_FIRST_GATED;
+
+bool JumpsTo(const std::vector<uint8_t>& image, const std::vector<uint8_t>& original, uint64_t at, uint64_t length,
+             uint64_t target) {
+    return JumpTarget(image, at) == target && Same(image, original, at + 14, at + length);
+}
+
+void TestInterfaceGroups() {
+    const std::vector<uint8_t> original = SupportedImage();
+    const CfbTimingSites* sites = cfb_timing_sites(kBuild);
+    constexpr uint64_t kConstants = kImageSize - CFB_TIMING_CONSTANT_BYTES;
+    char error[256] = "";
+    for (const int hz : kMatrixRates) {
+        const int before = g_failures;
+        const CfbTimingTarget target{hz, kTickThunk, kConstants};
+        const unsigned groups[] = {CFB_TIMING_MENU_INPUT, CFB_TIMING_TWEENS, CFB_TIMING_UI_FRAMES};
+        // The tween's jump, then the widget steps, windows, counter tests, base counters, widget tween and clock.
+        const size_t counts[] = {4, 1 + kWidgetPatches, CFB_TIMING_FRAME_GATES + 3};
+        for (size_t g = 0; g < 3; ++g) {
+            std::vector<uint8_t> image = original;
+            CfbPatchSet set{};
+            CHECK(cfb_timing_plan_target(image.data(), image.size(), sites, groups[g], &target, &set, error,
+                                         sizeof(error)) && set.count == counts[g] && Apply(image, set));
+            size_t changed = 0;
+            for (uint64_t i = 0; i < kImageSize; ++i) changed += image[i] != original[i];
+            std::vector<std::pair<uint64_t, uint64_t>> allowed;
+            if (groups[g] == CFB_TIMING_UI_FRAMES) {
+                for (const auto& gate : kGateSites) allowed.push_back({gate[0], gate[0] + 14});
+                // The banner fade's jump and the two slides' jumps.
+                allowed.insert(allowed.end(), {{kBannerFadeAt, kBannerFadeAt + 14}, {kSlideInAt, kSlideInAt + 14},
+                                               {kSlideOutAt, kSlideOutAt + 14}});
+            }
+            if (groups[g] == CFB_TIMING_MENU_INPUT) {
+                for (size_t i = 0; i < 4; ++i)
+                    CHECK(JumpsTo(image, original, kPadSites[i][0], kPadSites[i][1],
+                                  kTickThunk + CFB_TIMING_PAD_THUNK_OFFSET + i * CFB_TIMING_PAD_THUNK_BYTES));
+                // The delay and interval stay the game's 7 and 3 frames: the thunks scale what they read.
+                CHECK(U32At(image.data() + 0x97014c) == 7 && U32At(image.data() + 0x970150) == 3 && changed <= 4 * 14);
+            } else if (groups[g] == CFB_TIMING_TWEENS) {
+                CHECK(JumpsTo(image, original, kTweenUpdateAt, 17, kTickThunk + CFB_TIMING_TWEEN_THUNK_OFFSET));
+                CHECK(JumpsTo(image, original, 0x10300, 17, kTickThunk + CFB_TIMING_STEP_THUNK_OFFSET));
+                CHECK(JumpsTo(image, original, 0x169c20, 17, kTickThunk + CFB_TIMING_STEP_THUNK_OFFSET + 128));
+                CHECK(Same(image, original, kTweenInitAt, kTweenUpdateAt) && Same(image, original, 0x80a4e, 0x80bf0));
+            } else {
+                for (size_t i = 0; i < CFB_TIMING_FRAME_GATES; ++i)
+                    CHECK(JumpsTo(image, original, kGateSites[i][0], kGateSites[i][1],
+                                  kTickThunk + CFB_TIMING_GATE_THUNK_OFFSET + i * CFB_TIMING_GATE_THUNK_BYTES));
+                CHECK(JumpsTo(image, original, kBannerFadeAt, 14, kTickThunk + CFB_TIMING_READER_THUNK_OFFSET));
+                CHECK(JumpsTo(image, original, kSlideInAt, 14, SlideThunk(0)) &&
+                      JumpsTo(image, original, kSlideOutAt, 14, SlideThunk(1)));
+                size_t stray = 0;
+                for (uint64_t i = 0; i < kImageSize; ++i)
+                    stray += image[i] != original[i] && std::none_of(allowed.begin(), allowed.end(), [i](const auto& range) {
+                        return i >= range.first && i < range.second;
+                    });
+                CHECK(stray == 0 && changed <= (CFB_TIMING_FRAME_GATES + 3) * 14);
+            }
+        }
+        InterfaceCells(hz, "synthetic", "pad repeat, tweens, widget steps, 105 frame gates, banner fade and slide sites",
+                       before);
+    }
+    // The approved 60 Hz plan, without constants, jumps to the same slide thunks; any other rate needs constants.
+    CfbPatchSet set{};
+    std::vector<uint8_t> sixty = original;
+    CHECK(Plan(sixty, set, CFB_TIMING_UI_FRAMES) && Apply(sixty, set) &&
+          JumpsTo(sixty, original, kSlideInAt, 14, SlideThunk(0)) &&
+          JumpsTo(sixty, original, kSlideOutAt, 14, SlideThunk(1)));
+    for (const unsigned groups : {unsigned(CFB_TIMING_MENU_INPUT), unsigned(CFB_TIMING_TWEENS), unsigned(CFB_TIMING_UI_FRAMES)})
+        CHECK(!cfb_timing_plan(original.data(), original.size(), sites, groups, &set, error, sizeof(error)) &&
+              set.count == 0 && Has(error, "menu-input, tweens and ui-frames have no thunk"));
+    const CfbTimingTarget slow{120, kTickThunk, 0};
+    CHECK(!cfb_timing_plan_target(original.data(), original.size(), sites, CFB_TIMING_UI_FRAMES, &slow, &set, error,
+                                  sizeof(error)) && set.count == 0 && Has(error, "needs its thunks and constants"));
+    // The builders run before verification: a window that differs keeps its slot unwritten, and nothing is written
+    // past the thunk area.
+    std::vector<uint8_t> blank(kImageSize, 0), branchless = original;
+    branchless[0x45f24] = 0;
+    const size_t options = size_t(std::find_if(std::begin(kGateSites), std::end(kGateSites),
+                                               [](const auto& site) { return site[0] == 0x45f1b; }) - std::begin(kGateSites));
+    for (const std::vector<uint8_t>* image : {&blank, &branchless}) {
+        std::vector<uint8_t> area(CFB_TIMING_TICK_THUNK_BYTES + 4096, 0x5a);
+        auto untouched = [&area](size_t from, size_t to, uint8_t fill) {
+            return std::all_of(area.begin() + std::ptrdiff_t(from), area.begin() + std::ptrdiff_t(to),
+                               [fill](uint8_t byte) { return byte == fill; });
+        };
+        CHECK(cfb_timing_build_thunks(area.data(), kTickThunk, image->data(), sites, 0x1000, 120));
+        const size_t slot = CFB_TIMING_GATE_THUNK_OFFSET + options * CFB_TIMING_GATE_THUNK_BYTES;
+        CHECK(untouched(slot, slot + CFB_TIMING_GATE_THUNK_BYTES, 0xcc));
+        CHECK(untouched(CFB_TIMING_TICK_THUNK_BYTES, area.size(), 0x5a));
+        CHECK(cfb_timing_build_observers(area.data(), image->data()));
+        CHECK(untouched(CFB_TIMING_TICK_THUNK_BYTES, area.size(), 0x5a));
+    }
+    const CfbTimingTarget rated{120, kTickThunk, kConstants};
+    CHECK(!cfb_timing_plan_target(branchless.data(), branchless.size(), sites, CFB_TIMING_UI_FRAMES, &rated, &set,
+                                  error, sizeof(error)) && set.count == 0);
+    // A changed byte at any verified site refuses its group, and only the group that reads it.
+    struct Damage {
+        uint64_t at;
+        unsigned group;
+        const char* why;
+    };
+    const Damage damages[] = {
+        {0x169c3d, CFB_TIMING_MENU_INPUT, "game pad"}, {0x169cb0, CFB_TIMING_MENU_INPUT, "game pad"},
+        {0x169cdc, CFB_TIMING_MENU_INPUT, "game pad"}, {0x169d58, CFB_TIMING_MENU_INPUT, "game pad"},
+        {0x169d0d, CFB_TIMING_MENU_INPUT, "game pad"}, {0x169da2, CFB_TIMING_MENU_INPUT, "game pad"},
+        {0x97014c, CFB_TIMING_MENU_INPUT, "game pad"}, {0x970150, CFB_TIMING_MENU_INPUT, "game pad"},
+        {0x80a42, CFB_TIMING_TWEENS, "shared tween"}, {0x80a49, CFB_TIMING_TWEENS, "shared tween"},
+        {0x80bd8, CFB_TIMING_TWEENS, "shared tween"}, {0x7ac2a, CFB_TIMING_TWEENS, "shared tween"},
+        {0x38f6b4, CFB_TIMING_TWEENS, "shared tween"}, {0x5968ee, CFB_TIMING_TWEENS, "shared tween"},
+        {0xa6580, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x64b14e, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x45eb8, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x45f72, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x2f6b39, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x2f6d09, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0xa44ae, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x64b1b0, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x2f6e10, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x2f70e2, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x2f6e1d, CFB_TIMING_UI_FRAMES, "frame counters"}, {0x2f70f2, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x64b152, CFB_TIMING_UI_FRAMES, "frame counters"}, {0xf1259, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0xf123d, CFB_TIMING_UI_FRAMES, "frame counters"},
+        {0x10306, CFB_TIMING_TWEENS, "widget animation"}, {0xd22e, CFB_TIMING_TWEENS, "widget animation"},
+        {0x60e0, CFB_TIMING_TWEENS, "widget animation"}, {0x30fe5, CFB_TIMING_TWEENS, "widget animation"},
+        {0xf7, CFB_TIMING_TWEENS, "widget animation"}, {0x14c, CFB_TIMING_TWEENS, "widget animation"}};
+    std::vector<Damage> all(std::begin(damages), std::end(damages));
+    // One byte inside every gate's window, after its first: the window copy would run something else.
+    for (const auto& gate : kGateSites) all.push_back({gate[0] + gate[1] - 1, CFB_TIMING_UI_FRAMES, "frame counters"});
+    const CfbTimingTarget target{120, kTickThunk, kConstants};
+    for (const Damage& d : all) {
+        std::vector<uint8_t> bad = original;
+        bad[d.at] ^= 0x01;
+        std::string why;
+        const bool refused = !Plan(bad, set, d.group, &why) && set.count == 0 && Has(why, d.why) &&
+                             !cfb_timing_plan_target(bad.data(), bad.size(), sites, CFB_TIMING_DEFAULT, &target, &set,
+                                                     error, sizeof(error)) && set.count == 0;
+        CHECK(refused);
+        if (!refused) std::printf("  interface damage at 0x%llx accepted\n", (unsigned long long)d.at);
+        const unsigned others = (CFB_TIMING_MENU_INPUT | CFB_TIMING_TWEENS | CFB_TIMING_UI_FRAMES) & ~d.group;
+        CHECK(Plan(bad, set, others) && Plan(bad, set, CFB_TIMING_STEP));
+    }
+    // A twelfth caller of the update would advance a tween the gate does not see: refused.
+    std::vector<uint8_t> extra = original;
+    Put(extra, 0x300000, Hex("e8 3b 0a d8 ff"));
+    CHECK(cfb_rel32_target(extra.data(), extra.size(), 0x300000, 5) == kTweenUpdateAt);
+    CHECK(!Plan(extra, set, CFB_TIMING_TWEENS) && set.count == 0);
+    // The probe's observers: one jump at each site, the tween's only when the tweens group is off and the gated
+    // counters' only when the ui-frames gates (which observe them) are off; with every correction they share no
+    // byte, and a changed site refuses them all.
+    CfbPatchSet observers{}, timing{}, merged{};
+    uint32_t site_at = 0, site_length = 0;
+    for (uint32_t kind = 0; kind < CFB_UI_OBSERVED; ++kind)
+        CHECK(cfb_timing_observer_site(kind, &site_at, &site_length) && site_at == kObservedSites[kind][0] &&
+              site_length == kObservedSites[kind][1]);
+    CHECK(!cfb_timing_observer_site(CFB_UI_OBSERVED, &site_at, &site_length));
+    CHECK(cfb_timing_plan_observers(original.data(), original.size(), kTickThunk, 1, 0, &observers, error,
+                                    sizeof(error)) &&
+          observers.count == CFB_UI_OBSERVED);
+    std::vector<uint8_t> observed = original;
+    CHECK(Apply(observed, observers));
+    for (uint32_t kind = 0; kind < CFB_UI_OBSERVED; ++kind)
+        CHECK(JumpsTo(observed, original, kObservedSites[kind][0], kObservedSites[kind][1],
+                      kTickThunk + CFB_TIMING_OBSERVER_OFFSET + CFB_TIMING_UI_CALL_BYTES + kind * CFB_TIMING_OBSERVER_BYTES));
+    CHECK(cfb_timing_plan_target(original.data(), original.size(), sites, CFB_TIMING_DEFAULT, &target, &timing, error,
+                                 sizeof(error)));
+    CHECK(cfb_timing_plan_observers(original.data(), original.size(), kTickThunk, 0, 1, &observers, error,
+                                    sizeof(error)) &&
+          observers.count == CFB_UI_OBSERVED - 2 - kGatedObserved &&
+          cfb_patch_merge(&merged, &timing, error, sizeof(error)) &&
+          cfb_patch_merge(&merged, &observers, error, sizeof(error)));
+    for (const auto& [with_tween_flag, gates_flag] : {std::pair{1, 1}, std::pair{0, 0}}) {
+        CfbPatchSet extra_observers{}, clash{};
+        CHECK(cfb_timing_plan_observers(original.data(), original.size(), kTickThunk, with_tween_flag, gates_flag,
+                                        &extra_observers, error, sizeof(error)) &&
+              cfb_patch_merge(&clash, &timing, error, sizeof(error)) &&
+              !cfb_patch_merge(&clash, &extra_observers, error, sizeof(error)));
+    }
+    for (const auto& site : kObservedSites) {
+        std::vector<uint8_t> bad = original;
+        bad[site[0] + site[1] - 1] ^= 0x01;
+        CHECK(!cfb_timing_plan_observers(bad.data(), bad.size(), kTickThunk, 1, 0, &observers, error, sizeof(error)) &&
+              Has(error, "interface site"));
+    }
+    // The observer thunks keep the window's own bytes after the call and return behind it.
+    std::vector<uint8_t> page(16384, 0);
+    CHECK(cfb_timing_build_observers(page.data(), original.data()));
+    for (uint32_t kind = 0; kind < CFB_UI_OBSERVED; ++kind) {
+        const uint8_t* slot = page.data() + CFB_TIMING_OBSERVER_OFFSET + CFB_TIMING_UI_CALL_BYTES +
+                              kind * CFB_TIMING_OBSERVER_BYTES;
+        CHECK(slot[0] == 0x48 && slot[1] == 0x8d && slot[2] == 0x64 && slot[3] == 0x24 && slot[4] == 0x80);
+    }
+}
+
+// The interface clock alone: the frame times it is given, the ticks and fractions it answers.
+struct ClockRun {
+    std::vector<int> firsts, lasts;
+    std::vector<double> times;   // each frame's time since the start
+    std::vector<float> alphas;
+    std::vector<int32_t> steps;
+    CfbUiClock clock{};
+};
+
+ClockRun RunClock(int hz, const std::vector<float>& frame_seconds) {
+    ClockRun run;
+    run.clock.key = UINT32_MAX;
+    run.clock.hz = hz;
+    double now = 0.0;
+    for (size_t i = 0; i < frame_seconds.size(); ++i) {
+        if (i) now += frame_seconds[i];
+        cfb_timing_ui_advance(&run.clock, uint32_t(i), frame_seconds[i]);
+        // The same frame again (a fiber's pass) changes nothing.
+        const CfbUiClock again = run.clock;
+        cfb_timing_ui_advance(&run.clock, uint32_t(i), 0.5f);
+        CHECK(std::memcmp(&again, &run.clock, sizeof(again)) == 0);
+        if (run.clock.first) run.firsts.push_back(int(i));
+        if (run.clock.last) run.lasts.push_back(int(i));
+        run.times.push_back(now);
+        run.alphas.push_back(run.clock.alpha);
+        run.steps.push_back(run.clock.pad_step);
+    }
+    return run;
+}
+
+double Tolerance(int hz) { return std::min(0.25 / hz, 0.004); }
+
+void TestInterfaceClock() {
+    for (const int hz : {60, 61, 90, 120, 144, 150, 165, 240}) {
+        const int before = g_failures;
+        // Steady frames: 300 ticks in 10 s, each at its 30 Hz instant or after it, at most a quarter frame early to
+        // keep a jittered cadence even; the last-frame tick on the frame before each tick.
+        const ClockRun steady = RunClock(hz, std::vector<float>(size_t(10 * hz), 1.0f / float(hz)));
+        CHECK(steady.firsts.size() == 300);
+        for (size_t k = 0; k < steady.firsts.size(); ++k) {
+            const double late = steady.times[size_t(steady.firsts[k])] - double(k) / 30.0;
+            CHECK(late >= -Tolerance(hz) - 1e-6 && late < 1.0 / hz + 1e-6);
+            if (k) CHECK(steady.firsts[k] - steady.firsts[k - 1] <= (hz + 29) / 30);
+        }
+        for (size_t k = 0; k + 1 < steady.firsts.size(); ++k) CHECK(steady.lasts[k] == steady.firsts[k + 1] - 1);
+        // The fraction since the tick: 0 on its frame at a whole multiple of 30, never 1 between ticks.
+        for (size_t i = 0; i < steady.alphas.size(); ++i) {
+            CHECK(steady.alphas[i] >= 0.0f && steady.alphas[i] < 1.0f);
+            if (hz % 30 == 0 && std::find(steady.firsts.begin(), steady.firsts.end(), int(i)) != steady.firsts.end())
+                CHECK(steady.alphas[i] < 1e-4f);
+        }
+        // The pad's steps count the frames' time without drift: 30 units a frame on average, never more than a
+        // quarter frame of slack.
+        int64_t units = 0;
+        for (size_t i = 1; i < steady.steps.size(); ++i) units += steady.steps[i];
+        CHECK(std::abs(units - 30 * int64_t(steady.steps.size() - 1)) <= 1);
+        CHECK(steady.clock.pad_fire == steady.clock.pad_step + int32_t(std::floor(Tolerance(hz) * 30 * hz)));
+        // Jittered frames between half and one and a half frames: no drift, never two ticks in a frame.
+        std::vector<float> jitter;
+        uint32_t seed = 12345u;
+        double total = 0.0;
+        while (total < 10.0) {
+            seed = seed * 1664525u + 1013904223u;
+            const float dt = float((0.5 + double(seed >> 8) / double(1u << 24)) / hz);
+            jitter.push_back(jitter.empty() ? 1.0f / float(hz) : dt);
+            total += jitter.size() > 1 ? dt : 0.0;
+        }
+        const ClockRun jittered = RunClock(hz, jitter);
+        for (size_t k = 0; k < jittered.firsts.size(); ++k) {
+            const double late = jittered.times[size_t(jittered.firsts[k])] - double(k) / 30.0;
+            CHECK(late >= -Tolerance(hz) - 1e-6 && late <= 1.5 / hz + 1e-6);
+        }
+        CHECK(std::abs(double(jittered.firsts.size()) - 30.0 * jittered.times.back()) <= 1.5);
+        CHECK(jittered.lasts.size() <= jittered.firsts.size() && jittered.lasts.size() + 1 >= jittered.firsts.size());
+        // Below the rate but above 30 FPS (40 FPS): still 30 ticks a second. Under 30 FPS (20): one a frame, as the
+        // original under 30 FPS.
+        const ClockRun forty = RunClock(hz, std::vector<float>(400, 1.0f / 40.0f));
+        CHECK(std::abs(int(forty.firsts.size()) - 300) <= 1);
+        const ClockRun twenty = RunClock(hz, std::vector<float>(200, 1.0f / 20.0f));
+        CHECK(twenty.firsts.size() == 200 && twenty.clock.pad_step == hz);
+        // A pause or a stall (2 s in one frame): one tick on it, no catch-up after it, counted as a stall.
+        std::vector<float> stall(size_t(2 * hz), 1.0f / float(hz));
+        stall[size_t(hz)] = 2.0f;
+        const ClockRun stalled = RunClock(hz, stall);
+        CHECK(stalled.clock.stalls == 1 &&
+              std::find(stalled.firsts.begin(), stalled.firsts.end(), hz) != stalled.firsts.end() &&
+              std::find(stalled.firsts.begin(), stalled.firsts.end(), hz + 1) == stalled.firsts.end());
+        CHECK(std::abs(int(stalled.firsts.size()) - 61) <= 1 && stalled.steps[size_t(hz)] == hz);
+        if (IsMatrixRate(hz)) InterfaceCells(hz, "native", "interface clock: steady, jittered, below 30, stall", before);
+    }
+    // The frame's key is the framework's count, one less while its fibers run; the slides' share of an update follows
+    // its time, at most one update.
+    alignas(16) uint8_t framework[16] = {};
+    std::vector<uint8_t> page(size_t(CFB_TIMING_TICK_THUNK_BYTES), 0);
+    CfbUiClock* clock = reinterpret_cast<CfbUiClock*>(page.data() + CFB_TIMING_UI_CLOCK_OFFSET);
+    clock->key = UINT32_MAX;
+    clock->hz = 120;
+    CHECK(cfb_timing_ui_clock(page.data()) == clock);
+    auto frame = [&](uint32_t count, uint32_t flags, float dt) {
+        std::memcpy(framework, &flags, 4);
+        std::memcpy(framework + 8, &dt, 4);
+        std::memcpy(framework + 12, &count, 4);
+        cfb_timing_ui_frame(clock, framework);
+    };
+    frame(5, 0, 1.0f / 120.0f);
+    frame(6, 0x10, 0.25f);
+    CHECK(clock->key == 5 && clock->frames == 1);
+    frame(6, 0, 1.0f / 60.0f);
+    CHECK(clock->key == 6 && clock->pad_step == 60 && std::fabs(clock->slide_ticks - 0.5) < 1e-6);
+    frame(7, 0, 0.2f);
+    CHECK(clock->slide_ticks == 1.0);
+}
+
+// The interface's thunks run natively: a stand-in image whose code range is executable, its data (the framework,
+// the pad's delay and interval, the rate constants) writable, the game's bytes at the sites and stubs where the
+// windows continue; the thunk page is writable and executable, as the loader's.
+using GateFn = int(CFB_GUEST_ABI*)(uint8_t* object, uint32_t bits);
+using TweenFn = float(CFB_GUEST_ABI*)(uint8_t* tween);
+using TweenInitFn = void(CFB_GUEST_ABI*)(uint8_t* tween, uint32_t mode, float frames);
+constexpr uint64_t kWrappers = 0x332000;
+
+uint8_t* AllocateRwx(size_t size) {
+#ifdef _WIN32
+    return static_cast<uint8_t*>(VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+#else
+    void* memory = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return memory == MAP_FAILED ? nullptr : static_cast<uint8_t*>(memory);
+#endif
+}
+
+// push rbx; push r15; mov r15, rdi; mov rbx, rdi; mov eax, esi; mov edx, esi; jmp `site`: the object in r15, rbx and
+// rdi. For the pad, r15 holds the player states, rbx the player's offset 0 and its bits are in eax, edx (and edi).
+uint64_t PutWrapper(uint8_t* page, uint64_t at, uint64_t site, bool pad = false, bool bits_in_edi = false) {
+    auto code = Hex(pad ? "53 41 57 49 89 ff 31 db 89 f0 89 f2" : "53 41 57 49 89 ff 48 89 fb 89 f0 89 f2");
+    if (bits_in_edi) code.insert(code.end(), {0x89, 0xf7});
+    code.push_back(0xe9);
+    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size() + 4));
+    code.resize(code.size() + 4);
+    std::memcpy(code.data() + code.size() - 4, &rel, 4);
+    std::memcpy(page + at, code.data(), code.size());
+    return at;
+}
+
+// mov eax, code; pop r15; pop rbx; ret
+void PutStub(uint8_t* page, uint64_t at, uint8_t code) {
+    const uint8_t stub[] = {0xb8, code, 0, 0, 0, 0x41, 0x5f, 0x5b, 0xc3};
+    std::memcpy(page + at, stub, sizeof(stub));
+}
+
+// The ranking's windows keep the object in r12 and test cl: push rbx; push r12; mov r12, rdi; mov ecx, esi;
+// xor eax, eax; jmp `site`. Its stubs answer mov eax, code; pop r12; pop rbx; ret.
+uint64_t PutRankingWrapper(uint8_t* page, uint64_t at, uint64_t site) {
+    auto code = Hex("53 41 54 49 89 fc 89 f1 31 c0 e9 00 00 00 00");
+    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
+    std::memcpy(code.data() + code.size() - 4, &rel, 4);
+    std::memcpy(page + at, code.data(), code.size());
+    return at;
+}
+
+void PutRankingStub(uint8_t* page, uint64_t at, uint8_t code) {
+    const uint8_t stub[] = {0xb8, code, 0, 0, 0, 0x41, 0x5c, 0x5b, 0xc3};
+    std::memcpy(page + at, stub, sizeof(stub));
+}
+
+// The Rapunzel map, game over and ranking windows: push rbx; push r14; push r15; the object in rbx, r14 and r15, the
+// time object (bit 4 of its +0x11 pauses) in rax and the walk count in ecx; jmp `site`.
+using MapGateFn = uint32_t(CFB_GUEST_ABI*)(uint8_t* object, const uint8_t* time, uint32_t count);
+uint64_t PutMapWrapper(uint8_t* page, uint64_t at, uint64_t site) {
+    auto code = Hex("53 41 56 41 57 48 89 fb 49 89 fe 49 89 ff 48 89 f0 89 d1 e9 00 00 00 00");
+    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
+    std::memcpy(code.data() + code.size() - 4, &rel, 4);
+    std::memcpy(page + at, code.data(), code.size());
+    return at;
+}
+
+// `answer`, which leaves the result in eax; pop r15; pop r14; pop rbx; ret
+void PutMapStub(uint8_t* page, uint64_t at, const char* answer) {
+    std::vector<uint8_t> stub = Hex(answer);
+    stub.insert(stub.end(), {0x41, 0x5f, 0x41, 0x5e, 0x5b, 0xc3});
+    std::memcpy(page + at, stub.data(), stub.size());
+}
+
+// The original tween at 30 FPS: each update's value, from its init.
+std::vector<float> OriginalTween(uint8_t* pristine, uint32_t mode, float frames, int updates) {
+    const auto init = reinterpret_cast<TweenInitFn>(pristine + kTweenInitAt);
+    const auto update = reinterpret_cast<TweenFn>(pristine + kTweenUpdateAt);
+    alignas(16) uint8_t tween[0x20] = {};
+    init(tween, mode, frames);
+    std::vector<float> values;
+    for (int i = 0; i < updates; ++i) values.push_back(update(tween));
+    return values;
+}
+
+void TestInterfaceNative() {
+    const std::vector<uint8_t> original = SupportedImage();
+    const CfbTimingSites* sites = cfb_timing_sites(kBuild);
+    uint8_t* pristine = AllocateCode(kImageSize);
+    CHECK(pristine);
+    if (!pristine) return;
+    std::memcpy(pristine, original.data(), kImageSize);
+    if (!MakeExecutable(pristine, kImageStandIn)) {
+        CHECK(false);
+        FreeCode(pristine, kImageSize);
+        return;
+    }
+    for (const int hz : {60, 90, 120, 144, 150, 165, 240, 61}) {
+        const int before = g_failures;
+        uint8_t* page = AllocateCode(kImageSize);
+        uint8_t* thunks = AllocateRwx(CFB_TIMING_TICK_THUNK_BYTES);
+        CHECK(page && thunks);
+        if (!page || !thunks) break;
+        std::memcpy(page, original.data(), kImageSize);
+        char error[256] = "";
+        const uint64_t thunk = uint64_t(uintptr_t(thunks)), constants = kImageSize - CFB_TIMING_CONSTANT_BYTES;
+        CfbPatchSet set{};
+        const CfbTimingTarget target{hz, thunk, constants};
+        CHECK(cfb_timing_build_thunks(thunks, thunk, page, sites, 0x1000, hz));
+        // The saving pulse counts on ticks, so its thunk must hold the game's 2 pi unscaled.
+        const auto saving = std::find_if(std::begin(kGateSites), std::end(kGateSites),
+                                         [](const auto& site) { return site[0] == 0xa6583; });
+        const size_t slot = size_t(saving - std::begin(kGateSites));
+        const uint8_t* turn = thunks + CFB_TIMING_GATE_THUNK_OFFSET + (slot + 1) * CFB_TIMING_GATE_THUNK_BYTES - 8;
+        CHECK(saving != std::end(kGateSites) &&
+              !std::memcmp(turn, page + cfb_rel32_target(page, kImageSize, 0xa6588, 8), 4));
+        cfb_timing_build_constants(page + constants, hz);
+        CHECK(cfb_timing_plan_target(page, kImageSize, sites,
+                                     CFB_TIMING_MENU_INPUT | CFB_TIMING_TWEENS | CFB_TIMING_UI_FRAMES, &target, &set,
+                                     error, sizeof(error)) &&
+              cfb_patch_apply(page, kImageSize, &set, error, sizeof(error)));
+        // Stubs: 1 where a window continues, 2 at its hold, 3 at the fade's branch, 4 and 5 after the pad's repeat.
+        PutStub(page, 0x2f6a74, 1);
+        PutStub(page, 0x2f6b38, 2);
+        PutStub(page, 0xa44ca, 1);
+        PutStub(page, 0x46fdc, 1);
+        PutStub(page, 0x45f2a, 1);
+        PutStub(page, 0x45f63, 2);
+        PutStub(page, 0x45f46, 3);
+        PutStub(page, 0x169ccf, 4);
+        PutStub(page, 0x169d09, 1);
+        PutStub(page, 0x169cec, 5);
+        PutStub(page, 0x169d73, 4);
+        PutStub(page, 0x169d9e, 1);
+        PutStub(page, 0x169d92, 5);
+        PutStub(page, 0xa43a7, 1); // the dialog takes the input
+        PutStub(page, 0xa44a5, 2); // it does not
+        PutStub(page, 0xf10ca, 1); // the banner's spin continues
+        PutStub(page, 0x2f7104, 1); // the Autoplay slide continues, or the slide out arrived
+        PutStub(page, 0x2f6e3c, 2); // the slide in arrived
+        const auto banner = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers, 0x2f6a66));
+        const auto frames = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x40, 0xa44b3));
+        const auto fade = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x80, 0x45f1b));
+        const auto count = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0xc0, 0x169ca8, true));
+        const auto press = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x100, 0x169cd9, true, true));
+        const auto stick_count = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x140, 0x169d4c, true));
+        const auto stick_press = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x180, 0x169d7f, true));
+        const auto input = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x1c0, 0xa4399));
+        const auto spin = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x200, 0xf10b4));
+        const auto glow = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x240, 0x46fca));
+        const auto slide_in = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x280, 0x2f6dfa));
+        const auto slide_out = reinterpret_cast<GateFn>(page + PutWrapper(page, kWrappers + 0x2c0, 0x2f70c7));
+        PutRankingStub(page, 0x285113, 1); // the held initial changes
+        PutRankingStub(page, 0x2851b7, 2); // it waits
+        PutRankingStub(page, 0x285145, 1);
+        PutRankingStub(page, 0x284a74, 2);
+        PutRankingStub(page, 0x284877, 3); // no long hold: the window runs on
+        const auto rank_up = reinterpret_cast<GateFn>(page + PutRankingWrapper(page, kWrappers + 0x300, 0x285103));
+        const auto rank_down = reinterpret_cast<GateFn>(page + PutRankingWrapper(page, kWrappers + 0x340, 0x284869));
+        const auto tween = reinterpret_cast<TweenFn>(page + kTweenUpdateAt);
+        const auto tween_init = reinterpret_cast<TweenInitFn>(page + kTweenInitAt);
+        PutMapStub(page, 0x13b502, "89 c8");                                     // the walk's count
+        PutMapStub(page, 0x13b54d, "0f b6 c0");                                  // the trail point flag
+        PutMapStub(page, 0x12b18e, "c5 f9 7e c0 c5 f9 7e c9 c1 e0 0c 01 c8");    // xmm0 << 12 + xmm1
+        std::memcpy(page + 0x30e72b, Hex("b8 01 00 00 00 eb 05").data(), 7);     // the delay waits
+        PutMapStub(page, 0x30e732, "b8 02 00 00 00");                            // it ended
+        PutMapStub(page, 0x31381d, "b8 01 00 00 00");                            // the window counted
+        PutMapStub(page, 0x31382a, "b8 02 00 00 00");                            // it held
+        PutMapStub(page, 0x3147ea, "8b 43 18");                                  // the background's position
+        PutMapStub(page, 0x13f717, "89 c8");                                     // the sparkle's random value
+        PutMapStub(page, 0x13f74c, "b8 02 00 00 00");                            // no sparkle this frame
+        std::memcpy(page + 0x3f2eb0, Hex("41 ff 87 00 01 00 00 b8 45 23 01 00 c3").data(), 13); // rand: counts calls
+        const auto walk = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x380, 0x13b4f4));
+        const auto trail = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x3c0, 0x13b537));
+        const auto letters = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x400, 0x12b164));
+        const auto delay = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x440, 0x30e719));
+        const auto window = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x480, 0x31380a));
+        const auto backdrop = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x4c0, 0x3147d5));
+        const auto sparkle = reinterpret_cast<MapGateFn>(page + PutMapWrapper(page, kWrappers + 0x500, 0x13f705));
+        const bool ready = MakeExecutable(page, kImageStandIn) && MakeExecutable(page + 0x3f2000, 0x1000);
+        CHECK(ready);
+        if (!ready) {
+            FreeCode(page, kImageSize);
+            FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES);
+            break;
+        }
+        const CfbUiClock* clock = cfb_timing_ui_clock(thunks);
+        uint8_t* framework = page + sites->framework;
+        auto put32 = [](uint8_t* at, uint32_t value) { std::memcpy(at, &value, 4); };
+        auto get32 = [](const uint8_t* at) { return U32At(at); };
+        auto next_frame = [&](uint32_t frame, float dt) {
+            put32(framework, 0);
+            put32(framework + 0xc, frame);
+            std::memcpy(framework + 8, &dt, 4);
+        };
+        std::vector<uint8_t> object(0x400, 0), pad(0x44, 0), stick(0x44, 0);
+        int wrong = 0;
+        std::vector<int> fires, stick_fires, first_frames;
+        CHECK(press(pad.data(), 0x4000) == 5 && get32(pad.data() + 8) == 0x4000 && get32(pad.data() + 0xc) == 7u * hz);
+        CHECK(stick_press(stick.data(), 0x40) == 5 && get32(stick.data() + 0x18) == 0x40 &&
+              get32(stick.data() + 0x1c) == 7u * hz);
+        const float step = FloatAt(original, 0x5ad420);
+        for (int frame = 0; frame < 10 * hz; ++frame) {
+            next_frame(uint32_t(frame), 1.0f / float(hz));
+            const uint32_t shown = get32(object.data() + 0x54), counted = get32(object.data() + 0xe8);
+            const uint32_t glowing = get32(object.data() + 0x148);
+            float angle = 0;
+            std::memcpy(&angle, object.data() + 0x28, 4);
+            const int answer = banner(object.data(), 0);
+            const bool first = clock->first & 1, last = clock->last & 1;
+            if (first) first_frames.push_back(frame);
+            wrong += answer != (first ? 1 : 2);
+            wrong += get32(object.data() + 0x54) != shown + (first ? 1 : 0);
+            wrong += frames(object.data(), 0) != 1;
+            wrong += get32(object.data() + 0xe8) != counted + (first ? 1 : 0);
+            wrong += rank_up(object.data(), 0) != (first ? 1 : 2);
+            wrong += rank_down(object.data(), 2) != (first ? 1 : 2);
+            wrong += rank_down(object.data(), 0) != 3;
+            wrong += glow(object.data(), 0) != 1;
+            wrong += get32(object.data() + 0x148) != glowing + (last ? 1 : 0);
+            wrong += spin(object.data(), 0) != 1;
+            float spun = 0;
+            std::memcpy(&spun, object.data() + 0x28, 4);
+            wrong += spun != (first ? angle + step : angle);
+            put32(object.data() + 0x134, uint32_t(frame % 7));
+            wrong += fade(object.data(), 0) != (!first ? 2 : (frame % 7 > 4 ? 3 : 1));
+            // The dialog takes input from 15 of its frames: between ticks the stored count is one ahead.
+            const uint32_t keep = get32(object.data() + 0xe8);
+            for (const uint32_t c : {14u, 15u, 16u}) {
+                put32(object.data() + 0xe8, c);
+                wrong += input(object.data(), 0) != ((first ? c >= 15 : c >= 16) ? 1 : 2);
+            }
+            put32(object.data() + 0xe8, keep);
+            if (frame > 0 && count(pad.data(), 0x4000) == 4) fires.push_back(frame);
+            if (frame > 0 && stick_count(stick.data(), 0x40) == 4) stick_fires.push_back(frame);
+        }
+        CHECK(wrong == 0);
+        if (wrong) std::printf("  %d Hz: %d interface frames differ from the 30 Hz ticks\n", hz, wrong);
+        CHECK(first_frames.size() == 300 && get32(object.data() + 0x54) == 300 && get32(object.data() + 0xe8) == 300 &&
+              get32(object.data() + 0x148) >= 299 && get32(object.data() + 0x148) <= 300);
+        CHECK(clock->gate_ticks[8] == 300 && clock->gate_held[8] == uint64_t(10 * hz - 300));
+        // The repeat falls on the first frame at 7 and then 7 + 3n frames of 30 Hz, or within a quarter frame (and the
+        // counter's 1/(30 hz) s) before it.
+        auto on_time = [&](const std::vector<int>& at) {
+            size_t expected = 0;
+            while ((7.0 + 3.0 * double(expected)) / 30.0 - Tolerance(hz) <= double(10 * hz - 1) / hz) ++expected;
+            bool ok = at.size() + 1 >= expected && at.size() <= expected;
+            for (size_t k = 0; k < at.size() && ok; ++k) {
+                const double instant = (7.0 + 3.0 * double(k)) / 30.0, t = double(at[k]) / hz;
+                ok = t >= instant - Tolerance(hz) - 1.0 / (30.0 * hz) - 1e-9 && t < instant + 1.0 / hz + 1e-9;
+            }
+            return ok;
+        };
+        CHECK(on_time(fires) && on_time(stick_fires));
+        // The Autoplay slides: the original moves 32 units an update and its last update the rest, arriving on update
+        // ceil(distance / 32) (13 from -400). Every frame moves its share of an update along that path, at most one
+        // update a frame, and the panel arrives within a frame of the original and never earlier than the tolerance.
+        int slide_wrong = 0;
+        uint32_t slide_frame = 300000;
+        auto run_slide = [&](bool out, float from, int fps, bool twice) {
+            std::vector<uint8_t> panel(0x100, 0);
+            std::memcpy(panel.data() + 0x38, &from, 4);
+            const double distance = out ? double(from) + 400.0 : -double(from);
+            const int n = int(std::ceil(distance / 32.0 - 1e-9));
+            const double last = distance - 32.0 * (n - 1), share = std::min(30.0 / fps, 1.0);
+            const double snap = last * Tolerance(hz) * 30.0;
+            const GateFn run = out ? slide_out : slide_in;
+            float previous = from;
+            int arrived = 0, bad = 0;
+            for (int frame = 1; !arrived && frame <= 2 * n * std::max(fps, 30) / 30 + 4; ++frame) {
+                next_frame(slide_frame++, 1.0f / float(fps));
+                put32(panel.data() + 0x1c, out ? 3u : 1u);
+                const int answer = run(panel.data(), 0);
+                float now = 0;
+                std::memcpy(&now, panel.data() + 0x38, 4);
+                if (twice) {
+                    const int again = run(panel.data(), 0);
+                    float repeated = 0;
+                    std::memcpy(&repeated, panel.data() + 0x38, 4);
+                    bad += again != answer || repeated != now;
+                }
+                const double t = frame * share;
+                double moved = t <= n - 1 ? 32.0 * t : 32.0 * (n - 1) + last * (t - (n - 1));
+                if (distance - moved <= snap) moved = distance;
+                const double expected = out ? double(from) - moved : double(from) + moved;
+                const bool done = get32(panel.data() + 0x1c) == (out ? 4u : 2u);
+                bad += std::fabs(double(now) - expected) > 1e-2;
+                bad += now == previous;
+                bad += done != (moved == distance);
+                bad += answer != (done && !out ? 2 : 1);
+                if (done) arrived = frame;
+                previous = now;
+            }
+            const double at = double(arrived) / fps, due = n / 30.0;
+            bad += !arrived;
+            bad += fps < 30 ? arrived != n : (at < due - Tolerance(hz) - 1e-9 || at >= due + 1.0 / fps + 1e-9);
+            if (bad)
+                std::printf("  %d Hz: Autoplay slide %s from %.0f at %d FPS: %d frames differ, arrived on frame %d\n",
+                            hz, out ? "out" : "in", double(from), fps, bad, arrived);
+            slide_wrong += bad;
+        };
+        run_slide(false, -400.0f, hz, false);
+        run_slide(true, 0.0f, hz, false);
+        run_slide(false, -200.0f, hz, false); // the slide out interrupted
+        run_slide(true, -176.0f, hz, false);  // the slide in interrupted
+        run_slide(false, -400.0f, hz, true);  // the panel drawn twice a frame
+        if (hz > 40) run_slide(false, -400.0f, 40, false);
+        run_slide(true, 0.0f, 20, false);
+        CHECK(slide_wrong == 0);
+        // The tween: its committed value is the original's after as many updates; between ticks it answers the value
+        // moved toward the next update's by the time since the tick, and 1.0 only once the original has reached it.
+        int tween_wrong = 0;
+        for (uint32_t mode = 0; mode < 4; ++mode) {
+            for (const float span : {9.0f, 12.0f, 17.0f}) {
+                const std::vector<float> a = OriginalTween(pristine, mode, span, 40);
+                alignas(16) uint8_t value[0x20] = {};
+                next_frame(0, 1.0f / float(hz));
+                tween_init(value, mode, span);
+                int updates = 0, moved = 0, held_frames = 0;
+                float previous = -1.0f;
+                for (int frame = 0; updates < 36; ++frame) {
+                    next_frame(uint32_t(100000 + frame), 1.0f / float(hz));
+                    const float answered = tween(value);
+                    updates += clock->first & 1;
+                    float committed = 0;
+                    std::memcpy(&committed, value + 4, 4);
+                    const float now = updates ? a[size_t(updates - 1)] : 0.0f, next = a[size_t(updates)];
+                    const float lerp = now + (next - now) * clock->alpha;
+                    const float low = std::min(now, next), high = std::max(now, next);
+                    tween_wrong += std::min(1.0f, std::max(0.0f, committed)) != now;
+                    tween_wrong += answered < low - 1e-6f || answered > high + 1e-6f;
+                    tween_wrong += std::fabs(answered - std::min(lerp, now < 1.0f ? 0x1.fffffep-1f : 1.0f)) > 1e-5f;
+                    tween_wrong += answered >= 1.0f && now < 1.0f;
+                    if (!(clock->first & 1) && now < 1.0f && next > now) {
+                        ++held_frames;
+                        moved += answered != previous;
+                    }
+                    previous = answered;
+                }
+                // Smooth: between ticks the answer keeps moving while the curve does.
+                if (hz % 30 == 0 && hz > 30 && mode == 3) tween_wrong += moved * 2 < held_frames;
+            }
+        }
+        CHECK(tween_wrong == 0);
+        if (tween_wrong) std::printf("  %d Hz: %d tween answers differ\n", hz, tween_wrong);
+        // A tick at 30 frames a second when the host only reaches 40 (below the rate): the pad keeps its instants.
+        if (hz > 40) {
+            std::vector<uint8_t> slow(0x44, 0);
+            CHECK(press(slow.data(), 0x4000) == 5);
+            std::vector<int> slow_fires;
+            for (int frame = 1; frame < 200; ++frame) {
+                next_frame(uint32_t(200000 + frame), 1.0f / 40.0f);
+                if (count(slow.data(), 0x4000) == 4) slow_fires.push_back(frame);
+            }
+            // 40 frames a second: (7 + 3k) / 30 s is frame ceil(40 (7 + 3k) / 30) or within a quarter frame before it.
+            bool slow_on_time = !slow_fires.empty();
+            for (size_t k = 0; k < slow_fires.size(); ++k) {
+                const double instant = (7.0 + 3.0 * double(k)) / 30.0, at = slow_fires[k] / 40.0;
+                slow_on_time = slow_on_time && at >= instant - Tolerance(hz) - 1.0 / (30.0 * hz) - 1e-6 &&
+                          at < instant + 1.0 / 40.0 + 1e-6;
+            }
+            CHECK(slow_on_time);
+        }
+        // The Rapunzel map, the game over letters and the rankings step on the 30 Hz ticks alone, under variable frame
+        // times and below the rate; a held frame draws what the last tick left and a paused map never steps.
+        {
+            std::vector<uint8_t> map(0x1a8200, 0), ranking(0x1000, 0), panel(0x100, 0), time(0x20, 0);
+            put32(ranking.data() + 0xb48, 5);
+            put32(map.data() + 0x1a819c, 3);
+            for (const uint32_t at : {0x8cu, 0x90u, 0x94u, 0x98u, 0x9cu, 0xa0u, 0xa4u}) put32(panel.data() + at, 5);
+            int map_wrong = 0, ticks = 0, trail_points = 0, ended_held = 0;
+            double seconds = 0, ended_at = -1, first_end = -1;
+            const int frames = 4 * hz;
+            for (int frame = 0; frame < frames; ++frame) {
+                const float dt = frame >= 3 * hz ? 1.0f / 40.0f : (frame % 2 ? 0.6f : 1.4f) / float(hz);
+                next_frame(uint32_t(300000 + frame), dt);
+                seconds += dt;
+                const uint32_t count = get32(map.data() + 0x1a6450);
+                const uint32_t walked = walk(map.data(), time.data(), count);
+                const int first = clock->first & 1;
+                ticks += first;
+                map_wrong += walked != count + uint32_t(first) || get32(map.data() + 0x1a6450) != walked;
+                const uint32_t left = get32(map.data() + 0x1a819c);
+                const uint32_t point = trail(map.data(), time.data(), walked);
+                map_wrong += point != uint32_t(first && left == 1) || get32(map.data() + 0x1a819c) != left - first;
+                if (point) {
+                    ++trail_points;
+                    put32(map.data() + 0x1a819c, 3);
+                }
+                const uint32_t drawn = letters(panel.data(), time.data(), 0);
+                const uint32_t stored = get32(panel.data() + 0x8c);
+                map_wrong += stored != 5u + uint32_t(ticks) || (drawn >> 12) != stored || (drawn & 0xfff) != stored - 1;
+                for (const uint32_t at : {0x90u, 0x94u, 0x98u, 0x9cu, 0xa0u, 0xa4u})
+                    map_wrong += get32(panel.data() + at) != stored;
+                // The delay counts on each interval's last frame, so it ends on the frame of the original's 30 Hz
+                // instant and every frame after it takes the ended path.
+                const int last = clock->last & 1;
+                const int32_t wait = int32_t(get32(ranking.data() + 0xb48));
+                const uint32_t ended = delay(ranking.data(), time.data(), 0);
+                map_wrong += ended != (wait <= 0 ? 2u : 1u) ||
+                             int32_t(get32(ranking.data() + 0xb48)) != wait - (wait > 0 && last);
+                ended_held += ended == 2 && !last;
+                if (wait == 1 && last) ended_at = seconds;
+                if (ended == 2 && wait == 0 && first_end < 0) first_end = seconds;
+                const uint32_t opened = get32(ranking.data() + 0x4b8);
+                map_wrong += window(ranking.data(), time.data(), 0) != (first ? 1u : 2u) ||
+                             get32(ranking.data() + 0x4b8) != opened + uint32_t(first);
+                const uint32_t row = get32(ranking.data() + 0x18);
+                map_wrong += backdrop(ranking.data(), time.data(), 0) != (first ? (row + 1 > 0x19c ? 0 : row + 1) : row);
+                map_wrong += sparkle(map.data(), time.data(), 0) != (first ? 0x12345u : 2u) ||
+                             get32(map.data() + 0x100) != uint32_t(ticks);
+            }
+            // The original counts once a frame at 30 FPS: here a tick is a 30th of a second, whatever the frames.
+            CHECK(map_wrong == 0 && std::fabs(ticks - 30.0 * seconds) <= 2.0 && ticks < frames * 3 / 4);
+            CHECK(get32(map.data() + 0x1a6450) == uint32_t(ticks) && trail_points == ticks / 3 && ended_held > 0);
+            // The original ends on its sixth frame, 5/30 s after the first: here the first frame after the fifth
+            // count, which falls on the last frame before that instant.
+            CHECK(ended_at > 0 && first_end > ended_at && first_end - ended_at < 1.5 / hz + 1e-6);
+            time[0x11] = 4;
+            const uint32_t count = get32(map.data() + 0x1a6450), sparks = get32(map.data() + 0x100);
+            for (int frame = 0; frame < hz; ++frame) {
+                next_frame(uint32_t(400000 + frame), 1.0f / float(hz));
+                map_wrong += walk(map.data(), time.data(), count) != count || sparkle(map.data(), time.data(), 0) != 2;
+            }
+            CHECK(map_wrong == 0 && get32(map.data() + 0x1a6450) == count && get32(map.data() + 0x100) == sparks);
+            if (map_wrong) std::printf("  %d Hz: %d Rapunzel map, game over or ranking steps differ\n", hz, map_wrong);
+        }
+        CHECK(FreeCode(page, kImageSize) && FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES));
+        if (IsMatrixRate(hz))
+            InterfaceCells(hz, "native",
+                           "clock, gates, dialog input, pad repeat, interpolated tween, Autoplay slides, Rapunzel map, "
+                           "game over letters and ranking windows run natively",
+                           before);
+    }
+    CHECK(FreeCode(pristine, kImageSize));
+}
+
+// The interface probe's samples from observations as the thunks make them: the same times at 30 FPS and at a higher
+// rate, a gap rejected, and each element's comparison with the 30 FPS run classified, with the defects it must catch.
+std::vector<CfbActionSample> g_ui_samples;
+unsigned g_ui_rejected;
+uint64_t g_ui_now, g_ui_ticks;
+uint32_t g_ui_sources;
+const char* g_ui_activity;
+std::vector<uint8_t> g_ui_memory;
+// The options' static row records lie below the fake memory's start.
+constexpr uint64_t kUiRowsAt = 0x30000 - 0xb54b40ull + 0x593fc0;
+std::vector<uint8_t> g_ui_rows;
+
+int ReadUi(uint64_t address, void* out, size_t size, void*) {
+    if (size == 1 && address - kUiRowsAt < g_ui_rows.size()) {
+        std::memcpy(out, g_ui_rows.data() + (address - kUiRowsAt), 1);
+        return 1;
+    }
+    if (address < 0x1000 || address - 0x1000 > g_ui_memory.size() || size > g_ui_memory.size() - (address - 0x1000))
+        return 0;
+    std::memcpy(out, g_ui_memory.data() + (address - 0x1000), size);
+    return 1;
+}
+uint64_t NowUi() { return g_ui_now; }
+uint64_t TicksUi() { return g_ui_ticks; }
+uint32_t SourcesUi() { return g_ui_sources; }
+const char* ActivityUi() { return g_ui_activity; }
+CfbSampleReason RecordUi(const CfbActionSample* sample) {
+    g_ui_samples.push_back(*sample);
+    return CFB_SAMPLE_COMPLETE;
+}
+void RejectUi(CfbTimingBehavior, CfbSampleReason) { ++g_ui_rejected; }
+
+double SampleMs(const CfbActionSample& s) { return double(s.last.ns - s.first.ns) * 1e-6; }
+
+// The image base puts the pad module's player 0 at 0x30000 and the task manager pointer at 0x182c8.
+constexpr uint64_t kUiBase = 0x30000 - 0xb54b40ull, kUiTween = 0x2000, kUiDialog = 0x2100, kUiPanel = 0x2300,
+                   kUiFade = 0x2400, kUiOptions = 0x2600, kUiTutorial = 0x2a00, kUiSaving = 0x2b00,
+                   kUiTitle = 0x2c00, kUiTitleExit = 0x3300, kUiPopup = 0x3800, kUiFramework = 0x3900, kUiSaveList = 0x4000,
+                   kUiMap = 0x5000;
+
+void PutUi(uint64_t at, const void* value, size_t size) { std::memcpy(g_ui_memory.data() + (at - 0x1000), value, size); }
+void PutUi32(uint64_t at, uint32_t v) { PutUi(at, &v, 4); }
+void PutUiF(uint64_t at, float v) { PutUi(at, &v, 4); }
+void PutUi8(uint64_t at, uint8_t v) { PutUi(at, &v, 1); }
+
+void StartUi(bool clocked) {
+    g_ui_memory.assign(0x230000, 0);
+    g_ui_rows.assign(13 * 0x14, 0);
+    g_ui_samples.clear();
+    g_ui_rejected = 0;
+    g_ui_now = 1000000000ull;
+    g_ui_ticks = 0;
+    g_ui_sources = 0;
+    g_ui_activity = nullptr;
+    const CfbInterfaceProbe probe{kUiBase, ReadUi, nullptr, NowUi, nullptr, RecordUi, RejectUi, kUiFramework,
+                                  clocked ? TicksUi : nullptr, SourcesUi, ActivityUi};
+    cfb_interface_probe_start(&probe);
+}
+
+struct UiOptions {
+    int hz = 30;
+    double speed = 1.0;    // the game's updates per 30 Hz tick
+    int lit = 10;          // ticks of the 20-tick blink drawn lit
+    float alpha_scale = 1; // the fade's alpha against the original's
+    bool curved = false;   // the tween eases instead of running linearly
+    bool clocked = false;  // the interface clock counts the 30 Hz ticks
+    bool smooth = false;   // the Autoplay slides move every engine frame, as the slide thunks draw them
+};
+// Above 30 FPS the interface clock counts the ticks, as the loader gives it.
+UiOptions AtRate(int hz) {
+    UiOptions options;
+    options.hz = hz;
+    options.clocked = hz != 30;
+    return options;
+}
+struct UiRun {
+    std::vector<CfbActionSample> samples;
+    unsigned rejected = 0;
+    std::string report;
+};
+
+const std::vector<std::pair<uint32_t, uint32_t>> kUiMetrics = {
+    {CFB_UI_METRIC_TWEEN + 2, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_TITLE_INTRO, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_TITLE_EXIT, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_FADE_IN, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_FADE_OUT, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_OPTIONS_PULSE, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_OPTIONS_GLOW, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_SAVING, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_DIALOG_OPEN, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_DIALOG_CLOSE, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_DIALOG_INPUT, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_POPUP_OPEN, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_SAVE_ROW, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_AUTOPLAY_PULSE, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_AUTOPLAY_BLINK, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_AUTOPLAY_SLIDE_IN, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_AUTOPLAY_SLIDE_OUT, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_AUTOPLAY_BANNER, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_TUTORIAL, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE},
+    {CFB_UI_METRIC_MAP_WALK, CFB_NAMED_DURATION | CFB_NAMED_SHAPE},
+};
+
+// One game update u of every observed element, as the game's code computes it; the tween is observed as it commits.
+void UpdateUi(const UiOptions& o, uint64_t u) {
+    const int c = int(u % 14);
+    PutUi32(kUiPanel + 0x30, uint32_t(c));
+    PutUiF(kUiPanel + 0x34, c <= 10 ? 1.0f - 0.02f * float(c) : 0.8f + 0.04f * float(c - 10));
+    PutUi8(kUiPanel + 0x22, 1);
+    const int p = int(u % 20);
+    PutUi32(kUiPanel + 0x50, uint32_t(p < o.lit ? p * 10 / o.lit : 10 + (p - o.lit) * 10 / (20 - o.lit)));
+    const int s = int(u % 60);
+    PutUi32(kUiPanel + 0x1c, s < 13 ? 1 : s < 40 ? 2 : s < 53 ? 3 : 4);
+    PutUiF(kUiPanel + 0x38, s < 13 ? -400.0f + 32.0f * float(s) : s < 40 ? 0.0f : s < 53 ? -32.0f * float(s - 40)
+                                                                                         : -400.0f);
+    const int b = int(u % 50);
+    PutUi32(kUiPanel + 0x2c, b < 45 ? 3 : 0);
+    PutUi32(kUiPanel + 0x54, uint32_t(b < 45 ? b : 0));
+    PutUi8(kUiPanel + 0x58, uint8_t(std::min(255, 7 * b)));
+    const int d = int(u % 30);
+    PutUi32(kUiDialog + 0xe8, uint32_t(d + 1));
+    PutUi32(kUiDialog + 0xf0, d < 12 ? 0 : d < 21 ? 2 : 1);
+    PutUi32(kUiDialog + 0xf4, uint32_t(d < 12 ? std::min(d + 1, 9) : d < 21 ? std::min(d - 11, 7) : 0));
+    const int f = int(u % 40), fade = f < 20 ? std::min(f + 1, 15) : std::min(f - 19, 15);
+    PutUi32(kUiFade + 0x130, f < 20 ? 0 : 1);
+    PutUi32(kUiFade + 0x134, uint32_t(fade));
+    PutUi8(kUiFade + 0x138, uint8_t(float(f < 20 ? 17 * fade : 255 - 17 * fade) * o.alpha_scale));
+    PutUi32(kUiOptions + 0x200, uint32_t(u % 16));
+    PutUiF(kUiOptions + 0x204, 1.0f + 0.01f * float(u % 16));
+    PutUi32(kUiOptions + 0x148, uint32_t(u % 31));
+    PutUi8(kUiOptions + 0x14c, uint8_t(8 * (u % 31)));
+    PutUi32(kUiTutorial + 0x54, uint32_t(u % 3));
+    PutUi32(kUiSaving + 0x28, uint32_t(u));
+    PutUi32(kUiTitle + 0x3f8, uint32_t(u % 50));
+    PutUi8(kUiTitle + 0x400, uint8_t(std::min<uint64_t>(255, 64 * (u % 50))));
+    PutUi32(kUiTitleExit + 0x3f8, uint32_t(u % 8));
+    PutUiF(kUiTitleExit + 0x3fc, 0.25f * float(u % 8));
+    PutUi32(kUiPopup + 0x1c, uint32_t(u % 10));
+    PutUiF(kUiPopup + 0x20, 0.1f * float(u % 10));
+    const int row = int(u % 20); // the first row of the save list: its state and its y
+    PutUi8(kUiSaveList + 0x618, row < 6 ? 1 : 2);
+    PutUiF(kUiSaveList + 0x638, 10.0f * float(std::min(row, 6)));
+    PutUi32(kUiMap + 0x1a6450, uint32_t(u % 75)); // the walk between two stages, past its 70 to the arrival
+    const float x = std::min(1.0f, float(u % 20) / 12.0f);
+    PutUiF(kUiTween + 4, o.curved ? x * x : x);
+    cfb_interface_observed(kUiTween, CFB_UI_TWEEN, kUiBase + 0x7ae59 + 5);
+}
+
+UiRun RunUi(const UiOptions& o) {
+    StartUi(o.clocked);
+    PutUi32(kUiTween, 3);
+    PutUiF(kUiTween + 8, 12.0f);
+    const int frames = 10 * o.hz;
+    uint64_t updates = 0;
+    for (int frame = 0; frame < frames; ++frame) {
+        g_ui_now = 1000000000ull + uint64_t(frame) * 1000000000ull / uint64_t(o.hz);
+        g_ui_ticks = uint64_t(frame) * 30 / uint64_t(o.hz) + 1;
+        PutUi32(kUiFramework + 0xc, uint32_t(frame + 1));
+        const uint64_t due = uint64_t(std::floor(double(frame) * 30.0 * o.speed / o.hz + 1e-9)) + 1;
+        for (; updates < due; ++updates) UpdateUi(o, updates);
+        if (o.smooth && updates) {
+            // The share of the next update since the latest one; the original's last update moves the final 16 units.
+            const int s = int((updates - 1) % 60);
+            const double share = double(frame) * 30.0 / o.hz - double(updates - 1);
+            if (s < 13) {
+                const double t = s + share;
+                PutUiF(kUiPanel + 0x38, float(t <= 12 ? -400.0 + 32.0 * t : -16.0 + 16.0 * (t - 12)));
+            } else if (s >= 40 && s < 53) {
+                const double t = s - 40 + share;
+                PutUiF(kUiPanel + 0x38, float(t <= 12 ? -32.0 * t : -384.0 - 16.0 * (t - 12)));
+            }
+        }
+        cfb_interface_observed(kUiDialog, CFB_UI_DIALOG, 0);
+        cfb_interface_observed(kUiPanel, CFB_UI_AUTOPLAY, 0);
+        cfb_interface_observed(kUiFade, CFB_UI_FADE, 0);
+        cfb_interface_observed(kUiOptions, CFB_UI_OPTIONS_PULSE, 0);
+        cfb_interface_observed(kUiOptions, CFB_UI_OPTIONS_GLOW, 0);
+        cfb_interface_observed(kUiTutorial, CFB_UI_TUTORIAL, 0);
+        cfb_interface_observed(kUiSaving, CFB_UI_SAVING, 0);
+        cfb_interface_observed(kUiTitle, CFB_UI_TITLE_INTRO, 0);
+        cfb_interface_observed(kUiTitleExit, CFB_UI_TITLE_EXIT, 0);
+        cfb_interface_observed(kUiPopup, CFB_UI_POPUP, 0);
+        cfb_interface_observed(kUiSaveList, CFB_UI_SAVE_LIST, 0);
+        cfb_interface_observed(kUiMap, CFB_UI_MAP, 0);
+    }
+    UiRun run;
+    run.samples = g_ui_samples;
+    run.rejected = g_ui_rejected;
+    static char report[16384];
+    cfb_interface_probe_report(10.0, report, sizeof(report));
+    run.report = report;
+    return run;
+}
+
+double MedianOf(std::vector<double> v) {
+    if (v.empty()) return 0;
+    std::sort(v.begin(), v.end());
+    return (v[(v.size() - 1) / 2] + v[v.size() / 2]) * 0.5;
+}
+
+double MedianMs(const std::vector<CfbActionSample>& samples, uint32_t metric) {
+    std::vector<double> ms;
+    for (const auto& s : samples)
+        if (s.action == metric) ms.push_back(SampleMs(s));
+    return MedianOf(ms);
+}
+
+// The comparison timing_validation makes of one group: medians, ranges, ticks and the shape.
+void MeasureUi(const std::vector<CfbActionSample>& samples, uint32_t metric, double& ms, double& range,
+               double& ticks, unsigned& count, double* shape, bool& shaped) {
+    std::vector<double> d, t, k[3];
+    shaped = true;
+    for (const auto& s : samples) {
+        if (s.action != metric) continue;
+        d.push_back(SampleMs(s));
+        t.push_back(s.authored_ticks);
+        shaped = shaped && s.has_shape;
+        for (int i = 0; i < 3; ++i) k[i].push_back(s.shape[i]);
+    }
+    count = unsigned(d.size());
+    ms = MedianOf(d);
+    range = d.empty() ? 0 : *std::max_element(d.begin(), d.end()) - *std::min_element(d.begin(), d.end());
+    ticks = MedianOf(t);
+    shaped = shaped && count;
+    for (int i = 0; i < 3; ++i) shape[i] = MedianOf(k[i]);
+}
+
+CfbTimingComparison CompareUi(const std::vector<CfbActionSample>& original, const std::vector<CfbActionSample>& current,
+                              uint32_t metric) {
+    CfbTimingComparison c{};
+    bool a = false, b = false;
+    MeasureUi(original, metric, c.original_ms, c.original_range_ms, c.original_ticks, c.original_count,
+              c.original_shape, a);
+    MeasureUi(current, metric, c.current_ms, c.current_range_ms, c.current_ticks, c.current_count, c.current_shape, b);
+    c.shaped = a && b;
+    return c;
+}
+
+struct PadRun {
+    std::vector<double> delays, intervals;
+    bool devices_ok = true, duplicates_ignored = false;
+};
+
+// The direction bits as the pad layer attributes them to one device.
+uint32_t SourceBits(int device, uint32_t bits) {
+    return bits << (device == CFB_UI_INPUT_KEYBOARD ? CFB_PAD_SOURCE_KEYBOARD
+                    : device == CFB_UI_INPUT_STICK ? CFB_PAD_SOURCE_STICK : CFB_PAD_SOURCE_DPAD);
+}
+
+void PutUi64(uint64_t at, uint64_t v) { PutUi(at, &v, 8); }
+
+// The game's task list holding these tasks and their user objects.
+constexpr uint64_t kUiTasks = 0x20000, kUiOptionsMenu = 0x21000, kUiPauseMenu = 0x22000;
+void PutTasks(const std::vector<std::pair<const char*, uint64_t>>& tasks) {
+    PutUi64(kUiBase + 0xb3ce08, kUiTasks);
+    PutUi64(kUiTasks + 0x18, tasks.empty() ? 0 : kUiTasks + 0x100);
+    for (size_t i = 0; i < tasks.size(); ++i) {
+        const uint64_t node = kUiTasks + 0x100 + 0x100 * i, holder = node + 0x40, task = node + 0x80;
+        PutUi64(node + 0x18, holder);
+        PutUi64(node + 0x30, i + 1 < tasks.size() ? node + 0x100 : 0);
+        PutUi64(holder + 8, task);
+        PutUi64(task + 0x10, tasks[i].second);
+        char name[32] = {};
+        std::strncpy(name, tasks[i].first, sizeof(name) - 1);
+        PutUi(task + 0x18, name, sizeof(name));
+    }
+}
+
+// The options menu shown and idle, on row `row` of its five-row category.
+void PutOptions(int row) {
+    PutUi32(kUiOptionsMenu + 0x8, 3);
+    PutUi32(kUiOptionsMenu + 0xc, 4);
+    PutUi32(kUiOptionsMenu + 0x10, uint32_t(row));
+}
+
+// Four presses of down held for 30 ticks: the game's combined state as each update leaves it, observed twice a frame.
+PadRun RunPad(int hz, int device, int first) {
+    StartUi(false);
+    g_ui_sources = SourceBits(device, 0x40);
+    PutUi32(kUiBase + 0xd45738, device == CFB_UI_INPUT_STICK ? 0 : 0x40);
+    const uint64_t state = kUiBase + 0xb54b40;
+    uint64_t updates = 0;
+    for (int frame = 0; frame < 4 * 40 * hz / 30; ++frame) {
+        g_ui_now = 5000000000ull + uint64_t(frame) * 1000000000ull / uint64_t(hz);
+        PutUi32(kUiFramework + 0xc, uint32_t(frame + 1));
+        const uint64_t due = uint64_t(frame) * 30 / uint64_t(hz) + 1;
+        uint32_t edge = 0, repeat = 0, held = 0;
+        bool updated = false;
+        for (; updates < due; ++updates) {
+            const int k = int(updates % 40);
+            held = k < 30 ? 0x40 : 0;
+            edge = k == 0 ? 0x40 : 0;
+            repeat = k < 30 && (k == 0 || k == first || (k > first && (k - first) % 3 == 0)) ? 0x40 : 0;
+            updated = true;
+        }
+        if (!updated) {
+            const int k = int((updates - 1) % 40);
+            held = k < 30 ? 0x40 : 0;
+        }
+        PutUi32(state + 0x00, device == CFB_UI_INPUT_STICK ? 0 : held);
+        PutUi32(state + 0x10, held);
+        PutUi32(state + 0x14, edge);
+        PutUi32(state + 0x18, repeat);
+        cfb_interface_observed(0, CFB_UI_PAD, 0);
+        cfb_interface_observed(0, CFB_UI_PAD, 0);
+    }
+    PadRun run;
+    for (const auto& s : g_ui_samples) {
+        (s.action == CFB_UI_METRIC_PAD_DELAY ? run.delays : run.intervals).push_back(SampleMs(s));
+        run.devices_ok = run.devices_ok && s.variant == uint32_t(device) &&
+                         s.behavior == CFB_TIMING_INPUT_REPEAT_BEHAVIOR && s.condition == CFB_UI_SCHEMA_REVISED;
+    }
+    run.duplicates_ignored = run.delays.size() == 4 && g_ui_rejected == 0;
+    return run;
+}
+
+CfbTimingComparison ComparePad(const std::vector<double>& original, const std::vector<double>& current) {
+    CfbTimingComparison c{};
+    c.original_ms = MedianOf(original);
+    c.current_ms = MedianOf(current);
+    c.original_count = unsigned(original.size());
+    c.current_count = unsigned(current.size());
+    if (!original.empty())
+        c.original_range_ms = *std::max_element(original.begin(), original.end()) -
+                              *std::min_element(original.begin(), original.end());
+    if (!current.empty())
+        c.current_range_ms = *std::max_element(current.begin(), current.end()) -
+                             *std::min_element(current.begin(), current.end());
+    c.original_ticks = c.current_ticks = 7;
+    return c;
+}
+
+// The metric the probe gives a tween committed from the call site behind `caller`.
+uint32_t TweenMetric(uint64_t caller) {
+    StartUi(false);
+    PutUi32(kUiTween, 3);
+    PutUiF(kUiTween + 8, 12.0f);
+    for (int k = 0; k <= 12; ++k) {
+        g_ui_now += 33333333ull;
+        PutUiF(kUiTween + 4, float(k) / 12.0f);
+        cfb_interface_observed(kUiTween, CFB_UI_TWEEN, caller);
+    }
+    return g_ui_samples.size() == 1 ? g_ui_samples[0].action : 0;
+}
+
+// A catalog entry by name, and what the session showed of it.
+size_t EntryNamed(const char* name) {
+    size_t count = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&count);
+    for (size_t i = 0; i < count; ++i)
+        if (std::string(catalog[i].name) == name) return i;
+    return count;
+}
+CfbNamedActivity ActivityOf(const char* name) {
+    CfbNamedActivity a{};
+    cfb_interface_probe_activity(EntryNamed(name), &a);
+    return a;
+}
+
+// The number after `label` in the periodic line that starts with `line`; -1 without one.
+long ReportNumber(const std::string& report, const std::string& line, const std::string& label) {
+    const size_t at = report.find("Interface telemetry | " + line);
+    if (at == std::string::npos) return -1;
+    const size_t end = report.find('\n', at), found = report.find(label, at);
+    return found == std::string::npos || found > end ? -1 : std::atol(report.c_str() + found + label.size());
+}
+
+struct Press {
+    int held = 30;         // ticks the direction stays down
+    int gap = 10;          // ticks released after it; 0: the next press replaces it
+    int first = 7;         // the update of the first repeat after the press
+    uint32_t bits = 0x40;  // the direction
+};
+struct PressRun {
+    CfbNamedActivity delay{}, interval{}, stick{};
+    std::string report;
+    std::vector<CfbActionSample> samples;
+};
+
+// The pad module as the game runs it: the observer at the module's entry sees what the previous frame's run left,
+// the frame's update (if any) produces the press and its repeats, and the menu plays the cursor sound for each step
+// 1 ms later in the same frame. Between ticks the module runs without producing a step.
+PressRun RunPresses(int hz, int device, const std::vector<Press>& presses, bool sounds = true, int passes = 1,
+                    bool moves = true) {
+    struct Update {
+        uint32_t held, edge, repeat;
+    };
+    std::vector<Update> timeline;
+    for (const Press& press : presses) {
+        for (int k = 0; k < press.held; ++k) {
+            const bool repeat = k == 0 || k == press.first || (k > press.first && (k - press.first) % 3 == 0);
+            timeline.push_back({press.bits, k == 0 ? press.bits : 0u, repeat ? press.bits : 0u});
+        }
+        for (int k = 0; k < press.gap; ++k) timeline.push_back({0, 0, 0});
+    }
+    for (int k = 0; k < 10; ++k) timeline.push_back({0, 0, 0});
+    StartUi(hz != 30);
+    PutTasks({{"ConfigMenuFB", kUiOptionsMenu}});
+    int row = 0;
+    PutOptions(row);
+    const uint64_t state = kUiBase + 0xb54b40;
+    size_t updates = 0;
+    const int frames = int(timeline.size()) * hz / 30;
+    for (int frame = 0; frame < frames; ++frame) {
+        g_ui_now = 5000000000ull + uint64_t(frame) * 1000000000ull / uint64_t(hz);
+        g_ui_ticks = uint64_t(frame) * 30 / uint64_t(hz) + 1;
+        PutUi32(kUiFramework + 0xc, uint32_t(frame + 1));
+        for (int pass = 0; pass < passes; ++pass) cfb_interface_observed(0, CFB_UI_PAD, 0);
+        const size_t due = std::min(timeline.size(), size_t(uint64_t(frame) * 30 / uint64_t(hz) + 1));
+        uint32_t edge = 0, repeat = 0;
+        for (; updates < due; ++updates) {
+            const Update& u = timeline[updates];
+            PutUi32(state + 0x00, device == CFB_UI_INPUT_STICK ? 0 : u.held);
+            PutUi32(state + 0x10, u.held);
+            g_ui_sources = SourceBits(device, u.held);
+            edge = u.edge;
+            repeat = u.repeat;
+        }
+        PutUi32(state + 0x14, edge);
+        PutUi32(state + 0x18, repeat);
+        if (moves && repeat) PutOptions(row = (row + (repeat == 0x40 ? 1 : 4)) % 5);
+        if (sounds && repeat) {
+            g_ui_now += 1000000;
+            cfb_interface_observed(CFB_UI_SOUND_CURSOR, CFB_UI_SOUND, kUiBase + 0x1234);
+        }
+    }
+    PressRun run;
+    const char* const names[CFB_UI_INPUTS][2] = {{"D-pad initial repeat", "D-pad repeat interval"},
+                                                 {"Analog stick initial repeat", "Analog stick repeat interval"},
+                                                 {"Keyboard initial repeat", "Keyboard repeat interval"}};
+    run.delay = ActivityOf(names[device][0]);
+    run.interval = ActivityOf(names[device][1]);
+    run.stick = ActivityOf("Analog stick initial repeat");
+    run.samples = g_ui_samples;
+    static char report[16384];
+    cfb_interface_probe_report(10.0, report, sizeof(report));
+    run.report = report;
+    return run;
+}
+
+// Each telemetry status the menu input entries report, from the presses that produce it, at one rate.
+void TestPressStatuses(int hz) {
+    const auto starts = [](const CfbNamedActivity& a, const std::string& text) {
+        return std::string(a.detail).rfind(text, 0) == 0;
+    };
+    // Short presses only: nothing could repeat.
+    const PressRun taps = RunPresses(hz, CFB_UI_INPUT_STICK, {{5, 10}, {5, 10}, {4, 10}});
+    CHECK(taps.delay.state == CFB_ACTIVITY_INSUFFICIENT && taps.interval.state == CFB_ACTIVITY_INSUFFICIENT &&
+          starts(taps.delay, "3 short presses, 0 held presses eligible for repeat") &&
+          Has(taps.delay.detail, "cursor moves 3 (input to move 1.0 ms average") && taps.samples.empty());
+    // Held presses with the original's repeats: observed, every step a cursor move, samples of the revised schema.
+    const PressRun held = RunPresses(hz, CFB_UI_INPUT_STICK, {{30, 10}, {30, 10}});
+    unsigned delays = 0, intervals = 0;
+    bool revised = true;
+    for (const auto& sample : held.samples) {
+        delays += sample.action == CFB_UI_METRIC_PAD_DELAY;
+        intervals += sample.action == CFB_UI_METRIC_PAD_INTERVAL;
+        revised = revised && sample.condition == CFB_UI_SCHEMA_REVISED && sample.variant == CFB_UI_INPUT_STICK;
+    }
+    CHECK(held.delay.state == CFB_ACTIVITY_OBSERVED && held.interval.state == CFB_ACTIVITY_OBSERVED &&
+          starts(held.delay, "0 short presses, 2 held presses eligible for repeat") &&
+          Has(held.delay.detail, "repeats 16 (") && Has(held.delay.detail, "cursor moves 18 (input to move") &&
+          !Has(held.delay.detail, "MISSED") && !Has(held.delay.detail, "PREMATURE"));
+    CHECK(delays == 2 && intervals == 14 && revised);
+    CHECK(ReportNumber(held.report, "Menu navigation", "presses ") == 2 &&
+          ReportNumber(held.report, "Menu navigation", "cursor moves ") == 18 &&
+          ReportNumber(held.report, "Menu navigation", "extra pad passes ") == 0);
+    // Held long enough without the game repeating: a missed repeat, the device's defect.
+    const PressRun missed = RunPresses(hz, CFB_UI_INPUT_DPAD, {{30, 10, 1000}});
+    CHECK(missed.delay.state == CFB_ACTIVITY_DEFECT && Has(missed.delay.detail, "MISSED 1") &&
+          missed.interval.state != CFB_ACTIVITY_DEFECT);
+    // The first repeat after 3 updates: premature.
+    const PressRun early = RunPresses(hz, CFB_UI_INPUT_KEYBOARD, {{30, 10, 3}});
+    CHECK(early.delay.state == CFB_ACTIVITY_DEFECT && Has(early.delay.detail, "PREMATURE 1"));
+    // Another direction pressed before the first is released: a direction change ends the first press.
+    const PressRun turn = RunPresses(hz, CFB_UI_INPUT_DPAD, {{10, 0, 7, 0x40}, {30, 10, 7, 0x10}});
+    CHECK(Has(turn.delay.detail, "presses 2") && Has(turn.delay.detail, "direction changes 1") &&
+          turn.delay.state == CFB_ACTIVITY_OBSERVED);
+    // The observer reached twice a frame: one press, the extra pass counted.
+    const PressRun twice = RunPresses(hz, CFB_UI_INPUT_DPAD, {{30, 10}}, true, 2);
+    CHECK(Has(twice.delay.detail, "presses 1,") && ReportNumber(twice.report, "Menu navigation", "extra pad passes ") > 0);
+    // Steps with neither sound nor a changed selection: no cursor moved, and nothing explains why.
+    const PressRun silent = RunPresses(hz, CFB_UI_INPUT_DPAD, {{30, 10}}, false, 1, false);
+    CHECK(Has(silent.delay.detail, "cursor moves 0") &&
+          Has(silent.delay.detail, "9 steps without a cursor move (0 legitimately blocked, 9 unexplained)"));
+    // The cursor sound alone is no move.
+    const PressRun noise = RunPresses(hz, CFB_UI_INPUT_DPAD, {{30, 10}}, true, 1, false);
+    CfbMenuCounters counted{};
+    cfb_menu_probe_totals(CFB_UI_INPUT_DPAD, &counted);
+    CHECK(Has(noise.delay.detail, "cursor moves 0") && counted.sound_only == 9 && counted.moves == 0);
+    // A changed selection without its sound is a move.
+    const PressRun mute = RunPresses(hz, CFB_UI_INPUT_DPAD, {{30, 10}}, false);
+    cfb_menu_probe_totals(CFB_UI_INPUT_DPAD, &counted);
+    CHECK(Has(mute.delay.detail, "cursor moves 9") && counted.silent == 9 && counted.repeat_moves == 8);
+    // No stick navigation while the D-pad moved the cursor.
+    CHECK(held.stick.state == CFB_ACTIVITY_OBSERVED && silent.stick.state == CFB_ACTIVITY_NONE &&
+          starts(silent.stick, "no analog stick navigation this session"));
+    // The pad states unreadable: an instrumentation failure, not an absence of input.
+    StartUi(hz != 30);
+    g_ui_memory.resize(0x8000);
+    for (uint32_t frame = 1; frame <= 4; ++frame) {
+        PutUi32(kUiFramework + 0xc, frame);
+        g_ui_now += 1000000000ull / unsigned(hz);
+        cfb_interface_observed(0, CFB_UI_PAD, 0);
+    }
+    const CfbNamedActivity broken = ActivityOf("Analog stick initial repeat");
+    CHECK(broken.state == CFB_ACTIVITY_INVALID && Has(broken.detail, "4 unreadable pad states"));
+}
+
+// Only dialog type 0x30 closes itself, counting to 300; another type leaves the field unused (the sentinel 0x55555580
+// of the sessions, or anything else), which is no sample and no drawn step.
+void TestDialogAutoClose() {
+    StartUi(false);
+    PutUi32(kUiDialog + 0x174, 0x55555580u);
+    for (uint32_t frame = 1; frame <= 40; ++frame) {
+        g_ui_now += 33333333ull;
+        PutUi32(kUiFramework + 0xc, frame);
+        PutUi32(kUiDialog + 0xe8, frame);
+        cfb_interface_observed(kUiDialog, CFB_UI_DIALOG, 0);
+    }
+    static char report[16384];
+    cfb_interface_probe_report(10.0, report, sizeof(report));
+    const CfbNamedActivity sentinel = ActivityOf("Dialog automatic close");
+    CHECK(sentinel.state == CFB_ACTIVITY_NONE && Has(sentinel.detail, "40 dialog updates without one") &&
+          !Has(report, "Dialog automatic close") && Has(report, "Dialog input acceptance"));
+    for (const uint32_t type : {4u, 0x30u}) {
+        StartUi(false);
+        PutUi32(kUiDialog + 0xc, type);
+        for (uint32_t frame = 1; frame <= 302; ++frame) {
+            g_ui_now += 33333333ull;
+            PutUi32(kUiFramework + 0xc, frame);
+            PutUi32(kUiDialog + 0x174, std::min(frame, 300u));
+            cfb_interface_observed(kUiDialog, CFB_UI_DIALOG, 0);
+        }
+        unsigned closes = 0;
+        for (const auto& sample : g_ui_samples)
+            closes += sample.action == CFB_UI_METRIC_DIALOG_AUTO_CLOSE && sample.condition == CFB_UI_SCHEMA_REVISED &&
+                      sample.variant == type && sample.authored_ticks == 299;
+        const CfbActivityState state = ActivityOf("Dialog automatic close").state;
+        CHECK(type == 0x30 ? closes == 1 && state == CFB_ACTIVITY_OBSERVED
+                           : closes == 0 && state == CFB_ACTIVITY_NONE);
+    }
+}
+
+// A slide the game stalls while updating it keeps the stall, so it reads slow; one the game leaves (not updated) loses
+// only that time; one left for most of its length is no sample.
+void TestSlideHeld() {
+    StartUi(true);
+    uint32_t frame = 1;
+    auto show = [&](uint32_t state, float offset) {
+        g_ui_now += 33333333ull;
+        ++g_ui_ticks;
+        PutUi32(kUiFramework + 0xc, frame++);
+        PutUi32(kUiPanel + 0x1c, state);
+        PutUiF(kUiPanel + 0x38, offset);
+        cfb_interface_observed(kUiPanel, CFB_UI_AUTOPLAY, 0);
+    };
+    auto away = [&](int ticks) {
+        g_ui_now += 33333333ull * uint64_t(ticks);
+        g_ui_ticks += uint64_t(ticks);
+        frame += uint32_t(ticks);
+    };
+    auto slides = [&](uint32_t ticks) {
+        std::vector<double> ms;
+        for (const auto& sample : g_ui_samples)
+            if (sample.action == CFB_UI_METRIC_AUTOPLAY_SLIDE_IN && sample.authored_ticks == ticks)
+                ms.push_back(SampleMs(sample));
+        return ms;
+    };
+    for (int k = 0; k < 15; ++k) show(1, -400.0f + 32.0f * float(k < 3 ? k : k < 5 ? 2 : k - 2));
+    show(2, 0.0f);
+    const std::vector<double> stalled = slides(15);
+    CHECK(stalled.size() == 1 && std::fabs(stalled[0] - 15000.0 / 30.0) < 1.0);
+    CfbTimingComparison c{};
+    c.original_ms = 13000.0 / 30.0;
+    c.current_ms = stalled.empty() ? 0 : stalled[0];
+    c.original_count = c.current_count = 3;
+    c.original_ticks = 13;
+    c.current_ticks = 15;
+    CHECK(cfb_validation_classify_named(&c, CFB_NAMED_DURATION) == CFB_VALIDATION_SLOW);
+    for (int k = 0; k < 7; ++k) show(1, -400.0f + 32.0f * float(k));
+    away(2);
+    for (int k = 7; k < 13; ++k) show(1, -400.0f + 32.0f * float(k));
+    show(2, 0.0f);
+    const std::vector<double> resumed = slides(13);
+    CHECK(resumed.size() == 1 && std::fabs(resumed[0] - 13000.0 / 30.0) < 1.0 && g_ui_rejected == 0);
+    show(1, -400.0f);
+    show(1, -368.0f);
+    away(5);
+    show(2, 0.0f);
+    const CfbNamedActivity slide = ActivityOf("Autoplay panel slide in");
+    CHECK(g_ui_rejected == 1 && slide.state == CFB_ACTIVITY_OBSERVED &&
+          Has(slide.detail, "started 3, completed 2, left by the game for most of it 1, suspended ticks excluded 7, "
+                            "frozen ticks kept 2"));
+}
+
+// The pad module and a menu at `hz`: each 30 Hz update is produced in its first frame, which the menu answers in.
+struct MenuDriver {
+    int hz;
+    uint64_t frame = 0, tick = 0;
+    const char* title = nullptr; // the title menu's token while its routine runs
+    uint32_t table = 0x83b000;
+    int rows = 4, row = 0;
+    bool every_frame = false; // the action runs on each of the update's frames, not only its first
+
+    explicit MenuDriver(int rate) : hz(rate) {
+        StartUi(rate != 30);
+        PutTasks({});
+    }
+
+    template <typename Action>
+    void Tick(uint32_t held, uint32_t edge, uint32_t repeat, uint32_t sources, Action&& action) {
+        bool first = true;
+        for (; frame * 30 / uint64_t(hz) == tick; ++frame, first = false) {
+            g_ui_now = 5000000000ull + frame * 1000000000ull / uint64_t(hz);
+            g_ui_ticks = tick + 1;
+            PutUi32(kUiFramework + 0xc, uint32_t(frame + 1));
+            cfb_interface_observed(0, CFB_UI_PAD, 0);
+            PutUi32(kUiBase + 0xb54b40 + 0x00, sources >> CFB_PAD_SOURCE_STICK & held ? 0 : held);
+            PutUi32(kUiBase + 0xb54b40 + 0x10, held);
+            PutUi32(kUiBase + 0xb54b40 + 0x14, first ? edge : 0);
+            PutUi32(kUiBase + 0xb54b40 + 0x18, first ? repeat : 0);
+            g_ui_sources = sources;
+            if (first || every_frame) action();
+            if (title) cfb_interface_title_menu(title, table, rows, row);
+        }
+        ++tick;
+    }
+    void Idle(int ticks = 5) {
+        for (int i = 0; i < ticks; ++i) Tick(0, 0, 0, 0, [] {});
+    }
+    // One direction step of the D-pad (a fresh press, or a held repeat) and what the menu does with it.
+    template <typename Action>
+    void Step(uint32_t bit, bool repeat, Action&& action) {
+        Tick(bit, repeat ? 0 : bit, bit, bit, action);
+        Idle(4);
+    }
+    // A confirm or cancel press, then the screen changing 8 updates later.
+    template <typename Action>
+    void Leave(uint32_t button, Action&& change) {
+        Tick(button, button, 0, 0, [] {});
+        Idle(7);
+        Tick(0, 0, 0, 0, change);
+        Idle(8);
+    }
+};
+
+CfbMenuCounters DpadCounters() {
+    CfbMenuCounters n{};
+    cfb_menu_probe_totals(CFB_UI_INPUT_DPAD, &n);
+    return n;
+}
+
+std::string MenuReport() {
+    static char report[16384];
+    cfb_interface_probe_navigation(report, sizeof(report));
+    return report;
+}
+
+// Offline screen identification, the selection's answer to each kind of step and the changes of screen, at `hz`.
+void TestMenuNavigation(int hz) {
+    constexpr uint32_t kUp = 0x10, kDown = 0x40;
+    // The title routine's menu, its own rules: a press wraps, a held repeat stops at the ends.
+    MenuDriver d(hz);
+    d.title = "main_menu";
+    d.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_MAIN_MENU);
+    const auto sound = [] { cfb_interface_observed(CFB_UI_SOUND_CURSOR, CFB_UI_SOUND, kUiBase + 0x1234); };
+    d.Step(kDown, false, [&] { d.row = 1; sound(); });
+    d.Step(kUp, false, [&] { d.row = 0; sound(); });
+    d.Step(kUp, true, [] {});                             // held at the first row: blocked
+    d.Step(kUp, false, [&] { d.row = 3; sound(); });      // pressed there: wraps
+    d.Step(kDown, true, [] {});                           // held at the last row: blocked
+    d.Step(kDown, false, [&] { d.row = 0; sound(); });    // wraps
+    CfbMenuCounters n = DpadCounters();
+    CHECK(n.steps == 6 && n.repeats == 2 && n.moves == 4 && n.wrapped == 2 && n.limit == 2 && n.repeat_blocked == 2 &&
+          n.unexplained == 0 && n.doubled + n.opposite + n.jumped == 0);
+    // Defects: the wrong way, two rows at once and two moves for one step.
+    d.Step(kDown, false, [&] { d.row = 3; sound(); }); // from 0: neither one row down nor a wrap
+    n = DpadCounters();
+    CHECK(n.jumped == 1);
+    d.row = 2;
+    d.Idle();
+    d.Step(kDown, false, [&] { d.row = 1; sound(); });
+    n = DpadCounters();
+    CHECK(n.opposite == 1);
+    d.Tick(kDown, kDown, kDown, kDown, [&] { d.row = 2; });
+    d.Tick(0, 0, 0, 0, [&] { d.row = 3; });
+    d.Idle();
+    n = DpadCounters();
+    CHECK(n.doubled == 1 && ActivityOf("D-pad initial repeat").state == CFB_ACTIVITY_DEFECT);
+    CHECK(Has(MenuReport(), "[main_menu] D-pad: steps 9 (repeats 2)"));
+
+    // Options are a ring over the shown rows, on a repeat too: two rows at once is a jump; a busy menu moves nothing.
+    MenuDriver o(hz);
+    PutOptions(3);
+    PutTasks({{"ConfigMenuFB", kUiOptionsMenu}});
+    o.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_OPTIONS);
+    o.Step(kDown, false, [] { PutOptions(4); });
+    o.Step(kDown, true, [] { PutOptions(0); });
+    o.Step(kUp, true, [] { PutOptions(4); });
+    o.Step(0x80, false, [] {}); // left changes a value, not the selection
+    PutUi32(kUiOptionsMenu + 0xc, 2);
+    o.Step(kDown, false, [] {});
+    n = DpadCounters();
+    CHECK(n.wrapped == 2 && n.moves == 3 && n.sideways == 1 && n.menu_state == 1 && n.unexplained == 0 &&
+          n.skipped == 0 && n.doubled + n.opposite + n.jumped == 0);
+    // The report names the submenu and the latest change of selection.
+    CHECK(Has(MenuReport(), "latest selection 0 -> 4, changes 3"));
+    PutOptions(0);
+    o.Idle();
+    o.Step(kDown, false, [] { PutOptions(2); });
+    o.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.jumped == 1 && n.unexplained == 1 && n.limit == 0);
+    // A hidden record shortens the ring; the rows unreadable, a block is not judged.
+    g_ui_rows[8 * 0x14 + 0xc] = 2;
+    PutOptions(3);
+    o.Idle();
+    o.Step(kDown, true, [] { PutOptions(0); });
+    n = DpadCounters();
+    CHECK(n.wrapped == 3 && n.jumped == 1);
+    g_ui_rows.clear();
+    o.Idle();
+    o.Step(kDown, false, [] {});
+    n = DpadCounters();
+    CHECK(n.unverified == 1 && n.unexplained == 1 && n.limit == 0);
+
+    // The pause menu counts only while its state shows it; its held repeat stops at the first row.
+    MenuDriver p(hz);
+    PutTasks({{"PauseMenu", kUiPauseMenu}});
+    p.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_UNKNOWN);
+    PutUi8(kUiPauseMenu + 0x34c, 3);
+    PutUi8(kUiPauseMenu + 0x34d, 1);
+    p.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_PAUSE);
+    p.Step(kUp, true, [] {});
+    p.Step(kDown, false, [] { PutUi8(kUiPauseMenu + 0x18, 1); });
+    n = DpadCounters();
+    CHECK(n.limit == 1 && n.moves == 1 && n.unexplained == 0);
+    // Five rows without the game's flag 0x202: a held direction stopped on the fourth is a defect, not a limit.
+    constexpr uint64_t kUiFlags = 0x25000;
+    PutUi64(kUiBase + 0xb3cce8, kUiFlags);
+    PutUi8(kUiPauseMenu + 0x18, 3);
+    p.Idle();
+    p.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.unexplained == 1 && n.limit == 1 && n.unverified == 0 && n.repeat_blocked == 1);
+    PutUi32(kUiFlags + 0x9858, 4); // four rows: the fourth is the last
+    p.Idle();
+    p.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.limit == 2 && n.unexplained == 1 && n.repeat_blocked == 2);
+    PutUi8(kUiPauseMenu + 0x11, 1); // the mode byte keeps five rows whatever the flag says
+    p.Idle();
+    p.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.limit == 2 && n.unexplained == 2);
+    PutUi8(kUiPauseMenu + 0x11, 0);
+    PutUi64(kUiBase + 0xb3cce8, 0); // the flag unreadable: the fourth row may or may not be the last
+    p.Idle();
+    p.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.unverified == 1 && n.limit == 2 && n.unexplained == 2 && n.repeat_blocked == 2);
+    // A later state: two choices, moved by a press only.
+    PutUi8(kUiPauseMenu + 0x340, 1);
+    p.Idle();
+    p.Step(kDown, false, [] { PutUi32(kUiPauseMenu + 0x344, 1); });
+    p.Step(kDown, false, [] {});
+    p.Step(kDown, true, [] {});
+    n = DpadCounters();
+    CHECK(n.moves == 2 && n.limit == 3 && n.sideways == 1 && n.unexplained == 2);
+
+    // A list box: a ring on the D-pad's repeat word, which the stick does not reach.
+    constexpr uint64_t kUiList = 0x23000, kUiWidget = 0x23100, kUiItems = 0x23200;
+    const auto list = [](int index) { PutUi32(kUiWidget + 0x28, uint32_t(index)); };
+    const auto build = [&] {
+        PutUi32(kUiList + 0x8, 1);
+        PutUi64(kUiList + 0x18, kUiWidget);
+        PutUi8(kUiWidget + 0x10, 1);
+        PutUi32(kUiWidget + 0x58, 3);
+        PutUi64(kUiWidget + 0x48, kUiItems);
+        for (uint64_t i = 0; i < 3; ++i) {
+            const uint64_t node = kUiItems + 0x40 * i;
+            PutUi64(node + 0x18, node + 0x20);
+            PutUi32(node + 0x2c, 1);
+            PutUi64(node + 0x30, i < 2 ? node + 0x40 : 0);
+        }
+    };
+    MenuDriver l(hz);
+    build();
+    PutTasks({{"Default List Box", kUiList}});
+    l.Idle();
+    l.Step(kUp, true, [&] { list(2); });
+    l.Step(kDown, false, [&] { list(0); });
+    l.Step(kDown, false, [] {});
+    PutUi8(kUiList + 0xc, 4); // input disabled
+    l.Step(kDown, false, [] {});
+    PutUi8(kUiList + 0xc, 0);
+    l.Tick(kDown, kDown, kDown, SourceBits(CFB_UI_INPUT_STICK, kDown), [] {});
+    l.Idle();
+    n = DpadCounters();
+    CfbMenuCounters stick{};
+    cfb_menu_probe_totals(CFB_UI_INPUT_STICK, &stick);
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_LIST_BOX && n.moves == 2 && n.wrapped == 2 && n.unexplained == 1 &&
+          n.menu_state == 1 && stick.steps == 1 && stick.sideways == 1 && stick.unexplained == 0);
+    // A Yes/No list passes over a disabled item; with one enabled item a block is its limit.
+    MenuDriver y(hz);
+    build();
+    PutUi8(kUiList + 0x46, 1);
+    PutUi32(kUiItems + 0x40 + 0x2c, 0);
+    PutTasks({{"Yes/No List Box", kUiList}, {"ConfigMenuFB", kUiOptionsMenu}});
+    y.Idle();
+    y.Step(kDown, false, [&] { list(2); });
+    PutUi32(kUiItems + 0x80 + 0x2c, 0);
+    list(0);
+    y.Idle();
+    y.Step(kDown, false, [] {});
+    n = DpadCounters();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_YES_NO && n.moves == 1 && n.skipped == 1 && n.limit == 1 &&
+          n.unexplained == 0);
+
+    // Save/load: twenty slots, five shown; a held repeat stops at the ends, a press wraps, left and right page.
+    constexpr uint64_t kUiSave = 0x26000;
+    const auto slot = [](int scroll, int row) {
+        PutUi8(kUiSave + 0xb74, uint8_t(scroll));
+        PutUi8(kUiSave + 0xa0c, uint8_t(row));
+    };
+    MenuDriver sv(hz);
+    PutUi64(kUiSave, kUiBase + 0x83a730);
+    PutUi8(kUiSave + 0x10, 7);
+    PutUi8(kUiSave + 0x11, 1);
+    PutTasks({{"SaveLoadMenu", kUiSave}});
+    sv.Idle();
+    sv.Step(kUp, true, [] {});
+    sv.Step(kDown, false, [&] { slot(0, 1); });
+    slot(15, 4);
+    sv.Idle();
+    sv.Step(kDown, true, [] {});
+    sv.Step(kDown, false, [&] { slot(0, 0); });
+    sv.Step(0x20, false, [&] { slot(5, 0); });
+    PutUi8(kUiSave + 0x618, 1); // a row animating
+    sv.Step(kDown, false, [] {});
+    PutUi8(kUiSave + 0x618, 0);
+    PutUi8(kUiSave + 0x11, 2); // a state not proven to take input
+    sv.Step(kDown, false, [] {});
+    n = DpadCounters();
+    CHECK(n.moves == 3 && n.wrapped == 1 && n.paged == 1 && n.limit == 2 && n.menu_state == 1 && n.unverified == 1 &&
+          n.unexplained == 0 && n.doubled + n.opposite + n.jumped == 0);
+
+    // The ranking's name entry: up raises the initial round the alphabet, left and right change the initial; held, it
+    // changes once a 30 Hz update.
+    constexpr uint64_t kUiRank = 0x28000, kUiTables = 0x29000;
+    static int letter;
+    const auto initial = [](int value) { PutUi8(kUiRank + 0x44, uint8_t(letter = value)); };
+    MenuDriver r(hz);
+    PutUi64(kUiBase + 0xb5e0f8, kUiTables);
+    PutUi64(kUiTables + 0x420, kUiTables + 0x500);
+    PutUi64(kUiTables + 0x570, kUiTables + 0x600);
+    PutUi32(kUiTables + 0x620, 27); // 26 letters
+    PutUi32(kUiRank + 0x1c, 6);
+    letter = 0;
+    PutTasks({{"rpzl_ranking", kUiRank}});
+    r.Idle();
+    r.Step(kUp, false, [&] { initial(1); });
+    r.Step(kDown, false, [&] { initial(0); });
+    r.Step(kDown, false, [&] { initial(25); });
+    PutUi8(kUiRank + 0x38, 2);
+    for (int i = 0; i < 6; ++i) r.Tick(0, 0, 0, 0, [&] { initial(letter - 1); });
+    r.Idle();
+    n = DpadCounters();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_RANKING && n.moves == 3 && n.wrapped == 1 && n.held_moves == 6 &&
+          n.doubled == 0 && n.unexplained == 0);
+    r.every_frame = true; // as the uncorrected game at a high rate
+    for (int i = 0; i < 2; ++i) r.Tick(0, 0, 0, 0, [&] { initial(letter - 1); });
+    r.every_frame = false;
+    r.Idle();
+    n = DpadCounters();
+    CHECK(hz == 30 ? n.doubled == 0 : n.doubled > 0);
+    PutUi8(kUiRank + 0x38, 0);
+    r.Idle();
+    r.Step(0x20, false, [] { PutUi8(kUiRank + 0x48, 4); });
+    r.Step(kUp, false, [] {});
+    PutUi8(kUiRank + 0x48, 0);
+    PutUi32(kUiRank + 0x1c, 7);
+    r.Idle();
+    r.Step(kUp, false, [] {});
+    n = DpadCounters();
+    CHECK(n.sideways == 2 && n.menu_state == 1 && n.unexplained == 0 && n.unverified == 0);
+
+    // A generic cursor that may not wrap on a held repeat, and a selection nothing can read.
+    MenuDriver g(hz);
+    const uint32_t component[11] = {3, 0, 2, 0, 0, 0, 3, kDown, kUp, 0, 0};
+    PutUi(kUiPauseMenu + 4, component, sizeof(component));
+    PutTasks({{"rpzl_menu", kUiPauseMenu}});
+    g.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_PUZZLE_MENU);
+    g.Step(kDown, true, [] {});
+    g.Step(kDown, false, [] { PutUi32(kUiPauseMenu + 4 + 8, 0); });
+    n = DpadCounters();
+    CHECK(n.limit == 1 && n.wrapped == 1 && n.unobserved == 0);
+    PutTasks({{"SaveLoadMenu", kUiPauseMenu}});
+    g.Idle();
+    g.Step(kDown, false, sound);
+    n = DpadCounters();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_SAVE_LOAD && n.unobserved == 1 && n.unobserved_sounded == 1 &&
+          n.moves == 1 && Has(MenuReport(), "selection not readable 1 (with cursor sound 1): movement UNVERIFIED"));
+
+    // Changes of screen: timed from the press that caused them, each pair its own samples.
+    MenuDriver t(hz);
+    t.title = "main_menu";
+    t.Idle();
+    const auto open = [&] {
+        t.title = nullptr;
+        PutOptions(0);
+        PutTasks({{"ConfigMenuFB", kUiOptionsMenu}});
+    };
+    const auto close = [&] {
+        t.title = "main_menu";
+        PutTasks({});
+    };
+    t.Leave(0x4000, open);
+    t.Leave(0x2000, close);
+    std::vector<CfbActionSample> screens;
+    for (const auto& s : g_ui_samples)
+        if (s.action == CFB_UI_METRIC_TRANSITION) screens.push_back(s);
+    CHECK(screens.size() == 2);
+    if (screens.size() == 2) {
+        CHECK(screens[0].first.stage == CFB_SCREEN_MAIN_MENU && screens[0].first.floor == CFB_SCREEN_OPTIONS &&
+              screens[1].first.stage == CFB_SCREEN_OPTIONS && screens[1].first.floor == CFB_SCREEN_MAIN_MENU);
+        for (const auto& s : screens)
+            CHECK(s.condition == CFB_UI_SCHEMA_SCREENS && s.behavior == CFB_TIMING_ANIMATION &&
+                  s.authored_ticks == 8 && s.last.stage == s.first.stage && s.last.floor == s.first.floor &&
+                  std::fabs(SampleMs(s) - 8000.0 / 30.0) < 1000.0 / hz + 0.5);
+    }
+    CHECK(Has(MenuReport(), "Transition main_menu -> options: 1 (timed from its press 1, through a load 0") &&
+          Has(MenuReport(), "Transition options -> main_menu: 1 (timed from its press 1"));
+    // A change without a press is listed, never timed; one through a load is no sample.
+    g_ui_samples.clear();
+    open();
+    t.Idle(8);
+    t.Leave(0x2000, [&] {
+        PutTasks({});
+        g_ui_activity = "loading";
+    });
+    t.title = "main_menu";
+    g_ui_activity = nullptr;
+    t.Idle(8);
+    for (const auto& s : g_ui_samples) CHECK(s.action != CFB_UI_METRIC_TRANSITION);
+    CHECK(Has(MenuReport(), "Transition main_menu -> options: 2 (timed from its press 1") &&
+          Has(MenuReport(), "Transition options -> main_menu: 2 (timed from its press 2, through a load 1") &&
+          Has(MenuReport(), "interrupted 0, automatic 1") && Has(MenuReport(), "last automatic ") &&
+          Has(MenuReport(), "load to arrival "));
+
+    // The online tracking's token names a screen with no task or title menu; gameplay counts no menu step.
+    MenuDriver a(hz);
+    g_ui_activity = "colosseum";
+    a.Idle();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_COLOSSEUM);
+    PutTasks({{"pzl_panel", kUiPauseMenu}});
+    a.Idle();
+    a.Step(kDown, false, [] {});
+    n = DpadCounters();
+    CHECK(cfb_menu_probe_screen() == CFB_SCREEN_PUZZLE && n.steps == 0);
+}
+
+// A direction is a device's only when the pad's buttons and the physical source agree.
+void TestDirectionSources() {
+    struct Case {
+        uint32_t buttons, sources;
+        const char* entry;
+    };
+    constexpr uint32_t kDown = 0x40;
+    for (const Case& c : {Case{kDown, kDown, "D-pad initial repeat"},
+                          Case{0, kDown << CFB_PAD_SOURCE_STICK, "Analog stick initial repeat"},
+                          Case{kDown, kDown << CFB_PAD_SOURCE_KEYBOARD, "Keyboard initial repeat"},
+                          Case{0, kDown << CFB_PAD_SOURCE_KEYBOARD, "Keyboard initial repeat"},
+                          Case{kDown, kDown << CFB_PAD_SOURCE_STICK, nullptr},
+                          Case{0, kDown, nullptr}, Case{kDown, kDown << CFB_PAD_SOURCE_SCRIPT, nullptr}}) {
+        StartUi(false);
+        g_ui_sources = c.sources;
+        for (uint32_t frame = 1; frame <= 3; ++frame) {
+            g_ui_now += 33333333ull;
+            PutUi32(kUiFramework + 0xc, frame);
+            PutUi32(kUiBase + 0xb54b40 + 0x00, c.buttons);
+            PutUi32(kUiBase + 0xb54b40 + 0x10, kDown);
+            PutUi32(kUiBase + 0xb54b40 + 0x14, frame == 2 ? kDown : 0);
+            cfb_interface_observed(0, CFB_UI_PAD, 0);
+        }
+        for (const char* name : {"D-pad initial repeat", "Analog stick initial repeat", "Keyboard initial repeat"})
+            CHECK((ActivityOf(name).state != CFB_ACTIVITY_NONE) == (c.entry && std::string(c.entry) == name));
+    }
+}
+
+constexpr uint64_t kWidgetTweenAt = 0x10300, kSineAt = 0x583b00, kWidgetCode = 0x590000;
+using WidgetTweenFn = uint32_t(CFB_GUEST_ABI*)(uint8_t* tween);
+using ObjectFn = uint32_t(CFB_GUEST_ABI*)(uint8_t* object);
+using EntryFn = void(CFB_GUEST_ABI*)();
+
+CFB_GUEST_ABI float GuestSine(float x) { return std::sin(x); }
+
+// jmp qword [rip+0]
+void PutFarJump(uint8_t* at, const void* target) {
+    const uint8_t jump[6] = {0xff, 0x25, 0, 0, 0, 0};
+    std::memcpy(at, jump, sizeof(jump));
+    std::memcpy(at + sizeof(jump), &target, sizeof(target));
+}
+
+// push rbx; mov rbx, rdi; jmp `site`
+ObjectFn PutObjectEntry(uint8_t* page, uint64_t at, uint64_t site) {
+    auto code = Hex("53 48 89 fb e9 00 00 00 00");
+    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
+    std::memcpy(code.data() + code.size() - 4, &rel, 4);
+    std::memcpy(page + at, code.data(), code.size());
+    return reinterpret_cast<ObjectFn>(page + at);
+}
+
+// mov eax, code; pop rbx; ret
+void PutObjectExit(uint8_t* page, uint64_t at, uint8_t code) {
+    const uint8_t stub[] = {0xb8, code, 0, 0, 0, 0x5b, 0xc3};
+    std::memcpy(page + at, stub, sizeof(stub));
+}
+
+struct WidgetTween {
+    alignas(16) uint8_t bytes[0x20] = {};
+    void Start(uint8_t mode, uint16_t length, uint16_t delay, float from, float to) {
+        const uint16_t frame = 0;
+        bytes[0] = mode;
+        std::memcpy(bytes + 2, &length, 2);
+        std::memcpy(bytes + 4, &frame, 2);
+        std::memcpy(bytes + 6, &delay, 2);
+        const float inputs[4] = {from, mode == 3 ? to : -from, to, -to};
+        std::memcpy(bytes + 8, inputs, sizeof(inputs));
+    }
+    uint16_t Frame() const { return uint16_t(bytes[4] | bytes[5] << 8); }
+    float Output(int which) const {
+        float value;
+        std::memcpy(&value, bytes + 0x18 + 4 * which, 4);
+        return value;
+    }
+};
+
+void TestWidgetNative() {
+    const std::vector<uint8_t> original = SupportedImage();
+    const CfbTimingSites* sites = cfb_timing_sites(kBuild);
+    uint8_t* pristine = AllocateCode(kImageSize);
+    CHECK(pristine);
+    if (!pristine) return;
+    std::memcpy(pristine, original.data(), kImageSize);
+    PutFarJump(pristine + kSineAt, reinterpret_cast<const void*>(&GuestSine));
+    if (!MakeExecutable(pristine, kWidgetCode)) {
+        CHECK(false);
+        FreeCode(pristine, kImageSize);
+        return;
+    }
+    const auto reference = reinterpret_cast<WidgetTweenFn>(pristine + kWidgetTweenAt);
+    for (const int hz : {60, 90, 120, 144, 150, 165, 240, 61}) {
+        const int before = g_failures;
+        uint8_t* page = AllocateCode(kImageSize);
+        uint8_t* thunks = AllocateRwx(CFB_TIMING_TICK_THUNK_BYTES);
+        CHECK(page && thunks);
+        if (!page || !thunks) break;
+        std::memcpy(page, original.data(), kImageSize);
+        char error[256] = "";
+        const uint64_t thunk = uint64_t(uintptr_t(thunks)), constants = kImageSize - CFB_TIMING_CONSTANT_BYTES;
+        float* cells = reinterpret_cast<float*>(page + constants + CFB_TIMING_RATE_BYTES);
+        CfbPatchSet set{};
+        const CfbTimingTarget target{hz, thunk, constants};
+        CHECK(cfb_timing_build_thunks(thunks, thunk, page, sites, 0x1000, hz));
+        // A page built away from where it runs, as the Unicorn exporter does, is the same bytes.
+        std::vector<uint8_t> staged(CFB_TIMING_TICK_THUNK_BYTES);
+        CHECK(cfb_timing_build_thunks(staged.data(), thunk, page, sites, 0x1000, hz));
+        CHECK(std::memcmp(staged.data(), thunks, staged.size()) == 0);
+        cfb_timing_build_constants(page + constants, hz);
+        cfb_timing_ui_cells(thunks, cells);
+        CHECK(cfb_timing_plan_target(page, kImageSize, sites, CFB_TIMING_TWEENS | CFB_TIMING_UI_FRAMES, &target, &set,
+                                     error, sizeof(error)) &&
+              cfb_patch_apply(page, kImageSize, &set, error, sizeof(error)));
+        std::vector<std::pair<uint64_t, float>> steps; // each patched step's cell and the game's own constant
+        for (size_t i = 0; i < set.count; ++i) {
+            const CfbPatch& patch = set.items[i];
+            if (std::strcmp(patch.what, "timing: widget step")) continue;
+            const uint64_t cell = cfb_rel32_target(page, kImageSize, patch.offset - 4, 8);
+            CHECK(cell >= constants + CFB_TIMING_RATE_BYTES && cell + 4 <= kImageSize);
+            steps.push_back({cell, FloatAt(original, cfb_rel32_target(original.data(), kImageSize, patch.offset - 4, 8))});
+        }
+        CHECK(steps.size() == 86);
+
+        uint8_t flags[0x20] = {};
+        auto time_stub = Hex("48 b8 00 00 00 00 00 00 00 00 c3");
+        const uint8_t* flags_at = flags;
+        std::memcpy(time_stub.data() + 2, &flags_at, 8);
+        std::memcpy(page + 0xdde50, time_stub.data(), time_stub.size());
+        PutFarJump(page + kSineAt, reinterpret_cast<const void*>(&GuestSine));
+        const auto pad_exit = Hex("48 83 c4 08 5b 41 5e 41 5f 5d c3");
+        std::memcpy(page + 0x169c31, pad_exit.data(), pad_exit.size());
+        PutObjectExit(page, 0x103, 0);
+        PutObjectExit(page, 0x159, 0);
+        PutObjectExit(page, 0x60f2, 0);
+        PutObjectExit(page, 0x36985, 1);
+        PutObjectExit(page, 0x36993, 2);
+        PutObjectExit(page, 0x32ec57, 1);
+        PutObjectExit(page, 0x32ecd9, 2);
+        PutObjectExit(page, 0x32ebe9, 3);
+        PutObjectExit(page, 0x17f2d, 0);
+        PutObjectExit(page, 0x25116, 1);
+        PutObjectExit(page, 0x25185, 2);
+        PutObjectExit(page, 0x11d9a, 1);
+        PutObjectExit(page, 0x11db4, 2);
+        const auto frame_counter = PutObjectEntry(page, kWrappers, 0xf5);
+        const auto state_counter = PutObjectEntry(page, kWrappers + 0x40, 0x14b);
+        const auto grow = PutObjectEntry(page, kWrappers + 0x80, 0x60db);
+        const auto at_eighty = PutObjectEntry(page, kWrappers + 0xc0, 0x36a05);
+        const auto at_five = PutObjectEntry(page, kWrappers + 0x100, 0x32ebd9);
+        const auto selector = PutObjectEntry(page, kWrappers + 0x140, 0x17f1f);
+        const auto blink = PutObjectEntry(page, kWrappers + 0x180, 0x25104);
+        const auto delayed = PutObjectEntry(page, kWrappers + 0x1c0, 0x11da2);
+        const auto pad_entry = reinterpret_cast<EntryFn>(page + 0x169c20);
+        const auto tween = reinterpret_cast<WidgetTweenFn>(page + kWidgetTweenAt);
+        const bool ready = MakeExecutable(page, kWidgetCode);
+        CHECK(ready);
+        if (!ready) {
+            FreeCode(page, kImageSize);
+            FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES);
+            break;
+        }
+        const CfbUiClock* clock = cfb_timing_ui_clock(thunks);
+        uint8_t* framework = page + sites->framework;
+        uint32_t frame = 0;
+        auto next_frame = [&](float dt) {
+            const uint32_t no_flags = 0;
+            ++frame;
+            std::memcpy(framework, &no_flags, 4);
+            std::memcpy(framework + 0xc, &frame, 4);
+            std::memcpy(framework + 8, &dt, 4);
+        };
+        const float dt = 1.0f / float(hz);
+
+        // The pad module's entry advances the clock and its cells once a frame.
+        for (int i = 0; i < 3; ++i) {
+            next_frame(dt);
+            pad_entry();
+        }
+        int wrong = 0;
+        for (const auto& [cell, value] : steps) {
+            float scaled;
+            std::memcpy(&scaled, page + cell, 4);
+            wrong += std::fabs(scaled - value * 30.0f / float(hz)) > std::fabs(value) * 1e-5f;
+        }
+        CHECK(wrong == 0);
+
+        // The shared tween: the original's values on the 30 Hz ticks, its curve between them, no earlier end.
+        WidgetTween shown, expected;
+        for (const uint8_t mode : {uint8_t(1), uint8_t(2), uint8_t(3)}) {
+            for (const uint16_t length : {uint16_t(1), uint16_t(10), uint16_t(17)}) {
+                for (const uint16_t delay : {uint16_t(0), uint16_t(3)}) {
+                    const float from = 20.0f, to = 120.0f;
+                    shown.Start(mode, length, delay, from, to);
+                    expected.Start(mode, length, delay, from, to);
+                    auto curve = [&](float at) {
+                        const float t = at / float(length);
+                        return from + (to - from) * (mode == 2 ? t : std::sin(t * 1.57079637f));
+                    };
+                    wrong = 0;
+                    int ticks = 0, frames = 0;
+                    uint8_t answer = 1;
+                    bool advanced = false;
+                    float previous = from;
+                    auto expect = [&](const char* term, double want, double seen, double tolerance = 0.0) {
+                        if (std::fabs(want - seen) <= tolerance || wrong++) return;
+                        std::printf("  widget tween 0x%llx at %d FPS, mode %u length %u delay %u, frame %d: "
+                                    "%s expected %g, got %g\n", static_cast<unsigned long long>(kWidgetTweenAt), hz,
+                                    unsigned(mode), unsigned(length), unsigned(delay), frames, term, want, seen);
+                    };
+                    // The answer is al: above it the original leaves pointer bits, and every caller tests al alone.
+                    while (answer && frames < 1000) {
+                        next_frame(dt);
+                        ++frames;
+                        const uint16_t was = shown.Frame();
+                        const uint8_t got = uint8_t(tween(shown.bytes));
+                        if (clock->first & 1) {
+                            answer = uint8_t(reference(expected.bytes));
+                            ++ticks;
+                            expect("tick answer", answer, got);
+                            expect("tick frame", expected.Frame(), shown.Frame());
+                            expect("tick output 0", expected.Output(0), shown.Output(0));
+                            if (mode != 3) expect("tick output 1", expected.Output(1), shown.Output(1));
+                            advanced = shown.Frame() != was;
+                        } else {
+                            const float at = advanced ? float(shown.Frame() - 1) + clock->alpha : float(shown.Frame());
+                            const float once = shown.Output(0);
+                            expect("answer between ticks", answer, got);
+                            expect("frame between ticks", was, shown.Frame());
+                            expect("output between ticks", curve(at), once, 0.05);
+                            expect("second pass answer", got, uint8_t(tween(shown.bytes)));
+                            expect("second pass output", once, shown.Output(0));
+                            expect("second pass frame", was, shown.Frame());
+                        }
+                        if (ticks) {
+                            expect("output going back", std::max(previous, shown.Output(0)), shown.Output(0), 0.01);
+                            previous = shown.Output(0);
+                        }
+                    }
+                    CHECK(wrong == 0);
+                    CHECK(!answer && ticks == delay + length + 1 && std::fabs(shown.Output(0) - to) < 0.01f);
+                    // The same seconds as the original at 30 FPS, to within the phase of one tick.
+                    CHECK(std::fabs(double(frames) / hz - double(delay + length + 1) / 30.0) <= 1.0 / 30.0 + 1.0 / hz);
+                    // Without the correction, one call a frame ends it in as many frames as at 30 FPS.
+                    WidgetTween fast;
+                    fast.Start(mode, length, delay, from, to);
+                    int calls = 1;
+                    while (uint8_t(reference(fast.bytes)) && calls < 1000) ++calls;
+                    CHECK(calls == delay + length + 1 && calls < frames);
+                }
+            }
+        }
+
+        // The widget base counters: one for entering, then one a 30 Hz tick, none while paused.
+        for (const auto& [counter, offset] : {std::pair{frame_counter, 0xc}, std::pair{state_counter, 0x8}}) {
+            std::vector<uint8_t> object(0x40, 0);
+            next_frame(dt);
+            counter(object.data());
+            CHECK(U32At(object.data() + offset) == 1);
+            uint32_t expected_count = 1;
+            for (int i = 0; i < hz; ++i) {
+                next_frame(dt);
+                counter(object.data());
+                expected_count += clock->first & 1;
+                const uint32_t counted = U32At(object.data() + offset);
+                counter(object.data()); // a second pass of the same frame counts as the original's does
+                CHECK(U32At(object.data() + offset) == counted + (clock->first & 1));
+                expected_count += clock->first & 1;
+            }
+            CHECK(U32At(object.data() + offset) == expected_count && expected_count >= 59 && expected_count <= 63);
+            flags[0x11] = 4;
+            for (int i = 0; i < hz / 4; ++i) {
+                next_frame(dt);
+                counter(object.data());
+            }
+            flags[0x11] = 0;
+            CHECK(U32At(object.data() + offset) == expected_count);
+        }
+
+        // A step read from a field moves the original's distance a second, whatever the frame time.
+        std::vector<uint8_t> box(0x40, 0);
+        const float velocity = 3.0f;
+        std::memcpy(box.data() + 0x1c, &velocity, 4);
+        for (int i = 0; i < hz; ++i) {
+            next_frame(dt);
+            pad_entry();
+            grow(box.data());
+        }
+        CHECK(std::fabs(FloatAt(box, 0x14) - 90.0f) < 0.2f);
+        for (int i = 0; i < 30; ++i) {
+            next_frame(1.0f / 30.0f);
+            pad_entry();
+            grow(box.data());
+        }
+        CHECK(std::fabs(FloatAt(box, 0x14) - 180.0f) < 0.3f);
+
+        // A frames-in-state equality acts once, on its tick.
+        std::vector<uint8_t> state(0x40, 0);
+        for (int i = 0; i < hz; ++i) {
+            next_frame(dt);
+            pad_entry();
+            const bool tick = clock->first & 1;
+            state[8] = 0x50;
+            CHECK(at_eighty(state.data()) == (tick ? 1u : 2u));
+            state[8] = 0x4f;
+            CHECK(at_eighty(state.data()) == 2u);
+            state[8] = 5;
+            CHECK(at_five(state.data()) == (tick ? 1u : 2u));
+            state[8] = 0;
+            CHECK(at_five(state.data()) == 3u);
+            state[8] = 7;
+            CHECK(at_five(state.data()) == 2u);
+        }
+        // The blinks and the cellphone's delay count the original's 30 a second, drawing by the stored count between.
+        std::vector<uint8_t> counters(0x400, 0);
+        uint32_t ticked[3] = {};
+        wrong = 0;
+        for (int i = 0; i < hz; ++i) {
+            next_frame(dt);
+            selector(counters.data());
+            ticked[0] += clock->first & 1;
+            const uint32_t drawn = blink(counters.data());
+            ticked[1] += clock->first & 1;
+            const uint32_t pulsed = delayed(counters.data());
+            ticked[2] += clock->first & 1;
+            wrong += counters[0x17] != ticked[0] % 20;
+            wrong += counters[0x29a] != ticked[1] || drawn != (ticked[1] <= 9 ? 1u : 2u);
+            wrong += U32At(counters.data() + 0x5c) != ticked[2] || pulsed != (ticked[2] < 14 ? 1u : 2u);
+        }
+        CHECK(wrong == 0 && ticked[0] >= 29 && ticked[0] <= 31);
+        if (IsMatrixRate(hz)) InterfaceCells(hz, "native", "widget tween, float steps and frame counters", before);
+        FreeCode(page, kImageSize);
+        FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES);
+    }
+    FreeCode(pristine, kImageSize);
+}
+
+void TestInterfaceProbe() {
+    for (const int hz : {30, 60, 90, 120, 144, 165, 240}) {
+        const int before = g_failures;
+        const UiRun reference = RunUi(UiOptions());
+        const UiRun run = RunUi(AtRate(hz));
+        const double frame_ms = 1000.0 / hz + 0.5;
+        // Every named element at every rate passes against the 30 FPS run, and keeps the original's timing.
+        for (const auto& [metric, flags] : kUiMetrics) {
+            const auto c = CompareUi(reference.samples, run.samples, metric);
+            const auto status = cfb_validation_classify_named(&c, flags);
+            CHECK(status == CFB_VALIDATION_PASS);
+            if (status != CFB_VALIDATION_PASS)
+                std::printf("  %d FPS metric 0x%x: status %d, %.2f ms against %.2f ms (n=%u/%u)\n", hz, metric,
+                            int(status), c.current_ms, c.original_ms, c.current_count, c.original_count);
+        }
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_AUTOPLAY_PULSE) - 14000.0 / 30.0) < frame_ms);
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_AUTOPLAY_BLINK) - 20000.0 / 30.0) < frame_ms);
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_AUTOPLAY_SLIDE_IN) - 13000.0 / 30.0) < frame_ms);
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_DIALOG_OPEN) - 8000.0 / 30.0) < frame_ms);
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_TWEEN + 2) - 12000.0 / 30.0) < frame_ms);
+        CHECK(std::fabs(MedianMs(run.samples, CFB_UI_METRIC_MAP_WALK) - 69000.0 / 30.0) < frame_ms);
+        const auto blink = CompareUi(reference.samples, run.samples, CFB_UI_METRIC_AUTOPLAY_BLINK);
+        CHECK(blink.shaped && std::fabs(blink.current_shape[0] - 0.5) < 0.06 && blink.current_shape[1] == 0.0 &&
+              blink.current_shape[2] == 1.0);
+        CHECK(run.rejected == 0 && Has(run.report, "Interface telemetry | Autoplay warning icon pulse: ") &&
+              Has(run.report, "duplicate logical updates 0 | scale 0.800..1.000") &&
+              !Has(run.report, "Autoplay blink: 0"));
+        // Every element was observed and completed samples; the slide reports its path.
+        const CfbNamedActivity slide_in = ActivityOf("Autoplay panel slide in");
+        CHECK(slide_in.state == CFB_ACTIVITY_OBSERVED && Has(slide_in.detail, "13 updates (30 Hz)") &&
+              Has(slide_in.detail, "offset -400.00 -> 0.00 (400.00"));
+        // Twice, three times and half the original rate: fast, fast and slow.
+        for (const auto& [speed, expected] : {std::pair{2.0, CFB_VALIDATION_FAST}, std::pair{3.0, CFB_VALIDATION_FAST},
+                                              std::pair{0.5, CFB_VALIDATION_SLOW}}) {
+            UiOptions options = AtRate(hz);
+            options.speed = speed;
+            const auto c = CompareUi(reference.samples, RunUi(options).samples, CFB_UI_METRIC_AUTOPLAY_PULSE);
+            CHECK(cfb_validation_classify_named(&c, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE) == expected);
+        }
+        // The map walk stepped every engine frame, as without its gates: too fast at any rate above 30 FPS.
+        UiOptions ungated = AtRate(hz);
+        ungated.speed = std::max(2.0, hz / 30.0);
+        const auto walk = CompareUi(reference.samples, RunUi(ungated).samples, CFB_UI_METRIC_MAP_WALK);
+        CHECK(cfb_validation_classify_named(&walk, CFB_NAMED_DURATION | CFB_NAMED_SHAPE) == CFB_VALIDATION_FAST);
+        // The right period with the wrong lit share, alpha range or curve: a mismatch.
+        UiOptions duty = AtRate(hz), alpha = AtRate(hz), curve = AtRate(hz);
+        duty.lit = 15;
+        alpha.alpha_scale = 0.5f;
+        curve.curved = true;
+        const auto wrong_duty = CompareUi(reference.samples, RunUi(duty).samples, CFB_UI_METRIC_AUTOPLAY_BLINK);
+        const auto wrong_alpha = CompareUi(reference.samples, RunUi(alpha).samples, CFB_UI_METRIC_FADE_IN);
+        const auto wrong_curve = CompareUi(reference.samples, RunUi(curve).samples, CFB_UI_METRIC_TWEEN + 2);
+        CHECK(std::fabs(wrong_duty.current_ms - wrong_duty.original_ms) < frame_ms &&
+              cfb_validation_classify_named(&wrong_duty, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE) == CFB_VALIDATION_MISMATCH);
+        CHECK(cfb_validation_classify_named(&wrong_alpha, CFB_NAMED_DURATION | CFB_NAMED_SHAPE) ==
+              CFB_VALIDATION_MISMATCH);
+        CHECK(cfb_validation_classify_named(&wrong_curve, CFB_NAMED_DURATION | CFB_NAMED_SHAPE) ==
+              CFB_VALIDATION_MISMATCH);
+        if (hz >= 60) {
+            // The panel updated twice in one 30 Hz tick: counted as duplicates, and faster than the original.
+            UiOptions twice = AtRate(hz);
+            twice.speed = 2.0;
+            twice.clocked = true;
+            const UiRun doubled = RunUi(twice);
+            const auto c = CompareUi(reference.samples, doubled.samples, CFB_UI_METRIC_AUTOPLAY_PULSE);
+            CHECK(cfb_validation_classify_named(&c, CFB_NAMED_CYCLE | CFB_NAMED_SHAPE) == CFB_VALIDATION_FAST);
+            const size_t at = doubled.report.find("Autoplay warning icon pulse: ");
+            const size_t dup = at == std::string::npos ? at : doubled.report.find("duplicate logical updates ", at);
+            CHECK(dup != std::string::npos && std::atoi(doubled.report.c_str() + dup + 26) > 0);
+            // The slides drawn every engine frame: the same duration, curve and ends as the original's 30 Hz steps,
+            // more visual changes and no duplicate logical update.
+            UiOptions smooth = AtRate(hz);
+            smooth.smooth = true;
+            const UiRun drawn = RunUi(smooth);
+            for (const uint32_t metric : {CFB_UI_METRIC_AUTOPLAY_SLIDE_IN, CFB_UI_METRIC_AUTOPLAY_SLIDE_OUT}) {
+                const auto slide = CompareUi(reference.samples, drawn.samples, metric);
+                CHECK(cfb_validation_classify_named(&slide, CFB_NAMED_DURATION | CFB_NAMED_SHAPE) ==
+                      CFB_VALIDATION_PASS);
+                CHECK(std::fabs(slide.current_ms - 13000.0 / 30.0) < frame_ms && slide.current_ticks == 13);
+            }
+            CHECK(ReportNumber(drawn.report, "Autoplay panel slide in", "visual changes ") >
+                      ReportNumber(run.report, "Autoplay panel slide in", "visual changes ") &&
+                  ReportNumber(drawn.report, "Autoplay panel slide in", "duplicate logical updates ") == 0 &&
+                  ReportNumber(drawn.report, "Autoplay panel slide out", "duplicate logical updates ") == 0);
+        }
+        // Menu input: each device's initial repeat after 7 ticks and its interval of 3 at every rate; a first repeat
+        // after 3 ticks or right after the press is too early.
+        const PadRun pad30 = RunPad(30, CFB_UI_INPUT_DPAD, 7), pad = RunPad(hz, CFB_UI_INPUT_DPAD, 7);
+        for (const int device : {CFB_UI_INPUT_DPAD, CFB_UI_INPUT_STICK, CFB_UI_INPUT_KEYBOARD}) {
+            const PadRun one = RunPad(hz, device, 7);
+            CHECK(one.delays.size() == 4 && one.intervals.size() == 28 && one.devices_ok);
+            for (const double ms : one.delays) CHECK(std::fabs(ms - 7000.0 / 30.0) < frame_ms);
+            for (const double ms : one.intervals) CHECK(std::fabs(ms - 100.0) < frame_ms);
+        }
+        const auto delay = ComparePad(pad30.delays, pad.delays);
+        CHECK(cfb_validation_classify_named(&delay, 0) == CFB_VALIDATION_PASS);
+        for (const int first : {3, 1}) {
+            const auto early = ComparePad(pad30.delays, RunPad(hz, CFB_UI_INPUT_DPAD, first).delays);
+            CHECK(cfb_validation_classify_named(&early, 0) == CFB_VALIDATION_FAST);
+        }
+        CHECK(pad.duplicates_ignored);
+        TestPressStatuses(hz);
+        TestMenuNavigation(hz);
+        Cell(hz, "telemetry", "native", "every named element's samples, shape and periodic line; 2x, 3x, 0.5x, duty, "
+             "alpha, curve, duplicate logical updates, smooth slides, early repeats and each input status caught; "
+             "offline screens, cursor answers and screen changes",
+             before);
+    }
+    TestDialogAutoClose();
+    TestSlideHeld();
+    TestDirectionSources();
+    // A pause longer than 250 ms between two observations of the dialog: its count is no sample.
+    StartUi(false);
+    g_ui_samples.clear();
+    PutUi32(kUiDialog + 0xe8, 1);
+    cfb_interface_observed(kUiDialog, CFB_UI_DIALOG, 0);
+    g_ui_now += 400000000ull;
+    PutUi32(kUiDialog + 0xe8, 20);
+    cfb_interface_observed(kUiDialog, CFB_UI_DIALOG, 0);
+    CHECK(g_ui_samples.empty() && g_ui_rejected >= 1);
+    // The tween's caller from the return address the thunk passes: a known call site names its index.
+    CHECK(TweenMetric(kUiBase + 0x88d53 + 5) == CFB_UI_METRIC_TWEEN + 7 && TweenMetric(kUiBase + 0x1234) ==
+          CFB_UI_METRIC_TWEEN_OTHER && TweenMetric(0) == CFB_UI_METRIC_TWEEN_OTHER);
+    // The catalog names every metric the probe records, each once, in the four report sections.
+    size_t count = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&count);
+    CHECK(catalog && count == 28);
+    for (const auto& [metric, flags] : kUiMetrics) {
+        unsigned named = 0;
+        for (size_t i = 0; i < count; ++i)
+            named += catalog[i].behavior == CFB_TIMING_ANIMATION && metric >= catalog[i].action &&
+                     metric <= catalog[i].action_last &&
+                     (catalog[i].flags & ~uint32_t(CFB_NAMED_SCREENS)) == flags;
+        CHECK(named == 1);
+    }
+    // Keyed by the screens they ran between: what a change of screen draws, and the change itself.
+    for (size_t i = 0; i < count; ++i) {
+        const std::string name = catalog[i].name;
+        const bool between = name == "Menu and screen transitions" || name == "Screen changes (press to next screen)" ||
+                             name == "Options fade in" || name == "Options fade out" || name == "Dialog opening" ||
+                             name == "Dialog closing" || name == "Popup opening";
+        CHECK(((catalog[i].flags & CFB_NAMED_SCREENS) != 0) == between &&
+              (!between || catalog[i].condition == CFB_UI_SCHEMA_SCREENS));
+    }
+    for (size_t i = 0; i < count; ++i)
+        CHECK(std::string(catalog[i].section) == "MENU INPUT VALIDATION" ||
+              std::string(catalog[i].section) == "MENU ANIMATION VALIDATION" ||
+              std::string(catalog[i].section) == "DIALOG TIMING VALIDATION" ||
+              std::string(catalog[i].section) == "PUZZLE ICON TIMING VALIDATION" ||
+              std::string(catalog[i].section) == "RAPUNZEL MAP TIMING VALIDATION");
+    // The comparison against a 30 FPS baseline: equal times pass, half the time is too fast, too few is insufficient.
+    CfbTimingComparison c{};
+    c.original_ms = c.current_ms = 400.0;
+    c.original_count = c.current_count = 3;
+    c.original_ticks = c.current_ticks = 13;
+    CHECK(cfb_validation_classify(&c) == CFB_VALIDATION_PASS);
+    c.current_ms = 200.0;
+    CHECK(cfb_validation_classify(&c) == CFB_VALIDATION_FAST);
+    c.current_ms = 400.0;
+    c.current_count = 2;
+    CHECK(cfb_validation_classify(&c) == CFB_VALIDATION_INSUFFICIENT);
+    cfb_interface_probe_start(nullptr);
 }
 
 } // namespace
@@ -1964,6 +4245,11 @@ int main() {
     TestHostBelowRate();
     TestPatchSafetyEveryRate();
     TestWiring();
+    TestInterfaceGroups();
+    TestInterfaceClock();
+    TestInterfaceNative();
+    TestWidgetNative();
+    TestInterfaceProbe();
     std::printf("game timing tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

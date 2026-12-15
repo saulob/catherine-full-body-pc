@@ -209,6 +209,12 @@ Plan PlanAll(const BootImage& boot, const char* family) {
         Add(plan, "gameplay probe", probe, boot);
         plan.thunks.insert(plan.thunks.end(), std::begin(block), std::end(block));
     }
+    CfbPatchSet observers{};
+    if (cfb_timing_plan_observers(image, size, kTickThunk, 0, 1, &observers, error, sizeof(error))) {
+        Add(plan, "interface probe", observers, boot);
+    } else {
+        fail("interface probe");
+    }
     if (!cfb_engine_check(image, size, cfb_engine_sites(family), error, sizeof(error))) {
         fail("engine probe");
     }
@@ -233,7 +239,7 @@ Plan PlanAll(const BootImage& boot, const char* family) {
         fail("Jaguar reciprocal estimates");
     }
 
-    // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, 60 FPS with the probe and Exit
+    // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, 60 FPS with both probes and Exit
     // Game, without overlaps.
     CfbPatchSet all{}, four_k{};
     if (cfb_resolution_plan(image, size, cfb_resolution_sites(family), &cfb_resolutions[CFB_RESOLUTION_COUNT - 1],
@@ -242,6 +248,7 @@ Plan PlanAll(const BootImage& boot, const char* family) {
             !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &vblank, error, sizeof(error)) || !cfb_patch_merge(&all, &timing, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &probe, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &observers, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &exit_game.patches, error, sizeof(error))) {
             fail("all features together");
         } else {

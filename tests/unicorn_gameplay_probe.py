@@ -8,6 +8,7 @@ import re
 from struct import pack, unpack
 import subprocess
 import sys
+import time
 
 try:
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE, UC_HOOK_MEM_INVALID, UC_HOOK_MEM_WRITE
@@ -17,8 +18,10 @@ except ImportError as error:
     sys.exit(77)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from prepare_image import map_eboot
 from ps4_module import read_module
+from unicorn_ui_timing import Layout as UiLayout, Machine as UiMachine, validate_ui
 
 FINGERPRINT = "715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d"
 RATES = (60, 90, 120, 144, 165, 240)
@@ -36,6 +39,16 @@ GPR = "RAX RBX RCX RDX RSI RDI RBP RSP R8 R9 R10 R11 R12 R13 R14 R15".split()
 VOLATILE = "RAX RCX RDX RSI RDI R8 R9 R10 R11".split()
 SIMD = [f"XMM{i}" for i in range(16)]
 REGISTERS = GPR + SIMD + ["EFLAGS", "MXCSR"]
+
+
+# Unicorn's own timeout starts a timer thread a call (15 ms on Windows, tens of thousands of calls): each call is
+# bounded by instructions and the whole probe by this wall clock, inside the runner's 600 s.
+DEADLINE = time.monotonic() + 540.0
+
+
+def emulate(uc, start, until, count):
+    assert time.monotonic() < DEADLINE, "Unicorn probe over its time budget"
+    uc.emu_start(start, until, count=count)
 
 
 def reg(name):
@@ -131,7 +144,7 @@ class Guest:
             uc.mem_write(cell + 0x18, pack("<Q", block))
             uc.mem_write(block + 0xE0, pack("<I", 5))
             write(uc, "R14", cell)
-        uc.emu_start(start, end, timeout=500000, count=256)
+        emulate(uc, start, end, 256)
         assert read(uc, "RIP") == end, hex(start)
         # Exclude the return address written by a real CALL; compare the red zone and caller frame.
         return ([read(uc, name) for name in REGISTERS], self.actor_writes[:],
@@ -160,6 +173,7 @@ def validate(output, eboot, timing_only=False, rates=RATES):
     assert not missing, f"Missing patch plans for {missing}"
     validate_timing(sections, image, relocs, TIMING_BASE, base, rates)
     validate_block_timing(sections, image, relocs, TIMING_BASE, base, rates)
+    validate_ui_timing(sections, image, relocs, TIMING_BASE, base, rates)
     if timing_only:
         return
     validate_grid(records, image, base)
@@ -263,7 +277,7 @@ def validate_grid(records, image, base):
     write(uc, "RAX", 0)
     write(uc, "RSP", RSP)
     end = base + check + 68
-    uc.emu_start(base + check, end, timeout=200000, count=200)
+    emulate(uc, base + check, end, 200)
     assert read(uc, "RIP") == end and read(uc, "RAX") == GRID + offsets[(8, 13, 12)]
     # The capture of session 064 read the puzzle manager's +0x78260 instead: here no grid at all.
     assert unpack("<Q", uc.mem_read(MANAGER + 0x78260, 8))[0] != GRID
@@ -314,13 +328,17 @@ def intel_estimate(rsqrt, bits):
 class VexShim:
     """Unicorn 2.1.4 (QEMU 5) runs VEX encodings as legacy SSE: it drops the extra source and lacks VPERMILPS and
     VBLENDVPS. The packed single instructions these checks reach run here, lane by lane, with float32 rounding (a
-    double result rounded once is exact for +, - and *); RSQRTPS/RCPPS take the chosen estimate."""
+    double result rounded once is exact for +, -, * and /); RSQRTPS/RCPPS take the chosen estimate. SCALAR adds the
+    single-lane forms and the bitwise ops the interface code reaches; a scalar keeps the first source's upper lanes."""
 
     OPS = {(1, 0, 0x58): "add", (1, 0, 0x59): "mul", (1, 0, 0x5C): "sub", (1, 0, 0xC2): "cmp", (1, 0, 0x52): "rsqrt",
            (1, 0, 0x53): "rcp", (3, 1, 0x04): "permil", (3, 1, 0x4A): "blendv"}
+    SCALAR = {**OPS, (1, 2, 0x58): "add", (1, 2, 0x59): "mul", (1, 2, 0x5C): "sub", (1, 2, 0x5E): "div",
+              (1, 2, 0x5D): "min", (1, 2, 0x5F): "max", (1, 2, 0xC2): "cmp", (1, 0, 0x54): "and", (1, 0, 0x55): "andn",
+              (1, 0, 0x57): "xor", (1, 1, 0x76): "ieq", (1, 1, 0xFA): "isub", (1, 1, 0xFE): "iadd"}
 
-    def __init__(self, uc, ranges, estimate):
-        self.uc, self.estimate, self.count = uc, estimate, 0
+    def __init__(self, uc, ranges, estimate, ops=None):
+        self.uc, self.estimate, self.count, self.ops = uc, estimate, 0, ops or self.OPS
         for begin, end in ranges:
             uc.hook_add(UC_HOOK_CODE, self.step, begin=begin, end=end - 1)
 
@@ -336,7 +354,7 @@ class VexShim:
             vvvv, wide, pp, at = (~code[2] >> 3) & 15, code[2] >> 2 & 1, code[2] & 3, 3
         else:
             return
-        op = self.OPS.get((m, pp, code[at]))
+        op = self.ops.get((m, pp, code[at]))
         if op is None:
             return
         assert not wide, f"256-bit VEX at {address:#x}"
@@ -372,21 +390,35 @@ class VexShim:
             at += 1
         if rip_relative:
             memory += address + at
+        lanes = 1 if pp == 2 else 4
         operand = (self.xmm((rm | bb << 3)) if memory is None
-                   else int.from_bytes(bytes(uc.mem_read(memory & (2**64 - 1), 16)), "little"))
+                   else int.from_bytes(bytes(uc.mem_read(memory & (2**64 - 1), 4 * lanes)), "little"))
         first = self.xmm(vvvv)
         lane = lambda value, i: (value >> (32 * i)) & MASK32
-        out = 0
-        for i in range(4):
+        out = first & ~MASK32 if lanes == 1 else 0
+        for i in range(lanes):
             a, b = lane(first, i), lane(operand, i)
             if op in ("add", "mul", "sub"):
                 fa, fb = f32(a), f32(b)
                 bits = b32(fa + fb if op == "add" else fa * fb if op == "mul" else fa - fb)
+            elif op == "div":
+                fa, fb = f32(a), f32(b)
+                bits = b32(fa / fb if fb else math.nan if fa == 0 or math.isnan(fa) else
+                           math.copysign(math.inf, fa) * math.copysign(1.0, fb))
+            elif op in ("min", "max"):
+                fa, fb = f32(a), f32(b)
+                bits = a if (fa < fb if op == "min" else fa > fb) else b
+            elif op in ("and", "andn", "xor"):
+                bits = a & b if op == "and" else ~a & b & MASK32 if op == "andn" else a ^ b
             elif op == "cmp":
                 fa, fb = f32(a), f32(b)
                 unordered = math.isnan(fa) or math.isnan(fb)
                 bits = MASK32 if (fa == fb, fa < fb, fa <= fb, unordered, not fa == fb, not fa < fb, not fa <= fb,
                                   not unordered)[immediate & 7] else 0
+            elif op == "ieq":
+                bits = MASK32 if a == b else 0
+            elif op in ("isub", "iadd"):
+                bits = (a - b if op == "isub" else a + b) & MASK32
             elif op in ("rsqrt", "rcp"):
                 bits = self.estimate(op == "rsqrt", b)
             elif op == "permil":
@@ -456,7 +488,7 @@ def validate_recip(records, sections, image, relocs, base):
         return uc, shim
 
     def stop(uc, start, end):
-        uc.emu_start(start, end, timeout=5_000_000, count=100_000)
+        emulate(uc, start, end, 100_000)
         assert read(uc, "RIP") == end, f"stopped at {read(uc, 'RIP'):#x}, not {end:#x}"
 
     episodes = (((-1.0, 0.0, 0.0), (4, 17, 13), "ffff7fbf0000000000000000"),
@@ -542,7 +574,7 @@ def run_window(uc, start, end, **registers):
     write(uc, "RSP", RSP)
     for name, value in registers.items():
         write(uc, name, value)
-    uc.emu_start(start, end, timeout=1_000_000, count=200)
+    emulate(uc, start, end, 200)
     assert read(uc, "RIP") == end, f"stopped at {read(uc, 'RIP'):#x}, not {end:#x}"
 
 
@@ -601,8 +633,10 @@ def timing_thunks(sections, host_base, base, size, hz=60):
     for at in range(len(code) - 9):
         if code[at:at + 6] == b"\xff\x25\x00\x00\x00\x00" and at + 14 <= len(code):
             field = at + 6
-        elif code[at:at + 2] == b"\x48\xb8":
+        elif code[at] == 0x48 and 0xB8 <= code[at + 1] <= 0xBF:
             field = at + 2
+        elif code[at:at + 8] == b"\xff\x15\x02\x00\x00\x00\xeb\x08" and at + 16 <= len(code):
+            field = at + 8
         else:
             continue
         target = unpack("<Q", code[field:field + 8])[0]
@@ -865,7 +899,7 @@ def run_to(uc, start, ends, **registers):
     write(uc, "RSP", RSP)
     for name, value in registers.items():
         write(uc, name, value)
-    uc.emu_start(start, 0, timeout=1_000_000, count=20_000)
+    emulate(uc, start, 0, 20_000)
     for hook in hooks:
         uc.hook_del(hook)
     assert reached and reached[0] in ends, f"stopped at {read(uc, 'RIP'):#x}"
@@ -1011,6 +1045,22 @@ def validate_block_timing(sections, image, relocs, base, host_base, rates=RATES)
         failures += [f"{hz} Hz {label}" for label in divergences]
         del c
     assert not failures, failures
+
+
+def validate_ui_timing(sections, image, relocs, base, host_base, rates=RATES):
+    """The interface's pad repeat, tween and frame gates: tests/unicorn_ui_timing.py."""
+    module = sys.modules[__name__]
+    image_range = ((base, base + ((len(image) + 0xFFFF) & ~0xFFFF)),)
+    a = UiMachine(image_machine(image, relocs, base, {}), base, 30, module, image_range)
+    b = UiMachine(image_machine(image, relocs, base, {}), base, 30, module, image_range)
+    thunks = {hz: timing_thunks(sections, host_base, base, len(image), hz) for hz in rates}
+    layout = UiLayout(sections["uilayout"][0])
+
+    def production(hz):
+        address, code = thunks[hz]
+        return UiMachine(rate_machine(sections, image, relocs, base, host_base, hz), base, hz, module,
+                         image_range + ((address, address + len(code)),), (address, code), layout)
+    validate_ui(a, b, {hz: (lambda hz=hz: production(hz)) for hz in rates}, thunks, matrix, rates)
 
 
 def recip_windows():

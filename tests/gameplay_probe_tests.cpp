@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -33,6 +34,7 @@
 #include "frame_timing.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
+#include "interface_probe.h"
 #include "jaguar_recip.h"
 #include "native_morph.h"
 #include "native_scene.h"
@@ -92,6 +94,38 @@ bool FlushCode(void* p, size_t size) {
 #else
     if (p) __builtin___clear_cache(static_cast<char*>(p), static_cast<char*>(p) + size);
     return true;
+#endif
+}
+
+template <typename Body>
+#ifdef _WIN32
+DWORD WINAPI RunBody(void* body) {
+#else
+void* RunBody(void* body) {
+#endif
+    (*static_cast<Body*>(body))();
+    return 0;
+}
+
+// The report calls must fit a small stack, well inside the test executables' 1 MiB.
+template <typename Body>
+bool OnSmallStack(Body body) {
+    constexpr size_t kStack = 256 * 1024;
+#ifdef _WIN32
+    const HANDLE thread =
+        CreateThread(nullptr, kStack, RunBody<Body>, &body, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+    if (!thread) return false;
+    const bool done = WaitForSingleObject(thread, INFINITE) == WAIT_OBJECT_0;
+    CloseHandle(thread);
+    return done;
+#else
+    pthread_attr_t attributes;
+    pthread_t thread;
+    if (pthread_attr_init(&attributes)) return false;
+    const bool started = !pthread_attr_setstacksize(&attributes, kStack) &&
+                         !pthread_create(&thread, &attributes, RunBody<Body>, &body);
+    pthread_attr_destroy(&attributes);
+    return started && !pthread_join(thread, nullptr);
 #endif
 }
 
@@ -257,7 +291,7 @@ int ExportUnicornProbe() {
     const CfbProbeHooks hooks{actions, actions + CFB_PROBE_ACTION_THUNK_BYTES, block,
                               uint64_t(uintptr_t(cfb_probe_action_step))};
     CfbPatchSet patches{};
-    CfbPatchSet timing{}, experimental{}, combined{};
+    CfbPatchSet timing{}, experimental{}, combined{}, observers{};
     uint8_t entry_code[CFB_PROBE_BLOCK_BYTES], action_code[CFB_PROBE_ACTION_BLOCK_BYTES];
     uint8_t timing_code[CFB_TIMING_TICK_THUNK_BYTES];
     char error[256] = "";
@@ -270,6 +304,9 @@ int ExportUnicornProbe() {
         !cfb_frame_timing_plan_every_vblank(image.data(), image.size(), cfb_frame_timing_sites(kBuild), &experimental,
                                            error, sizeof(error)) ||
         !cfb_patch_merge(&experimental, &timing, error, sizeof(error)) ||
+        !cfb_timing_build_observers(timing_code, image.data()) ||
+        !cfb_timing_plan_observers(image.data(), image.size(), timing_thunk, 0, 1, &observers, error, sizeof(error)) ||
+        !cfb_patch_merge(&experimental, &observers, error, sizeof(error)) ||
         !cfb_patch_merge(&combined, &experimental, error, sizeof(error)) ||
         !cfb_patch_merge(&combined, &patches, error, sizeof(error))) {
         std::fprintf(stderr, "Unicorn gameplay probe: %s\n", error);
@@ -287,6 +324,25 @@ int ExportUnicornProbe() {
     emit("thunk", block, entry_code, sizeof(entry_code));
     emit("thunk", actions, action_code, sizeof(action_code));
     emit("thunk60", timing_thunk, timing_code, sizeof(timing_code));
+    // The interface thunks' layout and CfbUiClock's fields, for the harness's clock; the observer thunks of the probe
+    // (with their jumps in each rate's patches, as the loader merges them) follow the gates.
+    const uint32_t layout[] = {
+        CFB_TIMING_UI_TICK_OFFSET, CFB_TIMING_UI_TICK_BYTES, CFB_TIMING_UI_CALL_OFFSET, CFB_TIMING_UI_CALL_BYTES,
+        uint32_t(CFB_TIMING_UI_CLOCK_OFFSET), uint32_t(offsetof(CfbUiClock, key)), uint32_t(offsetof(CfbUiClock, first)),
+        uint32_t(offsetof(CfbUiClock, last)), uint32_t(offsetof(CfbUiClock, alpha)),
+        uint32_t(offsetof(CfbUiClock, pad_step)), uint32_t(offsetof(CfbUiClock, pad_fire)),
+        uint32_t(offsetof(CfbUiClock, hz)), uint32_t(offsetof(CfbUiClock, started)), uint32_t(offsetof(CfbUiClock, phase)),
+        uint32_t(offsetof(CfbUiClock, seconds)), uint32_t(offsetof(CfbUiClock, residue)),
+        uint32_t(offsetof(CfbUiClock, frames)),
+        uint32_t(offsetof(CfbUiClock, firsts)), uint32_t(offsetof(CfbUiClock, lasts)),
+        uint32_t(offsetof(CfbUiClock, stalls)), uint32_t(offsetof(CfbUiClock, tween_ticks)),
+        uint32_t(offsetof(CfbUiClock, tween_frames)), uint32_t(offsetof(CfbUiClock, slide_ticks)),
+        uint32_t(offsetof(CfbUiClock, slide_last)), uint32_t(offsetof(CfbUiClock, slide_panel)),
+        uint32_t(offsetof(CfbUiClock, slide_out)), uint32_t(offsetof(CfbUiClock, slide_key)),
+        uint32_t(offsetof(CfbUiClock, slide_value)), uint32_t(offsetof(CfbUiClock, gate_ticks)),
+        uint32_t(offsetof(CfbUiClock, gate_held)), CFB_TIMING_TWEEN_THUNK_OFFSET, CFB_TIMING_SLIDE_THUNK_OFFSET,
+        CFB_TIMING_FRAME_GATES, uint32_t(sizeof(CfbUiClock)), uint32_t(CFB_TIMING_STEP_THUNK_OFFSET)};
+    emit("uilayout", 0, reinterpret_cast<const uint8_t*>(layout), sizeof(layout));
     for (size_t i = 0; i < patches.count; ++i) {
         const auto& patch = patches.items[i];
         emit("original", patch.offset, patch.original, patch.length);
@@ -304,7 +360,7 @@ int ExportUnicornProbe() {
     for (const int hz : {90, 120, 144, 165, 240}) {
         const uint64_t thunk_at = timing_thunk + uint64_t(hz) * 0x10000;
         uint8_t code[CFB_TIMING_TICK_THUNK_BYTES], constants[CFB_TIMING_CONSTANT_BYTES];
-        CfbPatchSet rate{}, flip{};
+        CfbPatchSet rate{}, flip{}, observed{};
         const CfbTimingTarget target{hz, thunk_at, constants_rva};
         if (!cfb_timing_build_thunks(code, thunk_at, image.data(), cfb_timing_sites(kBuild),
                                      uint64_t(uintptr_t(cfb_timing_hold_action_step)), hz) ||
@@ -312,7 +368,10 @@ int ExportUnicornProbe() {
                                     &rate, error, sizeof(error)) ||
             !cfb_frame_timing_plan_every_vblank(image.data(), image.size(), cfb_frame_timing_sites(kBuild), &flip, error,
                                                sizeof(error)) ||
-            !cfb_patch_merge(&flip, &rate, error, sizeof(error))) {
+            !cfb_patch_merge(&flip, &rate, error, sizeof(error)) ||
+            !cfb_timing_build_observers(code, image.data()) ||
+            !cfb_timing_plan_observers(image.data(), image.size(), thunk_at, 0, 1, &observed, error, sizeof(error)) ||
+            !cfb_patch_merge(&flip, &observed, error, sizeof(error))) {
             std::fprintf(stderr, "Unicorn gameplay probe at %d Hz: %s\n", hz, error);
             return 1;
         }
@@ -1519,10 +1578,11 @@ __attribute__((sysv_abi)) int Hold(const uint8_t*) { return g_hold_answer; }
 void TestTickThunk() {
     const CfbTimingSites* timing = cfb_timing_sites(kBuild);
     std::vector<uint8_t> real = RealImage();
-    // The thunks read the block fall delay sites (up to 0x22a47c) and the SYNC call's displacement at script_sync + 0x1b.
-    const size_t span = (std::max<size_t>(0x22b000, size_t(timing->script_sync) + 0x20) + 0xfff) & ~size_t(0xfff);
+    // The thunks read the SYNC call's displacement at script_sync + 0x1b and the interface windows (up to 0x389fc0).
+    const size_t span = (std::max<size_t>(0x3a0000, size_t(timing->script_sync) + 0x20) + 0xfff) & ~size_t(0xfff);
+    const size_t thunk_span = (size_t(CFB_TIMING_TICK_THUNK_BYTES) + 0xfff) & ~size_t(0xfff);
     auto* image = MapPages(span, true);
-    auto* page = MapPages(4096, true);
+    auto* page = MapPages(thunk_span, true);
     CHECK(image && page);
     if (!image || !page) return;
     std::memset(image, 0xcc, span);
@@ -1571,7 +1631,7 @@ void TestTickThunk() {
         const uint32_t busy_held = update(character);
         CHECK(steps_run() == uint32_t(steps) && busy_held == 1);
     }
-    UnmapPages(page, 4096);
+    UnmapPages(page, thunk_span);
     UnmapPages(image, span);
 }
 
@@ -1888,6 +1948,326 @@ void TestPuzzleCapture() {
     cfb_probe_stop();
 }
 
+// The condition the catalog gives a metric's samples: the revision of the entries whose measurement changed.
+uint32_t ConditionOf(CfbTimingBehavior behavior, uint32_t metric) {
+    size_t entries = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&entries);
+    for (size_t i = 0; i < entries; ++i)
+        if (catalog[i].behavior == behavior && metric >= catalog[i].action && metric <= catalog[i].action_last)
+            return catalog[i].condition ? catalog[i].condition : CFB_UI_SCHEMA;
+    return CFB_UI_SCHEMA;
+}
+
+CfbActionSample InterfaceSample(CfbTimingBehavior behavior, uint32_t metric, uint32_t ticks, double ms, float duty,
+                                uint32_t condition = 0) {
+    CfbActionSample s{};
+    s.behavior = behavior;
+    s.action = metric;
+    s.condition = condition ? condition : ConditionOf(behavior, metric);
+    s.authored_ticks = ticks;
+    s.first.ns = cfb_validation_now_ns();
+    s.last.ns = s.first.ns + uint64_t(ms * 1e6);
+    s.first.actor = s.last.actor = 0x2300;
+    s.first.actor_class = s.last.actor_class = CFB_UI_AUTOPLAY;
+    s.last.rendered = uint64_t(ms * 0.06);
+    s.has_shape = behavior == CFB_TIMING_ANIMATION;
+    s.shape[0] = duty;
+    s.shape[1] = 0.8f;
+    s.shape[2] = 1.0f;
+    return s;
+}
+
+// The sample count of every stored group, in file order.
+std::vector<unsigned> StoredCounts(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    std::string line;
+    std::vector<unsigned> counts;
+    std::getline(in, line);
+    while (std::getline(in, line)) {
+        std::istringstream fields(line);
+        unsigned value = 0;
+        for (int i = 0; i < 9; ++i) fields >> value;
+        counts.push_back(value);
+    }
+    return counts;
+}
+
+// The named interface sections: an older schema's stored groups discarded, the 30 FPS capture stored in format 5 with
+// its shapes, and the higher rate's results (pass, fast, mismatch, insufficient, no original) in the overall result.
+void TestNamedValidation(const std::string& path, const std::filesystem::path& file) {
+    size_t entries = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&entries);
+    cfb_validation_set_catalog(catalog, entries, CFB_UI_SCHEMA);
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                         std::chrono::system_clock::now().time_since_epoch()).count();
+    {
+        std::ofstream out(file, std::ios::trunc | std::ios::binary);
+        out << "CFB-TIMING-4 " << kBuild << " fingerprint-a ps4-estimates.r1 " << now << " 2\n"
+            << "0 1 1 2 8598672 13 0 0 3 300 300 300 10 300 150 10 " << now << " 300 150 10 " << now << " 300 150 10 "
+            << now << "\n"
+            << "20 0 0 0 4 1 1 0 3 100 100 100 3 100 0 3 " << now << " 100 0 3 " << now << " 100 0 3 " << now << "\n";
+    }
+    char summary[65536];
+    auto record = [](CfbTimingBehavior behavior, uint32_t metric, uint32_t ticks, double ms, float duty, int count) {
+        for (int i = 0; i < count; ++i) {
+            const auto sample = InterfaceSample(behavior, metric, ticks, ms, duty);
+            CHECK(cfb_validation_record(&sample) == CFB_SAMPLE_COMPLETE);
+        }
+    };
+    const auto pulse = CFB_UI_METRIC_AUTOPLAY_PULSE, delay = CFB_UI_METRIC_PAD_DELAY;
+    const auto animation = CFB_TIMING_ANIMATION, input = CFB_TIMING_INPUT_REPEAT_BEHAVIOR;
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: compatible") &&
+          Has(summary, "Baseline migration: 1 interface groups of an older telemetry schema discarded; the stored file "
+                       "keeps them until a 30 FPS capture") &&
+          Has(summary, "MENU INPUT VALIDATION\n") && Has(summary, "PUZZLE ICON TIMING VALIDATION\n") &&
+          Has(summary, "D-pad initial repeat: UNVERIFIED | no samples this session") &&
+          Has(summary, "Autoplay blink: UNVERIFIED | requires Autoplay playing") &&
+          !Has(summary, "Input repeat: UNVERIFIED") && !Has(summary, "Animation timing: UNVERIFIED"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
+    record(animation, pulse, 14, 466.67, 0.29f, 3);
+    record(input, delay, 7, 233.33, 0, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Autoplay warning icon pulse: BASELINE SAMPLE") &&
+          Has(summary, "D-pad initial repeat: BASELINE SAMPLE") && Has(summary, "Baseline persistence: saved") &&
+          Has(summary, "Baseline migration: 1 interface groups"));
+    {
+        std::ifstream in(file, std::ios::binary);
+        std::string format, line;
+        in >> format;
+        CHECK(format == "CFB-TIMING-5");
+        while (std::getline(in, line)) CHECK(line.rfind("20 0 0 0 4 1 1 0 ", 0) != 0);
+    }
+    // A new group must not inherit the samples of the discarded one.
+    CHECK((StoredCounts(file) == std::vector<unsigned>{3, 3, 3}));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(animation, pulse, 14, 155.56, 0.29f, 3);
+    record(input, delay, 7, 233.33, 0, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Autoplay warning icon pulse: FAST | original 466.67 ms | current 155.56 ms | -66.67% | speed "
+                       "3.00x") &&
+          Has(summary, "| duty 29.00% | scale 0.80..1.00 |") && Has(summary, "D-pad initial repeat: PASS") &&
+          Has(summary, "Overall result: TIMING REGRESSION OBSERVED | Confirmed regressions: 1"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(animation, pulse, 14, 466.67, 0.6f, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Autoplay warning icon pulse: MISMATCH") &&
+          Has(summary, "Confirmed regressions: 1"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(animation, pulse, 7, 466.67, 0.29f, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Autoplay warning icon pulse: MISMATCH") &&
+          Has(summary, "original 14.00 ticks, current 7.00 ticks"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(animation, pulse, 14, 233.33, 0.29f, 2);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Autoplay warning icon pulse: INSUFFICIENT DATA") &&
+          Has(summary, "fewer than 3 samples (original 3, current 2)") && !Has(summary, "TIMING REGRESSION"));
+    // Discarding a group ahead of a kept one leaves a copy behind in the freed slot.
+    {
+        std::ofstream out(file, std::ios::trunc | std::ios::binary);
+        out << "CFB-TIMING-4 " << kBuild << " fingerprint-a ps4-estimates.r1 " << now << " 2\n"
+            << "20 0 0 0 4 1 1 0 3 100 100 100 3 100 0 3 " << now << " 100 0 3 " << now << " 100 0 3 " << now << "\n"
+            << "0 1 1 2 8598672 13 0 0 3 300 300 300 10 300 150 10 " << now << " 300 150 10 " << now << " 300 150 10 "
+            << now << "\n";
+    }
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
+    record(animation, pulse, 14, 466.67, 0.29f, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline persistence: saved"));
+    CHECK((StoredCounts(file) == std::vector<unsigned>{3, 3}));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-b", 60, 1);
+    record(animation, pulse, 14, 155.56, 0.29f, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: incompatible") &&
+          Has(summary, "Autoplay warning icon pulse: INSUFFICIENT DATA") && Has(summary, "| no 30 FPS original") &&
+          !Has(summary, "TIMING REGRESSION"));
+    // Each pair of screens keeps its own original: one direction's duration never judges the other.
+    cfb_validation_set_screens(cfb_menu_screen_names(), CFB_SCREENS);
+    auto change = [](uint32_t from, uint32_t to, double ms) {
+        for (int i = 0; i < 3; ++i) {
+            auto sample = InterfaceSample(CFB_TIMING_ANIMATION, CFB_UI_METRIC_TRANSITION, 8, ms, 0,
+                                          CFB_UI_SCHEMA_SCREENS);
+            sample.first.stage = sample.last.stage = from;
+            sample.first.floor = sample.last.floor = to;
+            sample.has_shape = 0;
+            CHECK(cfb_validation_record(&sample) == CFB_SAMPLE_COMPLETE);
+        }
+    };
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
+    change(CFB_SCREEN_MAIN_MENU, CFB_SCREEN_OPTIONS, 266.67);
+    change(CFB_SCREEN_OPTIONS, CFB_SCREEN_MAIN_MENU, 133.33);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline persistence: saved"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    change(CFB_SCREEN_MAIN_MENU, CFB_SCREEN_OPTIONS, 266.67);
+    change(CFB_SCREEN_OPTIONS, CFB_SCREEN_MAIN_MENU, 266.67);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Screen changes (press to next screen) [main_menu -> options]: PASS") &&
+          Has(summary, "Screen changes (press to next screen) [options -> main_menu]: SLOW"));
+    cfb_validation_set_screens(nullptr, 0);
+    cfb_validation_set_catalog(nullptr, 0, 0);
+}
+
+// Removes `file` only as a direct child of the test's own temporary `directory`.
+bool RemoveInside(const std::filesystem::path& directory, const std::filesystem::path& file) {
+    std::error_code ec;
+    const auto folder = std::filesystem::canonical(directory, ec);
+    if (ec || folder.empty() || file.parent_path() != directory || file.filename().empty()) return false;
+    if (!std::filesystem::exists(file, ec)) return !ec;
+    const auto target = std::filesystem::canonical(file, ec);
+    return !ec && target.parent_path() == folder && std::filesystem::remove(target, ec) && !ec;
+}
+
+CfbNamedActivity g_activity[32];
+void FakeActivity(size_t entry, CfbNamedActivity* out) { *out = entry < 32 ? g_activity[entry] : CfbNamedActivity{}; }
+void SetActivity(const char* name, CfbActivityState state, const char* detail) {
+    size_t entries = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&entries);
+    for (size_t i = 0; i < entries && i < 32; ++i) {
+        if (std::string(catalog[i].name) != name) continue;
+        g_activity[i].state = state;
+        std::snprintf(g_activity[i].detail, sizeof(g_activity[i].detail), "%s", detail);
+        return;
+    }
+    CHECK(false);
+}
+
+// A revised entry's stored groups discarded alone (the slide in), a kept entry compared (the pulse), a baseline of two
+// samples and a current run of two kept apart from a pass, and each session status the probe gives an entry without
+// a comparison: never a PASS for what did not run, a repeat defect a regression above 30 FPS only.
+void TestInterfaceActivity(const std::filesystem::path& directory, const std::filesystem::path& file) {
+    const auto path = directory.string();
+    CHECK(RemoveInside(directory, file));
+    size_t entries = 0;
+    const CfbNamedTiming* catalog = cfb_interface_catalog(&entries);
+    cfb_validation_set_catalog(catalog, entries, CFB_UI_SCHEMA);
+    char summary[65536];
+    auto record = [](uint32_t metric, uint32_t ticks, double ms, int count, uint32_t condition = 0) {
+        for (int i = 0; i < count; ++i) {
+            const auto sample = InterfaceSample(CFB_TIMING_ANIMATION, metric, ticks, ms, 0.5f, condition);
+            CHECK(cfb_validation_record(&sample) == CFB_SAMPLE_COMPLETE);
+        }
+    };
+    const auto pulse = CFB_UI_METRIC_AUTOPLAY_PULSE, in = CFB_UI_METRIC_AUTOPLAY_SLIDE_IN,
+               out = CFB_UI_METRIC_AUTOPLAY_SLIDE_OUT;
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
+    record(pulse, 14, 466.67, 3);
+    record(in, 12, 416.67, 3, CFB_UI_SCHEMA); // measured before the revision
+    record(out, 13, 433.33, 2);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline persistence: saved"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(pulse, 14, 466.67, 3);
+    record(in, 13, 433.33, 3);
+    record(out, 13, 433.33, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Baseline migration: 1 interface groups of an older telemetry schema discarded") &&
+          Has(summary, "Autoplay warning icon pulse: PASS") && Has(summary, "| ticks 14.00 (30 Hz updates)") &&
+          Has(summary, "Autoplay panel slide in: INSUFFICIENT DATA") && Has(summary, "| no 30 FPS original") &&
+          Has(summary, "Autoplay panel slide out: INSUFFICIENT DATA") &&
+          Has(summary, "fewer than 3 samples (original 2, current 3); insufficient 30 FPS baseline") &&
+          Has(summary, "Interface coverage: approved 1 | not exercised 0 | observed without complete samples 0 | "
+                       "insufficient baseline 2 |") &&
+          !Has(summary, "TIMING REGRESSION"));
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(pulse, 14, 466.67, 2);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "fewer than 3 samples (original 3, current 2); preliminary observation") &&
+          Has(summary, "| preliminary or too few opportunities 1 |") && !Has(summary, "Autoplay warning icon pulse: PASS"));
+    for (auto& a : g_activity) a = CfbNamedActivity{};
+    SetActivity("Analog stick initial repeat", CFB_ACTIVITY_INSUFFICIENT,
+                "28 short presses, 0 held presses eligible for repeat | presses 28");
+    SetActivity("D-pad initial repeat", CFB_ACTIVITY_DEFECT, "0 short presses, 2 held presses eligible for repeat | MISSED 1");
+    SetActivity("Keyboard initial repeat", CFB_ACTIVITY_INVALID, "no keyboard navigation this session; 4 unreadable pad states");
+    SetActivity("Autoplay panel slide in", CFB_ACTIVITY_OBSERVED, "started 1, completed 0");
+    SetActivity("Autoplay panel slide out", CFB_ACTIVITY_REJECTED, "started 2, completed 0, interrupted 2");
+    SetActivity("Autoplay blink", CFB_ACTIVITY_NONE, "requires Autoplay playing");
+    cfb_validation_set_activity(FakeActivity);
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
+    record(pulse, 14, 466.67, 3);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "Analog stick initial repeat: INSUFFICIENT DATA | 28 short presses, 0 held presses eligible for "
+                       "repeat") &&
+          Has(summary, "D-pad initial repeat: REPEAT DEFECT | 0 short presses") &&
+          Has(summary, "Keyboard initial repeat: INSTRUMENTATION FAILURE | no keyboard navigation") &&
+          Has(summary, "Autoplay panel slide in: OBSERVED WITHOUT COMPLETE SAMPLES | started 1") &&
+          Has(summary, "Autoplay panel slide out: REJECTED SAMPLES | started 2") &&
+          Has(summary, "Autoplay blink: NOT EXERCISED | requires Autoplay playing") &&
+          Has(summary, "Autoplay warning icon pulse: PASS") && !Has(summary, "Analog stick initial repeat: PASS") &&
+          Has(summary, "Interface coverage: approved 1 | not exercised 1 | observed without complete samples 1 | "
+                       "insufficient baseline 0 | preliminary or too few opportunities 1 | rejected samples 1 | "
+                       "instrumentation failures 1 | repeat defects 1") &&
+          Has(summary, "Overall result: TIMING REGRESSION OBSERVED | Confirmed regressions: 1"));
+    // At 30 FPS the original cannot break its own repeat: the defect is the telemetry's.
+    cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
+    CHECK(cfb_validation_finish(summary, sizeof(summary)) &&
+          Has(summary, "D-pad initial repeat: INSTRUMENTATION FAILURE | 0 short presses") &&
+          !Has(summary, "REPEAT DEFECT") && !Has(summary, "TIMING REGRESSION"));
+    cfb_validation_set_activity(nullptr);
+    cfb_validation_set_catalog(nullptr, 0, 0);
+}
+
+size_t Count(std::string_view text, std::string_view part) {
+    size_t found = 0;
+    for (size_t at = text.find(part); at != std::string_view::npos; at = text.find(part, at + 1)) ++found;
+    return found;
+}
+
+// Every group and sample the storage holds, each group with its own duration: captured, saved, read back, compared,
+// migrated from the unshaped format and left behind by a restarted session.
+void TestFullBaseline(const std::string& path, const std::filesystem::path& file, const CfbActionSample& action) {
+    constexpr unsigned kGroups = 256, kSamples = 24;
+    const auto milliseconds = [](unsigned group) { return 300 + 100 * group; };
+    unsigned recorded = 0;
+    std::string report;
+    const auto session = [&](int fps, unsigned groups, unsigned samples, bool finish) {
+        return OnSmallStack([&] {
+            cfb_validation_start(path.c_str(), kBuild, "fingerprint-full", fps, 1);
+            auto sample = action;
+            sample.has_shape = 1;
+            sample.shape[0] = 0.5f;
+            sample.shape[1] = 0.25f;
+            sample.shape[2] = 150.25f;
+            sample.first.ns = cfb_validation_now_ns();
+            for (unsigned g = 0; g < groups; ++g) {
+                sample.variant = g;
+                sample.last.ns = sample.first.ns + milliseconds(g) * uint64_t(1000000);
+                for (unsigned i = 0; i < samples; ++i)
+                    recorded += cfb_validation_record(&sample) == CFB_SAMPLE_COMPLETE;
+            }
+            if (!finish) return;
+            std::vector<char> text(1 << 20);
+            report.assign(text.data(), cfb_validation_finish(text.data(), text.size()));
+        });
+    };
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
+
+    CHECK(session(30, kGroups + 1, kSamples, true) && recorded == (kGroups + 1) * kSamples);
+    CHECK(Has(report, "Baseline persistence: saved") && Has(report, "Unrecorded groups (storage limit): 24"));
+    const auto size = std::filesystem::file_size(file, ec);
+    CHECK(!ec && size > 128 * 1024 && size <= 1024 * 1024);
+
+    CHECK(session(60, kGroups, 3, true) && Has(report, "Baseline compatibility: compatible"));
+    CHECK(Count(report, "Walking: PASS") == kGroups && !Has(report, "Unrecorded groups"));
+
+    CHECK(session(60, 1, 3, false));
+    CHECK(session(60, 0, 0, true) && Has(report, "Baseline compatibility: compatible"));
+    CHECK(Has(report, "Walking: UNVERIFIED") && !Has(report, "Walking: PASS"));
+
+    const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+                         std::chrono::system_clock::now().time_since_epoch()).count();
+    {
+        std::ofstream out(file, std::ios::trunc | std::ios::binary);
+        out << "CFB-TIMING-4 " << kBuild << " fingerprint-full ps4-estimates.r1 " << now << ' ' << kGroups << '\n';
+        for (unsigned g = 0; g < kGroups; ++g) {
+            const unsigned ms = milliseconds(g);
+            out << "0 " << action.first.stage << ' ' << action.first.floor << ' ' << action.first.difficulty << ' '
+                << action.first.actor_class << ' ' << action.action << ' ' << g << " 0 " << kSamples << ' ' << ms << ' '
+                << ms << ' ' << ms << " 10";
+            for (unsigned i = 0; i < kSamples; ++i) out << ' ' << ms << " 150 10 " << now;
+            out << '\n';
+        }
+    }
+    CHECK(session(60, kGroups, 3, true) && Has(report, "Baseline compatibility: compatible"));
+    CHECK(Count(report, "Walking: PASS") == kGroups);
+}
+
 void TestValidation() {
     CfbActionSample action{};
     action.behavior = CFB_TIMING_WALK;
@@ -1930,7 +2310,7 @@ void TestValidation() {
     CHECK(!cfb_validation_wait_contiguous(&previous, &end, 12, 12, 3, 5));
     end.ns += 1000000000;
     CHECK(!cfb_validation_wait_contiguous(&previous, &end, 12, 12, 3, 4));
-    CfbTimingComparison comparison{300, 333.3333, 2, 2, 10, 10, 150, 150, 3, 3};
+    CfbTimingComparison comparison{300, 333.3333, 2, 2, 10, 10, 150, 150, 3, 3, 0, {}, {}};
     CHECK(cfb_validation_classify(&comparison) == CFB_VALIDATION_PASS);
     comparison.current_ms = 250;
     CHECK(cfb_validation_classify(&comparison) == CFB_VALIDATION_FAST);
@@ -1957,12 +2337,12 @@ void TestValidation() {
     if (!created) return;
     const auto path = directory.string();
     const auto file = directory / ("timing-baseline-" + std::string(kBuild) + ".txt");
-    char summary[65536];
+    static char summary[131072];
     cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 30, 1);
     action.first.ns = cfb_validation_now_ns();
     action.last.ns = action.first.ns + 300000000;
     for (unsigned i = 0; i < 80; ++i) CHECK(cfb_validation_record(&action) == CFB_SAMPLE_COMPLETE);
-    for (unsigned i = 0; i < 65; ++i) {
+    for (unsigned i = 0; i < 257; ++i) { // past the 256-group limit
         auto other = action;
         other.variant += 1 + i;
         CHECK(cfb_validation_record(&other) == CFB_SAMPLE_COMPLETE);
@@ -2028,6 +2408,9 @@ void TestValidation() {
           Has(summary, "Baseline persistence: withheld (the processor's RSQRTPS/RCPPS results are not the PS4's)") &&
           !Has(summary, "Baseline persistence: saved"));
     CHECK(fs::file_size(file, ec) == before && !ec);
+    TestNamedValidation(path, file);
+    TestInterfaceActivity(directory, file);
+    TestFullBaseline(path, file, action);
     std::ofstream(file, std::ios::trunc) << "truncated";
     cfb_validation_start(path.c_str(), kBuild, "fingerprint-a", 60, 1);
     CHECK(cfb_validation_finish(summary, sizeof(summary)) && Has(summary, "Baseline compatibility: corrupt"));

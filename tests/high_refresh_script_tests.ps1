@@ -96,6 +96,52 @@ Assert ($code -eq 3) 'binaries still stale after the build are never run'
 $code = Run 50 $goodBuild @{ Exit = 1; TimedOut = $false; Text = '' }
 Assert ($code -eq 3) 'a failed staleness check is not a pass'
 
+# A failed suite without rows of its own, such as the telemetry checks, never leaves a rate shown as passing.
+$script:HrNativeTests = 'cfb-game-timing-tests', 'cfb-gameplay-probe-tests'
+function Start-Bounded([string]$Exe, [string[]]$Arguments, [int]$Seconds) { return @{ Name = [IO.Path]::GetFileNameWithoutExtension($Exe) } }
+function Wait-Bounded($Job) { return $script:suites[$Job.Name] }
+function Matrix([string]$TimingFailure, [int]$ProbeExit) {
+    $rows = foreach ($fps in $script:HrRates) {
+        foreach ($category in $script:HrCategories.Keys) {
+            $status = if ("$fps $category" -eq $TimingFailure) { 'FAIL' } else { 'PASS' }
+            "MATRIX $fps $category $status unicorn check"
+        }
+    }
+    $script:suites = @{
+        'cfb-game-timing-tests' = @{ Exit = [int][bool]$TimingFailure; TimedOut = $false; Text = (@($rows) + 'MATRIX 0 refused PASS native x') -join "`n" }
+        'cfb-gameplay-probe-tests' = @{ Exit = $ProbeExit; TimedOut = $false; Text = $(if ($ProbeExit) { 'FAIL line 1987: probe' } else { 'ok' }) }
+    }
+    $script:dryRun = $clean
+    $script:build = $goodBuild
+    $output = @(Invoke-HighRefresh 'unused' 2 $true 6>&1 3>$null)
+    $text = @($output | ForEach-Object { "$_" })
+    $table = @{}
+    foreach ($entry in $text) {
+        if ($entry -match '^(\d+)\s+\| ') { $table[[int]$Matches[1]] = @($entry -split '\|' | ForEach-Object { $_.Trim() }) }
+    }
+    return @{ Code = $output[-1]; Text = $text -join "`n"; Table = $table }
+}
+$telemetry = 1 + [array]::IndexOf(@($script:HrCategories.Keys), 'telemetry')
+$dialog = 1 + [array]::IndexOf(@($script:HrCategories.Keys), 'dialog')
+
+$passing = Matrix '' 0
+Assert ($passing.Table.Count -eq $script:HrRates.Count -and $passing.Text -notmatch 'FAIL\*') 'passing suites leave no shared failure mark'
+Assert (@($script:HrRates | Where-Object { $passing.Table[$_][$telemetry] -ne 'PASS' -or $passing.Table[$_][-1] -ne 'PASS' }).Count -eq 0) 'passing rates pass'
+
+$broken = Matrix '' 1
+Assert ($broken.Code -eq 1) 'a failed shared suite fails the validation'
+foreach ($fps in $script:HrRates) {
+    $cells = $broken.Table[$fps]
+    Assert ($cells[$telemetry] -eq 'FAIL*' -and $cells[-1] -eq 'FAIL*') "$fps FPS does not pass while the telemetry suite fails"
+    Assert (@($cells | Select-Object -Skip 1 | Where-Object { $_ -eq 'PASS' }).Count -eq $script:HrCategories.Count - 1) "$fps FPS keeps its other results"
+}
+Assert ($broken.Text -match 'FAIL\* shared by every FPS, not specific to one: cfb-gameplay-probe-tests failed \(exit 1\); first failure: FAIL line 1987') 'the shared suite and its cause are named'
+
+$both = Matrix '90 dialog' 1
+Assert ($both.Table[90][$dialog] -eq 'FAIL' -and $both.Table[90][-1] -eq 'FAIL' -and $both.Table[60][$dialog] -eq 'PASS' -and
+        $both.Table[60][-1] -eq 'FAIL*') 'a failure of one rate stays on that rate'
+Assert ($both.Text -notmatch 'not specific to one: cfb-game-timing-tests') 'a suite with a failing row of its own is not shared'
+
 Write-Host "High refresh script: $checks checks, 0 failures"
 } finally {
     if ($dir.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase) -and $dir.TrimEnd('\') -ne $tempRoot.TrimEnd('\') -and

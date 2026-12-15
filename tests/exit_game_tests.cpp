@@ -631,8 +631,10 @@ void TestRealImage() {
     std::string error;
     CHECK(Plans(boot->image, *sites, &plan, &error));
     if (!error.empty()) std::printf("  %s\n", error.c_str());
-    // 3 loads, 6 counts and the five descriptions (98, 142, 98, 120 and 94 bytes: 7, 9, 7, 8 and 6 pieces).
-    CHECK(plan.patches.count == 3 + 6 + 37);
+    // 3 loads, 6 counts and the five descriptions, each split to the patch size.
+    size_t pieces = 0;
+    for (const size_t bytes : {98, 142, 98, 120, 94}) pieces += (bytes + CFB_PATCH_MAX_BYTES - 1) / CFB_PATCH_MAX_BYTES;
+    CHECK(plan.patches.count == 3 + 6 + pieces);
     CHECK(cfb_exit_game_check_relocations(&plan, boot->targets.data(), boot->targets.size(), nullptr, 0));
     CHECK(boot->relative_targets.size() > 10000);
     // No relocation writes into the new table, and the table's tail is all zeros in the image as built.
@@ -671,7 +673,8 @@ void TestRealImage() {
         for (size_t i = 0; i < plan.patches.count; ++i) {
             const CfbPatch& p = plan.patches.items[i];
             if (p.offset > sites->messages[language] && p.offset < sites->messages[language] + 0x2000 &&
-                std::equal(text.begin(), text.begin() + 16, image.begin() + std::ptrdiff_t(p.offset)) && p.length == 16) {
+                p.length == CFB_PATCH_MAX_BYTES &&
+                std::equal(text.begin(), text.begin() + CFB_PATCH_MAX_BYTES, image.begin() + std::ptrdiff_t(p.offset))) {
                 found = std::equal(text.begin(), text.end(), image.begin() + std::ptrdiff_t(p.offset));
                 break;
             }

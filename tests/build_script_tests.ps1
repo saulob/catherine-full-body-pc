@@ -11,7 +11,7 @@ $prepare = $ast.Find({
         $node.CommandElements.Count -eq 4 -and $node.CommandElements[1].Extent.Text -eq '--prepare-image'
 }, $true)
 if (-not $prepare -or $prepare.Parent.PipelineElements.Count -ne 2 -or
-    $prepare.Parent.PipelineElements[1].GetCommandName() -ne 'Out-Host') {
+    $prepare.Parent.PipelineElements[1].GetCommandName() -ne 'ForEach-Object') {
     throw 'The boot-image process must finish before build.ps1 checks for a running game.'
 }
 

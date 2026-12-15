@@ -4,6 +4,7 @@
 #include "runtime.h"
 #include "cfb_pad_axes.h"
 #include "cfb_pad_mapping.h"
+#include "interface_probe.h"
 #include <SDL3/SDL.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -716,6 +717,18 @@ static void default_input_tests(void) {
     set_axis(v,SDL_GAMEPAD_AXIS_LEFTX,0); set_axis(v,SDL_GAMEPAD_AXIS_RIGHTY,0);
     CHECK(read_state(p1).lx==128);
     CHECK(cfb_stick_axis(3000)==128 && cfb_stick_axis(5000)>128 && cfb_stick_axis(-5000)<128);
+
+    /* What the interface probe attributes a direction to: the D-pad, or the stick past a quarter of its travel. */
+    (void)runtime_pad_take_direction_sources();
+    press(v,SDL_GAMEPAD_BUTTON_DPAD_DOWN,true);
+    CHECK(read_state(p1).buttons==0x40u && runtime_pad_take_direction_sources()==0x40u<<CFB_PAD_SOURCE_DPAD);
+    press(v,SDL_GAMEPAD_BUTTON_DPAD_DOWN,false);
+    set_axis(v,SDL_GAMEPAD_AXIS_LEFTY,32767);
+    CHECK(read_state(p1).buttons==0 && runtime_pad_take_direction_sources()==0x40u<<CFB_PAD_SOURCE_STICK);
+    set_axis(v,SDL_GAMEPAD_AXIS_LEFTY,5000);
+    read_state(p1);
+    CHECK(runtime_pad_take_direction_sources()==0);
+    set_axis(v,SDL_GAMEPAD_AXIS_LEFTY,0);
 
     /* The virtual joystick's trigger axis spans -32768..32767; SDL hands the runtime 0..32767. */
     SDL_Gamepad *g=SDL_GetGamepadFromID(v.id);

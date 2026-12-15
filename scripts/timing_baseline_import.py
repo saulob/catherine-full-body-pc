@@ -27,9 +27,10 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import puzzle_capture  # noqa: E402
 
-FORMAT = 'CFB-TIMING-4'
+FORMAT = 'CFB-TIMING-5'
+FORMATS = ('CFB-TIMING-4', FORMAT)
 GAMEPLAY = 'ps4-estimates.r1'
-SAMPLES, LIMIT, MAX_AGE = 24, 64, 90 * 24 * 3600
+SAMPLES, LIMIT, MAX_AGE = 24, 256, 90 * 24 * 3600
 BEHAVIORS = 25
 PUSH, PULL, HANG, BLOCK, HANG_MOVE, PULL_UP = 3, 4, 5, 9, 23, 24
 BLOCK_STEPS = 4 * 30
@@ -206,10 +207,11 @@ def read_baseline(path, build, fingerprint):
     """The stored groups when the file is this build's current format, as timing_validation.cpp ReadBaseline accepts
     it; None for another format, build, fingerprint or gameplay identifier."""
     words = path.read_text(encoding='ascii').split()
-    if len(words) < 6 or words[0] != FORMAT:
+    if len(words) < 6 or words[0] not in FORMATS:
         return None
     if words[1:4] != [build, fingerprint, GAMEPLAY]:
         return None
+    shaped = words[0] == FORMAT
     timestamp, count, at = int(words[4]), int(words[5]), 6
     if timestamp <= 0 or count > LIMIT:
         raise ValueError('corrupt baseline header')
@@ -226,9 +228,13 @@ def read_baseline(path, build, fingerprint):
         for _ in range(n):
             ms, world, ticks, collected = float(words[at]), float(words[at + 1]), int(words[at + 2]), int(words[at + 3])
             at += 4
-            if not valid(ms, world, ticks) or not 0 < collected <= timestamp:
+            shape = (0, 0.0, 0.0, 0.0)
+            if shaped:
+                shape = (int(words[at]),) + tuple(float(v) for v in words[at + 1:at + 4])
+                at += 4
+            if not valid(ms, world, ticks) or not 0 < collected <= timestamp or shape[0] not in (0, 1):
                 raise ValueError('corrupt baseline sample')
-            values.append((ms, world, ticks, collected))
+            values.append((ms, world, ticks, collected) + shape)
         durations = [v[0] for v in values]
         measured = [median(durations), min(durations), max(durations)]
         if any(abs(a - b) > 1e-6 for a, b in zip(recorded, measured)) or recorded_ticks != median([v[2] for v in values]):
@@ -245,8 +251,11 @@ def write_baseline(path, build, fingerprint, groups, now):
         durations = [v[0] for v in values]
         stats = [median(durations), min(durations), max(durations), median([v[2] for v in values])]
         line = ' '.join(str(v) for v in key) + f' {len(values)} ' + ' '.join(repr(float(v)) for v in stats)
-        line += ''.join(f' {repr(float(ms))} {repr(float(world))} {ticks} {collected}'
-                        for ms, world, ticks, collected in values)
+        for value in values:
+            ms, world, ticks, collected = value[:4]
+            has, *shape = value[4:] if len(value) > 4 else (0, 0.0, 0.0, 0.0)
+            line += f' {repr(float(ms))} {repr(float(world))} {ticks} {collected} {has}'
+            line += ''.join(f' {repr(float(v))}' for v in shape)
         lines.append(line)
     temp = path.with_name(path.name + f'.{os.getpid()}.tmp')
     temp.write_bytes(('\n'.join(lines) + '\n').encode('ascii'))
@@ -272,7 +281,7 @@ def import_session(log, user, condition, replace, now):
         steps = [s for s in steps if s['frame'] not in frames]
         frames.update(s['frame'] for s in steps)
         for sample in phase_samples(steps) + block_samples(steps):
-            value = (round(sample['ms'], 6), sample['world'], sample['ticks'], collected)
+            value = (round(sample['ms'], 6), sample['world'], sample['ticks'], collected, 0, 0.0, 0.0, 0.0)
             if (sample['behavior'], value[0], value[2], value[3]) in seen or not valid(*value[:3]):
                 continue
             key = (sample['behavior'], stage, floor, difficulty, PLAYER_CLASS[build], sample['action'],
@@ -472,6 +481,12 @@ def self_test():
             assert abs(values[0][0] - ticks * 33.333333) < 1e-3, (names.get(key[0]), values)
         assert read_baseline(target, 'CUSA14836-1.00', 'ab' * 32) == groups
         assert import_session(log, user, 0, False, now)[1] == {}  # the same session is never added twice
+        legacy = target.read_text(encoding='ascii').split('\n')
+        legacy[0] = legacy[0].replace(FORMAT, 'CFB-TIMING-4', 1)
+        legacy[1:] = [' '.join(w for i, w in enumerate(line.split()) if i < 13 or (i - 13) % 8 < 4) for line in legacy[1:]]
+        target.write_text('\n'.join(legacy), encoding='ascii')
+        assert read_baseline(target, 'CUSA14836-1.00', 'ab' * 32) == groups
+        write_baseline(target, 'CUSA14836-1.00', 'ab' * 32, groups, now)
         target.write_text('CFB-TIMING-2 CUSA14836-1.00 x 1 0\n', encoding='ascii')
         try:
             import_session(log, user, 0, False, now)
