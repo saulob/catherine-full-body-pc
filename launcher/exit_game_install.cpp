@@ -27,9 +27,11 @@ extern "C" int cfb_exit_game_art_install(const char* settings_file, const char* 
     const char language = pt_br ? 'P' : prompts::LanguageLetter(system_language);
     const char* name = language == 'P' ? "Portuguese (Brazil)" : language == 'F' ? "French" : language == 'I' ? "Italian" : language == 'G' ? "German" : language == 'S' ? "Spanish" : "English";
     const auto start = std::chrono::steady_clock::now();
+    const bool with_no_clothes = cfb_no_clothes_setting(settings_file) != 0 && !runtime_online_active();
     std::string error;
+    bool no_clothes_installed = false;
     std::optional<prompts::Installation> installation =
-        exit_game::BuildInstallation(PathFromUtf8(app0), language, &error);
+        exit_game::BuildInstallation(PathFromUtf8(app0), language, &error, with_no_clothes, &no_clothes_installed);
     if (!installation) {
         std::printf("Exit Game: label art unavailable (%s)\n", error.c_str());
         return 0;
@@ -53,6 +55,8 @@ extern "C" int cfb_exit_game_art_install(const char* settings_file, const char* 
                 "(%" PRIu64 " KiB, %" PRIu64 " ms)\n",
                 name, name, installed->bytes / 1024,
                 uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()));
+    if (with_no_clothes && no_clothes_installed)
+        std::puts("No Clothes: character models overlaid in data/Model.cpk");
     if (language == 'P')
         std::printf("Localization: pt-BR artwork installed in data/Model.cpk: %zu models (field/bg/f091_001.GMD titlemenu.dds, "
                     "field/obj/m091_008.GMD pressanybutton.dds)\n",

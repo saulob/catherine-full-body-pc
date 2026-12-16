@@ -53,6 +53,9 @@ inline constexpr char kSkipIntroKey[] = "skip_intro";
 inline constexpr char kEnableDlcContentKey[] = "enable_dlc_content";
 // The in-game notice of a trophy just earned, drawn by the video core. On by default.
 inline constexpr char kTrophyNotificationsKey[] = "trophy_notifications";
+// Hides the clothes of the main characters and shows their bodies (src/no_clothes.h, launcher/no_clothes_models.h).
+// Off by default, and off during Online Play.
+inline constexpr char kNoClothesKey[] = "no_clothes";
 // The game's menus and subtitles: the PS4 system language the game reads at start. English by default.
 inline constexpr char kTextLanguageKey[] = "text_language";
 inline constexpr char kDefaultTextLanguage[] = "english";

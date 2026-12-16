@@ -62,6 +62,8 @@ int cfb_render_resolution(const char *settings_file);
 
 /* 1 when Skip Intro is on (skip_intro; off by default). */
 int cfb_skip_intro(const char *settings_file);
+/* 1 when No Clothes is on (no_clothes; off by default). */
+int cfb_no_clothes_setting(const char *settings_file);
 
 /* The label of the saved Frame rate (frame_rate): 30 FPS (Original) by default or for an unknown value. */
 const char *cfb_frame_rate_label(const char *settings_file);

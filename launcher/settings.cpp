@@ -51,6 +51,7 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kSkipIntroKey, "0"},
     {kEnableDlcContentKey, "0"},
     {kTrophyNotificationsKey, "1"},
+    {kNoClothesKey, "0"},
     {kTextLanguageKey, kDefaultTextLanguage},
     {kDetailedLoggingKey, "1"},
     {kLauncherXKey, ""},
@@ -193,7 +194,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         key == kFpsInTitleKey || key == kResolutionInTitleKey ||
         key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
         key == kSkipIntroKey || key == kEnableDlcContentKey || key == kTrophyNotificationsKey ||
-        key == kNintendoControlsKey) {
+        key == kNintendoControlsKey || key == kNoClothesKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
         return one_of({"1", "on", "yes", "true", "0", "off", "no", "false"});
     }
@@ -366,6 +367,15 @@ extern "C" int cfb_frame_rate_requested(const char* settings_file) {
     if (!settings_file || !*settings_file) return frame_rate::kDefault.fps;
     const LauncherSettings settings(PathFromUtf8(settings_file));
     return frame_rate::Parse(settings.Get(kFrameRateKey, frame_rate::kDefault.id)).fps;
+}
+
+extern "C" int cfb_no_clothes_setting(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kNoClothesKey, false) ? 1 : 0;
 }
 
 extern "C" int cfb_skip_intro(const char* settings_file) {

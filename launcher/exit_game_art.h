@@ -84,8 +84,10 @@ std::optional<Bytes> PaintPortugueseMenu(Bytes entry, const AtlasOf& atlas_of, s
 std::optional<Bytes> PaintLabel(Bytes entry, const Label& label, std::string* error);
 
 // The archive overlay for the game in `language` (an EntryLanguage letter, 0 for English): the title scene model that
-// language reads, painted. Nothing, with `error` naming why, when any file is not the supported game's.
+// language reads, painted, and with `no_clothes` the character model replacements from launcher/no_clothes_models.h in
+// the same overlay. Nothing, with `error` naming why, when any file is not the supported game's.
 std::optional<prompts::Installation> BuildInstallation(const std::filesystem::path& app0, char language,
-                                                       std::string* error);
+                                                       std::string* error, bool no_clothes = false,
+                                                       bool* no_clothes_installed = nullptr);
 
 } // namespace cfb::exit_game

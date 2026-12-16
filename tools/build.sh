@@ -15,6 +15,7 @@
 #   tools/build.sh --gpu              the driver call probe, pipeline cache and other headless graphics tests
 #   tools/build.sh --packaging        the packaging safety and test isolation checks
 #   tools/build.sh --controllers      the controller tests: Nintendo Controls, Keyboard Player, Controller Assignment
+#   tools/build.sh --no-clothes       the No Clothes tests with the settings, keys and localization suites
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
 #   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python with the unicorn module)
@@ -44,6 +45,7 @@ while (($#)); do
         --gpu) mode=gpu ;;
         --packaging) mode=packaging ;;
         --controllers) mode=controllers ;;
+        --no-clothes) mode=no-clothes ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
@@ -251,7 +253,7 @@ suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-te
     cfb-pipeline-cache-tests cfb-abi-probe-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
     cfb-launcher-render-tests cfb-launcher-ui-tests cfb-update-tests cfb-update-network-tests cfb-report-tests
     cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-savedata-tests cfb-addcont-tests
-    cfb-build-compat-tests cfb-exit-game-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests
+    cfb-build-compat-tests cfb-exit-game-tests cfb-no-clothes-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests
     cfb-rapunzel-font-tests cfb-native-text-tests cfb-movie-subtitles-tests cfb-movie-overlay-tests cfb-artwork-text-tests)
 hr_native=(cfb-game-timing-tests cfb-frame-pacing-tests cfb-game-patch-tests cfb-engine-probe-tests
     cfb-gameplay-probe-tests cfb-present-tests cfb-jaguar-recip-tests cfb-build-compat-tests)
@@ -432,6 +434,7 @@ eboot=$root/game/prepared/CUSA14836-1.00/eboot.bin
 gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
     cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
 controllers_suites=(cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-launcher-ui-tests cfb-localization-tests)
+no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
 full_steps=$((${#suites[@]} + 15))
@@ -444,6 +447,7 @@ case $mode in
     gpu) title='Graphics tests' steps=$((1 + ${#gpu_suites[@]})) ;;
     packaging) title='Packaging tests' steps=5 ;;
     controllers) title='Controller tests' steps=$((1 + ${#controllers_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
+    no-clothes) title='No Clothes tests' steps=$((1 + ${#no_clothes_suites[@]})) ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
     high-refresh) title='High refresh validation' steps=$((3 + ${#hr_native[@]})) ;;
     unicorn) title='Unicorn checks' steps=3 ;;
@@ -504,6 +508,11 @@ if ((!deps_only)); then
             set_stage 'Standard tests'
             for test in "${controllers_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
             [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            ;;
+        no-clothes)
+            build_step build-tests "${no_clothes_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${no_clothes_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
             ;;
         timing-validation)
             build_step build-tests "${timing_suites[@]}"

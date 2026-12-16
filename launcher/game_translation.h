@@ -73,8 +73,9 @@ std::optional<prompts::Bytes> ApplyMailDataTranslations(
     size_t* translated_out, size_t* fallback_out, size_t* mismatched_out, std::string* error);
 
 // Builds merged in-memory CPK overlays for pt-BR (and optional Xbox controller prompts when `xbox_pack` is non-null).
+// With `with_no_clothes`, the Base.cpk character select models get the No Clothes edit in the same overlay.
 std::optional<TranslationInstallation> BuildPtBrInstallation(
     const TranslationCatalog& catalog, const std::filesystem::path& app0,
-    const prompts::Pack* xbox_pack, std::string* error);
+    const prompts::Pack* xbox_pack, std::string* error, bool with_no_clothes = false);
 
 } // namespace cfb::localization

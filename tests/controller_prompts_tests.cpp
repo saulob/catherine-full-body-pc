@@ -29,6 +29,7 @@ extern "C" {
 
 // What the runtime file system needs from the rest of the runtime.
 extern "C" {
+int runtime_online_active(void) { return 0; }
 int32_t runtime_guest_errno(int host_errno) { return host_errno; }
 int32_t* runtime_errno(void) {
     static int32_t value;

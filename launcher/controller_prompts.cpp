@@ -6,6 +6,7 @@
 #include <cctype>
 #include <cstring>
 #include <map>
+#include <set>
 
 #include <zlib.h>
 
@@ -364,45 +365,92 @@ std::optional<HudPromptArtwork> LoadHudPromptArtwork(const std::filesystem::path
 }
 
 std::optional<Installation> BuildInstallation(const Pack& pack, const std::filesystem::path& app0, char language,
-                                              std::string* error) {
+                                              std::string* error, const ExtraEntries* extra) {
+    const auto same_entry = [](std::string_view a, std::string_view b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+                   return std::tolower(x) == std::tolower(y);
+               });
+    };
     std::map<std::string, std::vector<const Target*>> by_archive;
     for (const Target& target : pack.targets) {
         const char own = EntryLanguage(target.entry);
         if (own == 0 || own == language) by_archive[target.archive].push_back(&target);
     }
+    std::set<std::string> archives;
+    for (const auto& [archive_name, _] : by_archive) archives.insert(archive_name);
+    if (extra) {
+        for (const auto& [archive_name, _] : *extra) archives.insert(archive_name);
+    }
     Installation installation;
-    for (const auto& [archive_name, targets] : by_archive) {
+    for (const std::string& archive_name : archives) {
         CpkArchive archive;
         std::string why;
         if (!archive.Open(app0 / PathFromUtf8(archive_name), &why)) {
             Fail(error, archive_name + ": " + why);
             return std::nullopt;
         }
-        std::vector<Bytes> rebuilt;
-        rebuilt.reserve(targets.size());
-        for (const Target* target : targets) {
-            const CpkEntry* entry = archive.Find(target->entry);
+        std::vector<std::string> entry_names;
+        const auto add_entry = [&](const std::string& entry_name) {
+            for (const std::string& existing : entry_names)
+                if (same_entry(existing, entry_name)) return;
+            entry_names.push_back(entry_name);
+        };
+        if (const auto it = by_archive.find(archive_name); it != by_archive.end()) {
+            for (const Target* target : it->second) add_entry(target->entry);
+        }
+        if (extra) {
+            if (const auto it = extra->find(archive_name); it != extra->end()) {
+                for (const ExtraEntry& edit : it->second) add_entry(edit.entry);
+            }
+        }
+        std::vector<std::pair<std::string, Bytes>> rebuilt;
+        rebuilt.reserve(entry_names.size());
+        for (const std::string& entry_name : entry_names) {
+            const CpkEntry* entry = archive.Find(entry_name);
             if (!entry) {
-                Fail(error, archive_name + ": no " + target->entry);
+                Fail(error, archive_name + ": no " + entry_name);
                 return std::nullopt;
             }
-            std::optional<Bytes> original = archive.Read(*entry, kMaxEntry, &why);
-            std::optional<Bytes> changed = original ? ApplyTarget(pack, *target, std::move(*original), &why) : std::nullopt;
-            if (!changed) {
-                Fail(error, archive_name + ": " + why);
+            std::optional<Bytes> data = archive.Read(*entry, kMaxEntry, &why);
+            if (!data) {
+                Fail(error, archive_name + ": " + entry_name + ": " + why);
                 return std::nullopt;
             }
-            installation.bytes += changed->size();
-            rebuilt.push_back(std::move(*changed));
+            if (const auto it = by_archive.find(archive_name); it != by_archive.end()) {
+                for (const Target* target : it->second) {
+                    if (!same_entry(target->entry, entry_name)) continue;
+                    std::optional<Bytes> changed = ApplyTarget(pack, *target, std::move(*data), &why);
+                    if (!changed) {
+                        Fail(error, archive_name + ": " + why);
+                        return std::nullopt;
+                    }
+                    data = std::move(changed);
+                    break;
+                }
+            }
+            if (extra) {
+                if (const auto it = extra->find(archive_name); it != extra->end()) {
+                    for (const ExtraEntry& edit : it->second) {
+                        if (!same_entry(edit.entry, entry_name)) continue;
+                        if (!edit.transform(*data, &why)) {
+                            Fail(error, archive_name + ": " + entry_name + ": " + why);
+                            return std::nullopt;
+                        }
+                    }
+                }
+            }
+            installation.bytes += data->size();
+            ++installation.entries;
+            rebuilt.emplace_back(entry->path, std::move(*data));
         }
         std::vector<std::pair<std::string, const Bytes*>> replaced;
-        for (size_t i = 0; i < targets.size(); ++i) replaced.emplace_back(targets[i]->entry, &rebuilt[i]);
+        replaced.reserve(rebuilt.size());
+        for (const auto& item : rebuilt) replaced.emplace_back(item.first, &item.second);
         std::optional<ArchiveOverlay> overlay = archive.Overlay(replaced, &why);
         if (!overlay) {
             Fail(error, archive_name + ": " + why);
             return std::nullopt;
         }
-        installation.entries += targets.size();
         installation.archives.push_back({"/app0/" + archive_name, std::move(*overlay)});
     }
     return installation;

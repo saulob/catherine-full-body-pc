@@ -54,6 +54,10 @@ constexpr char kEnableDlcHelp[] =
 constexpr char kTrophyNotificationsHelp[] =
     "On PS4 the system shows trophies, not the game; this PC version shows its own short notice in a corner when one is "
     "earned. It never pauses the game or takes its input. Off hides the notice; trophies are still earned and saved.";
+constexpr char kNoClothesHelp[] =
+    "Hides the clothes of the main characters and shows their bodies, using the game's own body models and a plain skin "
+    "surface where the clothes are painted on the body. Off during Online Play; a model already on screen changes the "
+    "next time the game loads it. With it on, F9 opens a list of stages and cinematics that show the three title women.";
 constexpr char kAllowOverlayProgramsHelp[] =
     "For programs that draw over games (recording, chat, store and performance overlays). On, PLAY starts the game as a "
     "separate program from this launcher, so they can attach to it cleanly. Off starts the game the usual way.";
@@ -128,6 +132,8 @@ void GameplayRows(trg::Ui& ui, bool separate_process_available) {
     if (separate_process_available) {
         ui.Toggle("Allow overlay programs", kAllowOverlayProgramsHelp, kAllowOverlayProgramsKey, false, "Off", "On");
     }
+    ui.Heading("Clothes");
+    ui.Toggle("No Clothes", kNoClothesHelp, kNoClothesKey, false, "Off", "On");
     ui.EndRows();
 }
 

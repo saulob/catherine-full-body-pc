@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <memory>
@@ -10,6 +11,7 @@
 #include <vector>
 
 #include "artwork_text.h"
+#include "no_clothes_models.h"
 #include "prompt_archive.h"
 #include "prompt_texture.h"
 #include "title_screen_art.h"
@@ -1214,7 +1216,9 @@ std::optional<Bytes> PaintLabel(Bytes entry, const Label& label, std::string* er
 }
 
 std::optional<prompts::Installation> BuildInstallation(const std::filesystem::path& app0, char language,
-                                                       std::string* error) {
+                                                       std::string* error, bool with_no_clothes,
+                                                       bool* no_clothes_installed) {
+    if (no_clothes_installed) *no_clothes_installed = false;
     const Entry* entry = EntryOfLanguage(language);
     if (!entry) return Fail<prompts::Installation>(error, "no title scene model for this text language");
     prompts::CpkArchive archive;
@@ -1293,6 +1297,21 @@ std::optional<prompts::Installation> BuildInstallation(const std::filesystem::pa
                 if (data && artwork::ApplyPtBr(archive, artwork::kModelArchive, path, *data))
                     replaced.emplace_back(path, &art.emplace_back(std::move(*data)));
             }
+        }
+    }
+    if (with_no_clothes) {
+        std::vector<no_clothes::Replacement> models;
+        std::string model_error;
+        if (no_clothes::BuildModelEntries(app0, archive, models, &model_error)) {
+            bool any = false;
+            for (auto& [path, bytes] : models) {
+                const Bytes* stored = &art.emplace_back(std::move(bytes));
+                replaced.emplace_back(std::move(path), stored);
+                any = true;
+            }
+            if (no_clothes_installed) *no_clothes_installed = any;
+        } else {
+            std::printf("No Clothes: character models unavailable (%s)\n", model_error.c_str());
         }
     }
     std::optional<prompts::ArchiveOverlay> overlay = archive.Overlay(replaced, &why);

@@ -58,8 +58,15 @@ extern "C" const unsigned char cfb_font_ttf_end[];
 extern "C" __attribute__((weak)) int runtime_online_menu_view(CfbOnlineView* view);
 extern "C" __attribute__((weak)) const CfbHudPromptArtwork* cfb_hud_prompt_artwork(void);
 extern "C" __attribute__((weak)) const char* cfb_ui_text(const char* english);
+extern "C" __attribute__((weak)) size_t cfb_no_clothes_scene_count(void);
+extern "C" __attribute__((weak)) const char* cfb_no_clothes_scene_section(size_t index);
+extern "C" __attribute__((weak)) const char* cfb_no_clothes_scene_label(size_t index);
+extern "C" __attribute__((weak)) int cfb_no_clothes_scenes_enabled(void);
+extern "C" __attribute__((weak)) int cfb_no_clothes_scene_request(size_t index);
 
 namespace CfbOverlay {
+
+int NoClothesSceneCount();
 
 namespace {
 
@@ -97,6 +104,9 @@ std::atomic<u32> background_done{0}, background_total{0};
 // The game's text dialog (SetTextEntry), guarded by imgui_mutex.
 bool text_entry_active = false;
 std::string text_entry_prompt, text_entry_text;
+// F9 scene list: opened from the window thread's input and drawn on the present thread.
+std::atomic<bool> nc_scenes_open{false};
+int nc_scene_index = 0;
 // The game's save list (sceSaveDataDialog): a choice made with the arrows/D-pad.
 std::atomic<bool> choice_active{false};
 std::string choice_title;
@@ -554,6 +564,63 @@ void OnlineOverlay(const CfbOnlineView& view) {
     if (view.dialog_open) OnlineDialog(view, unit);
 }
 
+void NoClothesSceneList() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+    const float unit = std::max(viewport->WorkSize.y / 1080.0f, 0.75f);
+    const int count = NoClothesSceneCount();
+    ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
+                                   viewport->WorkPos.y + viewport->WorkSize.y * 0.5f),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(720.0f * unit, 0.0f),
+                                        ImVec2(viewport->WorkSize.x * 0.9f, viewport->WorkSize.y * 0.85f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(12, 12, 18, 245));
+    ImGui::PushStyleColor(ImGuiCol_Border, IM_COL32(255, 255, 255, 235));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 2.0f * unit);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 12.0f * unit);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26.0f * unit, 22.0f * unit));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * unit, 6.0f * unit));
+    ImGui::Begin("##no_clothes_scenes", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoInputs |
+                     ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PushFont(nullptr, 28.0f * unit);
+    ImGui::TextColored(AccentHotColor(), "%s", ui_text("No Clothes — stages and cinematics"));
+    ImGui::PopFont();
+    ImGui::Separator();
+    ImGui::PushFont(nullptr, 22.0f * unit);
+    const char* previous_section = nullptr;
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    for (int i = 0; i < count; ++i) {
+        const char* section = cfb_no_clothes_scene_section ? cfb_no_clothes_scene_section(size_t(i)) : nullptr;
+        if (section && (!previous_section || std::strcmp(previous_section, section) != 0)) {
+            if (previous_section) ImGui::Spacing();
+            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(220, 170, 70, 255));
+            ImGui::TextUnformatted(section);
+            ImGui::PopStyleColor();
+            previous_section = section;
+        }
+        const char* label = cfb_no_clothes_scene_label ? cfb_no_clothes_scene_label(size_t(i)) : nullptr;
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float row = ImGui::GetFontSize() + 10.0f * unit;
+        if (i == nc_scene_index) {
+            draw->AddRectFilled(ImVec2(at.x - 8.0f * unit, at.y),
+                                ImVec2(at.x + ImGui::GetContentRegionAvail().x, at.y + row),
+                                IM_COL32(cfb::kAccentRed, cfb::kAccentGreen, cfb::kAccentBlue, 90), 6.0f * unit);
+            ImGui::SetScrollHereY();
+        }
+        ImGui::SetCursorScreenPos(ImVec2(at.x + 8.0f * unit, at.y + 5.0f * unit));
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - 8.0f * unit);
+        ImGui::TextUnformatted(label ? label : "?");
+        ImGui::PopTextWrapPos();
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + row));
+    }
+    ImGui::Separator();
+    ImGui::TextDisabled("%s", ui_text("Up/Down: choose   Enter/Cross: open   Esc/Circle/F9: close"));
+    ImGui::PopFont();
+    ImGui::End();
+    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(2);
+}
+
 void FpsCounter() {
     if (counter_text.empty()) {
         return;
@@ -808,11 +875,56 @@ void SetChoiceInput(uint32_t (*buttons)()) {
     choice_input = buttons;
 }
 
+int NoClothesSceneCount() {
+    return cfb_no_clothes_scene_count ? int(cfb_no_clothes_scene_count()) : 0;
+}
+
+void MoveNoClothesScene(int delta) {
+    const int count = NoClothesSceneCount();
+    if (count <= 0) return;
+    nc_scene_index = (nc_scene_index + delta + count) % count;
+}
+
+void ConfirmNoClothesScene() {
+    if (cfb_no_clothes_scene_request) cfb_no_clothes_scene_request(size_t(nc_scene_index));
+    nc_scenes_open = false;
+}
+
+bool HandleNoClothesEvent(const SDL_Event& event) {
+    if (event.type == SDL_EVENT_KEY_DOWN) {
+        if (event.key.repeat) return true;
+        const SDL_Keycode key = event.key.key;
+        if (key == SDLK_UP || key == SDLK_W) MoveNoClothesScene(-1);
+        else if (key == SDLK_DOWN || key == SDLK_S) MoveNoClothesScene(1);
+        else if (key == SDLK_RETURN || key == SDLK_KP_ENTER || key == SDLK_SPACE) ConfirmNoClothesScene();
+        else if (key == SDLK_ESCAPE || key == SDLK_BACKSPACE || event.key.scancode == SDL_SCANCODE_F9)
+            nc_scenes_open = false;
+        return true;
+    }
+    if (event.type == SDL_EVENT_KEY_UP) return true;
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP) MoveNoClothesScene(-1);
+        else if (event.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN) MoveNoClothesScene(1);
+        else if (event.gbutton.button == SDL_GAMEPAD_BUTTON_SOUTH) ConfirmNoClothesScene();
+        else if (event.gbutton.button == SDL_GAMEPAD_BUTTON_EAST) nc_scenes_open = false;
+        return true;
+    }
+    if (event.type == SDL_EVENT_GAMEPAD_BUTTON_UP) return true;
+    return false;
+}
+
 bool HandleEvent(const SDL_Event& event) {
     std::scoped_lock lock{imgui_mutex};
-    if (!initialized || !choice_active) {
-        return false;
+    if (!initialized) return false;
+    if (nc_scenes_open) return HandleNoClothesEvent(event);
+    if (!choice_active && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat &&
+        event.key.scancode == SDL_SCANCODE_F9 && cfb_no_clothes_scenes_enabled &&
+        cfb_no_clothes_scenes_enabled()) {
+        nc_scenes_open = true;
+        nc_scene_index = 0;
+        return true;
     }
+    if (!choice_active) return false;
     return HandleChoiceEvent(event);
 }
 
@@ -831,7 +943,7 @@ bool Visible() {
     if (!initialized) return false;
     online_shown = runtime_online_menu_view && runtime_online_menu_view(&online_view);
     const auto& s = CfbSettings::Get();
-    return online_shown || loading || background_total || text_entry_active || choice_active ||
+    return online_shown || loading || background_total || text_entry_active || choice_active || nc_scenes_open ||
            choice_retiring || s.show_fps || toast_queue.Busy();
 }
 
@@ -840,7 +952,7 @@ void SetDisplayScale(float scale) {
 }
 
 bool CapturesInput() {
-    return text_entry_active || choice_active;
+    return text_entry_active || choice_active || nc_scenes_open;
 }
 
 void BeginChoice(const std::string& title, const std::vector<std::string>& items,
@@ -963,6 +1075,9 @@ void Render(vk::CommandBuffer cmdbuf, vk::ImageView view, vk::Extent2D extent, V
     }
     if (choice_active) {
         ChoiceBox();
+    }
+    if (nc_scenes_open) {
+        NoClothesSceneList();
     }
     if (online_shown) {
         OnlineOverlay(online_view);

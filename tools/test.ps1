@@ -67,6 +67,10 @@
   gamepad runtime on SDL virtual joysticks in headless child processes, the launcher's Controls page on real Dear ImGui and
   TRG without a window, and the localization audit of its text), runs them through the supervisor and prints the TEST RESULT
   summary. Real Nintendo hardware is not exercised: the virtual controllers stand in for it. No game, no window, no audio.
+.PARAMETER NoClothes
+  Builds only the No Clothes, settings and keys, and localization tests (the geometry reader slot on a synthetic image and
+  on the real boot image when present, the identified parts, Online Play, the setting and the model overlay wiring),
+  runs them through the supervisor and prints the TEST RESULT summary. No game, no window.
 .PARAMETER UpdaterUI
   Manual test, run by a person: it OPENS THE LAUNCHER. Builds trg-updater and cfb-updater-ui (the program with updates
   served from this PC only), prepares a throwaway installation with synthetic player data and a synthetic 0.1.2 package
@@ -75,7 +79,7 @@
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -110,6 +114,7 @@ param(
     [switch]$Gpu,
     [switch]$Packaging,
     [switch]$Controllers,
+    [switch]$NoClothes,
     [switch]$Linux,
     [string]$WslDistro = $env:CFB_WSL_DISTRO,
     [ValidateRange(1, 4)][int]$Jobs = 1
@@ -125,13 +130,13 @@ $showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundPar
 $VerbosePreference = 'SilentlyContinue'
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
     exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro -ShowVerbose $showVerbose)
@@ -217,6 +222,7 @@ $tests = [ordered]@{
     'cfb-addcont-tests'        = 'built-in DLC content tests (the production runtime_content.c called as the game calls it: nothing listed or mounted while Enable DLC Content is off; on, the six labels of the game''s DLC.bin listed as installed, each mounted on its own /addcont<N> whose marker exists only in memory, and unmounted; unknown, unterminated and repeated mounts refused; no files, save data or host mounts)'
     'cfb-build-compat-tests'   = 'build compatibility tests on real boot images when present (build\image of each installed build and CFB_COMPAT_IMAGES): the same mapping, relocations and imports as the family''s reference, every Render resolution, Skip Intro, 30 FPS timing, the frame rates above 30 FPS, the 30 Hz action thunk, the gameplay and engine probes planned identically and on no byte the builds differ in; a changed site refused)'
     'cfb-exit-game-tests'      = 'Exit Game tests (the main menu''s sixth row: the verified sites on a synthetic image and on the real boot image when present, the table and counts planned as one set with the three loads and six row counts, the five language descriptions in the message resources, the new table in the data segment''s page tail, every verified byte of the menu code, table rows, handlers, messages and free tail refusing all of it when changed, other executables and cut images refused, relocations over a change or the table refused, descriptions that do not fit refused, the original five rows and their order kept, the sixth row''s handler asking the window once however often it is confirmed, the online menu hook recognising the main menu with five rows and with six, the window''s close request waiting up to five seconds for mounted save data and never closing twice; the label composed from the English atlas and, in French, Italian, German and Spanish, from that language''s own atlas (checked inside the slot''s rows, different for every language, refused for a missing or blank atlas), set in the slot of every language''s title scene model, read only, refused for a changed file, a non-empty slot or another atlas; the loader entry registering one overlay with the prepared game and none otherwise; the loader, the window and the online hook wired in order; no new way to end the process)'
+    'cfb-no-clothes-tests'     = 'No Clothes tests (the geometry reader slot on a synthetic image of the supported executable''s sites and on the real boot image when present: every checked byte and both relocated table slots refusing the install with nothing written, only the reader slot changed and put back by the uninstall, other and unknown builds refused; the identified clothing and outline parts by material, vertex count and attributes, other names, counts and attributes kept; the engine''s hidden flag set only on identified geometries loaded while on, every other flag and geometry unchanged; default off, online lock; the setting''s default, validation and Online Play; the launcher row, model overlay, pt-BR text and F9 scene list panel and hook wired, with no old F9 toggle hotkey)'
     'cfb-file-overlay-tests'   = 'file overlay tests (an archive served with byte ranges replaced and grown past its end: read, pread, partial reads across every patch edge, seeks from the start, the position and the end, fstat and stat sizes, another spelling of the path, concurrent readers, patches outside the length and a second overlay refused, dropping overlays restoring the plain file, each labelled patch named once when first read, the file on disk never written)'
     'cfb-controller-prompts-tests' = 'controller prompt tests (the Controller prompts setting: default Automatic, saved and read back, older files and invalid values falling back to Automatic, bindings kept; Automatic choosing Xbox art for Xbox, generic and no controllers and PlayStation art for DualShock and DualSense, Xbox and PlayStation always obeyed; the text language of each archive entry; BC3 blocks with exact transparent and opaque alpha, regions re-encoding only the blocks they touch; CPK archives with an encrypted header, CRILAYLA entries, entries replaced past the end with the table of contents rewritten, truncated archives and corrupt streams refused; PAC and APK members, ZZZ1 round trips and limits, APK members moved; the Xbox set applied to sheets, messages and nested PAC and APK members, the original untouched, and refused whole for a wrong fingerprint, a different word, an area outside the texture, a missing texture, member, entry or archive; malformed and truncated sets refused; the game process''s C entry linked with the runtime file system as in the game, PlayStation prompts and every fallback registering no overlay; the embedded set covering both Options category labels (LB and RB), the event and movie pause sheet in English and the four other languages, the phone''s and bar''s face buttons and the unhighlighted Q&A and bar button names in every language; with the prepared game present, the embedded set verified on the real archives for every text language, read only)'
     'cfb-localization-tests'       = 'Brazilian Portuguese (pt-BR) localization tests (text_language pt-BR persistence and English native base, all five existing languages preserved, launcher/online UI text table UTF-8 and %s interpolation, source coverage of every launcher, shared TRG and in-game overlay text reaching a translated draw call and no text or variable drawn around the translator, every state of the launcher view models (connection status for all 3072 test results and links, tested and updated times with singular and plural, dates as dd/mm/yyyy, report statuses, session kinds, send outcomes, crash terminations, monitor and window size labels) holding no English after translation, glossary and placeholder checks of every row, embedded pt-BR catalog parsing, BMD/BF/EX2B/NetworkMessage/MailData rebuilds with accents and overflow rejection, SHA-256 fallback, page ends and multi-line pages of every rebuilt BMD/BF/PAC/EX2B/NetworkMessage resource read as the game reads them (the Config crash: a rebuild without the {D821} that ends a page), selection entries, relocation tables and BF word 4 checked against the originals for all 60 resources, merged pt-BR + Xbox controller prompts in one overlay per archive, Sair do jogo Exit Game and piano menu artwork, the title screen''s Portuguese press-any-button and copyright texture with all three mip levels replaced in the production-built resource in the same Model.cpk overlay and all 39 menu descriptions fitting their slots, on real archives read only)'
@@ -234,7 +240,7 @@ $runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
 $callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
 foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' })
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' })
 if ($focused.Count -and ($All -or $HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -All, -HighRefresh, -Unicorn or -TimingValidation." }
 if ($All -and ($HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool '-All already includes -HighRefresh, -Unicorn and -TimingValidation.' }
 # Inside a run a failing helper throws, so it is recorded and the other steps still run.

@@ -14,6 +14,7 @@
 #include "cfb_sdl_compat.h"
 #include "controller_prompts.h"
 #include "game_translation.h"
+#include "no_clothes_models.h"
 #include "settings.h"
 extern "C" {
 #include "runtime.h"
@@ -114,6 +115,9 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
     std::printf("Controller prompts: effective %s%s\n", xbox ? "Xbox" : "PlayStation",
                 requested == PromptStyle::kAutomatic ? " (kept for this session; a controller change applies at the next start)" : "");
     const bool pt_br = settings_file && *settings_file && cfb_text_language_is_pt_br(settings_file) != 0;
+    const bool no_clothes_requested = settings_file && *settings_file && cfb_no_clothes_setting(settings_file) != 0 &&
+                                      runtime_online_active() == 0;
+    const bool no_clothes = no_clothes_requested && build_label && std::strcmp(build_label, "CUSA14836 1.00 USA") == 0;
     if (xbox && settings_file && *settings_file && CustomBindings(settings_file)) {
         std::puts("Controller prompts: custom controller bindings are set; the prompts show the default Xbox layout");
     }
@@ -123,8 +127,11 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
     };
     if (!app0 || !*app0 || !build_label) {
         if (pt_br) std::puts("Localization: pt-BR overlay skipped (not the supported game build)");
+        if (no_clothes_requested) std::puts("No Clothes: character models skipped (not the supported game build)");
         return xbox ? fallback("not the supported game build") : 0;
     }
+    if (no_clothes_requested && !no_clothes)
+        std::puts("No Clothes: character models skipped (only the USA 1.00 build is supported)");
     const auto native = [app0] {
         LoadHudArtwork(app0, nullptr);
         return 0;
@@ -133,14 +140,25 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
         if (xbox) fallback(why);
         return native();
     };
-    if (!xbox && !pt_br) return native();
+    if (!xbox && !pt_br && !no_clothes) return native();
+    const std::filesystem::path app0_path = PathFromUtf8(app0);
+    prompts::ExtraEntries no_clothes_extras;
+    if (no_clothes) {
+        for (const std::string& entry : no_clothes::BaseEntryNames()) {
+            no_clothes_extras["data/Base.cpk"].push_back(
+                {entry, [app0_path, entry](prompts::Bytes& data, std::string* why) {
+                     return no_clothes::ApplyBaseEntry(app0_path, entry, data, why);
+                 }});
+        }
+    }
+    const prompts::ExtraEntries* extras = no_clothes ? &no_clothes_extras : nullptr;
     std::string error;
     std::optional<prompts::Pack> pack;
     if (xbox) {
         std::printf("Controller prompts: supported build %s\n", build_label);
         pack = prompts::ParsePack(prompts::EmbeddedXboxPack(), &error);
         if (!pack) {
-            if (!pt_br) return install_failed(error);
+            if (!pt_br && !no_clothes) return install_failed(error);
             fallback(error);
         }
     }
@@ -149,11 +167,12 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
     if (pt_br) {
         const localization::TranslationCatalog catalog = localization::ParseCatalog(localization::EmbeddedPtBrSheets());
         std::optional<localization::TranslationInstallation> pt_install =
-            localization::BuildPtBrInstallation(catalog, PathFromUtf8(app0), pack ? &*pack : nullptr, &error);
+            localization::BuildPtBrInstallation(catalog, app0_path, pack ? &*pack : nullptr, &error, no_clothes);
         if (!pt_install) {
             std::printf("Localization: pt-BR overlay failed (%s); falling back to English\n", error.c_str());
-            if (!pack) return native();
-            installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), 0, &error);
+            if (!pack && !no_clothes) return native();
+            prompts::Pack empty_pack;
+            installation = prompts::BuildInstallation(pack ? *pack : empty_pack, app0_path, 0, &error, extras);
             if (!installation) return install_failed(error);
         } else {
             std::printf("Localization: pt-BR built %zu resources (%zu translated, %zu English fallback, %zu mismatched, %" PRIu64 " KiB, %" PRIu64 " ms)\n",
@@ -167,13 +186,27 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
             }
             installation = std::move(pt_install->installation);
         }
-    } else {
+    } else if (xbox && pack) {
         const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
         const char language = prompts::LanguageLetter(system_language);
-        installation = prompts::BuildInstallation(*pack, PathFromUtf8(app0), language, &error);
+        installation = prompts::BuildInstallation(*pack, app0_path, language, &error, extras);
         if (!installation) return install_failed(error);
         std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
                     installation->entries, installation->archives.size(), installation->bytes / 1024, SDL_GetTicks() - start);
+    } else {
+        prompts::Pack empty_pack;
+        installation = prompts::BuildInstallation(empty_pack, app0_path, 0, &error, extras);
+        if (!installation) return install_failed(error);
+    }
+    bool puzzle_overlaid = false;
+    if (no_clothes) {
+        prompts::ArchiveResult patch_overlay;
+        if (no_clothes::BuildPatchOverlay(app0_path, patch_overlay, &error)) {
+            installation->archives.push_back(std::move(patch_overlay));
+            puzzle_overlaid = true;
+        } else {
+            std::printf("No Clothes: puzzle models unavailable (%s)\n", error.c_str());
+        }
     }
     const size_t before = runtime_file_overlay_count();
     std::vector<RuntimeFilePatch> table;
@@ -188,12 +221,16 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
             return install_failed(archive.guest + " could not be overlaid");
         }
         // The archives the Xbox set replaced entries of.
-        std::printf("Controller prompts: %s overlaid, %zu patches, %" PRIu64 " bytes\n", archive.guest.c_str(),
-                    archive.overlay.patches.size(), archive.overlay.length);
+        if (xbox || pt_br)
+            std::printf("Controller prompts: %s overlaid, %zu patches, %" PRIu64 " bytes\n", archive.guest.c_str(),
+                        archive.overlay.patches.size(), archive.overlay.length);
     }
     installed = std::make_unique<prompts::Installation>(std::move(*installation));
     g_xbox_prompts = pack.has_value();
     LoadHudArtwork(app0, pack ? &*pack : nullptr);
     if (g_xbox_prompts) std::puts("Controller prompts: Xbox prompts installed");
+    if (no_clothes)
+        std::printf("No Clothes: character select%s models overlaid in data/Base.cpk%s\n", puzzle_overlaid ? " and puzzle" : "",
+                    puzzle_overlaid ? " and data/Patch.cpk" : "");
     return 1;
 }

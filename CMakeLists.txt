@@ -76,7 +76,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/interface_probe.c src/menu_probe.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/interface_probe.c src/menu_probe.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c src/no_clothes.c src/no_clothes_scenes.c)
 target_sources(cfb_game_patches PRIVATE src/timing_validation.cpp)
 target_compile_features(cfb_game_patches PRIVATE cxx_std_17)
 # The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
@@ -633,6 +633,16 @@ target_include_directories(cfb-game-patch-tests PRIVATE launcher src gpu/shim)
 target_compile_definitions(cfb-game-patch-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-game-patch-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-game-patch-tests PRIVATE cfb_launcher_core cfb_game_patches)
+
+# No Clothes: the geometry reader slot on a synthetic image and, when present, the real boot image, the identified
+# clothing and outline parts, Online Play, the launcher setting and the model overlay wiring (tools\test.ps1); not part
+# of the default build.
+add_executable(cfb-no-clothes-tests EXCLUDE_FROM_ALL tests/no_clothes_tests.cpp)
+set_target_properties(cfb-no-clothes-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-no-clothes-tests PRIVATE launcher src)
+target_compile_definitions(cfb-no-clothes-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-no-clothes-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-no-clothes-tests PRIVATE cfb_launcher_core cfb_game_patches)
 
 # Exit Game: the main menu's sixth row on a synthetic image and, when present, the real boot image, the label made from
 # a synthetic menu atlas, the close request and the sixth row's handler with the production runtime and overlay code, in

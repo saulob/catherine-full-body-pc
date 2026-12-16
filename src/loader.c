@@ -32,6 +32,8 @@
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "exit_game.h"
+#include "no_clothes.h"
+#include "no_clothes_scenes.h"
 #include "native_text_ptbr.h"
 #include "title_menu_ptbr.h"
 #include "rapunzel_font_ptbr.h"
@@ -665,6 +667,27 @@ static void apply_exit_game(unsigned char *image, uint64_t size) {
     runtime_file_overlay_truncate(exit_overlay_mark);
     printf("Exit Game: not applied (%s); the main menu keeps its five rows\n",
            error[0] ? error : "the relocated menu table differs");
+}
+/* No Clothes (src/no_clothes.h): the geometry reader's table slot, after the relocations and once Online Play is known. */
+static void install_no_clothes(unsigned char *image, uint64_t size, const char *build, const char *settings_file) {
+    char error[256]="";
+    const int online=runtime_online_active(), enabled=cfb_no_clothes_setting(settings_file);
+    cfb_no_clothes_set_online(online);
+    cfb_no_clothes_set_enabled(enabled);
+    if (!cfb_no_clothes_install(image,size,cfb_no_clothes_sites(build),(uint64_t)(uintptr_t)cfb_no_clothes_read_geometry,
+                                error,sizeof(error))) {
+        printf("No Clothes: unavailable (%s)\n",error);
+        cfb_no_clothes_scenes_set_enabled(0);
+        return;
+    }
+    printf("No Clothes: verified; %s%s\n",cfb_no_clothes_enabled() ? "On" : "Off",
+           cfb_no_clothes_online_locked() ? " (locked by Online Play)" : "");
+    if (enabled && !online) {
+        if (cfb_no_clothes_scenes_install(image,size,build,online)) puts("No Clothes: F9 scene list ready");
+        else puts("No Clothes: F9 scene list unavailable");
+    } else {
+        cfb_no_clothes_scenes_set_enabled(0);
+    }
 }
 static uint64_t read64(FILE *f) {
     unsigned char b[8];
@@ -1421,8 +1444,6 @@ int main(int argc, char **argv) {
     cfb_ui_text_load_language(settings_file);
     if (app0) {
         runtime_file_configure(app0, user_dir ? user_dir : "user");
-        /* Before anything of the game is read: its textures and messages are loaded once and kept. */
-        if (!check_imports) cfb_controller_prompts_install(settings_file,app0,known_build ? game_build.label : NULL);
         char sfo[4096], id[16]="";
         snprintf(sfo,sizeof(sfo),"%s/sce_sys/param.sfo",app0);
         if (sfo_value(sfo,"INSTALL_DIR_SAVEDATA",id,sizeof(id),NULL) || sfo_value(sfo,"TITLE_ID",id,sizeof(id),NULL))
@@ -1435,6 +1456,8 @@ int main(int argc, char **argv) {
         if (!check_imports)
             runtime_online_configure(settings_file,user_dir ? user_dir : "user",known_build ? game_build.folder : NULL,
                                      cfb_frame_rate_engine_hz(settings_file),dlc);
+        /* Before anything of the game is read: its textures and messages are loaded once and kept. */
+        if (!check_imports) cfb_controller_prompts_install(settings_file,app0,known_build ? game_build.label : NULL);
     }
     cfbgpu_register_kernel();
 #ifdef _WIN32
@@ -1734,6 +1757,7 @@ int main(int argc, char **argv) {
     }
     if (!check_imports) runtime_online_start(engine_hz);
     if (exit_planned) apply_exit_game(image,size);
+    if (known_build && !cpu_only && !check_imports) install_no_clothes(image,size,game_build.key,settings_file);
     if (known_build && cfb_text_language_is_pt_br(settings_file)) {
         char pt_err[256]="";
         const int patched=cfb_title_menu_ptbr_apply(image,size,game_build.key,pt_err,sizeof(pt_err));

@@ -6,6 +6,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -94,10 +96,18 @@ char EntryLanguage(std::string_view entry);
 // The EntryLanguage letter of a PS4 system language; 0 for English and any other.
 char LanguageLetter(int system_language);
 
+// A CPK entry transformed after the pack's own edits, such as No Clothes rewriting an embedded character model.
+struct ExtraEntry {
+    std::string entry;
+    std::function<bool(Bytes&, std::string*)> transform;
+};
+using ExtraEntries = std::map<std::string, std::vector<ExtraEntry>>;
+
 // Every target the game reads in `language` (an EntryLanguage letter, 0 for English), or nothing with `error` naming the
-// first that failed. Copies for other languages are left out: the game never opens them.
+// first that failed. Copies for other languages are left out: the game never opens them. Extra entries are added to their
+// archives and transformed in the same overlay.
 std::optional<Installation> BuildInstallation(const Pack& pack, const std::filesystem::path& app0, char language,
-                                              std::string* error);
+                                              std::string* error, const ExtraEntries* extra = nullptr);
 
 // The embedded Xbox set; empty when the build has none.
 std::span<const uint8_t> EmbeddedXboxPack();

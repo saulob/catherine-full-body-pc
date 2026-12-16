@@ -13,6 +13,7 @@
 #include "artwork_text.h"
 #include "crypto.h"
 #include "net/json.h"
+#include "no_clothes_models.h"
 #include "rapunzel_font.h"
 #include "rapunzel_font_ptbr.h"
 
@@ -899,7 +900,7 @@ std::optional<prompts::Bytes> ApplyMailDataTranslations(
 
 std::optional<TranslationInstallation> BuildPtBrInstallation(
     const TranslationCatalog& catalog, const std::filesystem::path& app0,
-    const prompts::Pack* xbox_pack, std::string* error) {
+    const prompts::Pack* xbox_pack, std::string* error, bool with_no_clothes) {
     if (!catalog.errors.empty()) return Fail<TranslationInstallation>(error, catalog.errors.front());
 
     // Group translations: archive -> entry -> member -> slot -> TranslationEntry*
@@ -926,6 +927,7 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
     std::map<std::string, std::set<std::string>> art_targets = artwork::Targets(artwork::PtBrPlan());
     art_targets.erase(artwork::kModelArchive);
     for (const auto& [a, _] : art_targets) archive_names.insert(a);
+    if (with_no_clothes) archive_names.insert("data/Base.cpk");
 
     TranslationInstallation result;
     for (const std::string& archive_rel : archive_names) {
@@ -941,6 +943,19 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
             for (const auto& [en, _] : it->second) entry_names.insert(en);
         if (const auto it = art_targets.find(archive_rel); it != art_targets.end())
             entry_names.insert(it->second.begin(), it->second.end());
+        if (with_no_clothes && archive_rel == "data/Base.cpk") {
+            for (const std::string& entry_name : no_clothes::BaseEntryNames()) {
+                const std::string low = Lower(entry_name);
+                bool present = false;
+                for (const std::string& existing : entry_names) {
+                    if (Lower(existing) == low) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) entry_names.insert(entry_name);
+            }
+        }
 
         std::vector<std::pair<std::string, prompts::Bytes>> built_entries;
         for (const std::string& entry_name : entry_names) {
@@ -1026,6 +1041,10 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
                 data = std::move(*xp);
             }
             if (archive_rel != artwork::kModelArchive) artwork::ApplyPtBr(cpk, archive_rel, entry_name, *data);
+            if (with_no_clothes && archive_rel == "data/Base.cpk") {
+                if (!no_clothes::ApplyBaseEntry(app0, entry_name, *data, &why))
+                    return Fail<TranslationInstallation>(error, archive_rel + "/" + entry_name + ": " + why);
+            }
 
             result.installation.bytes += data->size();
             ++result.installation.entries;

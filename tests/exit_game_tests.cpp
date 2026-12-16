@@ -51,6 +51,7 @@ int32_t* runtime_errno(void) {
     static int32_t value;
     return &value;
 }
+int runtime_online_active(void) { return 0; }
 uintptr_t runtime_lookup(const RuntimeExport* table, size_t count, const char* name) {
     for (size_t i = 0; i < count; ++i) {
         if (!std::strcmp(table[i].name, name)) return reinterpret_cast<uintptr_t>(table[i].function);
