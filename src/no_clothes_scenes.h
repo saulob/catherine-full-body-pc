@@ -22,6 +22,8 @@ size_t cfb_no_clothes_scene_count(void);
 const char *cfb_no_clothes_scene_section(size_t index);
 const char *cfb_no_clothes_scene_label(size_t index);
 int cfb_no_clothes_scene_request(size_t index);
+/* Consumed by the title menu loop so the title scene fiber returns before its task is destroyed. */
+int cfb_no_clothes_scene_menu_take(void);
 
 /* The task scheduler hook: installs on the supported build when No Clothes is on and Online Play is off. */
 int cfb_no_clothes_scenes_install(uint8_t *image, uint64_t size, const char *build, int online);

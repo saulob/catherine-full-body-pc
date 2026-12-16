@@ -473,6 +473,189 @@ bool ResampleDxt1(uint8_t* target, size_t target_size, const uint8_t* source, si
     return true;
 }
 
+bool GrayscaleDxt1(uint8_t* dds, size_t size, std::string* error) {
+    if (size < 128 || std::memcmp(dds, "DDS ", 4) != 0 || std::memcmp(dds + 84, "DXT1", 4) != 0)
+        return Fail(error, "texture is not DXT1");
+    const uint32_t width = Le32(dds + 16), height = Le32(dds + 12);
+    if (width == 0 || height == 0 || width > 8192 || height > 8192)
+        return Fail(error, "DXT1 texture size invalid");
+    size_t at = 128, left = size - 128;
+    for (uint32_t level = 0; left > 0 && level < 32; ++level) {
+        const uint32_t w = std::max(1u, width >> level), h = std::max(1u, height >> level);
+        const uint32_t blocks_w = (w + 3) / 4, blocks_h = (h + 3) / 4;
+        const size_t blocks = size_t(blocks_w) * blocks_h;
+        if (blocks == 0 || blocks > left / 8) return Fail(error, "DXT1 mip chain truncated");
+        for (size_t b = 0; b < blocks; ++b) {
+            uint8_t* block = dds + at + b * 8;
+            uint8_t pixels[4][4][3];
+            DecodeDxt1Block(block, pixels);
+            for (int y = 0; y < 4; ++y) {
+                for (int x = 0; x < 4; ++x) {
+                    const int luma =
+                        (299 * int(pixels[y][x][0]) + 587 * int(pixels[y][x][1]) + 114 * int(pixels[y][x][2]) + 500) /
+                        1000;
+                    pixels[y][x][0] = pixels[y][x][1] = pixels[y][x][2] = uint8_t(luma);
+                }
+            }
+            EncodeDxt1Block(pixels, block);
+        }
+        at += blocks * 8;
+        left -= blocks * 8;
+    }
+    if (left != 0) return Fail(error, "DXT1 mip chain size differs");
+    return true;
+}
+
+bool CleanVincentBodyTexture(Bytes& dds, std::string* error, std::vector<uint8_t>* out_mask = nullptr,
+                             uint32_t* out_width = nullptr, uint32_t* out_height = nullptr) {
+    if (dds.size() < 128 || std::memcmp(dds.data(), "DDS ", 4) != 0 || std::memcmp(dds.data() + 84, "DXT1", 4) != 0)
+        return Fail(error, "Vincent body texture is not DXT1");
+    const uint32_t width = Le32(dds.data() + 16), height = Le32(dds.data() + 12);
+    if (width == 0 || height == 0 || width > 4096 || height > 4096)
+        return Fail(error, "Vincent body texture size invalid");
+    const uint32_t blocks_w = (width + 3) / 4, blocks_h = (height + 3) / 4;
+    if (size_t(blocks_w) * blocks_h * 8 > dds.size() - 128)
+        return Fail(error, "Vincent body texture data too small");
+    std::vector<uint8_t> pixels(size_t(width) * height * 3, 0);
+    uint8_t* base = dds.data() + 128;
+    for (uint32_t by = 0; by < blocks_h; ++by) {
+        for (uint32_t bx = 0; bx < blocks_w; ++bx) {
+            uint8_t p[4][4][3];
+            DecodeDxt1Block(base + (size_t(by) * blocks_w + bx) * 8, p);
+            for (uint32_t yy = 0; yy < 4; ++yy) {
+                const uint32_t py = by * 4 + yy;
+                if (py >= height) continue;
+                for (uint32_t xx = 0; xx < 4; ++xx) {
+                    const uint32_t px = bx * 4 + xx;
+                    if (px >= width) continue;
+                    for (int c = 0; c < 3; ++c) pixels[(size_t(py) * width + px) * 3 + c] = p[yy][xx][c];
+                }
+            }
+        }
+    }
+    std::vector<uint8_t> mask(size_t(width) * height, 0);
+    const uint32_t x0 = width * 28 / 100, x1 = width;
+    const uint32_t y0 = height * 45 / 100, y1 = height * 77 / 100;
+    for (uint32_t py = y0; py < y1; ++py) {
+        uint32_t lo = width, hi = 0;
+        for (uint32_t px = x0; px < x1; ++px) {
+            const uint8_t* p = pixels.data() + (size_t(py) * width + px) * 3;
+            const int r = p[0], g = p[1], b = p[2];
+            const bool skin = r > 80 && r - g >= 10 && g - b >= 5;
+            if (!skin) {
+                mask[size_t(py) * width + px] = 1;
+                lo = std::min(lo, px);
+                hi = px;
+            }
+        }
+        if (lo < width && hi > lo + 2)
+            for (uint32_t px = lo; px <= hi; ++px) mask[size_t(py) * width + px] = 1;
+    }
+    if (out_mask) *out_mask = mask;
+    if (out_width) *out_width = width;
+    if (out_height) *out_height = height;
+    static constexpr uint8_t kFallback[3] = {188, 155, 124};
+    for (uint32_t py = y0; py < y1; ++py) {
+        uint32_t px = x0;
+        while (px < x1) {
+            if (!mask[size_t(py) * width + px]) {
+                ++px;
+                continue;
+            }
+            const uint32_t left = px;
+            while (px < x1 && mask[size_t(py) * width + px]) ++px;
+            const uint32_t right = px;
+            const bool has_left = left > 0, has_right = right < width;
+            const uint8_t* left_px =
+                has_left ? pixels.data() + (size_t(py) * width + size_t(left - 1)) * 3 : kFallback;
+            const uint8_t* right_px =
+                has_right ? pixels.data() + (size_t(py) * width + size_t(right)) * 3 : kFallback;
+            for (uint32_t x = left; x < right; ++x) {
+                uint8_t* dst = pixels.data() + (size_t(py) * width + size_t(x)) * 3;
+                for (int c = 0; c < 3; ++c) {
+                    float value = kFallback[c];
+                    if (has_left && has_right) {
+                        const float t = float(x - left + 1) / float(right - left + 1);
+                        value = float(left_px[c]) * (1.0f - t) + float(right_px[c]) * t;
+                    } else if (has_left) {
+                        value = left_px[c];
+                    } else if (has_right) {
+                        value = right_px[c];
+                    }
+                    dst[c] = uint8_t(std::clamp(value, 0.0f, 255.0f) + 0.5f);
+                }
+            }
+        }
+    }
+    for (uint32_t by = 0; by < blocks_h; ++by) {
+        for (uint32_t bx = 0; bx < blocks_w; ++bx) {
+            uint8_t p[4][4][3];
+            for (uint32_t yy = 0; yy < 4; ++yy) {
+                const uint32_t py = std::min(by * 4 + yy, height - 1);
+                for (uint32_t xx = 0; xx < 4; ++xx) {
+                    const uint32_t px = std::min(bx * 4 + xx, width - 1);
+                    for (int c = 0; c < 3; ++c) p[yy][xx][c] = pixels[(size_t(py) * width + px) * 3 + c];
+                }
+            }
+            EncodeDxt1Block(p, base + (size_t(by) * blocks_w + bx) * 8);
+        }
+    }
+    return true;
+}
+
+bool CleanVincentShadowTexture(Bytes& dds, const uint8_t* color_mask, uint32_t color_width, uint32_t color_height,
+                               std::string* error) {
+    if (dds.size() < 128 || std::memcmp(dds.data(), "DDS ", 4) != 0 || std::memcmp(dds.data() + 84, "DXT1", 4) != 0)
+        return Fail(error, "Vincent shadow texture is not DXT1");
+    const uint32_t width = Le32(dds.data() + 16), height = Le32(dds.data() + 12);
+    if (width == 0 || height == 0 || width > 4096 || height > 4096)
+        return Fail(error, "Vincent shadow texture size invalid");
+    const uint32_t blocks_w = (width + 3) / 4, blocks_h = (height + 3) / 4;
+    if (size_t(blocks_w) * blocks_h * 8 > dds.size() - 128)
+        return Fail(error, "Vincent shadow texture data too small");
+    std::vector<uint8_t> pixels(size_t(width) * height * 3, 0);
+    uint8_t* base = dds.data() + 128;
+    for (uint32_t by = 0; by < blocks_h; ++by) {
+        for (uint32_t bx = 0; bx < blocks_w; ++bx) {
+            uint8_t p[4][4][3];
+            DecodeDxt1Block(base + (size_t(by) * blocks_w + bx) * 8, p);
+            for (uint32_t yy = 0; yy < 4; ++yy) {
+                const uint32_t py = by * 4 + yy;
+                if (py >= height) continue;
+                for (uint32_t xx = 0; xx < 4; ++xx) {
+                    const uint32_t px = bx * 4 + xx;
+                    if (px >= width) continue;
+                    for (int c = 0; c < 3; ++c) pixels[(size_t(py) * width + px) * 3 + c] = p[yy][xx][c];
+                }
+            }
+        }
+    }
+    if (color_mask && color_width && color_height) {
+        for (uint32_t py = 0; py < height; ++py) {
+            const uint32_t cy = std::min(color_height - 1, uint32_t(uint64_t(py) * color_height / height));
+            for (uint32_t px = 0; px < width; ++px) {
+                const uint32_t cx = std::min(color_width - 1, uint32_t(uint64_t(px) * color_width / width));
+                if (!color_mask[size_t(cy) * color_width + cx]) continue;
+                for (int c = 0; c < 3; ++c) pixels[(size_t(py) * width + px) * 3 + c] = 255;
+            }
+        }
+    }
+    for (uint32_t by = 0; by < blocks_h; ++by) {
+        for (uint32_t bx = 0; bx < blocks_w; ++bx) {
+            uint8_t p[4][4][3];
+            for (uint32_t yy = 0; yy < 4; ++yy) {
+                const uint32_t py = std::min(by * 4 + yy, height - 1);
+                for (uint32_t xx = 0; xx < 4; ++xx) {
+                    const uint32_t px = std::min(bx * 4 + xx, width - 1);
+                    for (int c = 0; c < 3; ++c) p[yy][xx][c] = pixels[(size_t(py) * width + px) * 3 + c];
+                }
+            }
+            EncodeDxt1Block(p, base + (size_t(by) * blocks_w + bx) * 8);
+        }
+    }
+    return true;
+}
+
 // Replaces the painted stockings, shoes and accessories of the c04 nude body texture with skin, filling each clothing
 // run row by row from its adjacent original skin so the thigh/waist seams stay invisible.
 bool CleanSourceSkinDds(Bytes& dds, std::string* error) {
@@ -1008,11 +1191,14 @@ bool AddTextureInGfs(const Bytes& gfs, const char* texture_name, const Bytes& dd
 }
 
 // Collapses a mesh to degenerate triangles without changing the GFS chunk sizes.
-bool HideMeshInGfs(Bytes& gfs, const char* material, std::string* error) {
+bool HideMeshInGfsImpl(Bytes& gfs, const char* material, bool required, std::string* error) {
     std::map<uint32_t, GfsChunk> chunks;
     if (!ReadGfsChunks(gfs, chunks, error)) return false;
     const auto node = chunks.find(0x00010003);
-    if (node == chunks.end() || node->second.length < 16) return Fail(error, "GFS node chunk missing");
+    if (node == chunks.end() || node->second.length < 16) {
+        if (!required) return true;
+        return Fail(error, "GFS node chunk missing");
+    }
     uint8_t* payload = gfs.data() + node->second.offset + 16;
     const size_t payload_size = node->second.length - 16;
     const size_t name_len = std::strlen(material);
@@ -1034,12 +1220,49 @@ bool HideMeshInGfs(Bytes& gfs, const char* material, std::string* error) {
         std::memset(payload + index_pos, 0, size_t(triangles) * 6);
         return true;
     }
+    if (!required) return true;
     return Fail(error, std::string("mesh ") + material + " not found");
+}
+
+bool HideMeshInGfs(Bytes& gfs, const char* material, std::string* error) {
+    return HideMeshInGfsImpl(gfs, material, true, error);
+}
+
+bool HideMeshIfPresent(Bytes& gfs, const char* material, std::string* error) {
+    return HideMeshInGfsImpl(gfs, material, false, error);
 }
 
 bool HideMeshes(Bytes& gfs, std::initializer_list<const char*> names, std::string* error) {
     for (const char* name : names) {
         if (!HideMeshInGfs(gfs, name, error)) return false;
+    }
+    return true;
+}
+
+bool HideMeshesIfPresent(Bytes& gfs, std::initializer_list<const char*> names, std::string* error) {
+    for (const char* name : names) {
+        if (!HideMeshIfPresent(gfs, name, error)) return false;
+    }
+    return true;
+}
+
+bool StripVincentClothes(Bytes& gfs, std::string* error) {
+    static const char* const kParts[] = {
+        "pant", "pant ura", "pant2", "houtai", "vinc_body_line", "vinc_body_line_1", "vinc_s_line_1_1_1",
+    };
+    for (const char* part : kParts) {
+        if (!HideMeshIfPresent(gfs, part, error)) return false;
+    }
+    return true;
+}
+
+bool StripRinClothes(Bytes& gfs, std::string* error) {
+    static const char* const kParts[] = {
+        "rin_body", "rin_enamel", "rin_body_outline", "rin_body_40", "rin_enamel_40", "rin_body40_outline",
+        "rin_metal_br", "rin_glass_br", "rin_black_br", "rin_light_br", "bracelet_bure_outline", "rin_glass_br_1",
+    };
+    for (const char* part : kParts) {
+        if (!HideMeshIfPresent(gfs, part, error)) return false;
     }
     return true;
 }
@@ -1128,6 +1351,34 @@ bool ReplaceTextureInGfs(const Bytes& gfs, const char* texture_name, const Bytes
     return true;
 }
 
+bool CleanVincentModelTextures(Bytes& gfs, std::string* error) {
+    static const char* const kTextures[] = {"vincent_p_body001FB.dds", "vincent_p_body001FB_sh.dds"};
+    Bytes textures[2];
+    bool present[2] = {false, false};
+    size_t offset = 0, size = 0;
+    std::string why;
+    for (size_t i = 0; i < 2; ++i) {
+        if (!FindTextureData(gfs, kTextures[i], offset, size, &why)) continue;
+        if (!ExtractTextureDds(gfs, kTextures[i], textures[i], error)) return false;
+        present[i] = true;
+    }
+    if (!present[0]) return true;
+    std::vector<uint8_t> mask;
+    uint32_t mask_width = 0, mask_height = 0;
+    if (!CleanVincentBodyTexture(textures[0], error, &mask, &mask_width, &mask_height)) return false;
+    if (present[1] && !CleanVincentShadowTexture(textures[1], mask.data(), mask_width, mask_height, error))
+        return false;
+    for (size_t i = 0; i < 2; ++i) {
+        if (!present[i]) continue;
+        Bytes full, replaced;
+        if (!MakeFullMipDxt1Dds(textures[i], full, error) ||
+            !ReplaceTextureInGfs(gfs, kTextures[i], full, replaced, error))
+            return false;
+        gfs = std::move(replaced);
+    }
+    return true;
+}
+
 // Rin's title model has no torso mesh under the dress. Builds one complete nude body from the skin body meshes of
 // c03_03 scaled to the title body and remaps their skinning to the title skeleton by bone name.
 bool BuildRinTitleModel(const Bytes& title, const Bytes& source, Bytes& out, std::string* error) {
@@ -1192,11 +1443,7 @@ bool BuildRinTitleModel(const Bytes& title, const Bytes& source, Bytes& out, std
                            sizeof(kRinBoneMap), title_payload + skin.material, skin.end - skin.material, new_mesh,
                            error))
         return false;
-    Bytes working = title;
-    if (!HideMeshInGfs(working, "wineglass_glass2", error) || !HideMeshInGfs(working, "wineglass_glass", error) ||
-        !HideMeshInGfs(working, "wineglass__wine", error))
-        return false;
-    if (!ReplaceMeshInGfs(working, "rin_skin", new_mesh, out, error)) return false;
+    if (!ReplaceMeshInGfs(title, "rin_skin", new_mesh, out, error)) return false;
     if (!FillTexture(out, "rin_body10_t01FB_sh.dds", 0xFFFF, error)) return false;
     size_t title_diffuse_offset = 0, title_diffuse_size = 0, source_diffuse_offset = 0, source_diffuse_size = 0;
     if (!FindTextureData(out, "rin_body01_t01FB.dds", title_diffuse_offset, title_diffuse_size, error) ||
@@ -1205,9 +1452,14 @@ bool BuildRinTitleModel(const Bytes& title, const Bytes& source, Bytes& out, std
     if (!ResampleDxt1(out.data() + title_diffuse_offset, title_diffuse_size,
                       source.data() + source_diffuse_offset, source_diffuse_size, error))
         return false;
-    static constexpr float kRinGain[3] = {1.015f, 0.985f, 1.035f};
-    return PaintSkinDds(out.data() + title_diffuse_offset, title_diffuse_size, 0.09801f, 0.59317f, 24.0f,
-                        kRinGain, error);
+    static constexpr float kRinGain[3] = {0.958f, 0.920f, 0.941f};
+    if (!PaintSkinDds(out.data() + title_diffuse_offset, title_diffuse_size, 0.09801f, 0.59317f, 24.0f,
+                      kRinGain, error))
+        return false;
+    return HideMeshesIfPresent(out,
+                               {"rin_body", "rin_enamel", "rin_body_outline", "rin_metal_br", "rin_glass_br",
+                                "rin_black_br", "rin_light_br", "bracelet_bure_outline", "rin_glass_br_1"},
+                               error);
 }
 
 // Catherine/Catharine title body (m091_004) already has nude body geometry with painted clothes; replace its body
@@ -1283,12 +1535,8 @@ bool BuildTitle005Model(const Bytes& title, const Bytes& source, Bytes& out, std
                            sizeof(kC04ToTitle005Map), title_payload + target_body.material,
                            target_body.end - target_body.material, new_mesh, error))
         return false;
-    Bytes working = title;
-    if (!HideMeshInGfs(working, "wineglass_glass2", error) || !HideMeshInGfs(working, "wineglass_glass", error) ||
-        !HideMeshInGfs(working, "wineglass__wine", error))
-        return false;
     Bytes replaced;
-    if (!ReplaceMeshInGfs(working, "body", new_mesh, replaced, error)) return false;
+    if (!ReplaceMeshInGfs(title, "body", new_mesh, replaced, error)) return false;
     if (!FillTexture(replaced, "lover_body_t_sh.dds", 0xFFFF, error)) return false;
     size_t source_offset = 0, source_size_dds = 0;
     if (!FindTextureData(source, "c04_40_body.dds", source_offset, source_size_dds, error)) return false;
@@ -1372,7 +1620,7 @@ bool PaintedRinSkin(const Bytes& source_c03, Bytes& out_dds, std::string* error)
     if (!FindTextureData(source_c03, "catharin_skinHD_t01FB.dds", offset, size, error)) return false;
     out_dds.assign(source_c03.begin() + std::ptrdiff_t(offset),
                    source_c03.begin() + std::ptrdiff_t(offset + size));
-    static constexpr float kRinGain[3] = {1.015f, 0.985f, 1.035f};
+    static constexpr float kRinGain[3] = {0.958f, 0.920f, 0.941f};
     return PaintSkinDds(out_dds.data(), out_dds.size(), 0.09801f, 0.59317f, 24.0f, kRinGain, error);
 }
 
@@ -1485,7 +1733,7 @@ bool BuildC20SelectModel(const Bytes& target, const Bytes& source_c03, const Byt
     if (!ReplaceTextureInGfs(working, "rin_body01_t01FB.dds", skin_dds, replaced, error)) return false;
     if (!FillTexture(replaced, "rin_body01_t01FB_sh.dds", 0xFFFF, error)) return false;
     out = std::move(replaced);
-    return true;
+    return StripRinClothes(out, error);
 }
 
 bool BuildC03PuzzleModel(const Bytes& target, const Bytes& source_c03, const Bytes& skin_dds, Bytes& out,
@@ -1579,7 +1827,7 @@ bool BuildC20PuzzleModel(const Bytes& target, const Bytes& source_c03, const Byt
     if (!ReplaceTextureInGfs(working, "rin_body01_t01FB.dds", skin_dds, replaced, error)) return false;
     if (!FillTexture(replaced, "rin_body01_t01FB_sh.dds", 0xFFFF, error)) return false;
     out = std::move(replaced);
-    return true;
+    return StripRinClothes(out, error);
 }
 
 bool MaterialTextureReference(const Bytes& gfs, const char* material, const char* texture, Bytes& out,
@@ -1622,15 +1870,27 @@ bool BuildTitle002Model(const Bytes& title, const Bytes& source_c02, Bytes& out,
     if (!ReplaceVincentBodyMesh(title, source_c02, "pant", 3098, kC02ToTitleMap, sizeof(kC02ToTitleMap), working,
                                 error))
         return false;
-    if (!HideMeshes(working, {"pant2", "wire", "vinc_body_line_1"}, error)) return false;
-    Bytes skin, shadow;
+    if (!HideMeshes(working, {"pant2", "vinc_body_line_1"}, error)) return false;
+    Bytes skin, shadow, shadow_full;
+    std::vector<uint8_t> body_mask;
+    uint32_t mask_width = 0, mask_height = 0;
     if (!ExtractTextureDds(source_c02, "vincent_p_body001FB.dds", skin, error) ||
-        !ExtractTextureDds(source_c02, "vincent_p_body001FB_sh.dds", shadow, error))
+        !ExtractTextureDds(source_c02, "vincent_p_body001FB_sh.dds", shadow, error) ||
+        !CleanVincentBodyTexture(skin, error, &body_mask, &mask_width, &mask_height) ||
+        !CleanVincentShadowTexture(shadow, body_mask.data(), mask_width, mask_height, error) ||
+        !MakeFullMipDxt1Dds(shadow, shadow_full, error))
         return false;
-    Bytes replaced;
-    if (!ReplaceTextureInGfs(working, "vin_body01FB_title.dds", skin, replaced, error)) return false;
-    if (!FillTexture(replaced, "vin_body01FB_title_c.dds", 0xFFFF, error)) return false;
-    return ReplaceTextureInGfs(replaced, "vin_body01FB_title_sh.dds", shadow, out, error);
+    Bytes color_full;
+    if (!MakeFullMipDxt1Dds(skin, color_full, error)) return false;
+    Bytes gray_full = color_full;
+    if (!GrayscaleDxt1(gray_full.data(), gray_full.size(), error)) return false;
+    Bytes replaced, recolored, reshadowed;
+    if (!ReplaceTextureInGfs(working, "vin_body01FB_title.dds", gray_full, replaced, error) ||
+        !ReplaceTextureInGfs(replaced, "vin_body01FB_title_c.dds", color_full, recolored, error) ||
+        !ReplaceTextureInGfs(recolored, "vin_body01FB_title_sh.dds", shadow_full, reshadowed, error))
+        return false;
+    out = std::move(reshadowed);
+    return true;
 }
 
 // Replaces the merged body, shirt and boxers of the cutscene model with the plain body and its skin maps.
@@ -1877,8 +2137,13 @@ bool BuildModelEntries(const std::filesystem::path& app0, const prompts::CpkArch
     std::map<std::string, Bytes> cache;
     Bytes source_c02;
     if (!ReadEntry(patch, "patch/character/eroglass/c02_40.gfs", source_c02, error)) return false;
+    Bytes vincent_model = source_c02;
+    if (!StripVincentClothes(vincent_model, error) || !CleanVincentModelTextures(vincent_model, error)) return false;
+    Bytes rin_model;
+    if (!ReadEntry(patch, "patch/character/eroglass/c20_40.gfs", rin_model, error) ||
+        !StripRinClothes(rin_model, error))
+        return false;
     const Target katherine{"character/03/c03_03.gfs", {}};
-    const Target vincent{"patch/character/eroglass/c02_40.gfs", {}};
     const auto add = [&](const prompts::CpkEntry& entry, const Target& target) -> bool {
         const Bytes* bytes = nullptr;
         if (!CachedModel(patch, target, cache, bytes, error)) return false;
@@ -1897,23 +2162,33 @@ bool BuildModelEntries(const std::filesystem::path& app0, const prompts::CpkArch
             out.emplace_back(entry.path, *bytes);
             continue;
         }
+        if (character == 20) {
+            out.emplace_back(entry.path, rin_model);
+            continue;
+        }
         if (character == 2) {
             if (outfit == 11) {
                 Bytes target_bytes, patched;
                 if (!ReadEntry(model, entry.path, target_bytes, error) ||
-                    !BuildC02SpecialModel(target_bytes, source_c02, patched, error))
+                    !BuildC02SpecialModel(target_bytes, source_c02, patched, error) ||
+                    !StripVincentClothes(patched, error) || !CleanVincentModelTextures(patched, error))
                     return false;
                 out.emplace_back(entry.path, std::move(patched));
                 continue;
             }
-            // c02_10 is the special cutscene model with its own scene props.
             switch (outfit) {
             case 1: case 2: case 3: case 4: case 7: case 9: case 12: case 14:
             case 18: case 19: case 21: case 23: case 24:
-                if (!add(entry, vincent)) return false;
+                out.emplace_back(entry.path, vincent_model);
                 break;
-            default:
+            default: {
+                Bytes original;
+                if (!ReadEntry(model, entry.path, original, error) || !StripVincentClothes(original, error) ||
+                    !CleanVincentModelTextures(original, error))
+                    return false;
+                out.emplace_back(entry.path, std::move(original));
                 break;
+            }
             }
             continue;
         }

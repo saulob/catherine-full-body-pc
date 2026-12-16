@@ -140,71 +140,38 @@ void TestSites() {
 void TestIdentify() {
     size_t count = 0;
     const CfbNoClothesPart* parts = cfb_no_clothes_parts(&count);
-    CHECK(count == 60);
+    CHECK(count == 54);
     for (size_t i = 0; i < count; ++i) {
         CHECK(cfb_no_clothes_identify(parts[i].material, parts[i].vertices, parts[i].attributes) == int(i));
         CHECK(parts[i].model && std::strlen(parts[i].model) > 0);
     }
-    CHECK(cfb_no_clothes_identify("pant", 344, 0x112) == 0);
-    CHECK(cfb_no_clothes_identify("pant2", 171, 0x112) == 1);
-    CHECK(cfb_no_clothes_identify("pant", 603, 0x112) == 2);
-    CHECK(cfb_no_clothes_identify("pant ura", 622, 0x112) == 3);
-    CHECK(cfb_no_clothes_identify("houtai", 172, 0x112) == 4);
-    CHECK(cfb_no_clothes_identify("vinc_s_line_1_1", 44, 0x112) == 5);
-    CHECK(cfb_no_clothes_identify("vinc_body_line", 3175, 0x112) == 6);
-    CHECK(cfb_no_clothes_identify("vinc_body_line_1", 171, 0x112) == 7);
-    CHECK(cfb_no_clothes_identify("vinc_s_line_1_1_1", 11519, 0x112) == 8);
-    CHECK(cfb_no_clothes_identify("vinc_s_line_1_1_1", 11398, 0x112) == 9);
-    CHECK(cfb_no_clothes_identify("40_bra", 1257, 0x112) == 10);
-    CHECK(cfb_no_clothes_identify("40_body_o", 6920, 0x112) == 11);
-    CHECK(cfb_no_clothes_identify("epron", 771, 0x112) == 12);
-    CHECK(cfb_no_clothes_identify("body_red", 1075, 0x112) == 13);
-    CHECK(cfb_no_clothes_identify("body_40_outline", 7355, 0x112) == 14);
-    CHECK(cfb_no_clothes_identify("body_a", 294, 0x112) == 15);
-    CHECK(cfb_no_clothes_identify("body_b", 280, 0x112) == 16);
-    CHECK(cfb_no_clothes_identify("body_a:1", 294, 0x112) == 17);
-    CHECK(cfb_no_clothes_identify("body_b:1", 280, 0x112) == 18);
-    CHECK(cfb_no_clothes_identify("orlando_hat_outline", 574, 0x112) == 19);
-    CHECK(cfb_no_clothes_identify("rin_body_40", 2466, 0x112) == 20);
-    CHECK(cfb_no_clothes_identify("rin_enamel_40", 526, 0x112) == 21);
-    CHECK(cfb_no_clothes_identify("rin_body40_outline", 7613, 0x112) == 22);
-    CHECK(cfb_no_clothes_identify("vinc_body_line_1", 3346, 0x112) == 23);
-    CHECK(cfb_no_clothes_identify("wire", 694, 0x112) == 24);
-    CHECK(cfb_no_clothes_identify("rin_body", 2938, 0x112) == 25);
-    CHECK(cfb_no_clothes_identify("rin_enamel", 800, 0x112) == 26);
-    CHECK(cfb_no_clothes_identify("rin_body_outline", 8422, 0x112) == 27);
-    CHECK(cfb_no_clothes_identify("body_bMt", 2815, 0x112) == 28);
-    CHECK(cfb_no_clothes_identify("body_lace", 162, 0x112) == 29);
-    CHECK(cfb_no_clothes_identify("body_lace:1", 588, 0x112) == 30);
-    CHECK(cfb_no_clothes_identify("body_outlineMt:1", 7979, 0x112) == 31);
-    CHECK(cfb_no_clothes_identify("body_3", 67, 0x112) == 32);
-    CHECK(cfb_no_clothes_identify("body_4", 28, 0x112) == 33);
-    CHECK(cfb_no_clothes_identify("rin_metal_br", 396, 0x112) == 34);
-    CHECK(cfb_no_clothes_identify("rin_glass_br", 154, 0x112) == 35);
-    CHECK(cfb_no_clothes_identify("rin_black_br", 49, 0x112) == 36);
-    CHECK(cfb_no_clothes_identify("rin_light_br", 198, 0x112) == 37);
-    CHECK(cfb_no_clothes_identify("bracelet_bure_outline", 445, 0x112) == 38);
-    CHECK(cfb_no_clothes_identify("rin_glass_br_1", 154, 0x112) == 39);
-    CHECK(cfb_no_clothes_identify("body_aMt", 5673, 0x112) == 40);
-    CHECK(cfb_no_clothes_identify("body_nail", 222, 0x112) == 41);
-    CHECK(cfb_no_clothes_identify("body_outlineMt", 5532, 0x112) == 42);
-    CHECK(cfb_no_clothes_identify("body_outline", 5385, 0x112) == 43);
-    CHECK(cfb_no_clothes_identify("body_aMt", 1748, 0x112) == 44);
-    CHECK(cfb_no_clothes_identify("body_bMt", 958, 0x112) == 45);
-    CHECK(cfb_no_clothes_identify("body_cMt", 222, 0x112) == 46);
-    CHECK(cfb_no_clothes_identify("catherine_innerMt", 179, 0x112) == 47);
-    CHECK(cfb_no_clothes_identify("body_1", 119, 0x112) == 48);
-    CHECK(cfb_no_clothes_identify("body_2", 28, 0x112) == 49);
-    CHECK(cfb_no_clothes_identify("body_aMt", 1680, 0x112) == 50);
-    CHECK(cfb_no_clothes_identify("body_bMt", 950, 0x112) == 51);
-    CHECK(cfb_no_clothes_identify("body_lace", 72, 0x112) == 52);
-    CHECK(cfb_no_clothes_identify("body_lace:1", 179, 0x112) == 53);
-    CHECK(cfb_no_clothes_identify("body_aMt", 42, 0x112) == 54);
-    CHECK(cfb_no_clothes_identify("body_outlineMt", 2383, 0x112) == 55);
-    CHECK(cfb_no_clothes_identify("body_1", 579, 0x112) == 56);
-    CHECK(cfb_no_clothes_identify("body", 1561, 0x112) == 57);
-    CHECK(cfb_no_clothes_identify("rin_body", 3664, 0x112) == 58);
-    CHECK(cfb_no_clothes_identify("rin_body_outline", 9211, 0x112) == 59);
+    struct PartCheck { const char* material; uint32_t vertices; int index; };
+    static const PartCheck checks[] = {
+        {"pant", 344, 0}, {"pant2", 171, 1}, {"pant", 603, 2}, {"pant ura", 622, 3}, {"houtai", 172, 4},
+        {"vinc_body_line", 3175, 5}, {"vinc_body_line_1", 171, 6},
+        {"vinc_s_line_1_1_1", 11519, 7}, {"vinc_s_line_1_1_1", 11398, 8}, {"40_bra", 1257, 9},
+        {"40_body_o", 6920, 10}, {"epron", 771, 11}, {"body_red", 1075, 12}, {"body_40_outline", 7355, 13},
+        {"body_a", 294, 14}, {"body_b", 280, 15}, {"body_a:1", 294, 16}, {"body_b:1", 280, 17},
+        {"orlando_hat_outline", 574, 18}, {"rin_body_40", 2466, 19}, {"rin_enamel_40", 526, 20},
+        {"rin_body40_outline", 7613, 21}, {"vinc_body_line_1", 3346, 22}, {"rin_body", 2938, 23},
+        {"rin_enamel", 800, 24}, {"rin_body_outline", 8422, 25}, {"body_bMt", 2815, 26},
+        {"body_lace", 162, 27}, {"body_lace:1", 588, 28}, {"body_outlineMt:1", 7979, 29},
+        {"rin_metal_br", 396, 30}, {"rin_glass_br", 154, 31}, {"rin_black_br", 49, 32},
+        {"rin_light_br", 198, 33}, {"bracelet_bure_outline", 445, 34}, {"rin_glass_br_1", 154, 35},
+        {"body_aMt", 5673, 36}, {"body_outlineMt", 5532, 37}, {"body_outline", 5385, 38},
+        {"body_aMt", 1748, 39}, {"body_bMt", 958, 40}, {"catherine_innerMt", 179, 41}, {"body_1", 119, 42},
+        {"body_2", 28, 43}, {"body_aMt", 1680, 44}, {"body_bMt", 950, 45}, {"body_lace", 72, 46},
+        {"body_lace:1", 179, 47}, {"body_aMt", 42, 48}, {"body_outlineMt", 2383, 49}, {"body_1", 579, 50},
+        {"body", 1561, 51}, {"rin_body", 3664, 52}, {"rin_body_outline", 9211, 53},
+    };
+    for (const PartCheck& c : checks)
+        CHECK(cfb_no_clothes_identify(c.material, c.vertices, 0x112) == c.index);
+    CHECK(count == sizeof(checks) / sizeof(checks[0]));
+    static const PartCheck removed[] = {
+        {"body_3", 67, 0}, {"body_4", 28, 0}, {"body_nail", 222, 0}, {"body_cMt", 222, 0},
+        {"vinc_s_line_1_1", 44, 0}, {"wire", 694, 0},
+    };
+    for (const PartCheck& c : removed) CHECK(cfb_no_clothes_identify(c.material, c.vertices, 0x112) < 0);
     CHECK(cfb_no_clothes_identify("body_aMt", 5280, 0x112) < 0);
     CHECK(cfb_no_clothes_identify("pant", 345, 0x112) < 0);
     CHECK(cfb_no_clothes_identify("pant", 344, 0x113) < 0);
@@ -434,10 +401,24 @@ void TestSceneList() {
         0x4c, 0x8d, 0x25, 0x38, 0x34, 0x95, 0x00, 0xc5, 0xfa, 0x11, 0x45, 0xc4, 0x41, 0x80, 0x8c, 0x24,
         0xa0, 0x1d, 0x00, 0x00, 0x01,
     };
+    static const uint8_t menu_confirm[15] = {0x48, 0x8d, 0x05, 0x25, 0xd7, 0x60, 0x00, 0x0f,
+                                             0xb7, 0x00, 0x3d, 0xff, 0xff, 0x00, 0x00};
+    static const uint8_t event_exit_args[14] = {0xbf, 0x0b, 0x00, 0x00, 0x00, 0x31, 0xf6,
+                                                0x31, 0xd2, 0xb9, 0x05, 0x00, 0x00, 0x00};
     Image image(0xb3cd40, 0);
     std::memcpy(image.data() + 0x3f22f0, task_update, sizeof(task_update));
+    std::memcpy(image.data() + 0x38a132, menu_confirm, sizeof(menu_confirm));
+    std::memcpy(image.data() + 0xaabe9, event_exit_args, sizeof(event_exit_args));
+    image[0xdf170] = 0xc3;
     CHECK(!cfb_no_clothes_scenes_install(image.data(), image.size(), "CUSA15036-1.00", 0));
     CHECK(!cfb_no_clothes_scenes_install(image.data(), image.size(), kBuild, 1));
+    Image bad_menu = image;
+    bad_menu[0x38a132] ^= 0xff;
+    CHECK(!cfb_no_clothes_scenes_install(bad_menu.data(), bad_menu.size(), kBuild, 0));
+    Image bad_event = image;
+    bad_event[0xaabe9] ^= 0xff;
+    CHECK(!cfb_no_clothes_scenes_install(bad_event.data(), bad_event.size(), kBuild, 0));
+    CHECK(cfb_no_clothes_scenes_install(image.data(), image.size(), kBuild, 0));
     CHECK(cfb_no_clothes_scenes_install(image.data(), image.size(), kBuild, 0));
     CHECK(cfb_no_clothes_scenes_installed() && cfb_no_clothes_scenes_enabled());
     CHECK(cfb_no_clothes_scene_request(0) && cfb_no_clothes_scenes_pending());
@@ -445,6 +426,15 @@ void TestSceneList() {
     CHECK(!cfb_no_clothes_scenes_pending());
     CHECK(cfb_no_clothes_scene_request(2) && cfb_no_clothes_scenes_take_pending(&request) && request.scene == 24 &&
           request.length == 6 && request.params[2] == 11 && request.params[4] == 1);
+    CHECK(cfb_no_clothes_scene_request(0) && cfb_no_clothes_scene_menu_take());
+    CHECK(!cfb_no_clothes_scenes_pending() && !cfb_no_clothes_scene_menu_take());
+    CHECK(cfb_no_clothes_scene_request(2) && cfb_no_clothes_scene_menu_take());
+    CHECK(cfb_no_clothes_scene_request(0) && !cfb_no_clothes_scene_menu_take());
+    CHECK(!cfb_no_clothes_scenes_pending() && !cfb_no_clothes_scene_menu_take());
+    CHECK(image[0x38a132] == 0xff && image[0x38a133] == 0x25 && image[0x38a134] == 0 &&
+          image[0x38a135] == 0 && image[0x38a136] == 0 && image[0x38a137] == 0 && image[0x38a140] == 0x90);
+    CHECK(image[0xaabe9] == 0xff && image[0xaabea] == 0x25 && image[0xaabeb] == 0 && image[0xaabec] == 0 &&
+          image[0xaabed] == 0 && image[0xaabee] == 0 && image[0xaabf7] == 0xe8 && image[0xaabf8] == 0x74);
     cfb_no_clothes_scenes_set_enabled(0);
     CHECK(!cfb_no_clothes_scenes_enabled() && !cfb_no_clothes_scene_request(0));
     cfb_no_clothes_scenes_reset();
@@ -454,6 +444,8 @@ void TestSceneList() {
     const auto probed_image = [&] {
         Image image(0xb3cd40, 0);
         std::memcpy(image.data() + 0x3f22f0, task_update, sizeof(task_update));
+        std::memcpy(image.data() + 0x38a132, menu_confirm, sizeof(menu_confirm));
+        std::memcpy(image.data() + 0xaabe9, event_exit_args, sizeof(event_exit_args));
         uint8_t* thunk = image.data() + 0x200000;
         static const uint8_t head[] = {0x48, 0x8d, 0x64, 0x24, 0x80, 0x9c, 0xf0, 0x48, 0x83, 0x05};
         static const uint8_t keep[] = {0x48, 0x89, 0x3d};
@@ -564,6 +556,23 @@ void TestWiring() {
     CHECK(Find(overlay, "NoClothesSceneList") != std::string::npos);
     CHECK(Find(overlay, "cfb_no_clothes_scene_request") != std::string::npos);
     CHECK(Find(overlay, "SDL_SCANCODE_F9") != std::string::npos);
+    const std::string online_menu = ReadSource("src/runtime_online_menu.cpp");
+    const size_t main_menu = Find(online_menu, "const bool main_menu = cfb_exit_game_main_menu(");
+    const size_t scene_take = Find(online_menu, "if (main_menu && cfb_no_clothes_scene_menu_take && "
+                                                "cfb_no_clothes_scene_menu_take())");
+    CHECK(main_menu != std::string::npos && scene_take != std::string::npos && main_menu < scene_take);
+    CHECK(Find(models, "wineglass") == std::string::npos);
+    for (const char* text : {"GrayscaleDxt1", "HideMeshIfPresent", "StripVincentClothes", "StripRinClothes",
+                             "StripRinClothes(out, error)", "StripVincentClothes(original, error)",
+                             "CleanVincentBodyTexture", "CleanVincentShadowTexture", "CleanVincentModelTextures",
+                             "0.958f, 0.920f, 0.941f"}) {
+        CHECK(Find(models, text) != std::string::npos);
+    }
+    const std::string scenes = ReadSource("src/no_clothes_scenes.c");
+    for (const char* text : {"g_event_return_title", "build_event_return_stub", "No Clothes F9 event return",
+                             "kEventExitArgsRva = 0xaabe9", "F9 scene %d ignored while an event is playing"}) {
+        CHECK(Find(scenes, text) != std::string::npos);
+    }
 
     const std::string ptbr = ReadSource("launcher/localization/pt_br_ui_text.cpp");
     CHECK(Find(ptbr, "\nClothes\t") != std::string::npos);

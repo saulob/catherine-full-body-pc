@@ -30,16 +30,15 @@ const CfbNoClothesSites *cfb_no_clothes_sites(const char *build) {
 }
 
 /* Clothing geometries of the models the launcher substitutes or leaves in place: Vincent's boxers, bandage and their
- * drawstring and outline hulls (normal models), the clothing, hat, apron, shoes and outline hulls of the body models
- * from Patch.cpk served for the other characters (Catherine, Erica, Orlando and Rin), the separate clothing,
- * bandage, shoe, chain, outline and embedded bracelet meshes of the title and main menu character models. */
+ * outline hulls (normal models), the clothing, hat, apron, shoes and outline hulls of the body models from Patch.cpk
+ * served for the other characters (Catherine, Erica, Orlando and Rin), the separate clothing, shoe and outline meshes
+ * of the title and main menu character models. His body wire and chain accessories stay visible. */
 static const CfbNoClothesPart kParts[] = {
     {"pant", 344, 0x112, "Vincent nightmare"},
     {"pant2", 171, 0x112, "Vincent nightmare"},
     {"pant", 603, 0x112, "Vincent apartment"},
     {"pant ura", 622, 0x112, "Vincent apartment"},
     {"houtai", 172, 0x112, "Vincent bandage"},
-    {"vinc_s_line_1_1", 44, 0x112, "Vincent apartment"},
     {"vinc_body_line", 3175, 0x112, "Vincent nightmare outline"},
     {"vinc_body_line_1", 171, 0x112, "Vincent nightmare outline"},
     {"vinc_s_line_1_1_1", 11519, 0x112, "Vincent apartment outline"},
@@ -58,7 +57,6 @@ static const CfbNoClothesPart kParts[] = {
     {"rin_enamel_40", 526, 0x112, "Rin shoes"},
     {"rin_body40_outline", 7613, 0x112, "Rin outline"},
     {"vinc_body_line_1", 3346, 0x112, "Vincent title outline"},
-    {"wire", 694, 0x112, "Vincent title bandages"},
     {"rin_body", 2938, 0x112, "Rin title clothing"},
     {"rin_enamel", 800, 0x112, "Rin title shoes"},
     {"rin_body_outline", 8422, 0x112, "Rin title outline"},
@@ -66,8 +64,6 @@ static const CfbNoClothesPart kParts[] = {
     {"body_lace", 162, 0x112, "Katherine title lace"},
     {"body_lace:1", 588, 0x112, "Katherine title lace"},
     {"body_outlineMt:1", 7979, 0x112, "Katherine title outline"},
-    {"body_3", 67, 0x112, "Catherine title chains"},
-    {"body_4", 28, 0x112, "Catherine title chains"},
     {"rin_metal_br", 396, 0x112, "Rin title bracelet"},
     {"rin_glass_br", 154, 0x112, "Rin title bracelet"},
     {"rin_black_br", 49, 0x112, "Rin title bracelet"},
@@ -75,12 +71,10 @@ static const CfbNoClothesPart kParts[] = {
     {"bracelet_bure_outline", 445, 0x112, "Rin title bracelet outline"},
     {"rin_glass_br_1", 154, 0x112, "Rin title bracelet"},
     {"body_aMt", 5673, 0x112, "Catherine title body"},
-    {"body_nail", 222, 0x112, "Catherine title nails"},
     {"body_outlineMt", 5532, 0x112, "Catherine title outline"},
     {"body_outline", 5385, 0x112, "Katherine title outline"},
     {"body_aMt", 1748, 0x112, "Catherine select clothing"},
     {"body_bMt", 958, 0x112, "Catherine select clothing"},
-    {"body_cMt", 222, 0x112, "Catherine select nails"},
     {"catherine_innerMt", 179, 0x112, "Catherine select underwear"},
     {"body_1", 119, 0x112, "Katherine select clothing"},
     {"body_2", 28, 0x112, "Katherine select clothing"},
