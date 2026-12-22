@@ -107,6 +107,20 @@ add_custom_command(OUTPUT ${CFB_PT_BR_ARTWORK_SOURCE}
     COMMENT "Embedding the pt-BR artwork recipes")
 target_sources(cfb_launcher_core PRIVATE ${CFB_PT_BR_ARTWORK_SOURCE})
 
+# Embedded No Clothes artwork replacements (assets/no_clothes/*), no_clothes_models.cpp.
+set(CFB_NO_CLOTHES_ASSETS
+    ${PROJECT_SOURCE_DIR}/assets/no_clothes/keitai_image003.dds.zzz1
+    ${PROJECT_SOURCE_DIR}/assets/no_clothes/c99_42_gazo.dds.zzz1)
+set(CFB_NO_CLOTHES_LIST ${CMAKE_BINARY_DIR}/generated/no_clothes_assets.txt)
+file(CONFIGURE OUTPUT ${CFB_NO_CLOTHES_LIST} CONTENT "${CFB_NO_CLOTHES_ASSETS}")
+set(CFB_NO_CLOTHES_SOURCE ${CMAKE_BINARY_DIR}/generated/no_clothes_asset_data.cpp)
+add_custom_command(OUTPUT ${CFB_NO_CLOTHES_SOURCE}
+    COMMAND ${CMAKE_COMMAND} -DINPUT_LIST=${CFB_NO_CLOTHES_LIST} -DOUTPUT=${CFB_NO_CLOTHES_SOURCE} -DSYMBOL=kNoClothesAssetFiles
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    DEPENDS ${CFB_NO_CLOTHES_LIST} ${CFB_NO_CLOTHES_ASSETS} ${CMAKE_CURRENT_SOURCE_DIR}/embed_files.cmake
+    COMMENT "Embedding the No Clothes assets")
+target_sources(cfb_launcher_core PRIVATE ${CFB_NO_CLOTHES_SOURCE})
+
 add_library(cfb_launcher STATIC bug_report_page.cpp controller_assignment.cpp controller_prompts_install.cpp exit_game_install.cpp gpu_probe_process.cpp host.cpp
     launcher.cpp launcher_pages.cpp online_page.cpp
     package_browser.cpp problem_dialog.cpp shift_key.cpp trophy_page.cpp update_config.cpp

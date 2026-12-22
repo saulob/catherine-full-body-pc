@@ -11,7 +11,7 @@ assert_output_dir() { # dir root
     real=$(realpath -e -- "$dir")
     [[ $real == "$(realpath -s -- "$dir")" ]] || die "$dir goes through a link"
     case $real/ in
-        /var/tmp/*) ;;
+        /var/tmp/* | /var/lib/ubuntu-build/tmp/?* | /var/lib/ubuntu-build/work/?*/?*/?*) ;;
         // | /bin/* | /boot/* | /dev/* | /etc/* | /lib* | /opt/* | /proc/* | /sbin/* | /sys/* | /usr/* | /var/* | /tmp/ | "${HOME:-/home}"/)
             die "refusing the output folder $real" ;;
     esac

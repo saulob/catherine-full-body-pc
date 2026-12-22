@@ -27,7 +27,7 @@ validation_start() {
     exec 3>&1
     printf '%s, started %s\n' "$1" "$(date '+%F %T %z')" >"$validation_dir/validation.log"
     printf '%s - logs: %s\n' "$1" "$validation_dir" >&3
-    write_summary RUNNING
+    write_summary RUNNING || true
 }
 
 is_terminal() {
@@ -82,16 +82,28 @@ draw_progress() {
 }
 
 # Copies the step's new output to the stage and full logs, naming its origin. With "all", an unfinished last line too.
+# A log on a Windows drive can fail to read while the step writes it (WSL: "No data available"): the caller retries.
 drain_log() {
     local total entry
     [[ -f $current_log ]] || return 0
-    if [[ ${1:-} == all ]]; then total=$(awk 'END { print NR }' "$current_log"); else total=$(wc -l <"$current_log"); fi
+    if [[ ${1:-} == all ]]; then total=$(awk 'END { print NR }' "$current_log" 2>/dev/null) || return 1
+    else total=$(wc -l 2>/dev/null <"$current_log") || return 1; fi
     ((total > sent)) || return 0
-    entry=$(sed -n "$((sent + 1)),${total}p" "$current_log" | awk -v p="[$current] " '{ print p $0 }')
-    printf '%s\n' "$entry" >>"$validation_dir/validation.log"
-    printf '%s\n' "$entry" >>"$(stage_log "$stage")"
+    entry=$(set -o pipefail; sed -n "$((sent + 1)),${total}p" "$current_log" 2>/dev/null |
+        awk -v p="[$current] " '{ print p $0 }') || return 1
+    printf '%s\n' "$entry" >>"$validation_dir/validation.log" || return 1
+    printf '%s\n' "$entry" >>"$(stage_log "$stage")" || return 1
     ((!verbose)) || printf '%s\n' "$entry" >&3
     sent=$total
+}
+
+drain_rest() {
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        drain_log all && return 0
+        sleep 0.2
+    done
+    printf '[%s] its output could not be copied here; see %s\n' "$current" "$current_log" >>"$validation_dir/validation.log" || true
 }
 
 # record <name> <status> <seconds> <detail> [log]
@@ -99,24 +111,35 @@ record() {
     local log=${5:-}
     if [[ -n $validation_dir && -z $log ]]; then
         log=$validation_dir/suites/${1//[^A-Za-z0-9._-]/_}.log
-        printf '%s: %s\n' "${2^^}" "$4" >>"$log"
+        printf '%s: %s\n' "${2^^}" "$4" >>"$log" || true
     fi
     results+=("$1|$2|$3|$4|$stage|$log")
     case $2 in failed|crashed|"timed out"|blocked|interrupted) failed=1 ;; "not run") incomplete=1 ;; esac
     [[ -n $validation_dir ]] || return 0
-    printf '[%s] %s after %ss %s\n' "$1" "${2^^}" "$3" "$4" >>"$validation_dir/validation.log"
+    printf '[%s] %s after %ss %s\n' "$1" "${2^^}" "$3" "$4" >>"$validation_dir/validation.log" || true
     if ! is_terminal && ((!verbose)); then
         printf '[%d/%d] %-9s %s (%ss)%s\n' "${#results[@]}" "$planned" "${2^^}" "$1" "$3" "${4:+ - $4}" >&3
     fi
-    write_summary RUNNING
+    write_summary RUNNING || true
     draw_progress
 }
 
-# Stops a step and everything it started.
-kill_tree() {
+process_tree() {
     local child
-    for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do kill_tree "$child"; done
-    kill -TERM "$1" 2>/dev/null || true
+    echo "$1"
+    for child in $(ps -o pid= --ppid "$1" 2>/dev/null); do process_tree "$child"; done
+}
+
+# Stops a step and everything it started. SDL programs take SIGTERM as a quit request, so what stays is killed.
+kill_tree() {
+    local pids waited
+    pids=$(process_tree "$1")
+    kill -TERM $pids 2>/dev/null || true
+    for waited in {1..20}; do
+        kill -0 $pids 2>/dev/null || return 0
+        sleep 0.1
+    done
+    kill -KILL $pids 2>/dev/null || true
 }
 
 # Waits for the started step, moving its output to the logs and redrawing; sets step_code.
@@ -125,7 +148,7 @@ watch_step() {
     step_code=0
     sent=0
     while kill -0 "$current_pid" 2>/dev/null; do
-        drain_log
+        drain_log || true
         draw_progress
         if ((SECONDS - start > seconds + 15)); then
             kill_tree "$current_pid"
@@ -137,7 +160,7 @@ watch_step() {
     local code=0
     wait "$current_pid" 2>/dev/null || code=$?
     ((step_code == 124)) || step_code=$code
-    drain_log all
+    drain_rest
     current='' current_pid='' current_log=''
 }
 
@@ -185,7 +208,7 @@ run_suite() {
         </dev/null >"$log" 2>&1 &
     current_pid=$!
     watch_step "$seconds"
-    case $temporary in "$base"/cfb-run-??????) [[ -L $temporary ]] || rm -rf -- "$temporary" ;; esac
+    case $temporary in "$base"/cfb-run-??????) [[ -L $temporary ]] || rm -rf -- "$temporary" || true ;; esac
     finish_step "$name" "$seconds" "$begin" "$log"
 }
 
@@ -228,7 +251,7 @@ report() {
     for name in Build 'Standard tests' HighRefresh; do
         [[ $(stage_state "$name") == 'NOT RUN' ]] || printf '%s: %s\n' "$name" "$(stage_state "$name")"
     done
-    local passed=0 failures=0 crashed=0 timeouts=0 blocked=0 not_run=0
+    local passed=0 failures=0 crashed=0 timeouts=0 blocked=0 not_run=0 interrupted=0
     for entry in "${results[@]}"; do
         IFS='|' read -r name status seconds detail entry_stage log <<<"$entry"
         case $status in failed|crashed|"timed out"|interrupted) bad+=("$entry") ;; blocked|"not run") skipped+=("$entry") ;; esac
@@ -237,10 +260,13 @@ report() {
         case $status in
             passed) passed=$((passed + 1)) ;; failed) failures=$((failures + 1)) ;; crashed) crashed=$((crashed + 1)) ;;
             "timed out") timeouts=$((timeouts + 1)) ;; blocked) blocked=$((blocked + 1)) ;; "not run") not_run=$((not_run + 1)) ;;
+            interrupted) interrupted=$((interrupted + 1)) ;;
         esac
     done
-    printf '\nTest suites: %d\nPassed: %d | Failed: %d | Crashed: %d | Timed out: %d | Blocked: %d | Not run: %d\n' \
+    printf '\nTest suites: %d\nPassed: %d | Failed: %d | Crashed: %d | Timed out: %d | Blocked: %d | Not run: %d' \
         "$suites" "$passed" "$failures" "$crashed" "$timeouts" "$blocked" "$not_run"
+    ((!interrupted)) || printf ' | Interrupted: %d' "$interrupted"
+    printf '\n'
     ((planned <= ${#results[@]})) || printf 'Pending (never started): %d of %d steps\n' $((planned - ${#results[@]})) "$planned"
     printf 'Duration: %02d:%02d\n' $((elapsed / 60)) $((elapsed % 60))
     if ((${#matrix_rates[@]})); then
@@ -282,7 +308,7 @@ json_text() {
 
 write_summary() {
     local entry name status seconds detail entry_stage log separator=''
-    report "$1" >"$validation_dir/summary.txt"
+    report "$1" >"$validation_dir/summary.txt" || return 1
     {
         printf '{"result":%s,"total":%d,"completed":%d,"steps":[' "$(json_text "$1")" "$planned" "${#results[@]}"
         for entry in "${results[@]}"; do
@@ -292,8 +318,8 @@ write_summary() {
             separator=,
         done
         printf ']}\n'
-    } >"$validation_dir/summary.json"
-    cp -f -- "$validation_dir/summary.txt" "$validation_dir/validation.log" "$validation_latest/"
+    } >"$validation_dir/summary.json" || return 1
+    cp -f -- "$validation_dir/summary.txt" "$validation_dir/validation.log" "$validation_latest/" || return 1
 }
 
 # Writes the final report and returns 0 passed, 1 failed or interrupted, 2 incomplete.
@@ -306,9 +332,17 @@ validation_finish() {
     else state=PASSED code=0
     fi
     draw_progress
-    write_summary "$state"
+    local attempt written=0
+    for attempt in 1 2 3 4 5; do
+        write_summary "$state" && { written=1; break; }
+        sleep 0.2
+    done
     printf '\n' >&3
-    cat "$validation_dir/summary.txt" >&3
+    cat "$validation_dir/summary.txt" >&3 || true
+    if ((!written)); then
+        printf 'ERROR: the summary could not be written; check %s\n' "$validation_dir" >&3
+        ((code != 0)) || code=1
+    fi
     return "$code"
 }
 
@@ -319,7 +353,7 @@ validation_abort() {
         local name=$current log=$current_log
         kill_tree "$current_pid"
         wait "$current_pid" 2>/dev/null || true
-        drain_log all
+        drain_rest
         current='' current_pid=''
         record "$name" interrupted 0 'the run was stopped before it ended' "$log"
     fi

@@ -2070,7 +2070,8 @@ void TestForbiddenTestRoots() {
     CHECK(isolation::IsSystemDirectory(system / "Temp"));
 #else
     refused.insert(refused.end(), {"/usr", "/usr/tmp", "/etc", "/bin", "/var", "/var/lib", "/opt", "/proc"});
-    CHECK(isolation::IsSystemDirectory("/usr/tmp") && !isolation::IsSystemDirectory("/var/tmp/x"));
+    CHECK(isolation::IsSystemDirectory("/usr/tmp") && !isolation::IsSystemDirectory("/var/tmp/x") &&
+          !isolation::IsSystemDirectory("/var/lib/ubuntu-build/tmp/x"));
 #endif
     for (const fs::path& place : refused) {
         CHECK(!isolation::ValidateIsolatedTestRoot(place, repository));

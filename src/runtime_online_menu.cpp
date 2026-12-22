@@ -212,13 +212,9 @@ int RunTitleSelect(Activity activity, void* title, int16_t* cursor, const void* 
     return accepted;
 }
 
-extern "C" __attribute__((weak)) int cfb_no_clothes_scene_menu_take(void);
-
 CFB_GUEST_ABI int TitleSelectHook(void* title, int16_t* cursor, const void* table, int count, int can_cancel) {
     const auto rva = reinterpret_cast<uintptr_t>(table) - g_image_base;
     const bool main_menu = cfb_exit_game_main_menu(cfb_exit_game_sites("CUSA14836-1.00"), rva, count) != 0;
-    // Submenus share this routine; only the main menu returns through the patched 0x38a132.
-    if (main_menu && cfb_no_clothes_scene_menu_take && cfb_no_clothes_scene_menu_take()) return 1;
     Activity activity = main_menu ? Activity::MainMenu : Activity::Unknown;
     if (rva == 0x83b5a0 || rva == 0x83b5f0 || rva == 0x83b760) activity = Activity::ModeSelect;
     if (rva == 0x83b690 && count == 5) activity = Activity::OnlineMenu;

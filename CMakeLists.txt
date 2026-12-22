@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 project(catherine_full_body_pc LANGUAGES C CXX)
-set(CFB_PORT_VERSION "0.1.1")
+set(CFB_PORT_VERSION "0.2.0")
 
 if (NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "Build with Clang: MSYS2 CLANG64 (tools\\build.ps1) on Windows, tools/build.sh on Linux.")
@@ -76,7 +76,7 @@ target_include_directories(cfb_startup PUBLIC src)
 target_compile_options(cfb_startup PRIVATE -Wall -Wextra -Werror)
 
 # The verified in-memory changes to the supported executable: render resolution and Skip Intro.
-add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/interface_probe.c src/menu_probe.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c src/no_clothes.c src/no_clothes_scenes.c)
+add_library(cfb_game_patches STATIC src/game_patch.c src/render_resolution.c src/skip_intro.c src/exit_game.c src/title_menu_ptbr.c src/rapunzel_font_ptbr.c src/movie_subtitles_ptbr.c src/native_text_ptbr.c src/frame_timing.c src/engine_probe.c src/game_timing.c src/interface_probe.c src/menu_probe.c src/gameplay_probe.c src/native_morph.c src/native_scene.c src/jaguar_recip.c src/puzzle_log.c src/no_clothes.c)
 target_sources(cfb_game_patches PRIVATE src/timing_validation.cpp)
 target_compile_features(cfb_game_patches PRIVATE cxx_std_17)
 # The pt-BR movie subtitle rows are assembled into movie_subtitles_ptbr.c (.incbin): rebuild it when the table changes.
@@ -131,13 +131,14 @@ endif()
 add_subdirectory(gpu)
 add_subdirectory(launcher)
 
-# pt-BR picture text over the English burned into a few movies (Videodec2 frames), from numeric tables and Catherine.ttf.
-add_library(cfb_movie_overlay STATIC src/movie_overlay_ptbr.cpp)
+# pt-BR picture text over the English burned into a few movies (Videodec2 frames), from numeric tables and Catherine.ttf,
+# and the No Clothes 3D phone video renderer for Rin's e350/020 piano clip (from Model.cpk).
+add_library(cfb_movie_overlay STATIC src/movie_overlay_ptbr.cpp src/no_clothes_movie.cpp)
 set_target_properties(cfb_movie_overlay PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb_movie_overlay PUBLIC src PRIVATE launcher gpu/third_party/imgui)
 set_source_files_properties(src/movie_overlay_ptbr.cpp PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/src/movie_overlay_ptbr_data.inc")
 target_compile_options(cfb_movie_overlay PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb_movie_overlay PUBLIC cfb_launcher_core)
+target_link_libraries(cfb_movie_overlay PUBLIC cfb_launcher_core cfb_game_patches)
 
 set(CFB_RUNTIME_SOURCES
     src/runtime.c
@@ -560,6 +561,7 @@ target_link_libraries(cfb-broken-pipe-tests PRIVATE ${CFB_SOCKET_LIBS})
 add_executable(cfb-videodec-tests EXCLUDE_FROM_ALL tests/videodec_tests.cpp gpu/shadps4/core/libraries/videodec/video_utils.cpp)
 set_target_properties(cfb-videodec-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
 target_include_directories(cfb-videodec-tests PRIVATE gpu/shim gpu/shadps4)
+target_include_directories(cfb-videodec-tests SYSTEM PRIVATE ${CFB_FFMPEG_PREFIX}/include)
 target_compile_options(cfb-videodec-tests PRIVATE -Wall -Wextra -Werror)
 
 # pt-BR movie picture text: synthetic pictures, and the real movies decoded by the port's Videodec2 (tools\test.ps1).
@@ -642,7 +644,7 @@ set_target_properties(cfb-no-clothes-tests PROPERTIES CXX_STANDARD 20 CXX_STANDA
 target_include_directories(cfb-no-clothes-tests PRIVATE launcher src)
 target_compile_definitions(cfb-no-clothes-tests PRIVATE CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 target_compile_options(cfb-no-clothes-tests PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(cfb-no-clothes-tests PRIVATE cfb_launcher_core cfb_game_patches)
+target_link_libraries(cfb-no-clothes-tests PRIVATE cfb_launcher_core cfb_game_patches cfb_movie_overlay)
 
 # Exit Game: the main menu's sixth row on a synthetic image and, when present, the real boot image, the label made from
 # a synthetic menu atlas, the close request and the sixth row's handler with the production runtime and overlay code, in

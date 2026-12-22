@@ -153,20 +153,9 @@ On the **Gameplay** page:
   files: Playable Character Set, Catherine Ideal Voice (Pretty, Lovely and Sexy Sets), Persona 5: Joker and Phantom
   Thieves Commentary, and Horn-Rimmed Glasses. Nothing is downloaded and saves are not changed by it
 - **Allow overlay programs** lets recording, chat and performance overlays attach to the game
-- **No Clothes** (Clothes section, off by default) hides the clothes of the main characters (Vincent, Katherine,
-  Catherine, Erica, Rin, Johnny, Orlando, Toby and Thomas Mutton), in the title and main menu scene, and shows their
-  bodies, using the game's own body models and a plain skin surface where the clothes are painted on the body. The
-  three title women (Catherine, Katherine and Rin) also get complete nude 3D bodies in the multiplayer character
-  select and puzzle models; Vincent's boxers are removed in the title scene, character select, cutscene and puzzle
-  models, replacing them with his smooth skin body without genital detail. A model already on screen changes the next
-  time the game loads it (a new stage or scene). Off during Online Play; USA 1.00 only. Not yet fully tested in
-  gameplay
-- **F9** (with No Clothes on and Online Play off) opens a list of stages and cinematics that show Catherine,
-  Katherine and Rin: the title screen, the local Colosseum character/stage select (multiplayer models) and selected
-  story cinematics played through the game's event viewer (e001/011, e013/010, e024/011, e025/010, e030/010,
-  e041/010, e043/010, e044/030, e380/040, e390/020, e390/030 and e360/030). Move with Up/Down or the D-pad, confirm
-  with Enter/Cross, close with Esc/Circle or F9. A selected cinematic returns to the title screen when it ends; a
-  scene change requested while one is still playing is ignored. Not yet tested in gameplay
+- **No Clothes** (Clothes section, off by default) shows the main characters without clothes in the title, loading,
+  story, character select and puzzle models. A model already on screen changes the next time the game loads it. Off
+  during Online Play. Not yet fully tested in gameplay
 - On Intel processors, a correction stops a block pulled over an edge from leaving Vincent falling instead of hanging
 
 ## Controllers
@@ -286,18 +275,9 @@ The easiest way is the launcher's [Bug Report](#bug-report) page. You can also o
 - **Vulkan 1.3 is required.** Render resolutions other than Native are experimental
 - Self-updating from a published release has not been confirmed in real use yet
 - On Linux a stack overflow ends the program without a crash report
-- **No Clothes** covers the main characters' GFS scene models (`character/02/c02_*.gfs`, `character/03/c03_*.gfs`,
-  `character/04/c04_*.gfs`, `character/20/c20_*.gfs`), title/main menu scene models, the Base.cpk character-select models
-  (`title/*setting.apk`: Catherine, Katherine and Rin only) and the Patch.cpk multiplayer puzzle models
-  (`patch/character/puzzle/c03_30.gfs`, `c04_30.gfs`, `c20_30.gfs`), plus Vincent's character-select models
-  (`title/c02_characterselect_*.GMD`) and his special cutscene and puzzle models (`c02_11.gfs`, `c02_30.gfs`,
-  `c02_31.gfs`). It does not cover every event GMD model, other NPCs, Luu, or the pre-rendered movies in
-  `data/movie`/`movie2` (video, not 3D models). The three women use complete nude 3D bodies built from the game's nude body meshes with clean skin
-  textures and nipples and vulva painted to match the artwork, with their title/select/puzzle skeletons and
-  animations, nails and body chains kept, their clothing and outlines hidden, and Rin's bracelets hidden. Story
-  cinematics in `Base.cpk` are `event/eNNN/SSS`
-  scenes; those using the character GFS/GMD models show the same replacements, while event-specific GMD models are
-  unchanged. Applies when a model is loaded, not to one already on screen, and is USA 1.00 only
+- **No Clothes** covers the main characters in the title, loading, story, character select and puzzle models on all
+  supported game builds and on Windows and Linux, including the built-in DLC content. It does not cover every event
+  model, other NPCs or the pre-rendered movies, and applies only when a model is loaded
 
 ## Building it yourself
 

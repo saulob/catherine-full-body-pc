@@ -24,6 +24,7 @@
 #include "game_timing.h"
 #include "gameplay_probe.h"
 #include "jaguar_recip.h"
+#include "no_clothes.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
 #include "utf8.h"
@@ -239,6 +240,33 @@ Plan PlanAll(const BootImage& boot, const char* family) {
         fail("Jaguar reciprocal estimates");
     }
 
+    if (const CfbNoClothesSites* sites = cfb_no_clothes_sites(family)) {
+        std::vector<uint8_t> relocated = boot.image;
+        const uint64_t base = reinterpret_cast<uintptr_t>(relocated.data());
+        for (size_t i = 0; i + 2 < boot.relocations.size(); i += 4) {
+            const uint64_t target = boot.relocations[i], kind = boot.relocations[i + 1], value = boot.relocations[i + 2];
+            if (kind == 0 && target + 8 <= relocated.size()) {
+                const uint64_t address = base + value;
+                std::memcpy(relocated.data() + target, &address, 8);
+            }
+        }
+        cfb_no_clothes_reset();
+        const bool ok = cfb_no_clothes_install(relocated.data(), relocated.size(), sites, 0x1000, error, sizeof(error));
+        if (!ok) {
+            fail("No Clothes");
+        } else {
+            char text[96];
+            const uint64_t slot = uint64_t(sites->table) + 0x38;
+            std::snprintf(text, sizeof(text), "No Clothes@%llx", static_cast<unsigned long long>(slot));
+            plan.sets.push_back(text);
+            plan.spans.emplace_back(slot, slot + 8);
+        }
+        cfb_no_clothes_reset();
+    } else {
+        std::snprintf(error, sizeof(error), "no sites for %s", family);
+        fail("No Clothes");
+    }
+
     // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, 60 FPS with both probes and Exit
     // Game, without overlaps.
     CfbPatchSet all{}, four_k{};
@@ -286,6 +314,8 @@ std::vector<std::pair<std::string, uint64_t>> Locate(const BootImage& boot) {
     locators = cfb_engine_locators(&count);
     scan(locators, count);
     locators = cfb_exit_game_locators(&count);
+    scan(locators, count);
+    locators = cfb_no_clothes_locators(&count);
     scan(locators, count);
     return found;
 }
@@ -376,6 +406,16 @@ int main() {
         BootImage changed = boot;
         changed.image[plan.spans.front().first] ^= 0xff;
         CHECK(!PlanAll(changed, folder.c_str()).failure.empty());
+        // A relocation rewrites the No Clothes table slot, so the relocation is what has to change.
+        if (const CfbNoClothesSites* sites = cfb_no_clothes_sites(folder.c_str())) {
+            BootImage moved = boot;
+            for (size_t i = 0; i + 2 < moved.relocations.size(); i += 4) {
+                if (moved.relocations[i] == uint64_t(sites->table) + 0x38) {
+                    moved.relocations[i + 2] += 16;
+                }
+            }
+            CHECK(PlanAll(moved, folder.c_str()).failure.find("No Clothes") != std::string::npos);
+        }
     }
     size_t compared = 0;
     for (const auto& [folder, boot] : by_folder) {

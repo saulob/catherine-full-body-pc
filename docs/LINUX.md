@@ -5,9 +5,10 @@ Linux x86_64 builds from the same sources as Windows (`tools/build.sh`: Clang, C
 emulation layer is involved: the game's x86-64 code runs directly, as on Windows, with the same runtime and the same
 Vulkan renderer.
 
-**State in 0.1.1.** The program builds and links on Ubuntu 20.04. Its headless suites passed there for 0.1.0, and the
-focused graphics, packaging and updater groups again for 0.1.1 (RelWithDebInfo). Nothing has been played on real Linux
-or on a Steam Deck. Until the manual checks at the end pass, Linux is experimental.
+**State in 0.2.0.** The program built and linked on Ubuntu 20.04 up to 0.1.1. Its headless suites passed there for
+0.1.0, and the focused graphics, packaging and updater groups again for 0.1.1 (RelWithDebInfo). The 0.2.0 changes have
+not been built or tested on Linux yet. Nothing has been played on real Linux or on a Steam Deck. Until the manual checks
+at the end pass, Linux is experimental.
 
 **Players need** a 64-bit x86 Linux with glibc 2.31 or later, a GPU with a current Vulkan driver, X11 or Wayland, and
 the `curl` program for updates and Bug Report. FUSE is optional.
@@ -74,7 +75,9 @@ Release AppImages are built on **Ubuntu 20.04**, whose glibc (**2.31**) is the o
 every shipped ELF needs: the program, the bundled libraries, the fallback C++ libraries and the AppImage runtime. Any
 version newer than 2.31 stops it.
 
-`packaging/linux/ci-deps.sh` prepares a clean 20.04 system once, as root. It installs:
+The WSL2 distribution `UbuntuBuild` (Ubuntu 20.04, glibc 2.31, shared by all projects) is provisioned once with exactly this
+environment (`ubuntu-build/docs/MIGRATION.md`; `ub-doctor` checks it): do not run `ci-deps.sh` in it. `packaging/linux/ci-deps.sh`
+stays the way to prepare a fresh, separate 20.04 machine (CI, another PC) once, as root. It installs:
 
 - Clang 20 and lld;
 - CMake 3.31.8;
@@ -83,14 +86,18 @@ version newer than 2.31 stops it.
 - the distribution's development packages;
 - pinned, checksum-verified builds of what 20.04 lacks.
 
-It uses at most `CFB_JOBS` (default 4) build jobs and changes system packages, so run it only in a distribution meant for
-this. For a new one, import Ubuntu's `ubuntu-base-20.04.5-base-amd64.tar.gz` with `wsl --import`, then run the script in
-it as root. An existing Ubuntu 20.04 distribution with the same tools works unchanged.
+It uses at most `CFB_JOBS` (default 4) build jobs and changes system packages, so run it only in a machine or distribution
+meant for this. For a new one, import Ubuntu's `ubuntu-base-20.04.5-base-amd64.tar.gz` with `wsl --import`, then run the
+script in it as root. An existing Ubuntu 20.04 distribution with the same tools works unchanged.
 
-`tools\test.ps1 -Linux` and `tools\package-release.ps1` use `-WslDistro`, or `CFB_WSL_DISTRO`, or else the first
-distribution that is Ubuntu 20.04 with glibc 2.31 and the pinned SDL3 and NASM. A newer distribution is fine for
+`tools\test.ps1 -Linux` and `tools\package-release.ps1` use `-WslDistro`, or `CFB_WSL_DISTRO`, or else `UbuntuBuild`, after
+checking that it is Ubuntu 20.04 with glibc 2.31 and the pinned SDL3 and NASM. A newer distribution is fine for
 development, but what it builds needs a newer glibc and is never packaged. `tools/build.sh` installs nothing. It lists
 what is missing and stops.
+
+In `UbuntuBuild` the Linux scripts enter `ub-run --project cfb --config release` (`tools/package-linux.sh`,
+`tools/package-release-linux.sh`) or `--config test` (`tools/build.sh`) on their own, with a private `TMPDIR` and at most
+`UB_JOBS` (4) build jobs. The work directory of a build is `/var/lib/ubuntu-build/work/cfb/<config>` (`$UB_WORK`).
 
 The tool versions the build is prepared with:
 
@@ -104,9 +111,15 @@ The tool versions the build is prepared with:
 | Vulkan headers | 1.4.350 |
 | FFmpeg | 8.1.3 |
 | appimagetool, AppImage type2-runtime | 1.9.1, 20251108 |
-| Node.js (Worker tests) | 22.15 or later |
+| Node.js (Worker, Bug Report and online tests) | 22.15 or later |
 
-The Unicorn checks need Python with the `unicorn` module and are reported as not run without it.
+The tests use the Node.js on `PATH` when it is new enough. Otherwise `tools/build.sh` downloads the official 22.23.5
+release from nodejs.org, checks its pinned SHA-256 and keeps only its `node` program in the build's own folder;
+nothing is installed in the system.
+
+The Unicorn checks run in an isolated Python environment (Python 3.9 or later) that `tools/build.sh` prepares the same
+way: Unicorn 2.1.4 from pypi.org, checked against its pinned SHA-256. They read `eboot.bin` of the USA 1.00 game in
+`game/prepared/CUSA14836-1.00` and are reported as not run without it.
 
 ## FFmpeg
 
@@ -128,7 +141,7 @@ Build and test commands print a short progress view and keep the full output und
 | `.\tools\test.ps1 -Linux [-Updater …] [-WslDistro NAME] [-Jobs 4]` | the same, from Windows through WSL, with `DISPLAY` and `WAYLAND_DISPLAY` cleared so nothing opens a window |
 | `tools/package-linux.sh` | builds the Release configuration, then writes `dist/CatherineFullBodyPC-v<version>-x86_64.AppImage` and its `.sha256` |
 | `tools/package-linux.sh --verify-appimage FILE` | extracts an AppImage with `unsquashfs`, never starting it, and checks everything in it |
-| `tools/package-release-linux.sh` | from a checkout on a Windows drive: mirrors it to `~/.cache/catherine-full-body-pc-build`, builds, tests, packages and copies to `dist/`; `--skip-tests` leaves the suites out when they have already passed. The mirror has its own cache, so its first run builds FFmpeg once |
+| `tools/package-release-linux.sh` | from a checkout on a Windows drive: mirrors it to `$UB_WORK` (`/var/lib/ubuntu-build/work/cfb/release`; `CFB_WSL_BUILD_DIR` names another folder, outside `ub-run` the default is `~/.cache/catherine-full-body-pc-build`), builds, tests, packages and copies to `dist/`; `--skip-tests` leaves the suites out when they have already passed. The mirror has its own cache, so its first run builds FFmpeg once |
 | `.\tools\test.ps1 -Linux -UpdaterUI` | manual, opens the launcher through WSLg: the self-update of a copy of the `dist/` AppImage (see Updates) |
 | `.\tools\package-release.ps1` | Windows: the ZIP and the AppImage in one run ([RELEASE_SECURITY.md](RELEASE_SECURITY.md)) |
 
@@ -183,11 +196,11 @@ After packaging, from Windows:
 .\tools\test.ps1 -Linux -UpdaterUI -WslDistro NAME -Jobs 4
 ```
 
-It builds `cfb-updater-ui` (the program with updates served from this PC only), makes a throwaway folder under `/tmp`
-with a copy of the `dist/` AppImage and synthetic player data, serves a synthetic 0.1.1 release on 127.0.0.1 and opens
+It builds `cfb-updater-ui` (the program with updates served from this PC only), makes a throwaway folder under `$TMPDIR` (`/tmp` outside `ub-run`)
+with a copy of the `dist/` AppImage and synthetic player data, serves a synthetic 0.2.1 release on 127.0.0.1 and opens
 the launcher. Choose **UPDATE NOW**, then **RESTART TO UPDATE**, then close the reopened launcher. The command then
 checks the new file, its permissions, that no swap file is left and that the data is unchanged. A failed run keeps its
-folder. Nothing is published and the AppImage in `dist/` is not changed.
+folder until `ub-run` removes its private `TMPDIR` (`ub-run --keep-tmp` keeps it). Nothing is published and the AppImage in `dist/` is not changed.
 
 The test launcher runs only on the system that built it. On a Steam Deck the update can only be tried with a later real
 release.
@@ -215,7 +228,7 @@ checked on a Deck yet.
 WSL with WSLg can show the launcher (A, and the update test). Its GPU path is not a player's, so B, C, D and the
 multiplayer test need a native Linux desktop or a Steam Deck.
 
-**A. Launcher.** Open the AppImage. Check version 0.1.1, the interface and artwork, Portuguese (Brazil), importing your
+**A. Launcher.** Open the AppImage. Check version 0.2.0, the interface and artwork, Portuguese (Brazil), importing your
 game copy, changing settings, and that they are still there after closing and opening again.
 
 **B. Game.** Start it. Check movies, sound and controls, play a stage (move, push and pull blocks), pause and the menus,

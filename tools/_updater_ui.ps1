@@ -1,8 +1,8 @@
 # tools\test.ps1 -UpdaterUI: a manual look at the self-update in a throwaway installation under the temporary folder,
-# with a synthetic 0.1.2 package served on 127.0.0.1. It opens the launcher, so only a person runs it. Dot-sourced after
+# with a synthetic 0.2.1 package served on 127.0.0.1. It opens the launcher, so only a person runs it. Dot-sourced after
 # _common.ps1, _high_refresh.ps1, _release.ps1 and _test_modes.ps1.
 
-$script:UpdaterUiVersion = '0.1.2'
+$script:UpdaterUiVersion = '0.2.1'
 $script:UpdaterUiPrefix = 'cfb-updater-ui-'
 $script:UpdaterUiIni = @("# Updater UI test: the player's settings", 'updater_ui_test = keep')
 

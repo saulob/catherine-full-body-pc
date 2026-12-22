@@ -682,6 +682,11 @@ void TestInstallEntry(const fs::path& folder) {
     CHECK(install("xbox", "CUSA14836 1.00") == 0); // no archives to verify
     CHECK(cfb_hud_prompt_artwork() == nullptr && cfb_controller_prompts_xbox() == 0);
     CHECK(runtime_file_overlay_count() == 0);
+    for (const char* style : {"xbox", "playstation"}) { // No Clothes without archives: retried without it, then given up
+        std::ofstream(ini) << "controller_prompts = " << style << "\nno_clothes = 1\n";
+        CHECK(cfb_controller_prompts_install(ini.string().c_str(), empty_game.string().c_str(), "CUSA14836 1.00") == 0);
+        CHECK(cfb_hud_prompt_artwork() == nullptr && runtime_file_overlay_count() == 0);
+    }
     static const uint8_t data[4] = {1, 2, 3, 4};
     const RuntimeFilePatch patch = {0, sizeof(data), data, nullptr};
     CHECK(runtime_file_overlay("/app0/data/Link.cpk", 4, &patch, 1) == 0 && runtime_file_overlay_count() == 1);

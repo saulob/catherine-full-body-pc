@@ -7,14 +7,14 @@ anything.
 
 ```
 .\tools\package-release.ps1                 # both platforms: ZIP and AppImage, each with .sha256, VirusTotal checklist
-.\tools\package.ps1 -VerifyOnly dist\CatherineFullBodyPC-v0.1.1-windows-x64.zip
+.\tools\package.ps1 -VerifyOnly dist\CatherineFullBodyPC-v0.2.0-windows-x64.zip
 .\tests\release_check_tests.ps1             # the checker against synthetic releases (also in tools\test.ps1)
 ```
 
 Output in `dist\` (ignored by Git): `CatherineFullBodyPC-v<version>-windows-x64\`, `.zip`, `.zip.sha256`,
 `CatherineFullBodyPC-v<version>-x86_64.AppImage`, `.AppImage.sha256` and `.virustotal.txt`. The version is
-`CFB_PORT_VERSION` in `CMakeLists.txt`. The AppImage is built by `tools/package-release-linux.sh` in a WSL2 Ubuntu 20.04
-distribution (`-WslDistro`, else the first one that is the build environment of [LINUX.md](LINUX.md)); the release is
+`CFB_PORT_VERSION` in `CMakeLists.txt`. The AppImage is built by `tools/package-release-linux.sh` in the WSL2 distribution
+`UbuntuBuild`, Ubuntu 20.04 (`-WslDistro` names another one; the build environment is described in [LINUX.md](LINUX.md)); the release is
 prepared only when both platforms succeed. Linux suites that could not run a check are reported as incomplete, never as
 passed.
 

@@ -53,9 +53,7 @@ Enable DLC Content	Ativar conteúdo DLC
 Trophy notifications	Notificações de troféus
 Clothes	Roupas
 No Clothes	Sem roupas
-Hides the clothes of the main characters and shows their bodies, using the game's own body models and a plain skin surface where the clothes are painted on the body. Off during Online Play; a model already on screen changes the next time the game loads it. With it on, F9 opens a list of stages and cinematics that show the three title women.	Oculta as roupas dos personagens principais e mostra seus corpos, usando os próprios modelos de corpo do jogo e uma superfície de pele lisa onde as roupas estão pintadas no corpo. Desligado durante o jogo online; um modelo já na tela muda na próxima vez que o jogo o carregar. Com a opção ligada, F9 abre uma lista de estágios e cinematics que mostram as três mulheres da tela de título.
-No Clothes — stages and cinematics	Sem roupas — estágios e cinematics
-Up/Down: choose   Enter/Cross: open   Esc/Circle/F9: close	Cima/Baixo: escolher   Enter/Cross: abrir   Esc/Circle/F9: fechar
+Hides the clothes of the main characters and shows their bodies, using the game's own body models and a plain skin surface where the clothes are painted on the body. Off during Online Play; a model already on screen changes the next time the game loads it.	Oculta as roupas dos personagens principais e mostra seus corpos, usando os próprios modelos de corpo do jogo e uma superfície de pele lisa onde as roupas estão pintadas no corpo. Desligado durante o jogo online; um modelo já na tela muda na próxima vez que o jogo o carregar.
 Allow overlay programs	Permitir overlays externos
 Controller prompts	Ícones do controle
 Controller	Controle

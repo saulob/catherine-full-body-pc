@@ -18,7 +18,7 @@
 #   tools/build.sh --no-clothes       the No Clothes tests with the settings, keys and localization suites
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
-#   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python with the unicorn module)
+#   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python 3.9 or later)
 #   tools/build.sh --validate-all     build the program, then every suite and the matrix, with one log and report
 #   tools/build.sh --jobs N           at most N build jobs (1-4, default 4)
 #   tools/build.sh --verbose          also print every log line; by default only the progress area and the report
@@ -26,8 +26,9 @@
 # Every run writes build/logs/validation/run_NNN (validation.log, summary.txt, summary.json and one log per step in
 # suites/); latest/ holds the newest. A failed step never stops the independent ones.
 # Exit codes: 0 everything ran and passed, 1 a failure or interruption, 2 a prerequisite was missing (NOT a pass).
-# Missing tools or libraries are listed; packaging/linux/ci-deps.sh prepares the Ubuntu 20.04 release environment.
+# Missing tools or libraries are listed; UbuntuBuild has the Ubuntu 20.04 release environment (ci-deps.sh elsewhere).
 set -euo pipefail
+[[ -z ${UB_RUN_ID:-} && -x /opt/ubuntu-build/bin/ub-run ]] && exec /opt/ubuntu-build/bin/ub-run --project cfb --config test -- bash "$0" "$@"
 root=$(cd -- "$(dirname -- "$0")/.." && pwd)
 source "$root/tools/_validation.sh"
 config=RelWithDebInfo clean=0 deps_only=0 jobs=4 mode=build
@@ -58,6 +59,7 @@ while (($#)); do
     shift
 done
 [[ $jobs =~ ^[1-4]$ ]] || { echo "--jobs takes 1 to 4" >&2; exit 2; }
+[[ ${UB_JOBS:-} =~ ^[1-4]$ ]] && ((jobs > UB_JOBS)) && jobs=$UB_JOBS
 [[ $mode == build || $config == RelWithDebInfo ]] || { echo '--release builds the program only; the tests use RelWithDebInfo' >&2; exit 2; }
 
 step() { printf '\n==> %s\n' "$*"; }
@@ -65,7 +67,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 if [[ $mode != build ]]; then
     test_parent=$(realpath -e -- "${TMPDIR:-/tmp}") || die "The temporary folder ${TMPDIR:-/tmp} does not exist"
     case $test_parent/ in
-        /var/tmp/*) ;;
+        /var/tmp/*|/var/lib/ubuntu-build/tmp/?*) ;;
         //|/var/*|/bin/*|/boot/*|/dev/*|/etc/*|/lib*|/opt/*|/proc/*|/root/|/sbin/*|/sys/*|/usr/*|"$root"/*|"${HOME:-/home}"/)
             die "Tests may not create files below $test_parent: set TMPDIR to a temporary folder" ;;
     esac
@@ -77,6 +79,13 @@ build_dir=$root/build/cmake/linux
 ffmpeg_version=$(awk '{ gsub(/\r/, "") } $1 == "version" { print $2 }' "$root/gpu/ffmpeg.txt")
 [[ -n $ffmpeg_version ]] || die 'gpu/ffmpeg.txt has no version'
 ffmpeg_prefix=$root/cache/deps/ffmpeg/$ffmpeg_version/linux
+node_version=22.23.5
+node_sha256=cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8
+node_dir=${UB_WORK:-$root/cache/deps}/node/$node_version
+unicorn_version=2.1.4
+unicorn_sha256=9d6e6dea140560de4ebd8446661f7ef84a357d428c14a3ef09dacd306ec8c239
+unicorn_url=https://files.pythonhosted.org/packages/e7/df/ded5e3684c2d7600b30cc8a7530277b8cb36644a1a9d34cade7ebb45604c/unicorn-$unicorn_version-cp37-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+unicorn_dir=${UB_WORK:-$root/cache/deps}/unicorn/$unicorn_version
 
 # A folder this script deletes must be one it owns inside the repository: never the root, an ancestor, .git or .claude.
 safe_remove() {
@@ -101,7 +110,7 @@ check_tools() {
     fi
     if ((${#missing[@]})); then
         echo "Missing: ${missing[*]}" >&2
-        echo 'packaging/linux/ci-deps.sh prepares the Ubuntu 20.04 release build environment (docs/LINUX.md).' >&2
+        echo 'UbuntuBuild is provisioned once for all projects (ub-doctor checks it); elsewhere packaging/linux/ci-deps.sh prepares the Ubuntu 20.04 release build environment (docs/LINUX.md).' >&2
         exit 1
     fi
 }
@@ -129,11 +138,23 @@ sync_pinned_sources() {
 
 # The LGPL FFmpeg of gpu/ffmpeg.txt in the cache, never the distribution's GPL build.
 sync_ffmpeg() {
+    local work=$root/cache/deps/ffmpeg/$ffmpeg_version/work-linux pin_sha tarball
+    pin_sha=$(awk '{ gsub(/\r/, "") } $1 == "sha256" { print $2 }' "$root/gpu/ffmpeg.txt")
+    tarball=$work/ffmpeg-$ffmpeg_version.tar.xz
     if bash "$root/tools/build-ffmpeg-linux.sh" --check "$ffmpeg_prefix" >/dev/null 2>&1; then
         echo "FFmpeg $ffmpeg_version (LGPL): current in $ffmpeg_prefix"
     else
         step "Building FFmpeg $ffmpeg_version (LGPL, gpu/ffmpeg.txt)"
-        CFB_JOBS=$jobs CC=${CC:-clang} timeout 3600 bash "$root/tools/build-ffmpeg-linux.sh" "$ffmpeg_prefix" "$root/cache/deps/ffmpeg/$ffmpeg_version/work-linux"
+        if [[ -n ${UB_DL_CACHE:-} && $pin_sha =~ ^[0-9a-f]{64}$ && ! -f $tarball && -f $UB_DL_CACHE/$pin_sha ]] &&
+           echo "$pin_sha  $UB_DL_CACHE/$pin_sha" | sha256sum -c --status -; then
+            mkdir -p -- "$work" && cp -p -- "$UB_DL_CACHE/$pin_sha" "$tarball"
+        fi
+        CFB_JOBS=$jobs CC=${CC:-clang} timeout 3600 bash "$root/tools/build-ffmpeg-linux.sh" "$ffmpeg_prefix" "$work"
+        if [[ -n ${UB_DL_CACHE:-} && $pin_sha =~ ^[0-9a-f]{64}$ && -f $tarball && ! -e $UB_DL_CACHE/$pin_sha ]] &&
+           echo "$pin_sha  $tarball" | sha256sum -c --status -; then
+            cp -- "$tarball" "$UB_DL_CACHE/$pin_sha.part.$$" && mv -f -- "$UB_DL_CACHE/$pin_sha.part.$$" "$UB_DL_CACHE/$pin_sha" ||
+                rm -f -- "$UB_DL_CACHE/$pin_sha.part.$$"
+        fi
     fi
     check_lgpl_ffmpeg
 }
@@ -201,17 +222,92 @@ prepared_root() {
     return 0
 }
 
+# fetch_pinned URL SHA256 FILE: FILE from the shared download cache or the network, refused unless it matches its pin.
+fetch_pinned() {
+    local url=$1 sha=$2 file=$3
+    if ! echo "$sha  $file" | sha256sum -c --status - 2>/dev/null; then
+        if [[ -n ${UB_DL_CACHE:-} && -f $UB_DL_CACHE/$sha ]]; then
+            cp -- "$UB_DL_CACHE/$sha" "$file"
+        else
+            step "Downloading ${url##*/}"
+            curl -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o "$file" "$url" || die "$url could not be downloaded"
+        fi
+    fi
+    echo "$sha  $file" | sha256sum -c --status - || die "$file does not match its pinned SHA-256"
+    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha ]]; then
+        cp -- "$file" "$UB_DL_CACHE/$sha.part.$$" && mv -f -- "$UB_DL_CACHE/$sha.part.$$" "$UB_DL_CACHE/$sha" ||
+            rm -f -- "$UB_DL_CACHE/$sha.part.$$"
+    fi
+}
+
+# The Python of the isolated environment sync_unicorn prepares, empty when it cannot load the pinned Unicorn.
 unicorn_python() {
-    command -v python3 >/dev/null && python3 -I -c 'import unicorn' >/dev/null 2>&1 && echo python3
+    local python=$unicorn_dir/bin/python
+    [[ -x $python ]] && "$python" -I -B -c 'import sys, unicorn; sys.exit(unicorn.__version__ != sys.argv[1])' \
+        "$unicorn_version" >/dev/null 2>&1 && echo "$python"
     return 0
 }
 
+# Unicorn needs another package below Python 3.9.
+venv_python() {
+    local python
+    for python in python3.12 python3.13 python3.11 python3.10 python3.9 python3; do
+        if command -v "$python" >/dev/null &&
+           "$python" -I -c 'import sys, venv; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+            echo "$python"
+            return 0
+        fi
+    done
+    return 1
+}
+
+sync_unicorn() {
+    local python wheel=$unicorn_dir.whl
+    python=$(unicorn_python)
+    if [[ -n $python ]]; then echo "Unicorn $unicorn_version: $python"; return 0; fi
+    python=$(venv_python) || die 'Python 3.9 or later with the venv module was not found'
+    mkdir -p -- "$(dirname -- "$unicorn_dir")"
+    fetch_pinned "$unicorn_url" "$unicorn_sha256" "$wheel"
+    "$python" -I -m venv --clear --without-pip "$unicorn_dir"
+    python=$unicorn_dir/bin/python
+    "$python" -I -m zipfile -e "$wheel" "$("$python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    rm -f -- "$wheel"
+    [[ -n $(unicorn_python) ]] || die "Unicorn $unicorn_version does not load in $unicorn_dir"
+    echo "Unicorn $unicorn_version: $python"
+}
+
+# Why a Unicorn check cannot run; empty when it can.
+unicorn_missing() {
+    [[ -n $1 ]] || echo "Unicorn $unicorn_version is unavailable (see the Unicorn step)"
+    [[ -f $eboot ]] || echo 'the USA 1.00 eboot.bin is not in game/prepared/CUSA14836-1.00'
+}
+
+node_ok() {
+    local version
+    version=$("$1" --version 2>/dev/null) || return 1
+    [[ $(printf '%s\n22.15\n' "${version#v}" | sort -V | head -1) == 22.15 ]]
+}
+
+# Node.js for the Worker tests, the Bug Report tests and the development lobby: the one on PATH when new enough, else the
+# pinned copy sync_node keeps in the build's own folder. Nothing is installed in the system.
 node_tool() {
-    local node version
-    node=$(command -v node) || return 1
-    version=$("$node" --version | sed 's/^v//')
-    [[ $(printf '%s\n22.15\n' "$version" | sort -V | head -1) == 22.15 ]] || return 1
-    echo "$node"
+    local node
+    for node in "$(command -v node || true)" "$node_dir/bin/node"; do
+        if [[ -n $node ]] && node_ok "$node"; then echo "$node"; return 0; fi
+    done
+    return 1
+}
+
+sync_node() {
+    local node name=node-v$node_version-linux-x64 tarball
+    if node=$(node_tool); then echo "Node.js $("$node" --version): $node"; return 0; fi
+    mkdir -p -- "$node_dir/bin"
+    tarball=$node_dir/$name.tar.xz
+    fetch_pinned "https://nodejs.org/dist/v$node_version/$name.tar.xz" "$node_sha256" "$tarball"
+    tar -xJf "$tarball" -C "$node_dir" --strip-components=1 "$name/bin/node"
+    rm -f -- "$tarball"
+    node_ok "$node_dir/bin/node" || die "$node_dir/bin/node does not run here"
+    echo "Node.js $node_version: $node_dir/bin/node"
 }
 
 # The development lobby (server/online/local) on a free loopback port, stopped whatever happens.
@@ -279,10 +375,10 @@ python_self_tests() {
 }
 
 unicorn_msg_dialog() {
-    local python=$1
+    local python=$1 missing
     if [[ " ${stale[*]} " == *" cfb-import-registry-tests "* ]]; then record 'Unicorn MsgDialog check' blocked 0 'its exporter was not built'; return; fi
-    if [[ -z $python ]]; then record 'Unicorn MsgDialog check' 'not run' 0 'Python with the unicorn module is unavailable'; return; fi
-    if [[ ! -f $eboot ]]; then record 'Unicorn MsgDialog check' 'not run' 0 'the USA 1.00 eboot.bin is unavailable'; return; fi
+    missing=$(unicorn_missing "$python" | paste -sd ';')
+    if [[ -n $missing ]]; then record 'Unicorn MsgDialog check' 'not run' 0 "$missing"; return; fi
     run_suite 'Unicorn MsgDialog check' 120 "$python" -I -B "$root/tests/unicorn_msg_dialog.py" "$eboot" "$(bin cfb-import-registry-tests)"
 }
 
@@ -305,8 +401,9 @@ run_suites() {
 # The 30-240 FPS matrix of tools\test.ps1 -HighRefresh: MATRIX lines of every native test and the Unicorn run.
 # With a folder argument the native tests already ran into it (the full test run), so their output is reused.
 high_refresh() {
-    local python test log=${1:-} matrix fps category
+    local python missing test log=${1:-} matrix fps category
     python=$(unicorn_python)
+    missing=$(unicorn_missing "$python" | paste -sd ';')
     if [[ -z $log ]]; then
         log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
         for test in "${hr_native[@]}"; do
@@ -315,11 +412,11 @@ high_refresh() {
     fi
     if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
         record 'Unicorn differential run' blocked 0 'its exporter was not built'
-    elif [[ -n $python && -f $eboot ]]; then
+    elif [[ -z $missing ]]; then
         run_suite 'Unicorn differential run' 600 bash -c 'set -o pipefail; "$1" -I -B -u "$2" "$3" "$4" | tee "$5"' _ "$python" \
             "$root/tests/unicorn_gameplay_probe.py" "$eboot" "$(bin cfb-gameplay-probe-tests)" "$log/unicorn.log"
     else
-        record 'Unicorn differential run' 'not run' 0 'needs Python with the unicorn module and the USA 1.00 eboot.bin'
+        record 'Unicorn differential run' 'not run' 0 "$missing"
     fi
     if command -v python3 >/dev/null; then
         local arguments=(-I -B "$root/scripts/timing_session_regression.py")
@@ -389,7 +486,7 @@ full_tests() {
     if [[ -n $node ]]; then
         run_suite 'cfb Worker tests' 900 bash -c 'cd "$1" && "$2" --test "${@:3}"' _ "$root/server/online" "$node" "${worker_tests[@]}"
     else
-        record 'cfb Worker tests' blocked 0 'Node.js 22.15 or later is needed'
+        record 'cfb Worker tests' blocked 0 'Node.js 22.15 or later is unavailable (see the Node.js step)'
     fi
     run_suite 'patch workflow tests' 300 cmake "-DCFB_TEST_DIR=$build_dir/patch-workflow-tests" -P "$root/tests/patch_workflow_tests.cmake"
     run_suite 'Linux FFmpeg script tests' 300 bash "$root/tests/linux_ffmpeg_tests.sh"
@@ -437,20 +534,20 @@ controllers_suites=(cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-launcher-ui-
 no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
-full_steps=$((${#suites[@]} + 15))
+full_steps=$((${#suites[@]} + 17))
 case $mode in
     build) title="Build ($config)" steps=1 ;;
     gameplay-probe) title='Gameplay probe tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
     updater) title='Updater tests' steps=4 ;;
-    bug-report) title='Bug Report tests' steps=3 ;;
+    bug-report) title='Bug Report tests' steps=4 ;;
     localization) title='Localization tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
     gpu) title='Graphics tests' steps=$((1 + ${#gpu_suites[@]})) ;;
     packaging) title='Packaging tests' steps=5 ;;
     controllers) title='Controller tests' steps=$((1 + ${#controllers_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     no-clothes) title='No Clothes tests' steps=$((1 + ${#no_clothes_suites[@]})) ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
-    high-refresh) title='High refresh validation' steps=$((3 + ${#hr_native[@]})) ;;
-    unicorn) title='Unicorn checks' steps=3 ;;
+    high-refresh) title='High refresh validation' steps=$((4 + ${#hr_native[@]})) ;;
+    unicorn) title='Unicorn checks' steps=4 ;;
     test) title='Tests' steps=$full_steps ;;
     validate-all) title='Full validation' steps=$((full_steps + 1)) ;;
 esac
@@ -477,7 +574,8 @@ if ((!deps_only)); then
             for test in cfb-update-tests cfb-update-network-tests cfb-download-tests; do run_suite "$test" 600 "$(bin "$test")"; done
             ;;
         bug-report)
-            node=$(node_tool) || { node=''; blocked_reason='Node.js 22.15 or later is needed'; }
+            run_step Node.js 900 sync_node
+            node=$(node_tool) || { node=''; blocked_reason='Node.js 22.15 or later is unavailable (see the Node.js step)'; }
             export CFB_NODE=$node
             build_step build-tests cfb-report-tests cfb-report-page-tests
             set_stage 'Standard tests'
@@ -521,6 +619,7 @@ if ((!deps_only)); then
             python_self_tests
             ;;
         high-refresh)
+            run_step Unicorn 900 sync_unicorn
             build_step build-tests "${hr_native[@]}"
             set_stage HighRefresh
             hr_log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
@@ -528,13 +627,15 @@ if ((!deps_only)); then
             high_refresh_step "$hr_log"
             ;;
         unicorn)
+            run_step Unicorn 900 sync_unicorn
             python=$(unicorn_python)
+            missing=$(unicorn_missing "$python" | paste -sd ';')
             build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests
             set_stage 'Standard tests'
             if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
                 record 'Unicorn gameplay probe' blocked 0 'its exporter was not built'
-            elif [[ -z $python || ! -f $eboot ]]; then
-                record 'Unicorn gameplay probe' 'not run' 0 'needs Python with the unicorn module and the USA 1.00 eboot.bin'
+            elif [[ -n $missing ]]; then
+                record 'Unicorn gameplay probe' 'not run' 0 "$missing"
             else
                 run_suite 'Unicorn gameplay probe' 600 "$python" -I -B "$root/tests/unicorn_gameplay_probe.py" "$eboot" \
                     "$(bin cfb-gameplay-probe-tests)"
@@ -543,8 +644,10 @@ if ((!deps_only)); then
             ;;
         test|validate-all)
             [[ $mode != validate-all ]] || build_step build-game catherine_full_body
+            run_step Node.js 900 sync_node
             node=$(node_tool) || node=''
             export CFB_NODE=$node
+            run_step Unicorn 900 sync_unicorn
             full_tests "$node"
             ;;
     esac

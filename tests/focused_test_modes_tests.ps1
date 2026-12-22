@@ -473,8 +473,8 @@ try {
         Remove-Item -LiteralPath $entryDir -Recurse -Force
     }
 }
-$linuxArgs = Get-LinuxTestArguments @() 2 'CfbFocalBuild' '/mnt/s/repo'
-Check (($linuxArgs -join ' ') -eq '-d CfbFocalBuild --exec /usr/bin/env -u DISPLAY -u WAYLAND_DISPLAY /bin/bash /mnt/s/repo/tools/build.sh --test --jobs 2') '-Linux alone runs build.sh --test with no display variables'
+$linuxArgs = Get-LinuxTestArguments @() 2 'UbuntuBuild' '/mnt/s/repo'
+Check (($linuxArgs -join ' ') -eq '-d UbuntuBuild --exec /usr/bin/env -u DISPLAY -u WAYLAND_DISPLAY /bin/bash /mnt/s/repo/tools/build.sh --test --jobs 2') '-Linux alone runs build.sh --test with no display variables'
 foreach ($mode in @($script:LinuxModeOptions.Keys | Where-Object { $_ })) {
     $linuxArgs = Get-LinuxTestArguments @($mode) 4 'D' '/r'
     Check ($linuxArgs[-3] -eq $script:LinuxModeOptions[$mode] -and $linuxArgs[-1] -eq '4') "-Linux -$mode maps to build.sh $($script:LinuxModeOptions[$mode])"
@@ -490,10 +490,10 @@ $linuxHooks = @{
     Path = { param($distro, $path) '/mnt/s/repo' }
     Run = { param($name, $arguments) $linuxRuns.Add(@($arguments)); New-FocusedResult $name 'passed' 0 'exit code 0' }.GetNewClosure()
 }
-$out = Invoke-Captured { Invoke-LinuxTests @('Updater') 2 'CfbFocalBuild' $linuxHooks }
-Check ($out.Code -eq 0 -and $out.Text -like '*TEST RESULT: ALL 1 SUITES PASSED*' -and $linuxRuns.Count -eq 1 -and $linuxRuns[0] -contains '--updater' -and $linuxRuns[0][1] -eq 'CfbFocalBuild') '-Linux -Updater runs build.sh --updater once in the named distribution and passes'
+$out = Invoke-Captured { Invoke-LinuxTests @('Updater') 2 'UbuntuBuild' $linuxHooks }
+Check ($out.Code -eq 0 -and $out.Text -like '*TEST RESULT: ALL 1 SUITES PASSED*' -and $linuxRuns.Count -eq 1 -and $linuxRuns[0] -contains '--updater' -and $linuxRuns[0][1] -eq 'UbuntuBuild') '-Linux -Updater runs build.sh --updater once in the named distribution and passes'
 $linuxHooks.Run = { param($name, $arguments) New-FocusedResult $name 'failed' 1 'exit code 1' }
-$out = Invoke-Captured { Invoke-LinuxTests @() 4 'CfbFocalBuild' $linuxHooks }
+$out = Invoke-Captured { Invoke-LinuxTests @() 4 'UbuntuBuild' $linuxHooks }
 Check ($out.Code -ne 0 -and $out.Text -like '*TEST RESULT: FAILED*') 'a failing Linux run prints TEST RESULT: FAILED'
 $linuxHooks.Probe = { param($distro) "WSL distribution $distro is not usable" }
 $linuxHooks.Run = { param($name, $arguments) throw 'must not run' }
@@ -511,10 +511,10 @@ foreach ($change in @(@('ubuntu 20.04', 'ubuntu 24.04'), @('glibc 2.31', 'glibc 
 }
 $asked = New-Object System.Collections.Generic.List[string]
 $distroHooks = @{
-    List = { "Ubuntu-24.04`0"; ''; 'OtherFocalBuild'; 'CfbFocalBuild'; 'ReadyFocalBuild' }
+    List = { "Ubuntu-24.04`0"; ''; 'OtherFocalBuild'; 'UbuntuBuild'; 'ReadyFocalBuild' }
     Facts = { param($distro) $asked.Add($distro); if ($distro -eq 'ReadyFocalBuild') { $ready } else { 'os ubuntu 24.04' } }.GetNewClosure()
 }
-Check ((Find-LinuxBuildDistro $distroHooks) -eq 'ReadyFocalBuild' -and ($asked -join ' ') -eq 'CfbFocalBuild OtherFocalBuild ReadyFocalBuild') 'the build distribution is the first ready one, Focal names asked first'
+Check ((Find-LinuxBuildDistro $distroHooks) -eq 'ReadyFocalBuild' -and ($asked -join ' ') -eq 'UbuntuBuild OtherFocalBuild ReadyFocalBuild') 'the build distribution is the first ready one, UbuntuBuild and the Focal names asked first'
 $distroHooks.Facts = { param($distro) '' }
 Check ((Find-LinuxBuildDistro $distroHooks) -eq '') 'no ready distribution gives an empty name'
 

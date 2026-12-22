@@ -8,15 +8,15 @@
   through WSL (Release build, headless Linux suites, AppImage with the pinned runtime and appimagetool, extracted and
   checked), keeps the earlier artifacts of a platform that fails, checks that every artifact exists and that each checksum matches, and writes dist\<name>.virustotal.txt: the
   SHA-256 of each file to submit by hand. The version is CFB_PORT_VERSION in CMakeLists.txt, the only place it is
-  written. The Linux side needs a WSL2 Ubuntu 20.04 distribution prepared by packaging/linux/ci-deps.sh (docs/LINUX.md):
-  the AppImage's glibc 2.31 baseline. The release is prepared only when both platforms succeed.
+  written. The Linux side needs the WSL2 distribution UbuntuBuild (Ubuntu 20.04, the AppImage's glibc 2.31 baseline),
+  provisioned once for all projects (ubuntu-build/docs/MIGRATION.md; check it with ub-doctor; docs/LINUX.md). The release
+  is prepared only when both platforms succeed.
 .PARAMETER Clean
   Clean Release builds.
 .PARAMETER SkipBuild
   Package the existing Release builds.
 .PARAMETER WslDistro
-  The Ubuntu 20.04 WSL distribution that builds the AppImage (default CFB_WSL_DISTRO, else the first one that is the
-  environment of packaging/linux/ci-deps.sh).
+  The WSL distribution that builds the AppImage (default CFB_WSL_DISTRO, else UbuntuBuild).
 .PARAMETER Jobs
   Maximum concurrent build jobs of the Linux build.
 .EXAMPLE
@@ -77,13 +77,13 @@ if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
 Write-Step "Linux x86_64 AppImage (tools/package-release-linux.sh in WSL $WslDistro)"
 $linuxProblem = $null
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
-    $linuxProblem = 'wsl.exe was not found: the AppImage is built in a WSL2 Ubuntu 20.04 distribution (docs/LINUX.md).'
+    $linuxProblem = 'wsl.exe was not found: the AppImage is built in the WSL2 distribution UbuntuBuild (ubuntu-build/docs/MIGRATION.md, docs/LINUX.md).'
 } elseif (-not $WslDistro) {
-    $linuxProblem = 'No WSL distribution is the Ubuntu 20.04 build environment (docs/LINUX.md); name one with -WslDistro.'
+    $linuxProblem = 'No WSL distribution is the Ubuntu 20.04 build environment: UbuntuBuild is provisioned once for all projects (ubuntu-build/docs/MIGRATION.md; check it with ub-doctor; docs/LINUX.md), or name another with -WslDistro.'
 } else {
     $probe = & wsl.exe -d $WslDistro --exec /bin/uname -sm 2>&1
     if ($LASTEXITCODE -ne 0 -or "$probe" -notmatch 'Linux x86_64') {
-        $linuxProblem = "WSL distribution $WslDistro is not usable; create it as docs/LINUX.md describes, or name another Ubuntu 20.04 one with -WslDistro."
+        $linuxProblem = "WSL distribution $WslDistro is not usable; UbuntuBuild is provisioned once for all projects (ubuntu-build/docs/MIGRATION.md; check it with ub-doctor), or name another with -WslDistro."
     } else {
         $repoWsl = (& wsl.exe -d $WslDistro --exec /usr/bin/wslpath -a -u $root | Out-String).Trim()
         $linuxArguments = @('--jobs', "$Jobs")
@@ -91,7 +91,7 @@ if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
         if ($SkipBuild) { $linuxArguments += '--skip-build' }
         & wsl.exe -d $WslDistro --exec /bin/bash "$repoWsl/tools/package-release-linux.sh" @linuxArguments
         if ($LASTEXITCODE -ne 0) {
-            $linuxProblem = "tools/package-release-linux.sh failed (exit $LASTEXITCODE). A missing tool is installed once with: wsl -d $WslDistro -u root --exec /bin/bash $repoWsl/packaging/linux/ci-deps.sh"
+            $linuxProblem = "tools/package-release-linux.sh failed (exit $LASTEXITCODE). If it listed missing tools, check UbuntuBuild with ub-doctor: it is provisioned once for all projects (ubuntu-build/docs/MIGRATION.md)."
         }
     }
 }

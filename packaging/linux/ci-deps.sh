@@ -32,6 +32,10 @@ jobs=${CFB_JOBS:-4} # at most 4 compiler processes, as in every build of the pro
 die() { echo "ERROR: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
+if [[ ${WSL_DISTRO_NAME:-} == UbuntuBuild && ${UB_FORCE_SETUP:-0} != 1 ]]; then
+    echo 'UbuntuBuild is provisioned once for all projects (ubuntu-build/docs/MIGRATION.md, ub-doctor checks it): nothing to do here.'
+    exit 0
+fi
 [[ $(id -u) == 0 ]] || die 'run as root'
 . /etc/os-release
 [[ $ID == ubuntu && $VERSION_ID == 20.04 ]] || die "this is $PRETTY_NAME, not Ubuntu 20.04"

@@ -14,6 +14,7 @@
 #include <limits>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <windows.h>
@@ -2325,7 +2326,7 @@ void TestInterfaceClock() {
 using GateFn = int(CFB_GUEST_ABI*)(uint8_t* object, uint32_t bits);
 using TweenFn = float(CFB_GUEST_ABI*)(uint8_t* tween);
 using TweenInitFn = void(CFB_GUEST_ABI*)(uint8_t* tween, uint32_t mode, float frames);
-constexpr uint64_t kWrappers = 0x332000;
+constexpr uint64_t kWrappers = 0x332000, kGuards = 0x331000;
 
 uint8_t* AllocateRwx(size_t size) {
 #ifdef _WIN32
@@ -2336,17 +2337,60 @@ uint8_t* AllocateRwx(size_t size) {
 #endif
 }
 
-// push rbx; push r15; mov r15, rdi; mov rbx, rdi; mov eax, esi; mov edx, esi; jmp `site`: the object in r15, rbx and
-// rdi. For the pad, r15 holds the player states, rbx the player's offset 0 and its bits are in eax, edx (and edi).
-uint64_t PutWrapper(uint8_t* page, uint64_t at, uint64_t site, bool pad = false, bool bits_in_edi = false) {
-    auto code = Hex(pad ? "53 41 57 49 89 ff 31 db 89 f0 89 f2" : "53 41 57 49 89 ff 48 89 fb 89 f0 89 f2");
-    if (bits_in_edi) code.insert(code.end(), {0x89, 0xf7});
+// A window may write any register its function saved, so each entry is called through a guard: it keeps the registers
+// the ABI preserves and adds the ones the entry changed to g_lost_registers.
+uint64_t g_lost_registers;
+
+// push rbx, rbp, r12-r15; sub rsp, 8; call `entry`; mov r10, &g_lost_registers; for each register: mov r11, [rsp+saved];
+// xor r11, register; or [r10], r11; then add rsp, 8; pop r15-r12, rbp, rbx; ret
+uint64_t PutRegisterGuard(uint8_t* page, uint64_t at, uint64_t entry) {
+    auto code = Hex("53 55 41 54 41 55 41 56 41 57 48 83 ec 08 e8 00 00 00 00 49 ba 00 00 00 00 00 00 00 00 "
+                    "4c 8b 5c 24 30 49 31 db 4d 09 1a 4c 8b 5c 24 28 49 31 eb 4d 09 1a 4c 8b 5c 24 20 4d 31 e3 4d 09 1a "
+                    "4c 8b 5c 24 18 4d 31 eb 4d 09 1a 4c 8b 5c 24 10 4d 31 f3 4d 09 1a 4c 8b 5c 24 08 4d 31 fb 4d 09 1a "
+                    "48 83 c4 08 41 5f 41 5e 41 5d 41 5c 5d 5b c3");
+    const int32_t rel = int32_t(int64_t(entry) - int64_t(at + 19));
+    const uint64_t* lost = &g_lost_registers;
+    std::memcpy(code.data() + 15, &rel, 4);
+    std::memcpy(code.data() + 21, &lost, 8);
+    std::memcpy(page + at, code.data(), code.size());
+    return at;
+}
+
+// `code`; jmp `site`. The entry to call: its guard.
+uint64_t PutEntry(uint8_t* page, uint64_t at, std::vector<uint8_t> code, uint64_t site) {
     code.push_back(0xe9);
     const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size() + 4));
     code.resize(code.size() + 4);
     std::memcpy(code.data() + code.size() - 4, &rel, 4);
     std::memcpy(page + at, code.data(), code.size());
-    return at;
+    const uint64_t guard = kGuards + 2 * (at - kWrappers);
+    CHECK(std::all_of(page + guard, page + guard + 0x80, [](uint8_t byte) { return byte == 0; }));
+    return PutRegisterGuard(page, guard, at);
+}
+
+void TestRegisterGuard() {
+    uint8_t* page = AllocateRwx(0x1000);
+    CHECK(page);
+    if (!page) return;
+    const auto plain = Hex("b8 05 00 00 00 c3"), changing = Hex("49 ff c6 b8 06 00 00 00 c3"); // inc r14
+    std::memcpy(page, plain.data(), plain.size());
+    std::memcpy(page + 0x40, changing.data(), changing.size());
+    using Entry = int(CFB_GUEST_ABI*)();
+    const auto keeps = reinterpret_cast<Entry>(page + PutRegisterGuard(page, 0x100, 0));
+    const auto loses = reinterpret_cast<Entry>(page + PutRegisterGuard(page, 0x200, 0x40));
+    g_lost_registers = 0;
+    CHECK(keeps() == 5 && g_lost_registers == 0);
+    CHECK(loses() == 6 && g_lost_registers != 0);
+    g_lost_registers = 0;
+    CHECK(FreeCode(page, 0x1000));
+}
+
+// push rbx; push r15; mov r15, rdi; mov rbx, rdi; mov eax, esi; mov edx, esi; jmp `site`: the object in r15, rbx and
+// rdi. For the pad, r15 holds the player states, rbx the player's offset 0 and its bits are in eax, edx (and edi).
+uint64_t PutWrapper(uint8_t* page, uint64_t at, uint64_t site, bool pad = false, bool bits_in_edi = false) {
+    auto code = Hex(pad ? "53 41 57 49 89 ff 31 db 89 f0 89 f2" : "53 41 57 49 89 ff 48 89 fb 89 f0 89 f2");
+    if (bits_in_edi) code.insert(code.end(), {0x89, 0xf7});
+    return PutEntry(page, at, std::move(code), site);
 }
 
 // mov eax, code; pop r15; pop rbx; ret
@@ -2355,18 +2399,14 @@ void PutStub(uint8_t* page, uint64_t at, uint8_t code) {
     std::memcpy(page + at, stub, sizeof(stub));
 }
 
-// The ranking's windows keep the object in r12 and test cl: push rbx; push r12; mov r12, rdi; mov ecx, esi;
-// xor eax, eax; jmp `site`. Its stubs answer mov eax, code; pop r12; pop rbx; ret.
+// The ranking's windows keep the object in r12, test cl and write r14: push rbx; push r12; push r14; mov r12, rdi;
+// mov ecx, esi; xor eax, eax; jmp `site`. Its stubs answer mov eax, code; pop r14; pop r12; pop rbx; ret.
 uint64_t PutRankingWrapper(uint8_t* page, uint64_t at, uint64_t site) {
-    auto code = Hex("53 41 54 49 89 fc 89 f1 31 c0 e9 00 00 00 00");
-    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
-    std::memcpy(code.data() + code.size() - 4, &rel, 4);
-    std::memcpy(page + at, code.data(), code.size());
-    return at;
+    return PutEntry(page, at, Hex("53 41 54 41 56 49 89 fc 89 f1 31 c0"), site);
 }
 
 void PutRankingStub(uint8_t* page, uint64_t at, uint8_t code) {
-    const uint8_t stub[] = {0xb8, code, 0, 0, 0, 0x41, 0x5c, 0x5b, 0xc3};
+    const uint8_t stub[] = {0xb8, code, 0, 0, 0, 0x41, 0x5e, 0x41, 0x5c, 0x5b, 0xc3};
     std::memcpy(page + at, stub, sizeof(stub));
 }
 
@@ -2374,11 +2414,7 @@ void PutRankingStub(uint8_t* page, uint64_t at, uint8_t code) {
 // time object (bit 4 of its +0x11 pauses) in rax and the walk count in ecx; jmp `site`.
 using MapGateFn = uint32_t(CFB_GUEST_ABI*)(uint8_t* object, const uint8_t* time, uint32_t count);
 uint64_t PutMapWrapper(uint8_t* page, uint64_t at, uint64_t site) {
-    auto code = Hex("53 41 56 41 57 48 89 fb 49 89 fe 49 89 ff 48 89 f0 89 d1 e9 00 00 00 00");
-    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
-    std::memcpy(code.data() + code.size() - 4, &rel, 4);
-    std::memcpy(page + at, code.data(), code.size());
-    return at;
+    return PutEntry(page, at, Hex("53 41 56 41 57 48 89 fb 49 89 fe 49 89 ff 48 89 f0 89 d1"), site);
 }
 
 // `answer`, which leaves the result in eax; pop r15; pop r14; pop rbx; ret
@@ -2741,6 +2777,7 @@ void TestInterfaceNative() {
             CHECK(map_wrong == 0 && get32(map.data() + 0x1a6450) == count && get32(map.data() + 0x100) == sparks);
             if (map_wrong) std::printf("  %d Hz: %d Rapunzel map, game over or ranking steps differ\n", hz, map_wrong);
         }
+        CHECK(g_lost_registers == 0);
         CHECK(FreeCode(page, kImageSize) && FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES));
         if (IsMatrixRate(hz))
             InterfaceCells(hz, "native",
@@ -3764,11 +3801,7 @@ void PutFarJump(uint8_t* at, const void* target) {
 
 // push rbx; mov rbx, rdi; jmp `site`
 ObjectFn PutObjectEntry(uint8_t* page, uint64_t at, uint64_t site) {
-    auto code = Hex("53 48 89 fb e9 00 00 00 00");
-    const int32_t rel = int32_t(int64_t(site) - int64_t(at + code.size()));
-    std::memcpy(code.data() + code.size() - 4, &rel, 4);
-    std::memcpy(page + at, code.data(), code.size());
-    return reinterpret_cast<ObjectFn>(page + at);
+    return reinterpret_cast<ObjectFn>(page + PutEntry(page, at, Hex("53 48 89 fb"), site));
 }
 
 // mov eax, code; pop rbx; ret
@@ -4048,6 +4081,7 @@ void TestWidgetNative() {
             wrong += U32At(counters.data() + 0x5c) != ticked[2] || pulsed != (ticked[2] < 14 ? 1u : 2u);
         }
         CHECK(wrong == 0 && ticked[0] >= 29 && ticked[0] <= 31);
+        CHECK(g_lost_registers == 0);
         if (IsMatrixRate(hz)) InterfaceCells(hz, "native", "widget tween, float steps and frame counters", before);
         FreeCode(page, kImageSize);
         FreeCode(thunks, CFB_TIMING_TICK_THUNK_BYTES);
@@ -4247,6 +4281,7 @@ int main() {
     TestWiring();
     TestInterfaceGroups();
     TestInterfaceClock();
+    TestRegisterGuard();
     TestInterfaceNative();
     TestWidgetNative();
     TestInterfaceProbe();

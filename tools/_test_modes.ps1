@@ -101,7 +101,7 @@ function Invoke-LinuxTests([string[]]$Modes, [int]$Jobs, [string]$Distro, [hasht
     try {
         $problem = if ($Distro) { & $probe $Distro } else { 'No WSL distribution is the Ubuntu 20.04 build environment' }
         if ($problem) {
-            $results.Add((New-FocusedResult $label 'not started' 3 "$problem; prepare it as docs/LINUX.md describes or name one with -WslDistro"))
+            $results.Add((New-FocusedResult $label 'not started' 3 "$problem; UbuntuBuild is provisioned once for all projects (ubuntu-build/docs/MIGRATION.md; check it with ub-doctor; docs/LINUX.md) or name another with -WslDistro"))
         } else {
             $arguments = Get-LinuxTestArguments $Modes $Jobs $Distro (& $toWsl $Distro $script:RepoRoot) $ShowVerbose
             Write-Step "$label in WSL ${Distro}: tools/build.sh $($script:LinuxModeOptions["$(@($Modes | Where-Object { $_ })[0])"]) --jobs $Jobs (bounded to $script:LinuxTestSeconds s)"

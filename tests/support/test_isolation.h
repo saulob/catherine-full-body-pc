@@ -104,7 +104,8 @@ inline bool IsSystemDirectory(const std::filesystem::path& candidate) {
     profile = value;
   }
 #else
-  if (IsSameOrChildPath(candidate, "/var") && !IsSameOrChildPath(candidate, "/var/tmp")) {
+  if (IsSameOrChildPath(candidate, "/var") && !IsSameOrChildPath(candidate, "/var/tmp") &&
+      !IsSameOrChildPath(candidate, "/var/lib/ubuntu-build/tmp")) {
     return true;
   }
   trees = {"/bin", "/boot", "/dev", "/etc", "/lib", "/lib32", "/lib64", "/libx32",

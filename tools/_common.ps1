@@ -290,7 +290,7 @@ function Sync-GpuDependencies {
 }
 
 # The AppImage's build environment: Ubuntu 20.04 (glibc 2.31) with the SDL3 and NASM that packaging/linux/ci-deps.sh
-# pins. Quote-free, so every PowerShell passes it to wsl.exe unchanged.
+# pins, which UbuntuBuild has. Quote-free, so every PowerShell passes it to wsl.exe unchanged.
 $script:LinuxBuildProbe = '. /etc/os-release; echo os $ID $VERSION_ID; getconf GNU_LIBC_VERSION; command -v clang cmake ninja ld.lld pkg-config >/dev/null && echo tools ready; echo sdl3 $(pkg-config --modversion sdl3); nasm -v'
 
 function Test-LinuxBuildFacts([string]$Facts, [string]$Deps) {
@@ -302,18 +302,19 @@ function Test-LinuxBuildFacts([string]$Facts, [string]$Deps) {
         $lines -contains "sdl3 $sdl" -and @($lines | Where-Object { $_.StartsWith("NASM version $nasm ") }).Count -gt 0
 }
 
-# The first WSL distribution that is that environment, or ''. CfbFocalBuild and other Focal names are asked first.
+# UbuntuBuild when it is registered and is that environment, or ''. The hooks let the tests name other distributions:
+# UbuntuBuild and then the Focal names are asked first.
 function Find-LinuxBuildDistro([hashtable]$Hooks = @{}) {
     $list = if ($Hooks.ContainsKey('List')) { $Hooks['List'] } else {
-        { if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { & wsl.exe -l -q 2>$null } }
+        { if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { & wsl.exe -l -q 2>$null | Where-Object { ("$_" -replace "`0", '').Trim() -eq 'UbuntuBuild' } } }
     }
     $facts = if ($Hooks.ContainsKey('Facts')) { $Hooks['Facts'] } else {
         { param($distro) (& wsl.exe -d $distro --exec /bin/bash -c $script:LinuxBuildProbe 2>$null | Out-String) }
     }
     $deps = Get-Content -LiteralPath (Join-Path $script:RepoRoot 'packaging\linux\ci-deps.sh') -Raw
     $names = @(& $list | ForEach-Object { ("$_" -replace "`0", '').Trim() } | Where-Object { $_ })
-    $ordered = @($names | Where-Object { $_ -eq 'CfbFocalBuild' }) +
-        @($names | Where-Object { $_ -ne 'CfbFocalBuild' -and $_ -match 'Focal' }) +
+    $ordered = @($names | Where-Object { $_ -eq 'UbuntuBuild' }) +
+        @($names | Where-Object { $_ -ne 'UbuntuBuild' -and $_ -match 'Focal' }) +
         @($names | Where-Object { $_ -notmatch 'Focal' })
     foreach ($name in $ordered) {
         if (Test-LinuxBuildFacts ("$(& $facts $name)" -replace "`0", '') $deps) { return $name }

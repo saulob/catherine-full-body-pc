@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The Linux release flow for a checkout on a Windows drive (tools\package-release.ps1 starts it through wsl.exe in the
-# Ubuntu 20.04 distribution): mirrors the sources into a Linux folder, builds, runs the headless Linux suites, packages
+# UbuntuBuild distribution): mirrors the sources into a Linux folder, builds, runs the headless Linux suites, packages
 # and verifies the AppImage, and copies it into the checkout's dist/. Local only: nothing is published or uploaded, and
 # neither the program nor the AppImage is ever started. Adapted from shadow-of-the-beast-pc. The earlier AppImage in
 # dist/ stays until the new one is built, verified and copied (tools/_publish.sh).
@@ -8,8 +8,10 @@
 #   tools/package-release-linux.sh [--clean] [--skip-build] [--skip-tests] [--jobs N]
 #
 # A Windows drive is slow to build on and has no Unix file modes, so only what changed is mirrored into
-# ${CFB_WSL_BUILD_DIR:-~/.cache/catherine-full-body-pc-build}. Needs packaging/linux/ci-deps.sh's environment and rsync.
+# ${CFB_WSL_BUILD_DIR:-${UB_WORK:-~/.cache/catherine-full-body-pc-build}}. Needs the build environment of UbuntuBuild (or of
+# packaging/linux/ci-deps.sh) and rsync.
 set -euo pipefail
+[[ -z ${UB_RUN_ID:-} && -x /opt/ubuntu-build/bin/ub-run ]] && exec /opt/ubuntu-build/bin/ub-run --project cfb --config release -- bash "$0" "$@"
 source=$(cd -- "$(dirname -- "$0")/.." && pwd)
 clean=0 skip_build=0 skip_tests=0 jobs=4
 while (($#)); do
@@ -18,19 +20,20 @@ while (($#)); do
         --skip-build) skip_build=1 ;;
         --skip-tests) skip_tests=1 ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
 done
 [[ $jobs =~ ^[1-4]$ ]] || { echo "--jobs takes 1 to 4" >&2; exit 2; }
+[[ ${UB_JOBS:-} =~ ^[1-4]$ ]] && ((jobs > UB_JOBS)) && jobs=$UB_JOBS
 
 step() { printf '\n==> %s\n' "$*"; }
 die() { echo "ERROR: $*" >&2; exit 1; }
 . "$source/tools/_publish.sh"
 
 [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'This needs Linux x86_64 (WSL2 on a 64-bit PC).'
-command -v rsync >/dev/null || die 'rsync is missing (packaging/linux/ci-deps.sh installs it).'
+command -v rsync >/dev/null || die 'rsync is missing. UbuntuBuild is provisioned once for all projects (ub-doctor checks it); on another Ubuntu 20.04 machine run packaging/linux/ci-deps.sh.'
 
 # rsync --delete removes what the checkout does not have: anything the mirror should not hold stops the release first.
 check_mirror() { # mirror source marker
@@ -40,7 +43,7 @@ check_mirror() { # mirror source marker
         leaf=${entry##*/}
         [[ ! -L $entry ]] || die "$entry is a link"
         case $leaf in
-            "$3" | build | cache | out | dist) continue ;;
+            "$3" | .ub-lastuse | build | cache | out | dist) continue ;;
             user | user_data | logs | game | savedata) die "$entry may hold personal data; nothing was changed" ;;
         esac
         [[ -e $2/$leaf ]] || die "$entry is not part of the checkout; nothing was changed"
@@ -52,14 +55,17 @@ check_mirror() { # mirror source marker
     done
 }
 
-mirror=${CFB_WSL_BUILD_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/catherine-full-body-pc-build}
+mirror=${CFB_WSL_BUILD_DIR:-${UB_WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/catherine-full-body-pc-build}}
 mkdir -p "$mirror"
 mirror=$(cd -- "$mirror" && pwd)
-[[ $mirror != "$source" && $mirror != "$source"/* && $source != "$mirror"/* && $mirror == "$HOME"/?* ]] ||
-    die "The build folder $mirror must be a folder of its own below $HOME, outside the checkout."
+# Below the home folder, or exactly the UB_WORK folder of ub-run (two levels, project and configuration, below its work root).
+own=0
+if [[ -n ${UB_WORK:-} && $mirror == "$(realpath -m -- "$UB_WORK")" && $mirror == "$(realpath -m -- "${UB_WORK_ROOT:-/var/lib/ubuntu-build/work}")"/?*/?* ]]; then own=1; fi
+[[ $mirror != "$source" && $mirror != "$source"/* && $source != "$mirror"/* && ( $mirror == "$HOME"/?* || $own == 1 ) ]] ||
+    die "The build folder $mirror must be a folder of its own below $HOME (or the UB_WORK folder of ub-run), outside the checkout."
 # The mirror step deletes what the checkout does not have, so it only runs in a folder it made its own.
 marker=.cfb-release-mirror
-[[ -f $mirror/$marker || -z $(ls -A -- "$mirror") ]] ||
+[[ -f $mirror/$marker || -z $(ls -A -- "$mirror" | grep -vxF .ub-lastuse || true) ]] ||
     die "$mirror holds other files; name an empty folder in CFB_WSL_BUILD_DIR."
 check_mirror "$mirror" "$source" "$marker"
 mkdir -p "$source/dist"
@@ -69,7 +75,7 @@ assert_output_dir "$source/dist" "$source"
 step "Mirroring the sources into $mirror"
 # Content, not timestamps, decides what is copied: a restored older file must still rebuild. Game data, user data and
 # builds (including the Windows FFmpeg) never cross; the pinned sources are fetched again on Linux.
-rsync -rl --checksum --no-times --delete --chmod=D755,F644 --exclude "/$marker" \
+rsync -rl --checksum --no-times --delete --chmod=D755,F644 --exclude "/$marker" --exclude /.ub-lastuse \
     --exclude '/.git' --exclude '/.claude' --exclude '/game' --exclude '/user' --exclude '/cache' --exclude '/logs' \
     --exclude '/build' --exclude '/dist' --exclude '/out' --exclude '/.venv' --exclude 'node_modules' --exclude '.wrangler' \
     --exclude '/gpu/third_party/imgui' --exclude '/gpu/third_party/magic_enum' --exclude '/gpu/third_party/miniz' \

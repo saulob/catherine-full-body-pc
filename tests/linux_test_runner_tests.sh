@@ -5,7 +5,7 @@ repo=$(cd -- "$(dirname -- "$0")/.." && pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/cfb-runner-tests-XXXXXX")
 trap '[[ $work == "${TMPDIR:-/tmp}"/cfb-runner-tests-?* && -d $work && ! -L $work ]] && rm -rf -- "$work"' EXIT
 source "$repo/tools/_validation.sh"
-eval "$(sed -n '/^step() /p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^hr_telemetry=/p;/^recorded_status() {/,/^}$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^build_targets() {/,/^}$/p;/^build_step() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
+eval "$(sed -n '/^step() /p;/^suites=(/,/)$/p;/^hr_native=(/,/)$/p;/^hr_telemetry=/p;/^recorded_status() {/,/^}$/p;/^run_native() {/,/^}$/p;/^run_suites() {/,/^}$/p;/^build_targets() {/,/^}$/p;/^build_step() {/,/^}$/p;/^unicorn_python() {/,/^}$/p;/^unicorn_missing() {/,/^}$/p;/^high_refresh() {/,/^}$/p' "$repo/tools/build.sh")"
 root=$repo
 
 mkdir "$work/bin"
@@ -18,7 +18,7 @@ bin() { echo "$work/bin/$1"; }
 mkdir "$work/matrix"
 root=$work validation_start 'Runner tests' "${#suites[@]}" "$work/logs" >/dev/null
 run_suites "$work/matrix" >/dev/null
-eboot=$work/missing-eboot.bin
+eboot=$work/missing-eboot.bin unicorn_version=2.1.4 unicorn_dir=$work/no-unicorn
 high_refresh "$work/matrix" >"$work/matrix.txt"
 
 checks=0 failures=0
@@ -35,6 +35,7 @@ for test in "${hr_native[@]}"; do
     check "$test keeps its MATRIX output" 'grep -qx "MATRIX 30 patches PASS $test" "$work/matrix/$test.log"'
 done
 check 'a failing native test still fails the run' '((failed == 1)) && printf "%s\n" "${results[@]}" | grep -q "^cfb-present-tests|failed|"'
+check 'a Unicorn run without its inputs names each and leaves the run incomplete' '((incomplete == 1)) && printf "%s\n" "${results[@]}" | grep -q "^Unicorn differential run|not run|.*Unicorn 2.1.4 is unavailable.*USA 1.00 eboot.bin is not in game/prepared"'
 check 'other suites keep no matrix log' '[[ ! -e $work/matrix/cfb-tests.log ]]'
 check 'a failed suite without its own rows is shared by every rate' 'grep -q "^FAIL\* shared by every FPS, not specific to one: cfb-present-tests failed" "$work/matrix.txt" && grep -qE "^240 .*\| FAIL\* +$" "$work/matrix.txt"'
 check 'a suite outside the telemetry leaves its column alone' '! grep -qE "^[0-9]+ .*\| FAIL\* +\|" "$work/matrix.txt"'
@@ -127,6 +128,73 @@ check 'the old program of the failed target is blocked and never started' 'grep 
 check 'the independent suite runs and passes' 'grep -q "Passed: 1 |" "$summary" && grep -qx started "$work/started-cfb-good-tests"'
 check 'the compile error, its file and line, and the log paths are kept' 'grep -q "tests/bad.c:3:1: error: simulated compile failure" "$summary" && grep -q "Log: .*suites/build-tests.log" "$summary" && grep -q "Log: .*suites/cfb-bad-tests.log" "$summary"'
 check 'each target is confirmed by a real run' 'grep -q -- "-j 2 cfb-good-tests$" "$work/ninja.log" && grep -q -- "-j 2 cfb-bad-tests$" "$work/ninja.log"'
+
+# A log that cannot be read while its step writes it (WSL drives) never ends the run or loses the output.
+mkdir -p "$work/nowc" "$work/nocp"
+printf '#!/bin/sh\necho "wc: standard input: No data available" >&2\nexit 1\n' >"$work/nowc/wc"
+printf '#!/bin/sh\nexit 1\n' >"$work/nocp/cp"
+chmod +x "$work/nowc/wc" "$work/nocp/cp"
+status=0
+PATH="$work/nowc:$PATH" run 'validation_start T 2 "$root/unreadable"; trap validation_abort EXIT
+    run_suite cfb-slow 30 bash -c "echo first; sleep 1; printf \"last without newline\""
+    run_suite cfb-next 30 true
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+full=$work/tree/unreadable/latest/validation.log
+check 'a failed log read is retried and the run passes' '((status == 0)) && grep -q "VALIDATION PASSED" "$work/tree/unreadable/latest/summary.txt"'
+check 'its output is still complete' 'grep -qx "\[cfb-slow\] first" "$full" && grep -qx "\[cfb-slow\] last without newline" "$full"'
+
+status=0
+PATH="$work/nocp:$PATH" run 'validation_start T 2 "$root/nocopy"; trap validation_abort EXIT
+    set_stage "Standard tests"
+    run_suite cfb-one 30 true; run_suite cfb-two 30 true
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+check 'an unwritable summary is reported, never a pass' '((status == 1)) && grep -q "ERROR: the summary could not be written" "$work/out.txt"'
+check 'the steps still run' 'grep -q "Passed: 2 |" "$work/tree/nocopy/run_001/summary.txt"'
+
+# Interrupting a step also ends what ignores SIGTERM, as SDL programs do.
+status=0
+run 'validation_start T 1 "$root/stubborn"; trap validation_abort EXIT; trap "exit 130" INT TERM
+    set_stage "Standard tests"
+    (sleep 2; kill -TERM $$) &
+    run_suite cfb-stubborn 30 bash -c "trap \"\" TERM; sleep 20 & echo \$\$ \$! >\"$root/stubborn.pids\"; wait"
+    echo not reached' || status=$?
+check 'the stopped step leaves no process behind' 'read -r first second <"$work/tree/stubborn.pids" && ! kill -0 "$first" 2>/dev/null && ! kill -0 "$second" 2>/dev/null'
+check 'the interrupted step is counted' 'grep -q "Interrupted: 1" "$work/tree/stubborn/latest/summary.txt"'
+
+# Node.js: a new enough one on PATH is used; otherwise the pinned copy is prepared and verified, without the network.
+eval "$(sed -n '/^step() /p;/^fetch_pinned() {/,/^}$/p;/^node_ok() {/,/^}$/p;/^node_tool() {/,/^}$/p;/^sync_node() {/,/^}$/p' "$repo/tools/build.sh")"
+die() { echo "ERROR: $*" >&2; exit 1; }
+node_version=22.23.5 node_dir=$work/node
+archive=node-v$node_version-linux-x64
+mkdir -p "$work/release/$archive/bin" "$work/oldnode" "$work/newnode" "$work/fetch"
+printf '#!/bin/sh\necho v22.23.5\n' >"$work/release/$archive/bin/node"
+printf '#!/bin/sh\necho v18.19.0\n' >"$work/oldnode/node"
+printf '#!/bin/sh\necho v26.1.0\n' >"$work/newnode/node"
+printf '#!/bin/sh\nwhile [ $# -gt 1 ]; do [ "$1" = -o ] && { cp "%s" "$2"; exit 0; }; shift; done\nexit 1\n' "$work/release.tar.xz" >"$work/fetch/curl"
+chmod +x "$work/release/$archive/bin/node" "$work/oldnode/node" "$work/newnode/node" "$work/fetch/curl"
+tar -cJf "$work/release.tar.xz" -C "$work/release" "$archive"
+check 'a new enough Node.js on PATH is used' '[[ $(PATH="$work/newnode:$PATH" node_tool) == "$work/newnode/node" ]]'
+check 'an old one is not' '! PATH="$work/oldnode:$PATH" node_tool >/dev/null'
+node_sha256=$(printf 'other' | sha256sum | cut -d' ' -f1)
+check 'an archive that does not match its pin is refused' '! (UB_DL_CACHE= PATH="$work/fetch:$work/oldnode:$PATH" sync_node) >/dev/null 2>&1 && [[ ! -e $node_dir/bin/node ]]'
+node_sha256=$(sha256sum "$work/release.tar.xz" | cut -d' ' -f1)
+check 'the pinned Node.js is prepared' '(UB_DL_CACHE= PATH="$work/fetch:$work/oldnode:$PATH" sync_node) >/dev/null 2>&1 && [[ $(PATH="$work/oldnode:$PATH" node_tool) == "$node_dir/bin/node" ]]'
+
+# Unicorn: the pinned wheel alone in an environment of its own, reused without the network.
+eval "$(sed -n '/^unicorn_python() {/,/^}$/p;/^venv_python() {/,/^}$/p;/^sync_unicorn() {/,/^}$/p' "$repo/tools/build.sh")"
+unicorn_dir=$work/unicorn/$unicorn_version unicorn_url=https://example.invalid/unicorn.whl
+mkdir -p "$work/wheel/unicorn"
+echo "__version__ = '$unicorn_version'" >"$work/wheel/unicorn/__init__.py"
+(cd "$work/wheel" && python3 -I -m zipfile -c "$work/release.tar.xz" unicorn/)
+unicorn_sha256=$(printf 'other' | sha256sum | cut -d' ' -f1)
+check 'a wheel that does not match its pin is refused' '! (UB_DL_CACHE= PATH="$work/fetch:$PATH" sync_unicorn) >/dev/null 2>&1 && [[ -z $(unicorn_python) && ! -e $unicorn_dir ]]'
+rm -f -- "$unicorn_dir.whl"
+unicorn_sha256=$(sha256sum "$work/release.tar.xz" | cut -d' ' -f1)
+check 'the pinned Unicorn is prepared in its own environment' '(UB_DL_CACHE= PATH="$work/fetch:$PATH" sync_unicorn) >"$work/unicorn.txt" 2>&1 && [[ $(unicorn_python) == "$unicorn_dir/bin/python" ]]'
+printf '#!/bin/sh\nexit 1\n' >"$work/fetch/curl"
+check 'it is reused without the network' '(UB_DL_CACHE= PATH="$work/fetch:$PATH" sync_unicorn) >/dev/null 2>&1'
+check 'another version is not accepted' '[[ -z $(unicorn_version=2.1.3; unicorn_python) ]]'
+check 'every mode with a Unicorn check prepares it' '[[ $(sed -n "/^        \(high-refresh\|unicorn\|test|validate-all\))$/,/^            ;;/p" "$repo/tools/build.sh" | grep -c "run_step Unicorn 900 sync_unicorn") -eq 3 ]]'
 
 echo "linux test runner: $checks checks, $failures failures"
 [[ $failures == 0 ]]

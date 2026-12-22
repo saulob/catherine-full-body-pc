@@ -10,9 +10,10 @@
 #   tools/package-linux.sh --verify DIR            check an AppDir
 #   tools/package-linux.sh --verify-appimage FILE  read an AppImage with unsquashfs (nothing started) and check it all
 #
-# Release AppImages are built on Ubuntu 20.04 (packaging/linux/ci-deps.sh): no shipped ELF may need a glibc newer than
+# Release AppImages are built on Ubuntu 20.04 (UbuntuBuild; elsewhere packaging/linux/ci-deps.sh): no shipped ELF may need a glibc newer than
 # 2.31. GPU drivers, the Vulkan loader, X11/Wayland, audio and glibc always come from the player's system.
 set -euo pipefail
+[[ ${BASH_SOURCE[0]} == "$0" && -z ${UB_RUN_ID:-} && -x /opt/ubuntu-build/bin/ub-run ]] && exec /opt/ubuntu-build/bin/ub-run --project cfb --config release -- bash "$0" "$@"
 
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 . "$root/tools/_publish.sh"
@@ -66,7 +67,7 @@ newer_than() { [[ $1 != "$2" && $(printf '%s\n' "$1" "$2" | sort -V | tail -1) =
 check_build_host() { # glibc-version
     [[ $1 =~ ^[0-9]+\.[0-9]+$ ]] || die "Cannot tell this system's glibc version ($1)"
     if newer_than "$1" "$max_glibc"; then
-        die "This system has glibc $1. Release AppImages are built on Ubuntu 20.04 (glibc $max_glibc): see packaging/linux/ci-deps.sh."
+        die "This system has glibc $1. Release AppImages are built on Ubuntu 20.04 (glibc $max_glibc): UbuntuBuild, or see packaging/linux/ci-deps.sh."
     fi
 }
 is_elf() { [[ $(head -c 4 -- "$1" | od -An -tx1 | tr -d ' \n') == 7f454c46 ]]; }
@@ -277,7 +278,8 @@ verify_embedded_runtime() { # appimage runtime
     echo "Embedded runtime: the pinned runtime ($(sha256sum -- "$runtime" | cut -d' ' -f1)), $size bytes"
 }
 
-# A pinned packaging input: kept in build/appimage, imported from a sibling port's cache, or (appimagetool) downloaded.
+# A pinned packaging input: kept in build/appimage, imported from the UbuntuBuild stores or a sibling port's cache, or
+# (appimagetool) downloaded and kept in $UB_DL_CACHE under its SHA-256.
 pinned_input() { # file sha256 [url]
     local file=$1 sha=$2 url=${3:-}
     [[ -f $file ]] && echo "$sha  $file" | sha256sum -c --status - && return 0
@@ -286,6 +288,9 @@ pinned_input() { # file sha256 [url]
     [[ -n $url ]] || return 1
     curl -fL --retry 3 -o "$file.part" "$url" >&2
     echo "$sha  $file.part" | sha256sum -c --status - || { rm -f -- "$file.part"; return 1; }
+    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha ]]; then
+        cp -- "$file.part" "$UB_DL_CACHE/$sha.part.$$" && mv -f -- "$UB_DL_CACHE/$sha.part.$$" "$UB_DL_CACHE/$sha" || rm -f -- "$UB_DL_CACHE/$sha.part.$$"
+    fi
     chmod 755 "$file.part"
     mv -f -- "$file.part" "$file"
 }
@@ -385,7 +390,7 @@ stage_licences() { # appdir ffmpeg-prefix owners-file
         elif component=${source_built[${lib%%.so*}]:-} && [[ -n $component && $(readlink -f -- "$path") == /usr/local/lib/* ]]; then
             local texts=() text
             for text in /usr/local/share/licenses/"$component"/*; do [[ $text == *.stamp ]] || texts+=("$text"); done
-            ((${#texts[@]})) && [[ -f ${texts[0]} ]] || die "No licence text in /usr/local/share/licenses/$component (run packaging/linux/ci-deps.sh)"
+            ((${#texts[@]})) && [[ -f ${texts[0]} ]] || die "No licence text in /usr/local/share/licenses/$component (UbuntuBuild is provisioned once, ub-doctor checks it; elsewhere packaging/linux/ci-deps.sh)"
             mkdir -p "$licenses/system/$component"
             install -m644 "${texts[@]}" "$licenses/system/$component/"
             printf '\n%s (%s, built from source by packaging/linux/ci-deps.sh)\n  Licence text: system/%s/\n' \
@@ -418,7 +423,7 @@ main() {
         return
     fi
     for tool in readelf objdump objcopy strip patchelf ldd sha256sum od perl; do
-        command -v "$tool" >/dev/null || die "Missing $tool (packaging/linux/ci-deps.sh)"
+        command -v "$tool" >/dev/null || die "Missing $tool (UbuntuBuild is provisioned once, ub-doctor checks it; elsewhere packaging/linux/ci-deps.sh)"
     done
     if [[ -n $verify_file ]]; then
         verify_appimage "$verify_file"
@@ -427,7 +432,7 @@ main() {
 
     [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || die 'Packaging needs Linux x86_64 (Windows: tools\package.ps1).'
     for tool in curl dpkg-query desktop-file-validate install unsquashfs; do
-        command -v "$tool" >/dev/null || die "Missing $tool (packaging/linux/ci-deps.sh)"
+        command -v "$tool" >/dev/null || die "Missing $tool (UbuntuBuild is provisioned once, ub-doctor checks it; elsewhere packaging/linux/ci-deps.sh)"
     done
     local host_glibc
     host_glibc=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
