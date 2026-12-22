@@ -170,6 +170,7 @@ finish_step() {
     if ((step_code == 0)); then record "$name" passed "$elapsed" '' "$log"
     elif ((step_code == 124 || step_code == 137)); then record "$name" 'timed out' "$elapsed" "no result within $seconds s; stopped" "$log"
     elif ((step_code == 77)); then record "$name" 'not run' "$elapsed" 'its inputs are unavailable' "$log"
+    elif ((step_code == 78)); then record "$name" skipped "$elapsed" 'this machine has no device for it' "$log"
     elif ((step_code > 128)); then record "$name" crashed "$elapsed" "signal $((step_code - 128))" "$log"
     else record "$name" failed "$elapsed" "exit code $step_code" "$log"
     fi
@@ -251,20 +252,21 @@ report() {
     for name in Build 'Standard tests' HighRefresh; do
         [[ $(stage_state "$name") == 'NOT RUN' ]] || printf '%s: %s\n' "$name" "$(stage_state "$name")"
     done
-    local passed=0 failures=0 crashed=0 timeouts=0 blocked=0 not_run=0 interrupted=0
+    local passed=0 failures=0 crashed=0 timeouts=0 blocked=0 not_run=0 interrupted=0 optional=0
     for entry in "${results[@]}"; do
         IFS='|' read -r name status seconds detail entry_stage log <<<"$entry"
-        case $status in failed|crashed|"timed out"|interrupted) bad+=("$entry") ;; blocked|"not run") skipped+=("$entry") ;; esac
+        case $status in failed|crashed|"timed out"|interrupted) bad+=("$entry") ;; blocked|"not run"|skipped) skipped+=("$entry") ;; esac
         [[ $entry_stage != Build ]] || continue
         suites=$((suites + 1))
         case $status in
             passed) passed=$((passed + 1)) ;; failed) failures=$((failures + 1)) ;; crashed) crashed=$((crashed + 1)) ;;
             "timed out") timeouts=$((timeouts + 1)) ;; blocked) blocked=$((blocked + 1)) ;; "not run") not_run=$((not_run + 1)) ;;
-            interrupted) interrupted=$((interrupted + 1)) ;;
+            interrupted) interrupted=$((interrupted + 1)) ;; skipped) optional=$((optional + 1)) ;;
         esac
     done
     printf '\nTest suites: %d\nPassed: %d | Failed: %d | Crashed: %d | Timed out: %d | Blocked: %d | Not run: %d' \
         "$suites" "$passed" "$failures" "$crashed" "$timeouts" "$blocked" "$not_run"
+    ((!optional)) || printf ' | Skipped: %d' "$optional"
     ((!interrupted)) || printf ' | Interrupted: %d' "$interrupted"
     printf '\n'
     ((planned <= ${#results[@]})) || printf 'Pending (never started): %d of %d steps\n' $((planned - ${#results[@]})) "$planned"

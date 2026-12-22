@@ -98,6 +98,14 @@ exit (Complete-Validation)
     Check ($r.Directory -ne $first.Directory -and (Test-Path -LiteralPath (Join-Path $first.Directory 'summary.txt')) -and
         [IO.File]::ReadAllText($latest) -eq $r.Summary) 'earlier runs are kept and latest follows the newest'
 
+    $r = Invoke-Scenario 'skipped' @'
+Start-Validation 'Tests' @('Standard tests') 2 $false $logs
+Fake 'cfb-first-tests' 'exit 0'
+Fake 'cfb-no-device' 'exit 78'
+exit (Complete-Validation)
+'@
+    Check ($r.Code -eq 0 -and $r.Summary -like '*Passed: 1 | Failed: 0*Skipped: 1*' -and $r.Summary -like '*`[skipped`] cfb-no-device*') 'a suite without its device is skipped and listed, never counted as passed'
+
     $r = Invoke-Scenario 'volume' @'
 Start-Validation 'Tests' @('Standard tests') 3 $false $logs
 $a = Start-ValidationStep 'cfb-loud-a' 'Standard tests' $pwsh @('-NoProfile', '-NonInteractive', '-Command', '1..3000 | ForEach-Object { "MATRIX PASS a $_" }') 60

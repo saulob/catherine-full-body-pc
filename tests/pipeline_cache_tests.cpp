@@ -1,4 +1,4 @@
-// Pipeline cache invalidation after the NVIDIA shader-interface change: shaders and pipeline keys cached by earlier
+// Pipeline cache invalidation after a shader or vertex input change: shaders and pipeline keys cached by earlier
 // builds are read as stale and removed one by one, never the whole cache or other user data. No Vulkan device.
 #include <cstdio>
 #include <filesystem>
@@ -22,9 +22,10 @@ int g_failures = 0;
         }                                                                                          \
     } while (0)
 
-// The last versions written before the shader-interface change.
-constexpr u32 PreviousShaderBinaryVersion = 8;
-constexpr u32 PreviousPipelineKeyVersion = 6;
+// The last versions written before vertex inputs were described from the key.
+constexpr u32 PreviousShaderBinaryVersion = 9;
+constexpr u32 PreviousShaderMetaVersion = 9;
+constexpr u32 PreviousPipelineKeyVersion = 7;
 
 std::string ReadSource(const std::string& relative) {
     std::ifstream file{std::filesystem::path{CFB_SOURCE_DIR} / relative, std::ios::binary};
@@ -49,6 +50,7 @@ bool Has(const std::string& text, const std::string& needle) {
 
 void EarlierBuildsAreStale() {
     CHECK(Serialization::ShaderBinaryVersion > PreviousShaderBinaryVersion);
+    CHECK(Serialization::ShaderMetaVersion > PreviousShaderMetaVersion);
     CHECK(Serialization::PipelineKeyVersion > PreviousPipelineKeyVersion);
 }
 

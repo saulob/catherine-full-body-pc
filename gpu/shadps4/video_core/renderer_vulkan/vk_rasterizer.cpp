@@ -27,6 +27,7 @@
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_hle.h"
+#include "video_core/renderer_vulkan/vk_vertex_input_emit.h"
 #include "video_core/texture_cache/image_view.h"
 #include "video_core/texture_cache/texture_cache.h"
 
@@ -1653,7 +1654,8 @@ void Rasterizer::EmitVertexBuffers() {
     // cfb: only the used entries go into the recording chunk (the static vectors hold 32 of
     // each: ~3 KiB copied per draw).
     auto& v = vertex_binds;
-    const bool dynamic_input = instance.IsVertexInputDynamicState();
+    const auto mode = instance.GetVertexInputMode();
+    const bool dynamic_input = mode == VertexInputRoute::Mode::Dynamic;
     const u32 num_buffers = v.num_buffers;
     scheduler.ReserveRecordData(
         v.bindings.size() * sizeof(v.bindings[0]) + v.attributes.size() * sizeof(v.attributes[0]) +
@@ -1663,7 +1665,7 @@ void Rasterizer::EmitVertexBuffers() {
                           attributes = scheduler.RecordData(std::span<const vk::VertexInputAttributeDescription2EXT>{
                               v.attributes.data(), v.attributes.size()})](
                              vk::CommandBuffer cmdbuf) {
-            cmdbuf.setVertexInputEXT(bindings, attributes);
+            VertexInputRoute::SetLayout(cmdbuf, bindings, attributes);
         });
     }
     if (num_buffers == 0) {
@@ -1672,16 +1674,15 @@ void Rasterizer::EmitVertexBuffers() {
     const auto buffers = scheduler.RecordData(std::span<const vk::Buffer>{v.host_buffers.data(), num_buffers});
     const auto offsets = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_offsets.data(), num_buffers});
     if (dynamic_input) {
-        scheduler.Record([num_buffers, buffers, offsets](vk::CommandBuffer cmdbuf) {
-            cmdbuf.bindVertexBuffers(0, num_buffers, buffers.data(), offsets.data());
+        scheduler.Record([mode, buffers, offsets](vk::CommandBuffer cmdbuf) {
+            VertexInputRoute::BindStreams(cmdbuf, mode, {buffers, offsets});
         });
         return;
     }
     const auto sizes = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_sizes.data(), num_buffers});
     const auto strides = scheduler.RecordData(std::span<const vk::DeviceSize>{v.host_strides.data(), num_buffers});
-    scheduler.Record([num_buffers, buffers, offsets, sizes, strides](vk::CommandBuffer cmdbuf) {
-        cmdbuf.bindVertexBuffers2(0, num_buffers, buffers.data(), offsets.data(), sizes.data(),
-                                  strides.data());
+    scheduler.Record([mode, buffers, offsets, sizes, strides](vk::CommandBuffer cmdbuf) {
+        VertexInputRoute::BindStreams(cmdbuf, mode, {buffers, offsets, sizes, strides});
     });
 }
 
@@ -1698,7 +1699,6 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
     auto& bindings = v.bindings;
     attributes.clear();
     bindings.clear();
-    VertexInputs<vk::VertexInputBindingDivisorDescriptionEXT> divisors;
     VertexInputs<AmdGpu::Buffer> guest_buffers;
     // Inputs a draw-preparation worker read from the same registers and (verified) user data.
     const auto& fetch = pipeline->GetFetchShader();
@@ -1725,7 +1725,7 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
         bindings.assign(ready->bindings, ready->bindings + ready->count);
         guest_buffers.assign(ready->buffers, ready->buffers + ready->count);
     } else {
-        pipeline->GetVertexInputs(attributes, bindings, divisors, guest_buffers,
+        pipeline->GetVertexInputs(attributes, bindings, guest_buffers,
                                   regs.vgt_instance_step_rate_0, regs.vgt_instance_step_rate_1);
     }
 

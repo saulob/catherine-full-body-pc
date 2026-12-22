@@ -56,8 +56,9 @@
   Builds only the localization tests (incremental) and runs them through the supervisor, with the prepared game image for
   the real-archive checks. No game, no window.
 .PARAMETER Gpu
-  Builds only the driver call register probe, pipeline cache, device lost, presentation, shader interface, render lifetime
-  and crash detection tests, runs them through the supervisor and prints the TEST RESULT summary. No game, no window, no GPU.
+  Builds only the driver call register probe, pipeline cache, vertex input (GPU compatibility profiles, and offscreen
+  rendering on this PC's Vulkan GPU), device lost, presentation, shader interface, render lifetime and crash detection
+  tests, runs them through the supervisor and prints the TEST RESULT summary. No game, no window.
 .PARAMETER Packaging
   Builds only the installer, build diagnostics, Windows hardening and driver call register probe tests, runs the test supervisor, release check and release publishing
   tests with them through the supervisor and prints the TEST RESULT summary. Synthetic files in temporary folders only:
@@ -208,6 +209,8 @@ $tests = [ordered]@{
     'cfb-render-lifetime-tests' = 'render lifetime tests (low video memory fallbacks, samplers kept until the GPU is done)'
     'cfb-shader-interface-tests' = 'shader interface tests (NVIDIA clip-distance emulation on both sides of the fragment inputs)'
     'cfb-pipeline-cache-tests' = 'pipeline cache tests (shaders and pipeline keys of earlier builds are stale and removed one by one)'
+    'cfb-vertex-input-tests'   = 'vertex input tests without a GPU (simulated Intel, NVIDIA and AMD profiles, the one of bug report CFB-BL9NM4 included: input route, packed float decode, interpolation and the startup line; pipeline keys and descriptions from the same V#s, prepared pipelines refused after a V# change, damaged and mismatched cache entries refused, recompiled shaders, fault reports bounded, vertex commands and alternating draws)'
+    'cfb-vertex-input-gpu-tests' = 'vertex input rendering tests, offscreen on this PC''s Vulkan GPU (dynamic and static input and the packed float decode drawing the same pixels; morphed, reused, interleaved and indexed vertices; a stale prepared pipeline refused; skipped without a Vulkan 1.3 device; an Intel profile on another GPU is a simulation)'
     'cfb-isa-tests'            = 'MOVBE and BMI1 emulation tests'
     'cfb-jaguar-recip-tests'   = 'Jaguar RSQRTPS/RCPPS tests on this processor (the correction rule and its zero cases; the Intel, Jaguar and unknown host checks; the 49 vector-math sites planned on a synthetic image, any changed instruction or relay padding refusing all of them; every patched window run against the original instructions with the rule applied, xmm results, rax, rcx, rdx, flags and the stack unchanged; the game''s normalize turning session 065''s pull direction into exactly -1.0, so the hang anchor moves one cell; the loader planning it after the render resolution and leaving the thunks read-only)'
     'cfb-videodec-tests'       = 'Videodec2 structure size and NV12 layout tests'

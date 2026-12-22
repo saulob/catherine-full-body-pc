@@ -67,6 +67,13 @@ vk::Format SurfaceFormat(AmdGpu::DataFormat data_format, AmdGpu::NumberFormat nu
 /// readers such as the draw-preparation workers.
 vk::Format TrySurfaceFormat(AmdGpu::DataFormat data_format, AmdGpu::NumberFormat num_format);
 
+/// The format a vertex attribute is read with: packed floats as raw bits where the shader unpacks them.
+constexpr vk::Format VertexInputFormat(vk::Format format, bool unpack_packed_float) {
+    return unpack_packed_float && format == vk::Format::eB10G11R11UfloatPack32
+               ? vk::Format::eR32Uint
+               : format;
+}
+
 struct DepthFormatInfo {
     AmdGpu::DepthBuffer::ZFormat z_format;
     AmdGpu::DepthBuffer::StencilFormat stencil_format;

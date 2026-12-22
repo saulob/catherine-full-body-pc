@@ -410,6 +410,19 @@ target_compile_definitions(cfb-pipeline-cache-tests PRIVATE CFB_SOURCE_DIR="${CM
 target_compile_options(cfb-pipeline-cache-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pipeline-cache-tests PRIVATE cfbgpu)
 
+# Focused tests of the vertex input routes and GPU compatibility profiles, without a GPU and rendered offscreen on this
+# machine's (tools\test.ps1); not part of the default build.
+foreach (suite vertex-input vertex-input-gpu)
+    string(REPLACE - _ source ${suite})
+    add_executable(cfb-${suite}-tests EXCLUDE_FROM_ALL tests/${source}_tests.cpp)
+    set_target_properties(cfb-${suite}-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+    target_include_directories(cfb-${suite}-tests PRIVATE gpu/shim tests src ${CMAKE_BINARY_DIR}/gpu/include)
+    target_include_directories(cfb-${suite}-tests SYSTEM PRIVATE gpu/shadps4 gpu/third_party/gcn/include
+        gpu/third_party/half/include gpu/third_party/xbyak)
+    target_compile_options(cfb-${suite}-tests PRIVATE -Wall -Wextra -Werror)
+    target_link_libraries(cfb-${suite}-tests PRIVATE cfbgpu)
+endforeach ()
+
 # Focused tests of the callee-saved register probe around driver calls (tools\test.ps1); not part of the default build.
 add_executable(cfb-abi-probe-tests EXCLUDE_FROM_ALL tests/abi_probe_tests.cpp gpu/shim/cfb_abi_probe.cpp)
 set_target_properties(cfb-abi-probe-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)

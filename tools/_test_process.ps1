@@ -134,8 +134,9 @@ function Complete-TestProcess($Job) {
         $Job.Process.WaitForExit()
         $result.Code = $Job.Process.ExitCode
         $unsigned = [uint32]($result.Code -band 0xFFFFFFFFL)
-        $result.Status = if ($result.Code -eq 0) { 'passed' } elseif ($unsigned -ge [uint32]3221225472 -or $unsigned -eq [uint32]2147483651) { 'crashed' } else { 'failed' }
-        $result.Detail = Format-ExitCode $result.Code
+        # 78: this machine has no device the suite could run on.
+        $result.Status = if ($result.Code -eq 0) { 'passed' } elseif ($result.Code -eq 78) { 'skipped' } elseif ($unsigned -ge [uint32]3221225472 -or $unsigned -eq [uint32]2147483651) { 'crashed' } else { 'failed' }
+        $result.Detail = if ($result.Status -eq 'skipped') { 'this machine has no device for it' } else { Format-ExitCode $result.Code }
     }
     $Job.Process.Dispose()
     $Job.Process = $null
@@ -171,11 +172,14 @@ function Write-TestFailure($Result) {
 function Write-TestSummary($Results) {
     $all = New-Object System.Collections.Generic.List[object]
     foreach ($item in $Results) { $all.Add($item) }
-    $bad = @($all | Where-Object { $_.Status -ne 'passed' })
+    $skipped = @($all | Where-Object { $_.Status -eq 'skipped' })
+    $bad = @($all | Where-Object { $_.Status -notin 'passed', 'skipped' })
     Write-Host ''
-    Write-Host "==> Test suites: $($all.Count - $bad.Count) of $($all.Count) passed"
+    Write-Host "==> Test suites: $($all.Count - $bad.Count - $skipped.Count) of $($all.Count) passed"
+    foreach ($item in $skipped) { Write-Host "  [skipped] $($item.Name): $($item.Detail)" -ForegroundColor Yellow }
     foreach ($item in $bad) { Write-Host "  [$($item.Status)] $($item.Name): $($item.Detail)" -ForegroundColor Red }
     if ($bad.Count) { Write-Host "TEST RESULT: FAILED ($($bad.Count) of $($all.Count) suites did not pass)" -ForegroundColor Red; return 1 }
-    Write-Host "TEST RESULT: ALL $($all.Count) SUITES PASSED" -ForegroundColor Green
+    if ($skipped.Count) { Write-Host "TEST RESULT: PASSED, $($skipped.Count) of $($all.Count) suites skipped on this machine" -ForegroundColor Green }
+    else { Write-Host "TEST RESULT: ALL $($all.Count) SUITES PASSED" -ForegroundColor Green }
     return 0
 }

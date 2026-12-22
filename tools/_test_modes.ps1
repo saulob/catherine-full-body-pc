@@ -32,9 +32,9 @@ $script:FocusedModes = [ordered]@{
         NeedsNode = $false
     }
     Gpu = @{
-        Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
         Scripts = @()
-        Suites = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        Suites = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
         NeedsPreparedImage = $false
         NeedsNode = $false
     }
@@ -250,7 +250,7 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
             Write-Step "Running tests\$name"
             $arguments = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $script:RepoRoot "tests\$name"))
             $results.Add((& $run $name $pwsh $arguments))
-            if ($results[$results.Count - 1].Status -ne 'passed') { Write-TestFailure $results[$results.Count - 1] }
+            if ($results[$results.Count - 1].Status -notin 'passed', 'skipped') { Write-TestFailure $results[$results.Count - 1] }
         }
         foreach ($name in $plan.Suites) {
             if ($stale -contains $name) {
@@ -259,7 +259,7 @@ function Invoke-FocusedTests([string[]]$Modes, [int]$Jobs, [string]$BuildDir, [h
             }
             Write-Step "Running $name"
             $results.Add((& $run $name ([IO.Path]::Combine($BuildDir, 'bin', "$name.exe")) @()))
-            if ($results[$results.Count - 1].Status -ne 'passed') { Write-TestFailure $results[$results.Count - 1] }
+            if ($results[$results.Count - 1].Status -notin 'passed', 'skipped') { Write-TestFailure $results[$results.Count - 1] }
         }
         if ($plan.NeedsPreparedImage -and -not $root) {
             $results.Add((New-FocusedResult 'prepared game image' 'not run' 1 'game\prepared\CUSA14836-1.00\data\Base.cpk is missing: the real-image checks did NOT execute; prepare the game first'))

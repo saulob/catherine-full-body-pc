@@ -33,6 +33,7 @@
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_cache.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
+#include "video_core/renderer_vulkan/vk_vertex_input_state.h"
 #include "video_core/renderer_vulkan/vk_warmup_inbox.h"
 
 namespace Vulkan {
@@ -998,44 +999,6 @@ PipelineCache::CacheLoad PipelineCache::LoadComputePipeline(const CachedPipeline
     return CacheLoad::Loaded;
 }
 
-void GraphicsPipelineKey::Serialize(Serialization::Archive& ar) const {
-    Serialization::Writer key{ar};
-
-    key.Write(this, sizeof(*this));
-}
-
-bool GraphicsPipelineKey::Deserialize(Serialization::Archive& ar) {
-    Serialization::Reader key{ar};
-
-    key.Read(this, sizeof(*this));
-    return true;
-}
-
-void GraphicsPipeline::SerializationSupport::Serialize(Serialization::Archive& ar) const {
-    Serialization::Writer sdata{ar};
-
-    sdata.Write(&vertex_attributes, sizeof(vertex_attributes));
-    sdata.Write(&vertex_bindings, sizeof(vertex_bindings));
-    sdata.Write(&divisors, sizeof(divisors));
-    sdata.Write(multisampling);
-    sdata.Write(tcs);
-    sdata.Write(tes);
-    sdata.Write(fragment);
-}
-
-bool GraphicsPipeline::SerializationSupport::Deserialize(Serialization::Archive& ar) {
-    Serialization::Reader sdata{ar};
-
-    sdata.Read(&vertex_attributes, sizeof(vertex_attributes));
-    sdata.Read(&vertex_bindings, sizeof(vertex_bindings));
-    sdata.Read(&divisors, sizeof(divisors));
-    sdata.Read(multisampling);
-    sdata.Read(tcs);
-    sdata.Read(tes);
-    sdata.Read(fragment);
-    return true;
-}
-
 PipelineCache::CacheLoad PipelineCache::LoadGraphicsPipeline(const CachedPipelineKey& key) {
     if (graphics_pipelines.contains(key.graphics_key)) {
         return CacheLoad::Skipped;
@@ -1054,6 +1017,11 @@ PipelineCache::CacheLoad PipelineCache::LoadGraphicsPipeline(const CachedPipelin
         if (stage != CacheLoad::Loaded) {
             return stage;
         }
+    }
+
+    if (!VertexInputRoute::StoredInputsFit(sel.fetch_shader, instance.GetVertexInputMode(),
+                                           key.graphics_key, key.sdata)) {
+        return CacheLoad::Stale;
     }
 
     auto sdata = key.sdata;
@@ -1218,7 +1186,7 @@ void PipelineCache::WarmUp(const std::function<void(u32, u32)>& progress) {
             }
             const auto result = key.compute ? LoadComputePipeline(key) : LoadGraphicsPipeline(key);
             if (result == CacheLoad::Stale) {
-                RemoveStaleKey(name, "a stage was compiled again or is no longer cached");
+                RemoveStaleKey(name, "its stages or vertex inputs no longer match");
             }
             num_pipelines += result == CacheLoad::Loaded;
         });
@@ -1399,6 +1367,13 @@ void PipelineCache::ReadWarmEntry(BackgroundWarmup& warm, std::vector<u8>&& data
             return skip();
         }
         entry.stages[i] = stage;
+    }
+    if (const auto& vertex = entry.stages[u32(Shader::SwStage::Vertex)];
+        !entry.compute && vertex && vertex->module &&
+        !VertexInputRoute::StoredInputsFit(vertex->fetch, instance.GetVertexInputMode(),
+                                           entry.graphics_key, entry.sdata)) {
+        RemoveStaleKey(name, "its vertex inputs do not match its key");
+        return skip();
     }
     entry.queued = std::chrono::steady_clock::now();
     warm.read.Push(std::move(entry));
@@ -1653,27 +1628,6 @@ bool Info::Deserialize(Serialization::Archive& ar) {
     info.Read(flattened_ud_buf);
 
     return srt_info.Deserialize(ar);
-}
-
-void Gcn::FetchShaderData::Serialize(Serialization::Archive& ar) const {
-    Serialization::Writer fetch{ar};
-    ar.Grow(6 + attributes.size() * sizeof(VertexAttribute));
-
-    fetch.Write(size);
-    fetch.Write(vertex_offset_sgpr);
-    fetch.Write(instance_offset_sgpr);
-    fetch.Write(attributes);
-}
-
-bool Gcn::FetchShaderData::Deserialize(Serialization::Archive& ar) {
-    Serialization::Reader fetch{ar};
-
-    fetch.Read(size);
-    fetch.Read(vertex_offset_sgpr);
-    fetch.Read(instance_offset_sgpr);
-    fetch.Read(attributes);
-
-    return true;
 }
 
 void PersistentSrtInfo::Serialize(Serialization::Archive& ar) const {

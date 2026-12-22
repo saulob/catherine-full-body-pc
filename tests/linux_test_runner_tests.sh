@@ -81,6 +81,13 @@ check 'the default output is short and has no suite output' '! grep -q "MATRIX P
 check 'the large output is complete in the logs' 'grep -qx "\[cfb-good\] MATRIX PASS 3000" "$work/tree/logs/run_001/tests.log"'
 
 status=0
+run 'validation_start T 2 "$root/logs"; trap validation_abort EXIT
+    set_stage "Standard tests"
+    run_suite cfb-one 30 true; run_suite cfb-no-device 30 bash -c "exit 78"
+    code=0; validation_finish || code=$?; exit $code' || status=$?
+check 'a suite without its device is skipped, never passed' '((status == 0)) && grep -q "Passed: 1 | .*Skipped: 1" "$summary" && grep -q "\[skipped\] cfb-no-device" "$summary"'
+
+status=0
 progress=1 run 'validation_start T 2 "$root/logs"; trap validation_abort EXIT
     run_suite cfb-one 30 true; progress_lines; run_suite cfb-two 30 true
     code=0; validation_finish || code=$?; exit $code' || status=$?
@@ -94,7 +101,7 @@ run 'validation_start T 3 "$root/logs"; trap validation_abort EXIT; trap "exit 1
     run_suite cfb-running 30 bash -c "echo written while running; sleep 20"
     echo not reached' || status=$?
 check 'an interrupted run is never a pass' '((status != 0)) && grep -q "VALIDATION INTERRUPTED" "$summary" && grep -q "cfb-running  (INTERRUPTED" "$summary"'
-check 'it keeps the log and names what is pending' 'grep -q "written while running" "$work/tree/logs/run_003/suites/cfb-running.log" && grep -q "Pending (never started): 1 of 3" "$summary"'
+check 'it keeps the log and names what is pending' 'grep -q "written while running" "$work/tree/logs/run_004/suites/cfb-running.log" && grep -q "Pending (never started): 1 of 3" "$summary"'
 
 # A failed build: a dry run lists only the globbed directory check and the CMake re-run, so only a real run of each
 # target confirms it. The old program of the failed target is never started; the independent suite runs.

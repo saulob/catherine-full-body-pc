@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "video_core/renderer_vulkan/vk_gpu_compat.h"
 #include "video_core/renderer_vulkan/vk_platform.h"
 
 #define TRACY_VK_USE_SYMBOL_TABLE
@@ -198,10 +199,16 @@ public:
         return dynamic_state_3 && dynamic_state_3_features.extendedDynamicState3ColorWriteMask;
     }
 
-    /// Returns true when VK_EXT_vertex_input_dynamic_state is supported.
+    /// Returns true when VK_EXT_vertex_input_dynamic_state is used.
     bool IsVertexInputDynamicState() const {
-        return vertex_input_dynamic_state;
+        return vertex_input.mode == GpuCompat::VertexInput::Dynamic;
     }
+
+    GpuCompat::VertexInput GetVertexInputMode() const {
+        return vertex_input.mode;
+    }
+
+    GpuCompat::Capabilities GetCompatCapabilities() const;
 
     /// Returns true when VK_KHR_fragment_shader_barycentric is supported.
     bool IsFragmentShaderBarycentricSupported() const {
@@ -583,7 +590,7 @@ private:
     bool depth_clip_enable{};
     bool dynamic_state_3{};
     bool depth_range_unrestricted{};
-    bool vertex_input_dynamic_state{};
+    GpuCompat::VertexInputChoice vertex_input{GpuCompat::VertexInput::DynamicStrides};
     bool list_restart{};
     bool provoking_vertex{};
     bool shader_stencil_export{};

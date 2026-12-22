@@ -12,7 +12,7 @@
 #   tools/build.sh --updater-ui       manual: the self-update of a copy of the dist/ AppImage; opens the launcher
 #   tools/build.sh --bug-report       build and run the Bug Report tests against the report Worker on loopback (Node.js)
 #   tools/build.sh --localization     build and run the localization tests only
-#   tools/build.sh --gpu              the driver call probe, pipeline cache and other headless graphics tests
+#   tools/build.sh --gpu              the driver call probe, pipeline cache, vertex input and other headless graphics tests
 #   tools/build.sh --packaging        the packaging safety and test isolation checks
 #   tools/build.sh --controllers      the controller tests: Nintendo Controls, Keyboard Player, Controller Assignment
 #   tools/build.sh --no-clothes       the No Clothes tests with the settings, keys and localization suites
@@ -348,7 +348,7 @@ suites=(cfb-memory-posix-tests cfb-hang-watchdog-tests cfb-download-tests cfb-te
     cfb-window-tests cfb-cursor-tests cfb-pad-logic-tests cfb-pad-tests cfb-runtime-tests cfb-thread-cancel-tests cfb-broken-pipe-tests
     cfb-tiling-tests cfb-device-lost-tests cfb-present-tests cfb-frame-pacing-tests cfb-engine-probe-tests
     cfb-game-timing-tests cfb-gameplay-probe-tests cfb-render-lifetime-tests cfb-shader-interface-tests
-    cfb-pipeline-cache-tests cfb-abi-probe-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
+    cfb-pipeline-cache-tests cfb-vertex-input-tests cfb-vertex-input-gpu-tests cfb-abi-probe-tests cfb-isa-tests cfb-jaguar-recip-tests cfb-videodec-tests cfb-crash-tests
     cfb-launcher-render-tests cfb-launcher-ui-tests cfb-launcher-install-tests cfb-update-tests cfb-update-network-tests cfb-report-tests
     cfb-report-page-tests cfb-trophy-tests cfb-game-patch-tests cfb-savedata-tests cfb-addcont-tests
     cfb-build-compat-tests cfb-exit-game-tests cfb-no-clothes-tests cfb-file-overlay-tests cfb-controller-prompts-tests cfb-localization-tests
@@ -530,7 +530,7 @@ fi
 game_root=$(prepared_root)
 [[ -n $game_root ]] && export CFB_GAME_ROOT=$game_root
 eboot=$root/game/prepared/CUSA14836-1.00/eboot.bin
-gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-device-lost-tests cfb-present-tests
+gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-vertex-input-tests cfb-vertex-input-gpu-tests cfb-device-lost-tests cfb-present-tests
     cfb-shader-interface-tests cfb-render-lifetime-tests cfb-crash-tests)
 controllers_suites=(cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-launcher-ui-tests cfb-localization-tests)
 no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)

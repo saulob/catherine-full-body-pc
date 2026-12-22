@@ -56,7 +56,7 @@ $plan = Get-FocusedPlan @('Localization')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-localization-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-localization-tests' -and
     @($plan.Scripts).Count -eq 0 -and $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'Localization builds and runs only the localization suite, with the prepared image'
 $plan = Get-FocusedPlan @('Gpu')
-Check ((@($plan.Suites) -join ',') -eq 'cfb-abi-probe-tests,cfb-pipeline-cache-tests,cfb-device-lost-tests,cfb-present-tests,cfb-shader-interface-tests,cfb-render-lifetime-tests,cfb-crash-tests' -and
+Check ((@($plan.Suites) -join ',') -eq 'cfb-abi-probe-tests,cfb-pipeline-cache-tests,cfb-vertex-input-tests,cfb-vertex-input-gpu-tests,cfb-device-lost-tests,cfb-present-tests,cfb-shader-interface-tests,cfb-render-lifetime-tests,cfb-crash-tests' -and
     (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsNode -and -not $plan.NeedsPreparedImage) 'Gpu builds and runs only the graphics suites, without a game'
 $plan = Get-FocusedPlan @('Controllers')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-tests,cfb-pad-logic-tests,cfb-pad-tests,cfb-launcher-ui-tests,cfb-localization-tests' -and (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and

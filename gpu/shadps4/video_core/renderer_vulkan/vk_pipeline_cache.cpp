@@ -31,6 +31,7 @@
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
 #include "video_core/renderer_vulkan/vk_shader_util.h"
+#include "video_core/renderer_vulkan/vk_vertex_input_state.h"
 
 namespace Vulkan {
 
@@ -327,6 +328,8 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
       desc_heap{instance, scheduler.GetWorkSemaphore(), DescriptorHeapSizes} {
     sel.regs = &liverpool->regs;
     const auto& vk12_props = instance.GetVk12Properties();
+    const auto gpu = instance.GetCompatCapabilities();
+    const auto interpolation = GpuCompat::ChooseInterpolation(gpu);
     profile = Shader::Profile{
         .max_viewport_width = instance.GetMaxViewportWidth(),
         .max_viewport_height = instance.GetMaxViewportHeight(),
@@ -372,11 +375,8 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
             instance_.IsAmdShaderExplicitVertexParameterSupported(),
         .supports_fragment_shader_barycentric = instance_.IsFragmentShaderBarycentricSupported(),
         .supports_shader_subgroup_clock = instance_.IsShaderSubgroupClockSupported(),
-        .needs_manual_interpolation = instance.IsFragmentShaderBarycentricSupported() &&
-                                      instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
-        // cfb: older NVIDIA GPUs (Pascal) have no barycentrics.
-        .needs_integer_interpolation_fix = !instance.IsFragmentShaderBarycentricSupported() &&
-                                           instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
+        .needs_manual_interpolation = interpolation.manual,
+        .needs_integer_interpolation_fix = interpolation.integer_fix,
         // A GCN wave split across host subgroups needs workgroup barriers for its LDS accesses.
         .needs_lds_barriers = instance.GetDriverID() == vk::DriverId::eNvidiaProprietary ||
                               instance.GetDriverID() == vk::DriverId::eMesaKosmickrisp ||
@@ -385,6 +385,7 @@ PipelineCache::PipelineCache(const Instance& instance_, Scheduler& scheduler_,
         .needs_unorm_fixup = instance.GetDriverID() == vk::DriverId::eMesaKosmickrisp,
         .needs_clip_distance_emulation = instance.GetDriverID() == vk::DriverId::eNvidiaProprietary,
         .supports_shader_stencil_export = instance_.IsShaderStencilExportSupported(),
+        .unpack_packed_float_vertex_input = GpuCompat::UnpacksPackedVertexFloats(gpu),
     };
 
     auto [cache_result, cache] = instance.GetDevice().createPipelineCacheUnique({});
@@ -735,7 +736,19 @@ const GraphicsPipeline* PipelineCache::TryPreparedPipeline(const PreparedDraw& p
         }
     }
     const auto it = graphics_pipelines.find(prepared.key);
-    return it != graphics_pipelines.end() && !it->second->Failed() ? it->second.get() : nullptr;
+    if (it == graphics_pipelines.end() || it->second->Failed()) {
+        return nullptr;
+    }
+    // The V# tables are outside the flattened user data: the worker may have read them too early.
+    const auto& pipeline = *it->second;
+    if (pipeline.GetFetchShader() &&
+        !VertexInputRoute::MatchesKey(pipeline.GetFetchShader(),
+                                      pipeline.GetStage(Shader::SwStage::Vertex),
+                                      instance.GetVertexInputMode(),
+                                      profile.unpack_packed_float_vertex_input, prepared.key)) {
+        return nullptr;
+    }
+    return &pipeline;
 }
 
 const GraphicsPipeline* PipelineCache::GetGraphicsPipeline(const DrawIndirectParams params,
@@ -1085,21 +1098,10 @@ bool PipelineCache::RefreshGraphicsStages(PipelineSelection& sel) {
     }
 
     const auto* vs_info = sel.infos[static_cast<u32>(SwStage::Vertex)];
-    if (vs_info && sel.fetch_shader && !instance.IsVertexInputDynamicState()) {
-        // Without vertex input dynamic state, the pipeline needs to specialize on format.
-        // Stride will still be handled outside the pipeline using dynamic state.
-        u32 vertex_binding = 0;
-        for (const auto& attrib : sel.fetch_shader->attributes) {
-            const auto& buffer = attrib.GetSharp(*vs_info);
-            ASSERT_MSG(vertex_binding < MaxVertexBufferCount,
-                       "Vertex attribute binding count exceeded limit: {} >= {}", vertex_binding,
-                       MaxVertexBufferCount);
-            key.vertex_buffer_formats[vertex_binding++] =
-                Vulkan::LiverpoolToVK::SurfaceFormat(buffer.GetDataFmt(), buffer.GetNumberFmt());
-        }
-    }
-
-    return true;
+    return !vs_info || !sel.fetch_shader ||
+           VertexInputRoute::WriteKey(*sel.fetch_shader, *vs_info, instance.GetVertexInputMode(),
+                                      sel.worker != nullptr,
+                                      profile.unpack_packed_float_vertex_input, key);
 }
 
 bool PipelineCache::RefreshComputeKey() {

@@ -437,13 +437,11 @@ bool Instance::CreateDevice() {
     custom_border_color = add_extension(VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
     depth_clip_control = add_extension(VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME);
     depth_clip_enable = add_extension(VK_EXT_DEPTH_CLIP_ENABLE_EXTENSION_NAME);
-    // cfb: Intel's Windows driver draws wrong vertex data with this extension (Arc, HD 630);
-    // vertex input is then built into the pipelines instead.
-    if (driver_id == vk::DriverId::eIntelProprietaryWindows) {
-        LOG_WARNING(Render_Vulkan, "Vertex input dynamic state left off on this Intel driver");
-    } else {
-        vertex_input_dynamic_state =
-            add_extension(VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
+    vertex_input = GpuCompat::ChooseVertexInput(static_cast<u32>(driver_id), true,
+                                                GpuCompat::RequestedVertexInput());
+    if (vertex_input.mode == GpuCompat::VertexInput::Dynamic &&
+        !add_extension(VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME)) {
+        vertex_input = GpuCompat::ChooseVertexInput(static_cast<u32>(driver_id), false, {});
     }
     list_restart = add_extension(VK_EXT_PRIMITIVE_TOPOLOGY_LIST_RESTART_EXTENSION_NAME);
     if (list_restart) {
@@ -740,7 +738,7 @@ bool Instance::CreateDevice() {
     if (!depth_clip_enable) {
         device_chain.unlink<vk::PhysicalDeviceDepthClipEnableFeaturesEXT>();
     }
-    if (!vertex_input_dynamic_state) {
+    if (!IsVertexInputDynamicState()) {
         device_chain.unlink<vk::PhysicalDeviceVertexInputDynamicStateFeaturesEXT>();
     }
     if (!list_restart) {
@@ -949,8 +947,17 @@ void Instance::CollectImageFormatInfo() {
              supports_block_texel_view ? "Yes" : "No");
 
     // Check and log format support details.
+    std::vector<std::string> limited_formats;
+    const auto note_limited = [&](vk::Format format, vk::FormatFeatureFlags2 flags) {
+        auto text = fmt::format("{} without {}", vk::to_string(format),
+                                vk::to_string(flags & ~GetFormatFeatureFlags(format)));
+        if (std::ranges::find(limited_formats, text) == limited_formats.end()) {
+            limited_formats.push_back(std::move(text));
+        }
+    };
     for (const auto& format : LiverpoolToVK::SurfaceFormats()) {
         if (!IsFormatSupported(format.vk_format, format.flags)) {
+            note_limited(format.vk_format, format.flags);
             LOG_WARNING(Render_Vulkan,
                         "Surface format data_format={}, number_format={} is not fully supported "
                         "(vk_format={}, missing features={})",
@@ -961,6 +968,7 @@ void Instance::CollectImageFormatInfo() {
     }
     for (const auto& format : LiverpoolToVK::DepthFormats()) {
         if (!IsFormatSupported(format.vk_format, format.flags)) {
+            note_limited(format.vk_format, format.flags);
             LOG_WARNING(Render_Vulkan,
                         "Depth format z_format={}, stencil_format={} is not fully supported "
                         "(vk_format={}, missing features={})",
@@ -969,6 +977,23 @@ void Instance::CollectImageFormatInfo() {
                         vk::to_string(format.flags & ~GetFormatFeatureFlags(format.vk_format)));
         }
     }
+    fmt::print("GPU: formats without full support: {}\n",
+               limited_formats.empty() ? "none" : fmt::format("{}", fmt::join(limited_formats, "; ")));
+    fmt::print("{}\n", GpuCompat::Describe(GetCompatCapabilities(), vertex_input,
+                                           GetDriverVersionName()));
+    std::fflush(stdout);
+}
+
+GpuCompat::Capabilities Instance::GetCompatCapabilities() const {
+    return {
+        .vendor_id = GetVendorID(),
+        .device_id = GetDeviceID(),
+        .driver_id = static_cast<u32>(driver_id),
+        .amd_explicit_vertex_parameter = IsAmdShaderExplicitVertexParameterSupported(),
+        .fragment_shader_barycentric = IsFragmentShaderBarycentricSupported(),
+        .packed_float_vertex_buffer = IsFormatSupported(vk::Format::eB10G11R11UfloatPack32,
+                                                        vk::FormatFeatureFlagBits2::eVertexBuffer),
+    };
 }
 
 void Instance::CollectToolingInfo() const {
