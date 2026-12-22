@@ -44,6 +44,7 @@
 #include "header_art.h"
 #include "launcher_pages.h"
 #include "launcher_theme.h"
+#include "localization/ui_text.h"
 
 #include "launcher_quit.h"
 #include "launcher_startup.h"
@@ -2426,7 +2427,11 @@ public:
     }
     LauncherSettings& settings() { return settings_; }
     PlayPageActions PlayCalls() {
-        return {[this] { ++calls["install"]; }, [this] { ++calls["logs"]; }, [this] { ++calls["report_build"]; },
+        return {[this](InstallSource source) {
+                    ++calls["install"];
+                    ++calls[source == InstallSource::kFolder ? "install_folder" : "install_package"];
+                },
+                [this] { ++calls["logs"]; }, [this] { ++calls["report_build"]; },
                 [this] { ++calls["report_crash"]; }};
     }
     AboutPageActions AboutCalls() {
@@ -3233,6 +3238,63 @@ void TestBindingPlayAboutPages() {
     }
 }
 
+// Install and Reinstall offer the two sources; each opens its own chooser.
+void TestInstallSource() {
+    std::string title, patterns;
+    SourceChoosers choosers;
+    choosers.file = [&](const std::string& shown, const std::vector<trg::FileFilter>& filters) {
+        title = shown;
+        patterns = filters.empty() ? std::string() : filters.front().patterns;
+        return std::string("C:/games/cfb.pkg");
+    };
+    choosers.folder = [&](const std::string& shown) {
+        title = shown;
+        return std::string("E:/CFB extracted");
+    };
+    localization::SetActiveLanguage("english");
+    CHECK(ChooseInstallSource(InstallSource::kPackage, choosers) == "C:/games/cfb.pkg");
+    CHECK(title == "Select your Catherine: Full Body package" && patterns == "*.pkg");
+    CHECK(ChooseInstallSource(InstallSource::kFolder, choosers) == "E:/CFB extracted");
+    CHECK(title == "Select your Catherine: Full Body extracted game folder");
+    CHECK(ChooseInstallSource(InstallSource::kPackage, {}).empty() && ChooseInstallSource(InstallSource::kFolder, {}).empty());
+    localization::SetActiveLanguage("pt-BR");
+    for (const char* text : {"From PKG file...", "From extracted folder...", "Select this folder",
+                             "Select your Catherine: Full Body extracted game folder", "Choose another source",
+                             kInstallStartLabel}) {
+        CHECK(std::string(Tr(text)) != text);
+    }
+    localization::SetActiveLanguage("english");
+
+    TempDir temp;
+    CHECK(!temp.path.empty());
+    if (temp.path.empty()) {
+        return;
+    }
+    HeadlessPages ui(1.0f, temp.path / "install.ini");
+    ui.Frames(3);
+    ui.play.title = "Game files needed";
+    ui.GoTo(5);
+    ImGuiWindow* body = ui.body();
+    CHECK(body != nullptr);
+    if (!body) {
+        return;
+    }
+    ui.Click(ImVec2(body->Pos.x + 4.0f, body->Pos.y + body->Size.y - 4.0f));
+    ui.Key(ImGuiKey_Tab);
+    const auto menu_open = [] { return ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId); };
+    ui.Key(ImGuiKey_Space);
+    CHECK(menu_open() && ui.calls["install"] == 0);
+    ui.Key(ImGuiKey_Space);
+    CHECK(!menu_open() && ui.calls["install_package"] == 1 && ui.calls["install_folder"] == 0);
+    ui.Key(ImGuiKey_Space);
+    ui.Key(ImGuiKey_DownArrow);
+    ui.Key(ImGuiKey_Space);
+    CHECK(ui.calls["install_folder"] == 1);
+    ui.Key(ImGuiKey_Space);
+    ui.Key(ImGuiKey_Escape);
+    CHECK(!menu_open() && ui.calls["install"] == 2);
+}
+
 int main() {
     TestOpenPlacement();
     TestWindowPlan();
@@ -3278,6 +3340,7 @@ int main() {
     TestPadBindingTable();
     TestPadCapture();
     TestBindingPlayAboutPages();
+    TestInstallSource();
     std::printf("launcher ui tests: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;
 }

@@ -1,5 +1,8 @@
 #include "launcher_pages.h"
 
+#include <cfloat>
+#include <optional>
+
 #include <imgui.h>
 
 #include "cfb_frame_rate.h"
@@ -217,6 +220,23 @@ void Run(const std::function<void()>& action) {
     if (action) action();
 }
 
+// Drawn right after the Install/Reinstall button: a click on it offers the two sources.
+std::optional<InstallSource> InstallSourceMenu(bool open) {
+    constexpr char kPopup[] = "install_source";
+    const ImVec2 button_min = ImGui::GetItemRectMin(), button_max = ImGui::GetItemRectMax();
+    if (open) ImGui::OpenPopup(kPopup);
+    ImGui::SetNextWindowPos(ImVec2(button_min.x, button_max.y + 4.0f), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(button_max.x - button_min.x, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+    if (!ImGui::BeginPopup(kPopup)) return std::nullopt;
+    std::optional<InstallSource> chosen;
+    for (const InstallSource source : {InstallSource::kPackage, InstallSource::kFolder}) {
+        if (ImGui::Selectable(InstallSourceLabel(source))) chosen = source;
+        if (source == InstallSource::kPackage) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndPopup();
+    return chosen;
+}
+
 } // namespace
 
 std::string JoinWithDot(std::string_view left, std::string_view right) {
@@ -263,8 +283,8 @@ void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& acti
     if (!view.install || !ui.TaskProgress(*view.install)) {
         const bool clicked = view.ready ? ImGui::Button(Tr("Reinstall game..."), ImVec2(-FLT_MIN, 0))
                                         : ui.AccentButton("Install game...");
-        if (clicked) {
-            Run(actions.install);
+        if (const std::optional<InstallSource> source = InstallSourceMenu(clicked); source && actions.install) {
+            actions.install(*source);
         }
     }
     ui.Toggle("Show this launcher", kShowLauncherHelp, kShowLauncherKey, true, "Off", "On");

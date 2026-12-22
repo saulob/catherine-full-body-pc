@@ -8,7 +8,7 @@
 [![Downloads](https://img.shields.io/github/downloads/saulob/catherine-full-body-pc/total?style=for-the-badge&color=d12a78&labelColor=2b1020&cacheSeconds=300)](https://github.com/saulob/catherine-full-body-pc/releases)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20experimental%20%7C%20Steam%20Deck%20experimental-9c2461?style=for-the-badge&labelColor=2b1020)
 
-<sub>The game's original PS4 x86-64 code runs directly on the PC, with replacement PS4 system libraries and a Vulkan renderer derived from <a href="https://github.com/shadps4-emu/shadPS4">shadPS4</a>. It is not the Switch version and not an emulator. <b>The game itself is not included</b>: bring your own legally obtained, decrypted Catherine: Full Body PS4 package of a supported build.</sub>
+<sub>The game's original PS4 x86-64 code runs directly on the PC, with replacement PS4 system libraries and a Vulkan renderer derived from <a href="https://github.com/shadps4-emu/shadPS4">shadPS4</a>. It is not the Switch version and not an emulator. <b>The game itself is not included</b>: bring your own legally obtained, decrypted Catherine: Full Body PS4 package, or an already extracted game folder, of a supported build.</sub>
 
 </div>
 
@@ -31,7 +31,7 @@
 - **Skip Intro**, **Exit Game** and the additional content already inside the game files (**Enable DLC Content**)
 - **Local PS4 trophies** with in-game notifications
 - **Save recovery**: an interrupted save is completed or discarded, so you keep a whole save
-- **Launcher with installer**: installs your own `.pkg` after checking that it is a supported build
+- **Launcher with installer**: installs your own `.pkg` or an already extracted game folder after checking that it is a supported build
 - **Self-updater**, with **recovery of an interrupted update**; the game, saves, settings and logs are kept
 - **Bug Report** in the launcher, with **My reports** and developer replies
 - **Native builds**: Windows x64, and an experimental native Linux x86-64 AppImage that needs no Proton or Wine
@@ -45,7 +45,8 @@
 - A graphics card and driver with **Vulkan 1.3**
 - A processor with AVX and LZCNT (Intel Haswell, AMD FX or newer)
 - About 13 GB of free space for the installed game
-- **Your own legally obtained, decrypted Catherine: Full Body PS4 package** of one of these builds:
+- **Your own legally obtained, decrypted Catherine: Full Body PS4 package, or an already extracted, complete game
+  folder,** of one of these builds:
 
 | Region | Title ID | Game version | `eboot.bin` SHA-256 | High FPS |
 | --- | --- | --- | --- | --- |
@@ -63,8 +64,9 @@ and have not been play-tested for this release.
 2. Extract it into a folder you can write to (not Program Files).
 3. Run **catherine_full_body.exe**. The launcher opens.
 4. On the **Play** page click **Install game...**
-5. Select your own `.pkg` of a supported build. It is only read; the game is unpacked into the `game` folder next to the
-   program.
+5. Choose **From PKG file...** and select your own `.pkg`, or **From extracted folder...** and select the game folder you
+   already extracted (the one with `eboot.bin`, `sce_module` and `sce_sys`). Either is only read; the game is prepared in
+   the `game` folder next to the program.
 6. Press **PLAY**.
 
 **The game itself is not included**: the release contains no game package, game files or `eboot.bin`, and the port does
@@ -312,7 +314,7 @@ See [docs/LINUX.md](docs/LINUX.md) for the build environment.
 | --- | --- |
 | `src/` | Native loader, PS4 system-library runtime, online play, game patches |
 | `gpu/` | shadPS4-derived Vulkan video core |
-| `launcher/` | Launcher pages, PKG installer, translation, trophies, Bug Report and updater |
+| `launcher/` | Launcher pages, game installer, translation, trophies, Bug Report and updater |
 | `localization/` | Brazilian Portuguese text and artwork recipes |
 | `server/online/` | The Cloudflare Worker for online play and Bug Report |
 | `tests/` | Headless test suites |

@@ -2,7 +2,8 @@ Catherine: Full Body - PC Port @VERSION@ (Linux x86_64 and Steam Deck)
 ========================================================================
 
 A native Linux port of the PS4 release of Catherine: Full Body: the same program as the Windows release, built for
-Linux. No game files are included: bring your own legally obtained, decrypted PS4 package of a supported build.
+Linux. No game files are included: bring your own legally obtained, decrypted PS4 package, or an already extracted
+game folder, of a supported build.
 
 Supported builds
   CUSA14836 USA 1.00, CUSA15036 Europe 1.00 and 1.01 (recognized by their metadata and executable, not the file name).
@@ -16,7 +17,9 @@ Requirements
 Installing
   1. Put CatherineFullBodyPC-v@VERSION@-x86_64.AppImage in a folder you can write to and make it executable
      (chmod +x, or Properties > Permissions in your file manager).
-  2. Start it. On the Play page choose "Install game..." and select your .pkg.
+  2. Start it. On the Play page choose "Install game...", then "From PKG file..." and select your .pkg, or
+     "From extracted folder..." and select the game folder you already extracted (the one with eboot.bin,
+     sce_module and sce_sys). The .pkg or the folder is only read.
   3. Press PLAY.
   Without FUSE (some containers and minimal systems) the AppImage unpacks itself to a temporary folder and runs from
   there; nothing else is needed.

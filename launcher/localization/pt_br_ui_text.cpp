@@ -161,7 +161,7 @@ That key cannot be used.	Essa tecla não pode ser usada.
 Settings reset to defaults. Save or press Play to keep them.	Configurações restauradas ao padrão. Salve ou pressione Jogar para mantê-las.
 Could not open the logs folder.	Não foi possível abrir a pasta de registros.
 Could not start the game.	Não foi possível iniciar o jogo.
-Select your own legally obtained Catherine: Full Body package (.pkg). Supported: %s. The game is unpacked into the game folder next to the program (about 13 GB). No game files are included. Reinstalling keeps your saves and settings.	Selecione o seu próprio pacote de Catherine: Full Body (.pkg) obtido legalmente. Compatíveis: %s. O jogo é extraído na pasta do jogo ao lado do programa (cerca de 13 GB). Nenhum arquivo do jogo está incluído. Reinstalar mantém seus saves e configurações.
+Select your own legally obtained Catherine: Full Body PKG, or an already extracted game folder (the one with eboot.bin, sce_module and sce_sys). Supported: %s. The game is prepared in the game folder next to the program (about 13 GB). No game files are included. Reinstalling keeps your saves and settings.	Selecione o seu próprio PKG de Catherine: Full Body obtido legalmente, ou uma pasta de jogo já extraída (a que contém eboot.bin, sce_module e sce_sys). Compatíveis: %s. O jogo é preparado na pasta do jogo ao lado do programa (cerca de 13 GB). Nenhum arquivo do jogo está incluído. Reinstalar mantém seus saves e configurações.
 The game window's size in pixels in Windowed mode. The picture keeps its shape: other window shapes get black bars.	O tamanho da janela do jogo em pixels no modo Janela. A imagem mantém a proporção: janelas de outros formatos recebem barras pretas.
 The graphics card the game runs on. If the selected card is no longer available, the first card in the list is used.	A placa de vídeo usada pelo jogo. Se a placa selecionada não estiver mais disponível, a primeira da lista é usada.
 The display the game opens on.	A tela em que o jogo abre.
@@ -411,14 +411,14 @@ This package cannot be unpacked	Este pacote não pode ser descompactado
 It is encrypted for a PS4 console. Select a decrypted (fake) PKG of the game.	Ele está criptografado para um console PS4. Selecione um PKG descriptografado (fake) do jogo.
 Not a game folder	Não é uma pasta de jogo
 Select the folder that contains eboot.bin, sce_module and sce_sys.	Selecione a pasta que contém eboot.bin, sce_module e sce_sys.
-Unsupported game package	Pacote de jogo não compatível
-This is not a supported Catherine: Full Body package. Supported: %s.	Este não é um pacote compatível de Catherine: Full Body. Compatíveis: %s.
+Unsupported game	Jogo não compatível
+This is not a supported Catherine: Full Body package or folder. Supported: %s.	Este não é um pacote nem uma pasta compatível de Catherine: Full Body. Compatíveis: %s.
 This port supports %s.	Este port é compatível com %s.
 Game files missing	Arquivos do jogo ausentes
-The package is incomplete or some of the game's files are missing. Copy or download it again.	O pacote está incompleto ou faltam arquivos do jogo. Copie ou baixe-o novamente.
-The package could not be read or is damaged. Check the file, then try again.	Não foi possível ler o pacote ou ele está danificado. Verifique o arquivo e tente novamente.
-Choose another file	Escolha outro arquivo
-Select your game package, not a file inside the port's own game folder.	Selecione o pacote do seu jogo, não um arquivo dentro da pasta de jogo do próprio port.
+The package or folder is incomplete or some of the game's files are missing. Copy or download it again.	O pacote ou a pasta está incompleto(a) ou faltam alguns arquivos do jogo. Copie ou baixe novamente.
+The package or folder could not be read or is damaged. Check it, then try again.	Não foi possível ler o pacote ou a pasta, ou ele(a) está danificado(a). Verifique e tente novamente.
+Choose another source	Escolha outra origem
+Select your game package or extracted game folder, not something inside the port's own game folder.	Selecione o pacote do jogo ou a pasta extraída do jogo, não algo dentro da pasta de jogo do próprio port.
 Could not install the game	Não foi possível instalar o jogo
 The port's game folder holds other files. Move them out and try again.	A pasta de jogo do port contém outros arquivos. Mova-os para fora e tente novamente.
 Not enough free space	Espaço em disco insuficiente
@@ -754,6 +754,11 @@ The Trophy Key could not be saved. Check that the user folder can be written.	N�
 The Trophy Key could not be removed. Check that the user folder can be written.	Não foi possível remover a Chave de Troféus. Verifique se a pasta do usuário permite gravação.
 Select your Catherine: Full Body package	Selecione seu pacote de Catherine: Full Body
 Select your Catherine: Full Body package (.pkg)	Selecione seu pacote de Catherine: Full Body (.pkg)
+Select your Catherine: Full Body extracted game folder	Selecione a pasta extraída de Catherine: Full Body
+From PKG file...	De um arquivo PKG...
+From extracted folder...	De uma pasta extraída...
+Select this folder	Selecionar esta pasta
+Open the folder with eboot.bin, sce_module and sce_sys, then select it. Controller: D-pad to move, A to open, B to cancel.	Abra a pasta com eboot.bin, sce_module e sce_sys e selecione-a. Controle: direcional para mover, A para abrir, B para cancelar.
 Analyzing the game files...	Analisando os arquivos do jogo...
 Checking the game files...	Verificando os arquivos do jogo...
 Checking the game folder...	Verificando a pasta do jogo...

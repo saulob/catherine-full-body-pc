@@ -680,7 +680,7 @@ void TestUiTextCoverage() {
     const char* const ui_files[] = {
         "launcher/launcher.cpp", "launcher/launcher_pages.cpp", "launcher/controller_assignment.cpp", "launcher/online_page.cpp", "launcher/online_view.cpp",
         "launcher/trophy_page.cpp", "launcher/bug_report_page.cpp", "launcher/problem_dialog.cpp",
-        "launcher/package_browser.cpp", "launcher/file_browser.cpp", "launcher/game_install.cpp", "launcher/game_files.cpp",
+        "launcher/package_browser.cpp", "launcher/install_source.cpp", "launcher/file_browser.cpp", "launcher/game_install.cpp", "launcher/game_files.cpp",
         "launcher/incident_report.cpp", "launcher/report_history.cpp", "launcher/options.cpp", "launcher/crash_session.cpp",
         "launcher/session_diagnostics.cpp", "launcher/online_client.cpp", "launcher/graphics_cards.h", "src/net/connection_test.cpp",
         "src/online_menu.h", "src/runtime_online_menu.cpp", "gpu/shim/cfb_overlay.cpp"};

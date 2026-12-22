@@ -42,6 +42,7 @@
 #include "graphics_cards.h"
 #include "header_art.h"
 #include "host.h"
+#include "install_source.h"
 #include "cfb_pad_assign.h"
 #include "launcher_pages.h"
 #include "launcher_quit.h"
@@ -106,8 +107,10 @@ int ScancodeOf(ImGuiKey key) {
 }
 
 std::string GameFilesHelp() {
-    return "Select your own legally obtained Catherine: Full Body package (.pkg). Supported: " + SupportedBuildsText() +
-           ". The game is unpacked into the game folder next to the program (about 13 GB). No game files are included. "
+    return "Select your own legally obtained Catherine: Full Body PKG, or an already extracted game folder (the one with "
+           "eboot.bin, sce_module and sce_sys). Supported: " +
+           SupportedBuildsText() +
+           ". The game is prepared in the game folder next to the program (about 13 GB). No game files are included. "
            "Reinstalling keeps your saves and settings.";
 }
 constexpr char kWindowSizeHelp[] =
@@ -838,7 +841,7 @@ private:
         view.install = &install_;
         // Nothing is sent from here: Bug Report opens with the session's log selected.
         PlayRows(ui, view,
-                 {[this] { BrowseAndInstall(); }, [this] { OpenLogsFolder(); },
+                 {[this](InstallSource source) { BrowseAndInstall(source); }, [this] { OpenLogsFolder(); },
                   [this] {
                       bug_report_->SelectDiagnosticsLog();
                       GoToPage(PageId::kBugReport);
@@ -878,15 +881,21 @@ private:
         return facts;
     }
 
-    void BrowseAndInstall() {
+    void BrowseAndInstall(InstallSource source) {
         if (install_.running() || browser_.active()) {
             return;
         }
         if (UseBuiltInChooser()) {
-            browser_.Open(paths_.app0.parent_path().parent_path().parent_path());
+            browser_.Open(paths_.app0.parent_path().parent_path().parent_path(),
+                          source == InstallSource::kFolder ? BrowseFor::kGameFolder : BrowseFor::kPackage);
             return;
         }
-        StartInstall(trg::BrowseForFile("Select your Catherine: Full Body package", {{"PS4 packages (*.pkg)", "*.pkg"}}));
+        SourceChoosers choosers;
+        choosers.file = [](const std::string& title, const std::vector<trg::FileFilter>& filters) {
+            return trg::BrowseForFile(title, filters);
+        };
+        choosers.folder = [](const std::string& title) { return trg::BrowseForFolder(title); };
+        StartInstall(ChooseInstallSource(source, choosers));
     }
 
     // A test instance keeps its CFB_GAME_BUILD: installing another build would move the active build of every other
@@ -909,7 +918,7 @@ private:
         install_failure_logged_ = false;
         outcome_ = std::make_shared<InstallResult>();
         const bool started = install_.Start(
-            "Checking the package...",
+            kInstallStartLabel,
             [outcome = outcome_, source = PathFromUtf8(picked), roots = RootsOf(paths_),
              replace = files_ == GameFileState::kValid](trg::Task& task) {
                 InstallHooks hooks;

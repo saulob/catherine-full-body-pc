@@ -617,6 +617,27 @@ target_compile_definitions(cfb-launcher-ui-tests PRIVATE CFB_SOURCE_DIR="${CMAKE
 target_compile_options(cfb-launcher-ui-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-launcher-ui-tests PRIVATE cfb_launcher_core trg_launcher)
 
+# The real launcher on SDL's dummy video driver: its Install menu, choosers and installer, with updates refused
+# (tests/update_ui_config.cpp) (tools\test.ps1). Not part of the default build.
+add_executable(cfb-launcher-install-tests EXCLUDE_FROM_ALL tests/launcher_install_tests.cpp tests/update_ui_config.cpp
+    src/crash_report.c src/crash_dump.c src/hang_report.c src/isa_emulate.c src/compat_win.c ${CFB_LOG_SOURCE}
+    src/hang_watchdog.c ${CFB_RUNTIME_SOURCES})
+set_target_properties(cfb-launcher-install-tests PROPERTIES CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
+target_include_directories(cfb-launcher-install-tests PRIVATE src launcher gpu/shim ${CMAKE_BINARY_DIR}/generated)
+target_compile_definitions(cfb-launcher-install-tests PRIVATE CFB_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007)
+target_compile_options(cfb-launcher-install-tests PRIVATE -Wall -Wextra)
+set_source_files_properties(tests/launcher_install_tests.cpp PROPERTIES COMPILE_OPTIONS -Werror)
+if (WIN32)
+    # Windows' dialogs would open real windows: the launcher is built again with stand-ins for TRG's three calls.
+    target_sources(cfb-launcher-install-tests PRIVATE launcher/launcher.cpp)
+    set_source_files_properties(launcher/launcher.cpp PROPERTIES COMPILE_DEFINITIONS
+        "CFB_PORT_VERSION=\"${CFB_PORT_VERSION}\";BrowseForFile=CfbTestBrowseForFile;BrowseForFolder=CfbTestBrowseForFolder;OpenInFileManager=CfbTestOpenInFileManager")
+endif()
+target_link_libraries(cfb-launcher-install-tests PRIVATE cfb_launcher cfbgpu cfb_startup cfb_game_patches cfb_movie_overlay
+    SDL3::SDL3 Freetype::Freetype ZLIB::ZLIB ${CFB_SYSTEM_LIBS})
+add_dependencies(cfb-launcher-install-tests cfb_launcher_assets)
+
 # Focused tests of the Bug Report page on Dear ImGui and TRG's launcher without a window, against a scripted report
 # service in the same process (tools\test.ps1). Not part of the default build.
 add_executable(cfb-report-page-tests EXCLUDE_FROM_ALL tests/report_page_tests.cpp launcher/bug_report_page.cpp src/crash_dump.c

@@ -2,7 +2,7 @@ Catherine: Full Body - PC Port @VERSION@ (Windows x64)
 =======================================================
 
 A native Windows port of the PS4 release of Catherine: Full Body. No game files are included: bring your own legally
-obtained, decrypted PS4 package of a supported build.
+obtained, decrypted PS4 package, or an already extracted game folder, of a supported build.
 
 Supported builds
   CUSA14836 USA 1.00, CUSA15036 Europe 1.00 and 1.01 (recognized by their metadata and executable, not the file name).
@@ -13,7 +13,9 @@ Requirements
 
 Installing
   1. Unzip this folder anywhere you can write to (not Program Files).
-  2. Start catherine_full_body.exe. On the Play page choose "Install game..." and select your .pkg.
+  2. Start catherine_full_body.exe. On the Play page choose "Install game...", then "From PKG file..." and select
+     your .pkg, or "From extracted folder..." and select the game folder you already extracted (the one with
+     eboot.bin, sce_module and sce_sys). The .pkg or the folder is only read.
   3. Press PLAY.
   The release is not digitally signed; Windows SmartScreen may ask you to confirm the first start (More info,
   Run anyway). If the launcher window does not open, start it with

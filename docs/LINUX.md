@@ -30,7 +30,7 @@ real Linux session.
 | pt-BR game text, trophies and launcher | yes | yes (shared code) | localization and text tests | no |
 | Controller prompts, Exit Game, DLC, Skip Intro | yes | yes (shared code) | yes | no |
 | Launcher, fitted to the display, 1280x800 included | yes | yes (SDL renderer) | launcher UI tests | no |
-| Installer (`.pkg`), supported builds and diagnostics | yes | yes | yes | no |
+| Installer (`.pkg` or extracted folder), supported builds and diagnostics | yes | yes | yes | no |
 | Saves | yes | yes, outside the AppImage | save data tests | no |
 | Settings (`cfb.ini`, same file) | yes | yes | yes | no |
 | Trophies and Trophy Key import | system file dialog | desktop dialog, or the launcher's own chooser (see below) | trophy tests; chooser rules in the game tests | no |

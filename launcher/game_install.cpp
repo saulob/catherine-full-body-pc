@@ -10,6 +10,7 @@
 #include <windows.h>
 #endif
 
+#include <cctype>
 #include <chrono>
 #include <fstream>
 #include <optional>
@@ -528,6 +529,14 @@ InstallResult OverlayUpdate(const fs::path& update, const fs::path& staged) {
     return {};
 }
 
+bool IsExecutableName(const fs::path& path) {
+    std::string name = Utf8(path.filename());
+    for (char& c : name) {
+        c = char(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return name == "eboot.bin";
+}
+
 InstallStatus FromPackage(PackageResult::Code code) {
     switch (code) {
     case PackageResult::kOk: return InstallStatus::kInstalled;
@@ -723,6 +732,10 @@ InstallResult InstallFromPackage(const fs::path& package_file, const GameRoots& 
     if (!fs::is_regular_file(source, ec)) {
         return Failure(InstallStatus::kNotPackage, Utf8(source));
     }
+    // The source of an extracted game is its folder, never its executable.
+    if (IsExecutableName(source)) {
+        return Failure(InstallStatus::kNotGameFolder, Utf8(source));
+    }
     if (OverlapsAnyBuild(source, roots, builds)) {
         return Failure(InstallStatus::kOverlapping, Utf8(source));
     }
@@ -783,6 +796,9 @@ InstallResult InstallFromFolder(const fs::path& source_dir, const GameRoots& roo
     if (OverlapsAnyBuild(source, roots, builds)) {
         return Failure(InstallStatus::kOverlapping, Utf8(source));
     }
+    if (IsLink(source / "eboot.bin") || IsLink(source / "sce_sys") || IsLink(source / "sce_sys" / "param.sfo")) {
+        return Failure(InstallStatus::kOverlapping, Utf8(source));
+    }
     const GameCheck check = CheckGameTree(source, builds);
     if (check.state != GameFileState::kValid) {
         if (ForeignExecutable(check, source)) {
@@ -803,7 +819,7 @@ InstallResult InstallFromFolder(const fs::path& source_dir, const GameRoots& roo
     std::vector<SourceFile> files;
     uint64_t total = 0;
     for (fs::recursive_directory_iterator it(source, ec), end; !ec && it != end; it.increment(ec)) {
-        if (IsSkipped(it->path().filename())) {
+        if (IsLink(it->path()) || IsSkipped(it->path().filename())) {
             if (it->is_directory(ec)) {
                 it.disable_recursion_pending();
             }
@@ -878,18 +894,19 @@ InstallMessage DescribeInstall(InstallStatus status) {
     case InstallStatus::kNotGameFolder:
         return {"Not a game folder", "Select the folder that contains eboot.bin, sce_module and sce_sys."};
     case InstallStatus::kWrongGame:
-        return {"Unsupported game package",
-                "This is not a supported Catherine: Full Body package. Supported: " + SupportedBuildsText() + "."};
+        return {"Unsupported game",
+                "This is not a supported Catherine: Full Body package or folder. Supported: " + SupportedBuildsText() + "."};
     case InstallStatus::kWrongVersion:
         return {"Different version of Catherine: Full Body", "This port supports " + SupportedBuildsText() + "."};
     case InstallStatus::kIncomplete:
         return {"Game files missing",
-                "The package is incomplete or some of the game's files are missing. Copy or download it again."};
+                "The package or folder is incomplete or some of the game's files are missing. Copy or download it again."};
     case InstallStatus::kReadFailed:
         return {"Could not read the game files",
-                "The package could not be read or is damaged. Check the file, then try again."};
+                "The package or folder could not be read or is damaged. Check it, then try again."};
     case InstallStatus::kOverlapping:
-        return {"Choose another file", "Select your game package, not a file inside the port's own game folder."};
+        return {"Choose another source",
+                "Select your game package or extracted game folder, not something inside the port's own game folder."};
     case InstallStatus::kForeignFolder:
         return {"Could not install the game",
                 "The port's game folder holds other files. Move them out and try again."};

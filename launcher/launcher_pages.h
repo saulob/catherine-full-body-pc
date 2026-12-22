@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "controller_assignment.h"
+#include "install_source.h"
 #include "trg/launcher.h"
 
 namespace cfb {
@@ -56,10 +57,12 @@ struct PlayPageView {
 };
 
 struct PlayPageActions {
-    std::function<void()> install, open_logs, report_build, report_crash;
+    std::function<void(InstallSource)> install;
+    std::function<void()> open_logs, report_build, report_crash;
 };
 
-// The game files' status, notices of a failed install or a crashed session, Install or Reinstall, Show this launcher.
+// The game files' status, notices of a failed install or a crashed session, Install or Reinstall with the source to
+// install from, Show this launcher.
 void PlayRows(trg::Ui& ui, const PlayPageView& view, const PlayPageActions& actions);
 
 struct AboutPageView {

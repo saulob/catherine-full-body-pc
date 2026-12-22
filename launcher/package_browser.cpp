@@ -22,10 +22,24 @@ struct Wanted {
 
 constexpr Wanted kPackage{"Select your Catherine: Full Body package (.pkg)", ".pkg", "No .pkg files or folders here.",
                           "Choose the .pkg file. Controller: D-pad to move, A to choose, B to cancel."};
+constexpr Wanted kGameFolder{"Select your Catherine: Full Body extracted game folder", "", "This folder is empty.",
+                             "Open the folder with eboot.bin, sce_module and sce_sys, then select it. Controller: D-pad "
+                             "to move, A to open, B to cancel."};
 constexpr Wanted kTrophyKey{"Select a shadPS4 keys.json or config.toml", ".json;.toml", "No key files or folders here.",
                             "Choose keys.json or config.toml. Controller: D-pad to move, A to choose, B to cancel."};
 
-const Wanted& WantedText(BrowseFor wanted) { return wanted == BrowseFor::kTrophyKey ? kTrophyKey : kPackage; }
+const Wanted& WantedText(BrowseFor wanted) {
+    return wanted == BrowseFor::kTrophyKey ? kTrophyKey : wanted == BrowseFor::kGameFolder ? kGameFolder : kPackage;
+}
+
+fs::path HomePlace(const std::vector<Place>& places) {
+    for (const Place& place : places) {
+        if (place.label == Tr("Home")) {
+            return place.path;
+        }
+    }
+    return places.empty() ? fs::current_path() : places.front().path;
+}
 
 } // namespace
 
@@ -43,7 +57,8 @@ void PackageBrowser::Open(const fs::path& program_folder, BrowseFor wanted) {
     active_ = true;
     popup_open_ = false;
     Go(!folder_.empty() && fs::is_directory(folder_, ec) ? folder_
-                                                         : StartingFolder(places_, WantedText(wanted).extensions));
+       : wanted == BrowseFor::kGameFolder               ? HomePlace(places_)
+                                                        : StartingFolder(places_, WantedText(wanted).extensions));
 }
 
 void PackageBrowser::Go(const fs::path& folder) {
@@ -59,7 +74,8 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
         return std::nullopt;
     }
     const Wanted& wanted = WantedText(wanted_);
-    const char* title = wanted.title;
+    const bool folders = wanted_ == BrowseFor::kGameFolder;
+    const char* title = Tr(wanted.title);
     if (!popup_open_) {
         ImGui::OpenPopup(title);
         popup_open_ = true;
@@ -99,9 +115,11 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
         Go(parent);
     }
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    if (ImGui::Checkbox(Tr("Show all files"), &show_all_)) {
-        Go(folder_);
+    if (!folders) {
+        ImGui::SameLine();
+        if (ImGui::Checkbox(Tr("Show all files"), &show_all_)) {
+            Go(folder_);
+        }
     }
     ImGui::SameLine();
     ImGui::TextDisabled("%s", Verbatim(Utf8(folder_)));
@@ -138,14 +156,16 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
             }
             ImGui::PushID(static_cast<int>(i));
             const std::string label = entry.directory ? entry.name + "/" : entry.name;
-            if (ImGui::Selectable(Verbatim(label))) {
+            if (folders && !entry.directory) {
+                ImGui::TextDisabled("%s", Verbatim(label));
+            } else if (ImGui::Selectable(Verbatim(label))) {
                 if (entry.directory) {
                     enter = folder_ / PathFromUtf8(entry.name);
                 } else {
                     picked = folder_ / PathFromUtf8(entry.name);
                 }
             }
-            if (!entry.directory) {
+            if (!entry.directory && !folders) {
                 const std::string size = FormatSize(entry.size);
                 ImGui::SameLine(right_edge - ImGui::CalcTextSize(size.c_str()).x);
                 ImGui::TextDisabled("%s", Verbatim(size));
@@ -161,6 +181,12 @@ std::optional<fs::path> PackageBrowser::Draw(ImFont* font, float font_size, cons
         keep = false;
     }
     ImGui::SameLine();
+    if (folders) {
+        if (ImGui::Button(Tr("Select this folder"))) {
+            picked = folder_;
+        }
+        ImGui::SameLine();
+    }
     ImGui::TextDisabled("%s", Tr(wanted.hint));
 
     if (!enter.empty()) {

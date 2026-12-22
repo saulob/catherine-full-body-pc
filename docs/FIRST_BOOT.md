@@ -18,8 +18,10 @@ From a PowerShell prompt in the repository:
 ## Installing the game
 
 The launcher installs the game from your own `.pkg`, as in the reference ports. Start the program once
-(`build\cmake\clang64\bin\catherine_full_body.exe`), choose **Install game...** on the Play page and select
-`game\Catherine.Full.Body.v1.00-USA-CUSA13836.pkg`. The package is only read. The development build writes:
+(`build\cmake\clang64\bin\catherine_full_body.exe`), choose **Install game...** on the Play page, then
+**From PKG file...** and select `game\Catherine.Full.Body.v1.00-USA-CUSA13836.pkg`. The package is only read.
+**From extracted folder...** installs from an already extracted game folder instead (the one with `eboot.bin`,
+`sce_module` and `sce_sys`), also only read. The development build writes:
 
 | Folder | Contents |
 | --- | --- |
