@@ -2564,7 +2564,7 @@ void TestSettingsPages() {
     const std::set<std::string> gameplay = {kFrameRateKey,    kTextLanguageKey,        kFpsInTitleKey,
                                             kResolutionInTitleKey, kFrameCounterKey,   kSkipIntroKey,
                                             kEnableDlcContentKey, kTrophyNotificationsKey, kAllowOverlayProgramsKey,
-                                            kNoClothesKey};
+                                            kNoClothesKey,         kRemoveCutsceneBordersKey};
     for (const float scale : {1.0f, 1.25f, 1.5f, 2.25f}) {
         const std::filesystem::path file = temp.path / ("cfb-" + std::to_string(int(scale * 100)) + ".ini");
         HeadlessPages ui(scale, file);
@@ -2654,6 +2654,7 @@ void TestSettingsPages() {
               SystemLanguageOf(reloaded.Get(kTextLanguageKey, "")) == 1);
         CHECK(reloaded.Get(kRenderResolutionKey, "") == "480p" && cfb_render_resolution(Utf8(file).c_str()) == 1);
         CHECK(cfb_skip_intro(Utf8(file).c_str()) == 1 && reloaded.GetBool(kSkipIntroKey, false));
+        CHECK(cfb_remove_cutscene_borders(Utf8(file).c_str()) == 1 && reloaded.GetBool(kRemoveCutsceneBordersKey, false));
         CHECK(cfb_no_clothes_setting(Utf8(file).c_str()) == 1 && reloaded.GetBool(kNoClothesKey, false));
         CHECK(core.trophy_notifications == reloaded.GetBool(kTrophyNotificationsKey, false) && core.trophy_notifications);
         CHECK(core.frame_rate == 60 && reloaded.Get(kFrameRateKey, "") == "60" &&

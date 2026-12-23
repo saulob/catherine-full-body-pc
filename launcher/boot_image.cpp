@@ -14,6 +14,7 @@
 
 #include "cfb_boot_format.h"
 #include "crypto.h"
+#include "cutscene_borders.h"
 #include "cfb_launcher.h"
 #include "game_files.h"
 #include "game_profile.h"
@@ -1156,6 +1157,8 @@ BootImageInspection InspectBootImage(const std::vector<uint8_t>& eboot,
     scan_locators("Render resolution", locators, locator_count);
     locators = cfb_skip_intro_locators(&locator_count);
     scan_locators("Skip Intro", locators, locator_count);
+    locators = cfb_cutscene_borders_locators(&locator_count);
+    scan_locators("Remove Cutscene Borders", locators, locator_count);
     locators = cfb_frame_timing_locators(&locator_count);
     scan_locators("Frame timing", locators, locator_count);
     locators = cfb_engine_locators(&locator_count);

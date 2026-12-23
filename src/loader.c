@@ -31,6 +31,7 @@
 #include "timing_validation.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
+#include "cutscene_borders.h"
 #include "exit_game.h"
 #include "no_clothes.h"
 #include "no_clothes_movie.h"
@@ -537,8 +538,9 @@ static void plan_jaguar_recip(const unsigned char *image, uint64_t size, const c
            "the PS4\n",error);
 }
 
-/* The render resolution and Skip Intro changes for the image as read; a feature whose sites do not verify, or whose
- * bytes a relocation rewrites, is left off and the game runs as it was made. Returns the render size the changes give. */
+/* The render resolution, Skip Intro and cutscene border changes for the image as read; a feature whose sites do
+ * not verify, or whose bytes a relocation rewrites, is left off and the game runs as it was made. Returns the render
+ * size the changes give. */
 static const CfbResolution *plan_game_patches(const unsigned char *image, uint64_t size, const char *build,
                                               const char *settings_file, const Reloc *relocs, uint64_t nr,
                                               CfbPatchSet *patches, int *engine_hz) {
@@ -578,6 +580,14 @@ static const CfbResolution *plan_game_patches(const unsigned char *image, uint64
             printf("Skip Intro: unavailable (%s); the logos and the opening movie play\n",error);
         else
             puts("Skip Intro: on; the start-up logos and the opening movie (mov150) are skipped");
+    }
+    if (cfb_remove_cutscene_borders(settings_file)) {
+        if (!cfb_cutscene_borders_plan(image,size,cfb_cutscene_borders_sites(build),&set,error,sizeof(error)) ||
+            !cfb_patch_check_relocations(&set,targets,(size_t)nr,error,sizeof(error)) ||
+            !cfb_patch_merge(patches,&set,error,sizeof(error)))
+            printf("Remove Cutscene Borders: unavailable (%s); cutscenes keep their black bars\n",error);
+        else
+            puts("Remove Cutscene Borders: on; real-time cutscenes and their fades use the whole picture");
     }
     printf("Frame rate: %s\n",cfb_frame_rate_label(settings_file));
     if (cfb_frame_timing_check(image,size,cfb_frame_timing_sites(build),error,sizeof(error)))

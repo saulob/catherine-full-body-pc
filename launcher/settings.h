@@ -48,6 +48,8 @@ inline constexpr char kRenderResolutionKey[] = "render_resolution";
 inline constexpr char kNativeResolution[] = "native";
 // Skips the start-up logos and the opening movie (src/skip_intro.h), read when the game starts. Off by default.
 inline constexpr char kSkipIntroKey[] = "skip_intro";
+// Leaves out the black bars of real-time cutscenes (src/cutscene_borders.h), read when the game starts. Off by default.
+inline constexpr char kRemoveCutsceneBordersKey[] = "remove_cutscene_borders";
 // Lists the add-ons whose content the game's archives hold (src/runtime_content.c), read when the game starts. Off by
 // default.
 inline constexpr char kEnableDlcContentKey[] = "enable_dlc_content";

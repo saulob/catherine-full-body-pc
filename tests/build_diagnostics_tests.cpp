@@ -29,6 +29,7 @@
 #include "cfb_launcher.h"
 #include "cpk_info.h"
 #include "crypto.h"
+#include "cutscene_borders.h"
 #include "game_files.h"
 #include "game_install.h"
 #include "game_profile.h"
@@ -859,7 +860,7 @@ Bytes PatternBytes(const CfbLocator& locator) {
     return bytes;
 }
 
-// The Render resolution, Skip Intro and Frame timing patterns are counted in the mapped executable: all found once is
+// The Render resolution, Skip Intro, Remove Cutscene Borders and Frame timing patterns are counted in the mapped executable: all found once is
 // accepted; one missing or found twice rejects that feature and names the pattern.
 void TestPatchLocators() {
     const fs::path root = TempDir("locators");
@@ -871,6 +872,11 @@ void TestPatchLocators() {
     }
     const size_t skip_first = count;
     locators = cfb_skip_intro_locators(&count);
+    for (size_t i = 0; i < count; ++i) {
+        patterns.push_back(PatternBytes(locators[i]));
+    }
+    const size_t borders_first = patterns.size();
+    locators = cfb_cutscene_borders_locators(&count);
     for (size_t i = 0; i < count; ++i) {
         patterns.push_back(PatternBytes(locators[i]));
     }
@@ -920,6 +926,16 @@ void TestPatchLocators() {
           Has(report.lines, "): ACCEPTED, 5 of 5 found once") &&
           Has(report.lines, "    [pass] flip rate setter: once, at 0x") &&
           Has(report.lines, "    [pass] game process step: once, at 0x") && Has(report.lines, "    Frame timing: fully mapped"));
+
+    CHECK(Has(report.lines, "  Remove Cutscene Borders patterns (src/cutscene_borders.c; works today in: ") &&
+          Has(report.lines, "): ACCEPTED, 2 of 2 found once") && Has(report.lines, "    [pass] cutscene bars: once, at 0x") &&
+          Has(report.lines, "    Remove Cutscene Borders: fully mapped"));
+    WriteTree(root / "borders", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(borders_first + 1, none)));
+    report = DiagnoseFolder(root / "borders");
+    CHECK(Has(report.lines, "): REJECTED, 1 of 2 found once") &&
+          Has(report.lines, "    [FAIL] screen fade area: not found") &&
+          Has(report.lines, "    reason: cutscenes keep their black bars; 1 missing, 0 ambiguous") &&
+          Has(report.lines, "    Remove Cutscene Borders: partially mapped"));
 
     // The timing is only checked, never patched: a build without it keeps its presentation and is named as such.
     WriteTree(root / "timing", GameTree(GameSfo("CUSA14836", kUsaContent, "01.05"), eboot(timing_first + 3, timing_first)));
@@ -1547,9 +1563,9 @@ void TestLimitsAndOutput() {
     for (const std::string& line : report.lines) {
         accepted += line.find("): ACCEPTED,") != std::string::npos ? 1 : 0;
     }
-    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 6 rejected, 0 not evaluated");
+    CHECK(summary == "  production locators: " + std::to_string(accepted) + " accepted, 7 rejected, 0 not evaluated");
     CHECK(accepted == 2);
-    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 6 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
+    CHECK(Has(report.lines, "  features: 4 fully mapped, 0 partially mapped, 7 with missing sites, 0 with ambiguous sites, 2 not evaluated"));
     CHECK(Has(report.lines, "registry: NOT AVAILABLE in this process"));
     CHECK(Has(report.lines, "Runtime import coverage: not evaluated"));
     CHECK(Has(report.lines, "analysis limits reached: none"));
@@ -1774,9 +1790,10 @@ void TestEncryptedPackages() {
     CHECK(Has(lines, "package: base, PKG, file system NOT READABLE"));
     CHECK(Has(lines, "executable mapping: not evaluated") && Has(lines, "modules: not evaluated"));
     CHECK(Has(lines, "runtime imports: not evaluated: the package's files cannot be read"));
-    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 12 not evaluated"));
-    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 8 not evaluated"));
+    CHECK(Has(lines, "features: 0 fully mapped, 0 partially mapped, 0 with missing sites, 0 with ambiguous sites, 13 not evaluated"));
+    CHECK(Has(lines, "production locators: 0 accepted, 0 rejected, 9 not evaluated"));
     CHECK(Has(lines, "  Render resolution patterns: NOT EVALUATED, 0 checks") && Has(lines, "  Skip Intro patterns: NOT EVALUATED") &&
+          Has(lines, "  Remove Cutscene Borders patterns: NOT EVALUATED") &&
           Has(lines, "  Frame timing patterns: NOT EVALUATED") && Has(lines, "  Engine probe patterns: NOT EVALUATED") &&
           Has(lines, "  Exit Game patterns: NOT EVALUATED") &&
           Has(lines, "  Authored timing patterns: NOT EVALUATED"));

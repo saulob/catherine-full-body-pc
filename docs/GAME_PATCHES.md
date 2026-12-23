@@ -157,6 +157,37 @@ The logo textures still load and are released as before. The other call of the m
 movie mov023 at `0x387cfd`, verified unchanged. Story and ending movies are played elsewhere and are not touched. Off is
 the default: the sequence is then unchanged.
 
+## Remove Cutscene Borders (`src/cutscene_borders.c`)
+
+The bars of real-time cutscenes are two opaque black rectangles on the 1920x1080 UI canvas, drawn over the finished 16:9
+picture. No viewport, scissor or projection belongs to them.
+
+- The task `evtHelp` (`0x7f510`) slides them in and out by 0.1 a frame (amount at `0xb3b0e4`) and draws `131 x amount` at
+  the top (`0x7f7da`) and `132 x amount` at the bottom (`0x7f810`).
+- `0x804e0` keeps them up for a frame. The event scenes (`0x81da0`), the Nightmare landing events (`0x11c940`) and the
+  puzzle script scenes (`0x2f15f0`) call it.
+- The screen fade (`0xc76f0`) covers only the area between the bars.
+
+The game leaves out the bars and fades the whole canvas when its game flag 4 is set. With the option on, both places
+always take that path; the flag itself, which belongs to the game's scripts, is not touched:
+
+| Change | Offset | Original | New |
+| --- | --- | --- | --- |
+| cutscene bars | `0x7f7a8` | `jne 0x7f815` | `jmp 0x7f815` |
+| screen fade area | `0xc789f` | `je 0xc78ed` | 2-byte `nop` |
+
+The two are planned together: without the second one, a fade would leave two bright strips. The slide's state, the skip
+prompt, subtitles and fade colours and timing are unchanged, and a fade without bars draws the same rectangle as before.
+
+`tools\test.ps1 -Cutscenes` runs the game's bar task and fade under Unicorn with the option off and on.
+
+**Not covered:** movies with the bars in the video. Of the 147 movies, a keyframe scan found 2.35:1 bars in mov000 (opening
+credits), mov025, mov029, mov037, mov329, mov430 to mov441, mov505, mov507 and mov516, and in several 608x464 ones from
+mov303 to mov327. They are played as they are.
+
+**Needs testing in the running game:** scenes were framed for the bars, so something at the top or bottom edge may be
+visible that they used to hide.
+
 ## Exit Game (`src/exit_game.c`, `launcher/exit_game_art.cpp`)
 
 The main menu (Golden Playhouse, Babel, Colosseum, Online Arena, Config) gets a sixth row, **Exit Game**, on the sixth

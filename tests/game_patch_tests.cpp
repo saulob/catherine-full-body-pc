@@ -1,6 +1,7 @@
-// The in-memory changes to the supported executable (src/game_patch.c, src/render_resolution.c, src/skip_intro.c) on a
-// synthetic image holding the verified instructions at their offsets, their settings in an isolated temporary folder,
-// and how the loader and the presenter use them.
+// The in-memory changes to the supported executable (src/game_patch.c, src/render_resolution.c, src/skip_intro.c,
+// src/cutscene_borders.c) on a synthetic image holding the verified instructions at their offsets, their settings in an
+// isolated temporary folder, and how the loader and the presenter use them. --export-cutscene-borders IMAGE prints the
+// production changes of an executable image for tests/unicorn_cutscene_borders.py.
 #ifdef _WIN32
 #include <process.h>
 #else
@@ -19,15 +20,18 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "cfb_frame_rate.h"
 #include "cfb_launcher.h"
 #include "cfb_title.h"
+#include "cutscene_borders.h"
 #include "frame_timing.h"
 #include "game_timing.h"
 #include "gameplay_probe.h"
 #include "game_patch.h"
+#include "native_text_ptbr.h"
 #include "render_resolution.h"
 #include "settings.h"
 #include "skip_intro.h"
@@ -294,6 +298,23 @@ std::vector<uint8_t> SupportedImage() {
         if (slot == 4) code[12] = 0x3c;
         Put(image, delays[slot], code);
     }
+    // Remove Cutscene Borders: the two bars, the fade's rectangle and its draw call, and the heights they load.
+    Put(image, 0x7f771, Hex("48 8d 05 b8 d5 ab 00 48 8d 0d b5 d5 ab 00 c5 fa 11 55 b0 c5 e2 2a 00 8b 19 c5 fa 11 45 "
+                            "b4 e8 ec d9 05 00 be 04 00 00 00 48 89 c7 e8 0f c3 05 00 c5 fa 10 55 b0 84 c0 75 6b c5 "
+                            "ea 59 1d 96 6e 51 00 c5 fa 10 55 b4 c5 da 2a c3 c5 f0 57 c9 c5 d8 57 e4 bf ff 00 00 00 "
+                            "be 01 00 00 00 31 d2 31 c9 c5 fa 11 45 ac c5 f8 57 c0 e8 21 19 03 00 c5 fa 10 45 b0 c5 "
+                            "fa 10 55 b4 c5 d8 57 e4 bf ff 00 00 00 be 01 00 00 00 31 d2 31 c9 c5 fa 59 1d 49 6e 51 "
+                            "00 c5 fa 10 45 ac c5 fa 5c cb c5 f8 57 c0 e8 eb 18 03 00"));
+    Put(image, 0xc785b, Hex("48 8d 05 82 38 a7 00 c5 fa 10 00 48 8d 05 c3 54 a7 00 c5 fa 11 45 bc c5 da 2a 00 48 8d "
+                            "05 b7 54 a7 00 c5 fa 11 45 c0 c5 da 2a 00 c5 fa 11 45 c4 e8 f0 58 01 00 be 04 00 00 00 "
+                            "48 89 c7 e8 13 42 01 00 84 c0 74 4c c5 fa 10 05 7f 30 4e 00 8b 73 08 c5 fa 10 55 c0 c5 "
+                            "fa 10 5d c4 c5 d8 57 e4 31 d2 c5 fa 59 4b 58 c5 fa 2c c1 c5 fa 59 4b 5c c1 e0 18 c5 fa "
+                            "2c c9 c5 fa 59 4b 60 c5 fa 59 43 64 0f b6 c9 c1 e1 10 09 c1 c5 fa 2c c1 c5 f0 57 c9 eb "
+                            "5b"));
+    Put(image, 0xc7900, Hex("c5 fa 59 0d 1c 30 4e 00"));
+    Put(image, 0xc795f, Hex("e8 9c 97 fe ff"));
+    Put(image, 0x596648, Hex("00 00 03 43 00 00 04 43"));
+    Put(image, 0x5aa924, Hex("00 00 03 43"));
     for (const auto& site : cfb_test::kInterfaceSites) Put(image, site.at, Hex(site.bytes));
     return image;
 }
@@ -320,6 +341,14 @@ bool Plan(const std::vector<uint8_t>& image, const char* key, CfbPatchSet& set, 
 bool PlanSkip(const std::vector<uint8_t>& image, CfbPatchSet& set, std::string* why = nullptr) {
     char error[256] = "";
     const int ok = cfb_skip_intro_plan(image.data(), image.size(), cfb_skip_intro_sites(kBuild), &set, error, sizeof(error));
+    if (why) *why = error;
+    return ok != 0;
+}
+
+bool PlanBorders(const std::vector<uint8_t>& image, CfbPatchSet& set, std::string* why = nullptr) {
+    char error[256] = "";
+    const int ok = cfb_cutscene_borders_plan(image.data(), image.size(), cfb_cutscene_borders_sites(kBuild), &set, error,
+                                             sizeof(error));
     if (why) *why = error;
     return ok != 0;
 }
@@ -550,6 +579,62 @@ void TestSkipIntro() {
 }
 
 // The original 30 FPS timing every Frame rate keeps: checked, never written, each verified instruction refusing it.
+void TestCutsceneBorders() {
+    const std::vector<uint8_t> original = SupportedImage();
+    std::vector<uint8_t> image = original;
+    CfbPatchSet set;
+    CHECK(PlanBorders(image, set) && set.count == 2 && Apply(image, set));
+    std::vector<uint64_t> changed;
+    for (uint64_t i = 0; i < kImageSize; ++i) {
+        if (image[i] != original[i]) changed.push_back(i);
+    }
+    CHECK((changed == std::vector<uint64_t>{0x7f7a8, 0xc789f, 0xc78a0}));
+    CHECK(Bytes(image, 0x7f7a8, "eb 6b") && Bytes(image, 0xc789f, "66 90"));
+    std::string why;
+    CHECK(!PlanBorders(image, set, &why) && set.count == 0);
+
+    struct Damage {
+        uint64_t at;
+        const char* reason;
+    };
+    // Every code byte, call target, address and height the plan reads.
+    const Damage damages[] = {
+        {0x7f774, "cutscene bars differ"}, {0x7f77b, "cutscene bars differ"}, {0x7f790, "cutscene bars differ"},
+        {0x7f795, "cutscene bars differ"}, {0x7f79d, "cutscene bars differ"}, {0x7f7a8, "cutscene bars differ"},
+        {0x7f7a9, "cutscene bars differ"}, {0x7f7ae, "cutscene bars differ"}, {0x7f7c4, "cutscene bars differ"},
+        {0x7f7db, "cutscene bars differ"}, {0x7f811, "cutscene bars differ"}, {0x59664b, "cutscene bars differ"},
+        {0x59664e, "cutscene bars differ"}, {0xc785e, "screen fade differs"}, {0xc7869, "screen fade differs"},
+        {0xc7879, "screen fade differs"}, {0xc788c, "screen fade differs"}, {0xc7891, "screen fade differs"},
+        {0xc7899, "screen fade differs"}, {0xc789f, "screen fade differs"}, {0xc78a0, "screen fade differs"},
+        {0xc78ec, "screen fade differs"}, {0xc7904, "screen fade differs"}, {0xc7960, "screen fade differs"}, {0x5aa926, "screen fade differs"},
+    };
+    for (const Damage& damage : damages) {
+        std::vector<uint8_t> bad = original;
+        bad[damage.at] ^= 0x01;
+        const bool refused = !PlanBorders(bad, set, &why) && set.count == 0 && why.find(damage.reason) != std::string::npos;
+        CHECK(refused);
+        if (!refused) std::printf("  %llx: %s\n", static_cast<unsigned long long>(damage.at), why.c_str());
+    }
+    for (const auto& [at, length] : {std::pair<uint64_t, size_t>{0x7f771, 164}, {0xc785b, 146}}) {
+        std::vector<uint8_t> twice = original;
+        std::copy_n(original.begin() + std::ptrdiff_t(at), length, twice.begin() + 0x900000);
+        CHECK(!PlanBorders(twice, set) && set.count == 0);
+    }
+    char error[256];
+    CHECK(!cfb_cutscene_borders_sites("CUSA00000-1.00") && !cfb_cutscene_borders_sites(nullptr));
+    CHECK(!cfb_cutscene_borders_plan(original.data(), original.size(), nullptr, &set, error, sizeof(error)) &&
+          std::string(error) == "not a supported game build");
+    CHECK(!cfb_cutscene_borders_plan(original.data(), 0xc7000, cfb_cutscene_borders_sites(kBuild), &set, error, sizeof(error)));
+
+    // A relocation over either change refuses the set.
+    CHECK(PlanBorders(original, set));
+    for (const uint64_t target : {uint64_t(0x7f7a1), uint64_t(0xc78a0)}) {
+        CHECK(!cfb_patch_check_relocations(&set, &target, 1, error, sizeof(error)));
+    }
+    const uint64_t beside[] = {0x7f7a0, 0x7f7aa, 0xc7897, 0xc78a1};
+    CHECK(cfb_patch_check_relocations(&set, beside, std::size(beside), error, sizeof(error)));
+}
+
 void TestFrameTiming() {
     const std::vector<uint8_t> original = SupportedImage();
     std::vector<uint8_t> image = original;
@@ -664,6 +749,77 @@ void TestEveryVblank() {
 }
 
 // Changes are checked whole: inside the image, on their original bytes, never overlapping; a refused set writes nothing.
+// The changes of `image` with every Render resolution and every frame rate above 30 FPS, as the loader merges them.
+bool PlanCutsceneMatrix(const std::vector<uint8_t>& image, CfbPatchSet& borders, std::vector<CfbPatchSet>& resolutions,
+                        std::string& why) {
+    char error[256] = "";
+    why.clear();
+    if (!PlanBorders(image, borders, &why)) return false;
+    for (const CfbResolution& preset : cfb_resolutions) {
+        CfbPatchSet all = borders, part{};
+        if (!Plan(image, preset.key, part) || !cfb_patch_merge(&all, &part, error, sizeof(error))) {
+            why = std::string(preset.key) + ": " + error;
+            return false;
+        }
+        resolutions.push_back(part);
+        if (!PlanSkip(image, part) || !cfb_patch_merge(&all, &part, error, sizeof(error))) {
+            why = std::string("Skip Intro: ") + error;
+            return false;
+        }
+        for (const int hz : {60, 90, 120, 144, 165, 240}) {
+            constexpr uint64_t kThunk = 0x7ff000;
+            const uint64_t constants =
+                ((image.size() + 4095) & ~uint64_t(4095)) + CFB_NATIVE_TEXT_POOL - CFB_TIMING_CONSTANT_BYTES;
+            const CfbTimingTarget target{hz, kThunk, constants};
+            CfbPatchSet rate = all;
+            if (!PlanEveryVblank(image, part) || !cfb_patch_merge(&rate, &part, error, sizeof(error)) ||
+                !cfb_timing_plan_target(image.data(), image.size(), cfb_timing_sites(kBuild), CFB_TIMING_DEFAULT, &target,
+                                        &part, error, sizeof(error)) ||
+                !cfb_patch_merge(&rate, &part, error, sizeof(error)) ||
+                !cfb_patch_check(image.data(), image.size(), &rate, error, sizeof(error))) {
+                why = std::to_string(hz) + " FPS: " + error;
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+void TestCutsceneBordersMatrix() {
+    CfbPatchSet borders;
+    std::vector<CfbPatchSet> resolutions;
+    std::string why;
+    const bool planned = PlanCutsceneMatrix(SupportedImage(), borders, resolutions, why);
+    CHECK(planned && resolutions.size() == std::size(cfb_resolutions));
+    if (!planned) std::printf("  %s\n", why.c_str());
+}
+
+int ExportCutsceneBorders(const char* path) {
+    std::ifstream file(cfb::PathFromUtf8(path), std::ios::binary);
+    const std::vector<uint8_t> image((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    CfbPatchSet borders;
+    std::vector<CfbPatchSet> resolutions;
+    std::string why;
+    if (!PlanCutsceneMatrix(image, borders, resolutions, why)) {
+        std::fprintf(stderr, "Remove Cutscene Borders: %s\n", why.c_str());
+        return 1;
+    }
+    const auto emit = [](const std::string& kind, const CfbPatchSet& set) {
+        for (size_t i = 0; i < set.count; ++i) {
+            std::printf("%s %llx ", kind.c_str(), static_cast<unsigned long long>(set.items[i].offset));
+            for (size_t b = 0; b < set.items[i].length; ++b) std::printf("%02x", unsigned(set.items[i].replacement[b]));
+            std::printf("\n");
+        }
+    };
+    emit("cutscene-patch", borders);
+    for (size_t i = 0; i < resolutions.size(); ++i) {
+        std::printf("cutscene-with %s\n", cfb_resolutions[i].key);
+        emit(std::string("cutscene-resolution ") + cfb_resolutions[i].key, resolutions[i]);
+    }
+    for (const int hz : {60, 90, 120, 144, 165, 240}) std::printf("cutscene-rate %d\n", hz);
+    return 0;
+}
+
 void TestPatchSets() {
     std::vector<uint8_t> image(64, 0xaa);
     const uint8_t old4[4] = {0xaa, 0xaa, 0xaa, 0xaa}, new4[4] = {1, 2, 3, 4};
@@ -844,6 +1000,14 @@ void TestLocators() {
         CHECK(cfb_pattern_count(image.data(), image.size(), locators[i].pattern, locators[i].count, 2, &first) == 1 &&
               first == skip_at[i]);
     }
+    locators = cfb_cutscene_borders_locators(&count);
+    const uint64_t borders_at[] = {0x7f771, 0xc785b};
+    CHECK(count == std::size(borders_at));
+    for (std::size_t i = 0; i < count && i < std::size(borders_at); ++i) {
+        uint64_t first = 0;
+        CHECK(cfb_pattern_count(image.data(), image.size(), locators[i].pattern, locators[i].count, 2, &first) == 1 &&
+              first == borders_at[i] && locators[i].name && *locators[i].name);
+    }
     locators = cfb_frame_timing_locators(&count);
     const uint64_t timing_at[] = {0xe17b6, 0x40a058, 0x40ce0c, 0x4157a0, 0xdff6e};
     CHECK(count == std::size(timing_at));
@@ -873,6 +1037,38 @@ bool SafeRoot(const fs::path& root) {
 }
 
 // Saved, read back, validated and reset like every other setting; the loader reads the same values.
+void TestCutsceneBordersSetting(const fs::path& base) {
+    using namespace cfb;
+    const fs::path file = base / "cutscene.ini";
+    const std::string path = Utf8(file);
+    const auto all = ManagedSettings();
+    CHECK(std::any_of(all.begin(), all.end(), [](const ManagedSetting& s) {
+        return s.key == kRemoveCutsceneBordersKey && s.default_value == "0";
+    }));
+    CHECK(std::string(kRemoveCutsceneBordersKey) == "remove_cutscene_borders");
+    CHECK(IsValidSetting(kRemoveCutsceneBordersKey, "1") && !IsValidSetting(kRemoveCutsceneBordersKey, "maybe"));
+    CHECK(cfb_remove_cutscene_borders(nullptr) == 0 && cfb_remove_cutscene_borders("") == 0 &&
+          cfb_remove_cutscene_borders(path.c_str()) == 0);
+
+    // A file from before the option: off, its other values kept through a change of the option.
+    std::ofstream(file) << "skip_intro = 1\nframe_rate = 60\nrender_resolution = 4K\n";
+    CHECK(cfb_remove_cutscene_borders(path.c_str()) == 0);
+    for (const bool on : {true, false}) {
+        LauncherSettings settings(file);
+        settings.Set(kRemoveCutsceneBordersKey, on ? "1" : "0");
+        CHECK(settings.Save());
+        CHECK(cfb_remove_cutscene_borders(path.c_str()) == int(on) && cfb_skip_intro(path.c_str()) == 1 &&
+              cfb_frame_rate_requested(path.c_str()) == 60 && cfb_render_resolution(path.c_str()) == 5);
+    }
+    std::ofstream(file) << "remove_cutscene_borders = perhaps\n";
+    CHECK(cfb_remove_cutscene_borders(path.c_str()) == 0);
+    std::ofstream(file) << "remove_cutscene_borders = 1\n";
+    CHECK(cfb_remove_cutscene_borders(path.c_str()) == 1);
+    LauncherSettings settings(file);
+    settings.ResetToDefaults();
+    CHECK(settings.Save() && cfb_remove_cutscene_borders(path.c_str()) == 0);
+}
+
 void TestSettings(const fs::path& base) {
     using namespace cfb;
     const fs::path file = base / "cfb.ini";
@@ -1000,6 +1196,10 @@ void TestLoaderAndReadout() {
                            "(uint64_t)(uintptr_t)cfb_ui_screen_size", "cfb_patch_check_relocations(&set,targets,",
                            "cfb_patch_merge(patches,&set,", "cfb_skip_intro_plan(", "cfb_patch_check_relocations(&set,targets,",
                            "cfb_patch_merge(patches,&set,"}));
+    CHECK(InOrder(loader, {"static const CfbResolution *plan_game_patches(", "if (cfb_remove_cutscene_borders(settings_file)) {",
+                           "cfb_cutscene_borders_plan(image,size,cfb_cutscene_borders_sites(build),",
+                           "cfb_patch_check_relocations(&set,targets,", "cfb_patch_merge(patches,&set,",
+                           "cutscenes keep their black bars", "free(targets);"}));
     CHECK(InOrder(loader, {"plan_game_patches(image,size,known_build ? game_build.key : NULL,settings_file,relocs,nr,",
                            "cfb_patch_apply(image,size,&game_patches,", "render=&cfb_resolutions[0];",
                            "runtime_memory_hide_direct_extra();",
@@ -1029,6 +1229,8 @@ void TestLoaderAndReadout() {
     CHECK(InOrder(pages, {"void GameplayRows(", "ui.Toggle(\"Frame counter\"", "ui.Toggle(\"Skip Intro\"",
                           "kSkipIntroKey, false", "ui.Toggle(\"Trophy notifications\"", "kTrophyNotificationsKey, true",
                           "\"Allow overlay programs\""}));
+    CHECK(InOrder(pages, {"void GameplayRows(", "ui.Toggle(\"Skip Intro\"", "ui.Toggle(\"Remove Cutscene Borders\"",
+                          "kRemoveCutsceneBordersKey, false, \"Off\", \"On\"", "ui.Toggle(\"Enable DLC Content\""}));
     // Frame rate is the Gameplay page's first row; the rows that were there keep their order.
     CHECK(InOrder(pages, {"void GameplayRows(", "ui.Combo(\"Frame rate\", frame_rate::kHelp, kFrameRateKey,",
                           "ui.Combo(\"Text Language\"", "ui.Toggle(\"Frame rate in title\"",
@@ -1069,7 +1271,8 @@ void TestLoaderAndReadout() {
 
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--export-cutscene-borders") return ExportCutsceneBorders(argv[2]);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::error_code ec;
     const fs::path base =
@@ -1083,11 +1286,14 @@ int main() {
     TestResolutionPlans();
     TestResolutionRefusals();
     TestSkipIntro();
+    TestCutsceneBorders();
+    TestCutsceneBordersMatrix();
     TestFrameTiming();
     TestEveryVblank();
     TestPatchSets();
     TestUiCanvas();
     TestLocators();
+    TestCutsceneBordersSetting(base);
     TestSettings(base);
     TestFrameRateSetting(base);
     TestLoaderAndReadout();

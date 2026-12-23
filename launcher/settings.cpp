@@ -49,6 +49,7 @@ constexpr ManagedSetting kBaseSettings[] = {
     {kAllowOverlayProgramsKey, "0"},
     {kRenderResolutionKey, kNativeResolution},
     {kSkipIntroKey, "0"},
+    {kRemoveCutsceneBordersKey, "0"},
     {kEnableDlcContentKey, "0"},
     {kTrophyNotificationsKey, "1"},
     {kNoClothesKey, "0"},
@@ -194,7 +195,7 @@ bool IsValidSetting(std::string_view key, std::string_view value) {
         key == kFpsInTitleKey || key == kResolutionInTitleKey ||
         key == kVSyncKey || key == kShowLauncherKey || key == kDetailedLoggingKey || key == kAllowOverlayProgramsKey ||
         key == kSkipIntroKey || key == kEnableDlcContentKey || key == kTrophyNotificationsKey ||
-        key == kNintendoControlsKey || key == kNoClothesKey) {
+        key == kNintendoControlsKey || key == kNoClothesKey || key == kRemoveCutsceneBordersKey) {
         // The video core's CfbSettings::ParseBool vocabulary, so both sides agree on every value.
         return one_of({"1", "on", "yes", "true", "0", "off", "no", "false"});
     }
@@ -385,4 +386,13 @@ extern "C" int cfb_skip_intro(const char* settings_file) {
     }
     const LauncherSettings settings(PathFromUtf8(settings_file));
     return settings.GetBool(kSkipIntroKey, false) ? 1 : 0;
+}
+
+extern "C" int cfb_remove_cutscene_borders(const char* settings_file) {
+    using namespace cfb;
+    if (!settings_file || !*settings_file) {
+        return 0;
+    }
+    const LauncherSettings settings(PathFromUtf8(settings_file));
+    return settings.GetBool(kRemoveCutsceneBordersKey, false) ? 1 : 0;
 }

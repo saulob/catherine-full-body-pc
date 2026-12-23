@@ -28,7 +28,7 @@ real Linux session.
 | Unlimited frame rate | refused | refused, the same way | yes | n/a |
 | Render resolution up to 4K (experimental above and below Native) | yes | yes (shared code) | game patch tests | no |
 | pt-BR game text, trophies and launcher | yes | yes (shared code) | localization and text tests | no |
-| Controller prompts, Exit Game, DLC, Skip Intro | yes | yes (shared code) | yes | no |
+| Controller prompts, Exit Game, DLC, Skip Intro, Remove Cutscene Borders | yes | yes (shared code) | yes | no |
 | Launcher, fitted to the display, 1280x800 included | yes | yes (SDL renderer) | launcher UI tests | no |
 | Installer (`.pkg` or extracted folder), supported builds and diagnostics | yes | yes | yes | no |
 | Saves | yes | yes, outside the AppImage | save data tests | no |
@@ -136,7 +136,7 @@ Build and test commands print a short progress view and keep the full output und
 | --- | --- |
 | `tools/build.sh` | fetches `gpu/deps.txt` and FFmpeg, builds `build/cmake/linux/bin/catherine_full_body` |
 | `tools/build.sh --test` | builds and runs the headless suites, the Worker tests, the Unicorn checks, the 30–240 FPS matrix and the online tests |
-| `tools/build.sh --updater` (`--bug-report`, `--localization`, `--packaging`, `--gameplay-probe`, `--rapunzel`, `--save-data`, `--timing-validation`, `--high-refresh`, `--unicorn`) | one focused mode, as on Windows |
+| `tools/build.sh --updater` (`--bug-report`, `--localization`, `--packaging`, `--gameplay-probe`, `--rapunzel`, `--cutscenes`, `--save-data`, `--timing-validation`, `--high-refresh`, `--unicorn`) | one focused mode, as on Windows |
 | `tools/build.sh --validate-all` (`.\tools\test.ps1 -All`) | builds the game, then runs the tests and the high refresh matrix once each, with one report |
 | `.\tools\test.ps1 -Linux [-Updater …] [-WslDistro NAME] [-Jobs 4]` | the same, from Windows through WSL, with `DISPLAY` and `WAYLAND_DISPLAY` cleared so nothing opens a window |
 | `tools/package-linux.sh` | builds the Release configuration, then writes `dist/CatherineFullBodyPC-v<version>-x86_64.AppImage` and its `.sha256` |

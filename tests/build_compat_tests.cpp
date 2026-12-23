@@ -27,6 +27,7 @@
 #include "no_clothes.h"
 #include "render_resolution.h"
 #include "skip_intro.h"
+#include "cutscene_borders.h"
 #include "utf8.h"
 
 #ifndef CFB_SOURCE_DIR
@@ -180,6 +181,12 @@ Plan PlanAll(const BootImage& boot, const char* family) {
     } else {
         fail("skip intro");
     }
+    CfbPatchSet borders{};
+    if (cfb_cutscene_borders_plan(image, size, cfb_cutscene_borders_sites(family), &borders, error, sizeof(error))) {
+        Add(plan, "cutscene borders", borders, boot);
+    } else {
+        fail("cutscene borders");
+    }
     if (!cfb_frame_timing_check(image, size, cfb_frame_timing_sites(family), error, sizeof(error))) {
         fail("30 FPS frame timing");
     }
@@ -267,13 +274,14 @@ Plan PlanAll(const BootImage& boot, const char* family) {
         fail("No Clothes");
     }
 
-    // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, 60 FPS with both probes and Exit
-    // Game, without overlaps.
+    // The largest set the loader writes at once: 4K, Jaguar estimates, Skip Intro, Remove Cutscene Borders, 60 FPS
+    // with both probes and Exit Game, without overlaps.
     CfbPatchSet all{}, four_k{};
     if (cfb_resolution_plan(image, size, cfb_resolution_sites(family), &cfb_resolutions[CFB_RESOLUTION_COUNT - 1],
                             kScreenSetter, &four_k, error, sizeof(error))) {
         if (!cfb_patch_merge(&all, &four_k, error, sizeof(error)) || !cfb_patch_merge(&all, &recip, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &skip, error, sizeof(error)) ||
+            !cfb_patch_merge(&all, &borders, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &vblank, error, sizeof(error)) || !cfb_patch_merge(&all, &timing, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &probe, error, sizeof(error)) ||
             !cfb_patch_merge(&all, &observers, error, sizeof(error)) ||
@@ -304,6 +312,8 @@ std::vector<std::pair<std::string, uint64_t>> Locate(const BootImage& boot) {
     const CfbLocator* locators = cfb_resolution_locators(&count);
     scan(locators, count);
     locators = cfb_skip_intro_locators(&count);
+    scan(locators, count);
+    locators = cfb_cutscene_borders_locators(&count);
     scan(locators, count);
     locators = cfb_frame_timing_locators(&count);
     scan(locators, count);

@@ -18,10 +18,11 @@
 #   tools/build.sh --no-clothes       the No Clothes tests with the settings, keys and localization suites
 #   tools/build.sh --install          the game installation tests with the settings, launcher page and localization suites
 #   tools/build.sh --rapunzel         the pt-BR Rapunzel font tests and the game's font code under Unicorn
+#   tools/build.sh --cutscenes        the cutscene border tests and the game's bars and fade under Unicorn
 #   tools/build.sh --save-data        the save data and Exit Game tests and the game's save code under Unicorn
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
-#   tools/build.sh --unicorn          the Unicorn gameplay probe, MsgDialog, Rapunzel font and save checks (Python 3.9 or later)
+#   tools/build.sh --unicorn          the Unicorn gameplay probe, MsgDialog, Rapunzel font, cutscene and save checks (Python 3.9 or later)
 #   tools/build.sh --validate-all     build the program, then every suite and the matrix, with one log and report
 #   tools/build.sh --jobs N           at most N build jobs (1-4, default 4)
 #   tools/build.sh --verbose          also print every log line; by default only the progress area and the report
@@ -52,6 +53,7 @@ while (($#)); do
         --no-clothes) mode=no-clothes ;;
         --install) mode=install ;;
         --rapunzel) mode=rapunzel ;;
+        --cutscenes) mode=cutscenes ;;
         --save-data) mode=save-data ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
@@ -59,7 +61,7 @@ while (($#)); do
         --validate-all) mode=validate-all ;;
         --verbose) verbose=1 ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -391,6 +393,7 @@ unicorn_check() {
 }
 unicorn_msg_dialog() { unicorn_check "$1" 'Unicorn MsgDialog check' unicorn_msg_dialog.py cfb-import-registry-tests; }
 unicorn_rapunzel_font() { unicorn_check "$1" 'Unicorn Rapunzel font check' unicorn_rapunzel_font.py cfb-rapunzel-font-tests; }
+unicorn_cutscene_borders() { unicorn_check "$1" 'Unicorn cutscene borders check' unicorn_cutscene_borders.py cfb-game-patch-tests; }
 unicorn_save_progress() { unicorn_check "$1" 'Unicorn save progress check' unicorn_save_progress.py cfb-save-progress-tests; }
 
 run_native() {
@@ -512,6 +515,7 @@ full_tests() {
     run_suites "$hr_log"
     unicorn_msg_dialog "$(unicorn_python)"
     unicorn_rapunzel_font "$(unicorn_python)"
+    unicorn_cutscene_borders "$(unicorn_python)"
     unicorn_save_progress "$(unicorn_python)"
     python_self_tests
     if [[ -z $node || -n $blocked_reason || " ${stale[*]} " == *" cfb-online-hle-tests "* ]]; then
@@ -547,10 +551,11 @@ gpu_suites=(cfb-abi-probe-tests cfb-pipeline-cache-tests cfb-vertex-input-tests 
 controllers_suites=(cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-launcher-ui-tests cfb-localization-tests)
 no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)
 install_suites=(cfb-build-diagnostics-tests cfb-launcher-install-tests cfb-tests cfb-launcher-ui-tests cfb-localization-tests)
+cutscene_suites=(cfb-game-patch-tests cfb-build-compat-tests cfb-build-diagnostics-tests cfb-launcher-ui-tests cfb-localization-tests)
 save_suites=(cfb-savedata-tests cfb-save-progress-tests cfb-file-overlay-tests cfb-exit-game-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
-full_steps=$((${#suites[@]} + 19))
+full_steps=$((${#suites[@]} + 20))
 case $mode in
     build) title="Build ($config)" steps=1 ;;
     gameplay-probe) title='Gameplay probe tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
@@ -563,10 +568,11 @@ case $mode in
     no-clothes) title='No Clothes tests' steps=$((1 + ${#no_clothes_suites[@]})) ;;
     install) title='Game installation tests' steps=$((1 + ${#install_suites[@]})) ;;
     rapunzel) title='Rapunzel font tests' steps=4; [[ -n $game_root ]] || steps=5 ;;
+    cutscenes) title='Cutscene border tests' steps=$((3 + ${#cutscene_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     save-data) title='Save data tests' steps=$((3 + ${#save_suites[@]})) ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
     high-refresh) title='High refresh validation' steps=$((4 + ${#hr_native[@]})) ;;
-    unicorn) title='Unicorn checks' steps=6 ;;
+    unicorn) title='Unicorn checks' steps=7 ;;
     test) title='Tests' steps=$full_steps ;;
     validate-all) title='Full validation' steps=$((full_steps + 1)) ;;
 esac
@@ -644,6 +650,14 @@ if ((!deps_only)); then
             unicorn_rapunzel_font "$(unicorn_python)"
             [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
             ;;
+        cutscenes)
+            run_step Unicorn 900 sync_unicorn
+            build_step build-tests "${cutscene_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${cutscene_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
+            unicorn_cutscene_borders "$(unicorn_python)"
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            ;;
         save-data)
             run_step Unicorn 900 sync_unicorn
             build_step build-tests "${save_suites[@]}"
@@ -669,7 +683,7 @@ if ((!deps_only)); then
             run_step Unicorn 900 sync_unicorn
             python=$(unicorn_python)
             missing=$(unicorn_missing "$python" | paste -sd ';')
-            build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests cfb-rapunzel-font-tests cfb-save-progress-tests
+            build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests cfb-rapunzel-font-tests cfb-game-patch-tests cfb-save-progress-tests
             set_stage 'Standard tests'
             if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
                 record 'Unicorn gameplay probe' blocked 0 'its exporter was not built'
@@ -681,6 +695,7 @@ if ((!deps_only)); then
             fi
             unicorn_msg_dialog "$python"
             unicorn_rapunzel_font "$python"
+            unicorn_cutscene_borders "$python"
             unicorn_save_progress "$python"
             ;;
         test|validate-all)

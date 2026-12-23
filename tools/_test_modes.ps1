@@ -66,6 +66,13 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $true
         NeedsNode = $false
     }
+    Cutscenes = @{
+        Targets = @('cfb-game-patch-tests', 'cfb-build-compat-tests', 'cfb-build-diagnostics-tests', 'cfb-launcher-ui-tests', 'cfb-localization-tests')
+        Scripts = @()
+        Suites = @('cfb-game-patch-tests', 'cfb-build-compat-tests', 'cfb-build-diagnostics-tests', 'cfb-launcher-ui-tests', 'cfb-localization-tests')
+        NeedsPreparedImage = $true
+        NeedsNode = $false
+    }
     SaveData = @{
         Targets = @('cfb-savedata-tests', 'cfb-save-progress-tests', 'cfb-file-overlay-tests', 'cfb-exit-game-tests')
         Scripts = @()
@@ -85,7 +92,7 @@ $script:FocusedModes = [ordered]@{
 # tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
 # WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
 $script:LinuxModeOptions = [ordered]@{
-    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'; Controllers = '--controllers'; NoClothes = '--no-clothes'; Install = '--install'; Rapunzel = '--rapunzel'; SaveData = '--save-data'
+    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'; Controllers = '--controllers'; NoClothes = '--no-clothes'; Install = '--install'; Rapunzel = '--rapunzel'; Cutscenes = '--cutscenes'; SaveData = '--save-data'
     TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
     UpdaterUI = '--updater-ui'
 }

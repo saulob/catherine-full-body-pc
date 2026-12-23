@@ -201,8 +201,9 @@ check 'the pinned Unicorn is prepared in its own environment' '(UB_DL_CACHE= PAT
 printf '#!/bin/sh\nexit 1\n' >"$work/fetch/curl"
 check 'it is reused without the network' '(UB_DL_CACHE= PATH="$work/fetch:$PATH" sync_unicorn) >/dev/null 2>&1'
 check 'another version is not accepted' '[[ -z $(unicorn_version=2.1.3; unicorn_python) ]]'
-check 'every mode with a Unicorn check prepares it' '[[ $(sed -n "/^        \(high-refresh\|rapunzel\|save-data\|unicorn\|test|validate-all\))$/,/^            ;;/p" "$repo/tools/build.sh" | grep -c "run_step Unicorn 900 sync_unicorn") -eq 5 ]]'
+check 'every mode with a Unicorn check prepares it' '[[ $(sed -n "/^        \(high-refresh\|rapunzel\|cutscenes\|save-data\|unicorn\|test|validate-all\))$/,/^            ;;/p" "$repo/tools/build.sh" | grep -c "run_step Unicorn 900 sync_unicorn") -eq 6 ]]'
 check 'every mode that promises the Rapunzel font check runs it' '[[ $(grep -c "^ *unicorn_rapunzel_font \"" "$repo/tools/build.sh") -eq 3 && -f $repo/tests/unicorn_rapunzel_font.py ]]'
+check 'every mode that promises the cutscene borders check runs it' '[[ $(grep -c "^ *unicorn_cutscene_borders \"" "$repo/tools/build.sh") -eq 3 && -f $repo/tests/unicorn_cutscene_borders.py ]]'
 check 'every mode that promises the save progress check runs it' '[[ $(grep -c "^ *unicorn_save_progress \"" "$repo/tools/build.sh") -eq 3 && -f $repo/tests/unicorn_save_progress.py ]]'
 
 echo "linux test runner: $checks checks, $failures failures"

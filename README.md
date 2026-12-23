@@ -28,7 +28,7 @@
 - **Graphics**: SMAA anti-aliasing, AMD FSR 1 upscaling, RCAS sharpening, anisotropic filtering and VSync
 - **Controllers**: Xbox, DualShock 4, DualSense and other SDL gamepads, with **Xbox or PlayStation button prompts** in the
   game's own menus
-- **Skip Intro**, **Exit Game** and the additional content already inside the game files (**Enable DLC Content**)
+- **Skip Intro**, **Remove Cutscene Borders**, **Exit Game** and the additional content already inside the game files (**Enable DLC Content**)
 - **Local PS4 trophies** with in-game notifications
 - **Save recovery**: an interrupted save is completed or discarded, so you keep a whole save
 - **Launcher with installer**: installs your own `.pkg` or an already extracted game folder after checking that it is a supported build
@@ -150,6 +150,9 @@ experimental. The enhancements are off by default, and changes apply at the next
 On the **Gameplay** page:
 
 - **Skip Intro** skips the ATLUS and CRI logos and the opening movie
+- **Remove Cutscene Borders** (off by default) removes the black bars above and below real-time cutscenes and shows the
+  whole 16:9 picture, without zoom, stretching or cropping. Pre-rendered movies with the bars in the video itself, such as
+  the opening credits, keep them. Not yet tested in gameplay
 - **Exit Game** is an entry of the main menu, below Config
 - **Enable DLC Content** (off by default) unlocks on this PC the six content sets already inside the supported game
   files: Playable Character Set, Catherine Ideal Voice (Pretty, Lovely and Sexy Sets), Persona 5: Joker and Phantom

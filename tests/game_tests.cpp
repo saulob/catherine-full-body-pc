@@ -564,7 +564,7 @@ void TestNoUnsupportedOptions() {
     }
     // Read by the launcher, the loader and the game's online code only: the video core has no use for them.
     for (const char* key : {"text_language", "allow_overlay_programs", "render_resolution", "skip_intro",
-                            "enable_dlc_content", "online_enabled", "show_in_lobby", "online_name", "online_udp_port", "online_stun",
+                            "remove_cutscene_borders", "enable_dlc_content", "online_enabled", "show_in_lobby", "online_name", "online_udp_port", "online_stun",
                             "online_connection_test_port", "online_connection_test_result"}) {
         const auto& all = ManagedSettings();
         CHECK(std::any_of(all.begin(), all.end(), [&](const ManagedSetting& setting) { return setting.key == key; }));
