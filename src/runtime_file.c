@@ -52,7 +52,7 @@ typedef struct { char *names; size_t count, *offsets; unsigned char *types; } Li
 typedef struct { uint64_t offset, size; const unsigned char *data; const char *label; int seen; } OverlayPatch;
 typedef struct { char guest[512]; uint64_t length; OverlayPatch *patches; size_t count; int in_memory; } Overlay;
 typedef struct { int used, host; Listing *dir; size_t position; char path[512]; const Overlay *overlay; } File;
-typedef struct { char guest[64]; char host[512]; } Mount;
+typedef struct { char guest[64]; char host[512]; size_t failed_writes; } Mount;
 #define MAX_OVERLAYS 64
 static File files[MAX_FILES];
 static Mount mounts[MAX_MOUNTS];
@@ -66,11 +66,13 @@ int runtime_file_mount(const char *guest,const char *host) {
     pthread_mutex_lock(&lock);
     for (size_t i=0;i<mount_count;++i) if (!strcmp(mounts[i].guest,guest)) {
         snprintf(mounts[i].host,sizeof(mounts[i].host),"%s",host);
+        mounts[i].failed_writes=0;
         pthread_mutex_unlock(&lock); return 0;
     }
     if (mount_count==MAX_MOUNTS || strlen(guest)>=64 || strlen(host)>=512) { pthread_mutex_unlock(&lock); return -1; }
     snprintf(mounts[mount_count].guest,64,"%s",guest);
     snprintf(mounts[mount_count].host,512,"%s",host);
+    mounts[mount_count].failed_writes=0;
     ++mount_count;
     pthread_mutex_unlock(&lock);
     return 0;
@@ -81,6 +83,26 @@ void runtime_file_unmount(const char *guest) {
         mounts[i]=mounts[--mount_count]; break;
     }
     pthread_mutex_unlock(&lock);
+}
+static Mount *mount_of(const char *guest) {
+    for (size_t i=0;guest && i<mount_count;++i) {
+        const size_t n=strlen(mounts[i].guest);
+        if (!strncmp(mounts[i].guest,guest,n) && (!guest[n] || guest[n]=='/')) return &mounts[i];
+    }
+    return NULL;
+}
+static void note_failed_write(const char *guest) {
+    pthread_mutex_lock(&lock);
+    Mount *m=mount_of(guest);
+    if (m) ++m->failed_writes;
+    pthread_mutex_unlock(&lock);
+}
+size_t runtime_file_failed_writes(const char *guest) {
+    pthread_mutex_lock(&lock);
+    const Mount *m=mount_of(guest);
+    const size_t failed=m ? m->failed_writes : 0;
+    pthread_mutex_unlock(&lock);
+    return failed;
 }
 static void (*open_observer)(const char *guest,const char *host);
 void runtime_file_set_open_observer(void (*observer)(const char *guest,const char *host)) { open_observer=observer; }
@@ -280,7 +302,7 @@ static int game_path(const char *p) {
            (!strncmp(p,"/hostapp",8) && (!p[8] || p[8]=='/'));
 }
 /* All operations return >=0 or -(host errno); wrappers adapt the convention. */
-static int64_t do_open(const char *guest,int flags,int mode) {
+static int64_t open_guest(const char *guest,int flags,int mode) {
     if (game_path(guest) && (flags & (3|0x8|0x200|0x400|0x800))) return -EROFS;
     char path[1024];
     const Overlay *memory=overlay_of(guest);
@@ -343,6 +365,11 @@ static int64_t do_open(const char *guest,int flags,int mode) {
     ++opens;
     pthread_mutex_unlock(&lock);
     if (open_observer && !dir && !(memory && memory->in_memory)) open_observer(guest,path);
+    return fd;
+}
+static int64_t do_open(const char *guest,int flags,int mode) {
+    const int64_t fd=open_guest(guest,flags,mode);
+    if (fd<0 && (flags&3)) note_failed_write(guest);
     return fd;
 }
 static int64_t do_close(int fd) {
@@ -450,7 +477,9 @@ static int64_t do_write(int fd,const void *buffer,uint64_t size) {
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     ssize_t n=host_write(h,buffer,size);
-    if (n<0) return -errno;
+    const int e=errno;
+    if (n<0 || (uint64_t)n!=size) { const File *f=get(fd); if (f) note_failed_write(f->path); }
+    if (n<0) return -e;
     __atomic_add_fetch(&writes,1,__ATOMIC_RELAXED);
     return n;
 }
@@ -458,7 +487,9 @@ static int64_t do_pwrite(int fd,const void *buffer,uint64_t size,int64_t offset)
     int h=host_fd(fd);
     if (h<0) return -EBADF;
     ssize_t n=pwrite(h,buffer,size,offset);
-    return n<0 ? -errno : n;
+    const int e=errno;
+    if (n<0 || (uint64_t)n!=size) { const File *f=get(fd); if (f) note_failed_write(f->path); }
+    return n<0 ? -e : n;
 }
 static int64_t do_lseek(int fd,int64_t offset,int whence) {
     File *f=get(fd);
@@ -471,7 +502,10 @@ static int64_t do_lseek(int fd,int64_t offset,int whence) {
     }
     if (f->overlay && whence==2) { offset+=(int64_t)f->overlay->length; whence=0; }
     int64_t r=host_lseek(f->host,offset,whence);
-    return r<0 ? -errno : r;
+    if (r>=0) return r;
+    const int e=errno;
+    note_failed_write(f->path); /* the game writes where the descriptor was left */
+    return -e;
 }
 static int64_t do_fstat(int fd,GuestStat *out) {
     int h=host_fd(fd);

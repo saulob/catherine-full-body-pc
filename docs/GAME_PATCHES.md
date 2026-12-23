@@ -226,8 +226,9 @@ Each entry is checked against its size and CRC32 first, the slot must be empty, 
 nothing of the game's art is stored in this program. Any failure registers no overlay and keeps the five rows.
 
 **Exit.** Confirm on the sixth row calls the row's handler on the guest's thread: it asks the video core for the window's
-own close once (`cfbgpu_request_close`) and returns 0. The window thread then waits at most 5 s for save data to be
-unmounted (`runtime_savedata_active_mounts`) and closes the window the way the player's own close does: the frame
+own close once (`cfbgpu_request_close`) and returns 0. The window's close button and Alt+F4 make the same request. The
+window thread then waits at most 5 s for the game to finish saving (`runtime_savedata_pending`: a save is mounted, or
+was written less than 1.5 s ago, since one save is several mounts in a row) and closes the window: the frame
 summary, `Window closed by user`, leaving the online room and lobby, the clean-exit mark, the log, `_Exit(0)`. Nothing
 else ends the process.
 

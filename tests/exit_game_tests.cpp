@@ -1525,7 +1525,11 @@ void TestWiring() {
 
     const std::string window = ReadSource("gpu/shim/window.cpp");
     const size_t poll = Find(window, "bool WindowSDL::PollEvents() {\n    PollExitRequest();");
-    CHECK(poll != std::string::npos && Find(window, "runtime_savedata_active_mounts()") != std::string::npos);
+    CHECK(poll != std::string::npos && Find(window, "runtime_savedata_pending()") != std::string::npos);
+    // The window's own close takes the same request, so it cannot cut a save short either.
+    const size_t close = Find(window, "case SDL_EVENT_WINDOW_CLOSE_REQUESTED:");
+    CHECK(close != std::string::npos && Find(window, "exit_request.Request();", close) < Find(window, "break;", close));
+    CHECK(Find(window, "is_open = false;") == std::string::npos);
     CHECK(Find(window, "is_open.exchange(false)") != std::string::npos && Find(window, "return is_open;") > poll);
     const std::string gpu = ReadSource("gpu/shim/cfbgpu.cpp");
     const size_t closed = Find(gpu, "while (window->PollEvents()) {");

@@ -497,6 +497,15 @@ target_compile_definitions(cfb-savedata-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_
 target_compile_options(cfb-savedata-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-savedata-tests PRIVATE -pthread)
 
+# The same save code with the real file runtime, and the runtime of tests/unicorn_save_progress.py (tools\test.ps1);
+# not part of the default build.
+add_executable(cfb-save-progress-tests EXCLUDE_FROM_ALL tests/save_progress_tests.c src/runtime_file.c src/compat_win.c)
+target_include_directories(cfb-save-progress-tests PRIVATE src)
+target_compile_definitions(cfb-save-progress-tests PRIVATE _WIN32_WINNT=0x0A00 NTDDI_VERSION=0x0A000007
+    CFB_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+target_compile_options(cfb-save-progress-tests PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(cfb-save-progress-tests PRIVATE ${CFB_CRYPTO_LIBS} ${CFB_THREAD_LIBS})
+
 # Focused tests of the runtime's file overlays (tools\test.ps1); not part of the default build.
 add_executable(cfb-file-overlay-tests EXCLUDE_FROM_ALL tests/file_overlay_tests.c src/compat_win.c)
 target_include_directories(cfb-file-overlay-tests PRIVATE src)

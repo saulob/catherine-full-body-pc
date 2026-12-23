@@ -7,7 +7,8 @@
  *
  * As on the console, a writable mount is committed when it is unmounted: the guest works on <dir>.cfb-work, and the
  * unmount swaps it in. <dir>.cfb-commit marks a work copy as complete, so an interrupted swap finishes at the next
- * mount or search, and a work copy without it (the game stopped before unmounting) is dropped. */
+ * mount or search, and a work copy without it (the game stopped before unmounting) is dropped. A work copy that would
+ * lose what the save holds is never swapped in. */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include <stddef.h>
@@ -48,6 +49,12 @@
 #define OLD_SUFFIX ".cfb-old"
 #define COMMIT_SUFFIX ".cfb-commit"
 #define TEMP_SUFFIX ".cfb-tmp"
+/* The game's only save file: positions with the Story progress, then the block with settings and the modes' records. */
+#define GAME_SAVE_FILE "SYSTEM.DAT"
+#define STORY_POSITIONS 25
+#define STORY_POSITION_SIZE 0x8000
+/* One save is several mounts in a row (probe, write, system data). */
+#define SAVE_SETTLE_MS 1500
 
 typedef struct { char data[10]; char pad[6]; } TitleId;
 typedef struct { char data[32]; } DirName;
@@ -85,8 +92,9 @@ static char title_id[16]="UNKNOWN";
 static struct { int used, writable; char host[700], work[720], meta[700], name[33]; uint64_t blocks; } slots[SLOTS];
 static char memory_path[720];
 static uint64_t memory_size;
-static size_t mounts_done, commits_done, failed_commits, memory_writes, missing_probes, failed_mounts;
+static size_t mounts_done, commits_done, failed_commits, refused_commits, pending_reads, failed_params, memory_writes, missing_probes, failed_mounts;
 #define MAX_LOGGED_FAILURES 32
+static int64_t last_write_ms=-SAVE_SETTLE_MS;
 
 void runtime_savedata_configure(const char *title) {
     if (title && *title) snprintf(title_id,sizeof(title_id),"%s",title);
@@ -118,6 +126,36 @@ static int read_param(const char *meta, Param *p) {
     return n==1 ? 0 : -1;
 }
 static int is_dir(const char *path) { struct stat st; return !stat(path,&st) && S_ISDIR(st.st_mode); }
+/* Antivirus and indexers hold new files and their folder for a moment. */
+static int wait_while_held(int attempt) {
+#ifdef _WIN32
+    if (attempt<10) { Sleep(50); return 1; }
+#endif
+    (void)attempt;
+    return 0;
+}
+/* 1: there; 0: not there; -1: the host cannot tell, which must never be taken for "no save yet". */
+static int path_state(const char *path) {
+    for (int attempt=0;;++attempt) {
+#ifdef _WIN32
+        if (GetFileAttributesA(path)!=INVALID_FILE_ATTRIBUTES) return 1;
+        const DWORD e=GetLastError();
+        if (e==ERROR_FILE_NOT_FOUND || e==ERROR_PATH_NOT_FOUND) return 0;
+#else
+        struct stat st;
+        if (!stat(path,&st)) return 1;
+        if (errno==ENOENT || errno==ENOTDIR) return 0;
+#endif
+        if (!wait_while_held(attempt)) { errno=EACCES; return -1; }
+    }
+}
+static int rename_dir(const char *from, const char *to) {
+    for (int attempt=0;;++attempt) {
+        if (!rename(from,to)) return 0;
+        const int e=errno;
+        if (e!=EACCES || !wait_while_held(attempt)) { errno=e; return -1; }
+    }
+}
 static int is_file(const char *path) { struct stat st; return !stat(path,&st) && S_ISREG(st.st_mode); }
 static int ends_with(const char *s, const char *suffix) {
     size_t n=strlen(s), k=strlen(suffix);
@@ -173,6 +211,11 @@ static int write_param(const char *meta, const Param *p) {
     char path[700]; snprintf(path,sizeof(path),"%s/param.bin",meta);
     Param copy=*p; copy.mtime=time(NULL);
     return write_file_atomic(path,&copy,sizeof(copy));
+}
+/* The game drops the save itself when its title and date cannot be set: a failure is only counted, and logged once. */
+static void update_param(const char *name, const char *meta, const Param *p) {
+    if (write_param(meta,p) && !failed_params++)
+        printf("Runtime: save data '%s': its title and date could not be updated\n",name);
 }
 static int copy_file(const char *from, const char *to) {
     FILE *in=fopen(from,"rb");
@@ -235,15 +278,21 @@ static int recover(const char *host) {
     sibling(host,WORK_SUFFIX,work,sizeof(work));
     sibling(host,OLD_SUFFIX,old,sizeof(old));
     sibling(host,COMMIT_SUFFIX,marker,sizeof(marker));
+    if (path_state(host)<0 || path_state(work)<0 || path_state(old)<0 || path_state(marker)<0) return -1;
     if (is_file(marker)) {
         if (is_dir(work)) {
             if (is_dir(host)) {
                 if (is_dir(old)) remove_tree(old);
-                if (rename(host,old)) return -1;
+                if (rename_dir(host,old)) return -1;
             }
-            if (rename(work,host)) { if (!is_dir(host) && is_dir(old)) rename(old,host); return -1; }
+            if (rename_dir(work,host)) {
+                const int e=errno;
+                if (!is_dir(host) && is_dir(old)) rename_dir(old,host);
+                errno=e;
+                return -1;
+            }
             printf("Runtime: save data '%s': finished an interrupted save\n",leaf(host));
-        } else if (!is_dir(host) && is_dir(old) && rename(old,host)) return -1;
+        } else if (!is_dir(host) && is_dir(old) && rename_dir(old,host)) return -1;
         remove(marker);
         if (is_dir(old) && is_dir(host)) remove_tree(old);
         return 0;
@@ -254,9 +303,60 @@ static int recover(const char *host) {
         printf("Runtime: save data '%s': dropped unsaved changes (the game stopped before saving)\n",leaf(host));
     }
     /* `old` may be the only copy left: it is removed only once the save is in place. */
-    if (is_dir(old)) { if (is_dir(host)) remove_tree(old); else if (rename(old,host)) return -1; }
+    if (is_dir(old)) { if (is_dir(host)) remove_tree(old); else if (rename_dir(old,host)) return -1; }
     if (stopped) drop_empty_save(host);
     return 0;
+}
+/* The newest complete copy of a save whose swap cannot be finished now. */
+static int complete_copy(const char *host, char *out, size_t size) {
+    char marker[720];
+    sibling(host,COMMIT_SUFFIX,marker,sizeof(marker));
+    sibling(host,WORK_SUFFIX,out,size);
+    if (is_file(marker) && is_dir(out)) return 1;
+    snprintf(out,size,"%s",host);
+    if (is_dir(out)) return 1;
+    sibling(host,OLD_SUFFIX,out,size);
+    return is_dir(out);
+}
+typedef struct { int64_t size; uint32_t story; } SaveContents;
+/* 1: read; 0: this save has no game file; -1: it cannot be read. Only sizes and which Story positions are in use. */
+static int read_contents(const char *dir, SaveContents *c) {
+    char path[1100];
+    snprintf(path,sizeof(path),"%s/" GAME_SAVE_FILE,dir);
+    *c=(SaveContents){0};
+    FILE *f=fopen(path,"rb");
+    if (!f) return errno==ENOENT ? 0 : -1;
+    for (int i=0;i<STORY_POSITIONS;++i) {
+        unsigned char used=0;
+        if (fseek(f,(long)i*STORY_POSITION_SIZE+1,SEEK_SET) || fread(&used,1,1,f)!=1) break;
+        if (used==1) c->story|=1u<<i;
+    }
+    int r=ferror(f) ? -1 : 1;
+    if (fseek(f,0,SEEK_END) || (c->size=ftell(f))<0) r=-1;
+    fclose(f);
+    return r;
+}
+static int story_saves(const SaveContents *c) { return __builtin_popcount(c->story); }
+/* Why the work copy must not replace the save, or NULL. The game never frees a Story position and never shortens its
+ * file, but it does rewrite the whole file from memory, also after a list it could not read. */
+static const char *loses_progress(const char *host, const char *work) {
+    const int state=path_state(host);
+    if (!state) return NULL;
+    DIR *d=state>0 ? opendir(host) : NULL;
+    if (!d) return "the previous save cannot be read to compare";
+    const char *why=NULL;
+    for (struct dirent *e;!why && (e=readdir(d));) {
+        char before[1100], after[1100]; struct stat a, b;
+        snprintf(before,sizeof(before),"%s/%s",host,e->d_name);
+        snprintf(after,sizeof(after),"%s/%s",work,e->d_name);
+        if (stat(before,&a) || !S_ISREG(a.st_mode)) continue;
+        if (stat(after,&b) || !S_ISREG(b.st_mode) || b.st_size<a.st_size) why="a file of the previous save is missing or cut short in it";
+    }
+    closedir(d);
+    if (why) return why;
+    SaveContents before, after;
+    if (read_contents(host,&before)<0 || read_contents(work,&after)<0) return "it cannot be compared with the previous save";
+    return before.story & ~after.story ? "it would empty Story saves of the previous save" : NULL;
 }
 /* The work copy is flushed, marked complete, then renamed in place of the save. 0: done; 1: complete but not swapped
  * in yet (the next mount finishes it); -1: nothing saved, the previous save stays. */
@@ -267,8 +367,8 @@ static int commit(const char *host, const char *work) {
     parent_of(host,dir,sizeof(dir));
     if (sync_tree(work) || write_file_atomic(marker,"",0)) { remove(marker); remove_tree(work); return -1; }
     if (is_dir(old)) remove_tree(old);
-    if (is_dir(host) && rename(host,old)) return 1;
-    if (rename(work,host)) { rename(old,host); return 1; }
+    if (is_dir(host) && rename_dir(host,old)) return 1;
+    if (rename_dir(work,host)) { rename_dir(old,host); return 1; }
     sync_dir(dir);
     remove(marker);
     remove_tree(old);
@@ -299,6 +399,14 @@ int runtime_savedata_active_mounts(void) {
     pthread_mutex_unlock(&lock);
     return active;
 }
+static int64_t monotonic_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC,&t);
+    return (int64_t)t.tv_sec*1000+t.tv_nsec/1000000;
+}
+int runtime_savedata_pending(void) {
+    return runtime_savedata_active_mounts()>0 || monotonic_ms()-__atomic_load_n(&last_write_ms,__ATOMIC_ACQUIRE)<SAVE_SETTLE_MS;
+}
 static ABI int32_t save_initialize(const void *param) { (void)param; initialized=1; return 0; }
 static ABI int32_t save_terminate(void) {
     if (!initialized) return ERR_NOT_INITIALIZED;
@@ -315,7 +423,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
     if (user<0) return mount_failed(why,ERR_INVALID_USER,"invalid user",0);
     if (!dir || !result || !valid_name(dir->data,sizeof(dir->data)) || internal_name(dir->data))
         return mount_failed(why,ERR_PARAMETER,"invalid request or directory name",0);
-    char base[600], host[640], meta[680], work[720];
+    char base[600], host[640], meta[680], work[720], marker[720], view[720];
     root(user,title,base,sizeof(base));
     snprintf(host,sizeof(host),"%s/%s",base,dir->data);
     snprintf(meta,sizeof(meta),"%s/%s.sce_sys",base,dir->data);
@@ -331,12 +439,26 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
         if (!slots[i].used && slot<0) slot=i;
     }
     if (slot<0) { pthread_mutex_unlock(&lock); return mount_failed(why,ERR_MOUNT_FULL,"every mount point is in use",0); }
+    sibling(host,COMMIT_SUFFIX,marker,sizeof(marker));
+    snprintf(view,sizeof(view),"%s",writable ? work : host);
+    int pending=0;
     if (recover(host)) {
         const int e=errno;
+        /* The game takes a failed read for an empty save: it reads the complete copy it cannot replace yet. */
+        pending=!writable && complete_copy(host,view,sizeof(view));
+        if (!pending) {
+            pthread_mutex_unlock(&lock);
+            return mount_failed(why,ERR_INTERNAL,"its last save is still being swapped in (folder in use)",e);
+        }
+    } else if (writable && (path_state(work) || path_state(marker))) {
         pthread_mutex_unlock(&lock);
-        return mount_failed(why,ERR_INTERNAL,"its last save is still being swapped in (folder in use)",e);
+        return mount_failed(why,ERR_INTERNAL,"files of an earlier save are still in use",0);
     }
-    const int exists=is_dir(host);
+    const int exists=pending || is_dir(host);
+    if (!exists && path_state(host)) {
+        pthread_mutex_unlock(&lock);
+        return mount_failed(why,ERR_INTERNAL,"its folder cannot be read",0);
+    }
     if ((mode & MODE_CREATE) && exists) { pthread_mutex_unlock(&lock); return mount_failed(why,ERR_EXISTS,"it already exists",0); }
     if (!(mode & (MODE_CREATE|MODE_CREATE2)) && !exists) {
         pthread_mutex_unlock(&lock);
@@ -347,7 +469,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
         pthread_mutex_unlock(&lock);
         return mount_failed(why,ERR_INTERNAL,"cannot create its folder",e);
     }
-    if (!exists) { Param empty={0}; write_param(meta,&empty); }
+    if (!exists) { Param empty={0}; update_param(dir->data,meta,&empty); }
     if (writable && copy_tree(host,work)) {
         const int e=errno;
         remove_tree(work);
@@ -360,7 +482,7 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
     snprintf(point,sizeof(point),"/savedata%d",slot&15);
     memcpy(result->point.data,point,strlen(point)+1);
     result->status=exists ? 0 : 1; /* CREATED */
-    if (runtime_file_mount(result->point.data,writable ? work : host)) {
+    if (runtime_file_mount(result->point.data,view)) {
         if (writable) remove_tree(work);
         if (!exists) drop_empty_save(host);
         pthread_mutex_unlock(&lock);
@@ -370,13 +492,20 @@ static int32_t mount(int32_t user, const char *title, const DirName *dir, uint64
     slots[slot].writable=writable;
     slots[slot].blocks=blocks;
     snprintf(slots[slot].host,sizeof(slots[slot].host),"%s",host);
-    snprintf(slots[slot].work,sizeof(slots[slot].work),"%s",writable ? work : host);
+    snprintf(slots[slot].work,sizeof(slots[slot].work),"%s",view);
     snprintf(slots[slot].meta,sizeof(slots[slot].meta),"%s",meta);
     snprintf(slots[slot].name,sizeof(slots[slot].name),"%s",dir->data);
     ++mounts_done;
+    pending_reads+=pending!=0;
+    SaveContents c={0};
+    const int contents=exists ? read_contents(view,&c) : 0;
     pthread_mutex_unlock(&lock);
-    printf("Runtime: save data '%s' mounted at %s (%s%s)\n",dir->data,result->point.data,
-           exists ? "existing" : "created",writable ? "" : ", read-only");
+    char detail[96]="";
+    if (contents>0) snprintf(detail,sizeof(detail),": %lld bytes, %d Story saves",(long long)c.size,story_saves(&c));
+    else if (exists) snprintf(detail,sizeof(detail),": %s",contents<0 ? "its file cannot be read" : "no game file");
+    printf("Runtime: save data '%s' mounted at %s (%s%s)%s%s\n",dir->data,result->point.data,
+           exists ? "existing" : "created",writable ? "" : ", read-only",detail,
+           pending ? ", from the copy still being swapped in" : "");
     return 0;
 }
 /* The guest's name is logged only when it is a valid save name, and only as printable ASCII. */
@@ -430,14 +559,19 @@ static ABI int32_t save_umount(const MountPoint *point) {
     pthread_mutex_lock(&lock);
     int slot=slot_of(point);
     if (slot<0) { pthread_mutex_unlock(&lock); return ERR_NOT_FOUND; }
+    const size_t failed_writes=runtime_file_failed_writes(point->data);
     runtime_file_unmount(point->data);
     int committed=0;
     if (slots[slot].writable) {
-        committed=commit(slots[slot].host,slots[slot].work);
+        const char *refused=failed_writes ? "the game's writes failed" : loses_progress(slots[slot].host,slots[slot].work);
+        if (refused) { ++refused_commits; remove_tree(slots[slot].work); }
+        committed=refused ? -1 : commit(slots[slot].host,slots[slot].work);
+        __atomic_store_n(&last_write_ms,monotonic_ms(),__ATOMIC_RELEASE);
         if (committed<0) {
             ++failed_commits;
             drop_empty_save(slots[slot].host);
-            printf("Runtime: save data '%s' could not be saved; the previous save is kept\n",slots[slot].name);
+            printf("Runtime: save data '%s' could not be saved; the previous save is kept (%s)\n",slots[slot].name,
+                   refused ? refused : "the new files could not be written to disk");
         } else {
             ++commits_done;
             if (committed>0)
@@ -489,7 +623,7 @@ static ABI int32_t save_set_param(const MountPoint *point, uint32_t type, const 
     case 4: if (size<4) goto bad; memcpy(&p.user_param,buffer,4); break;
     default: goto bad;
     }
-    write_param(slots[slot].meta,&p);
+    update_param(slots[slot].name,slots[slot].meta,&p);
     pthread_mutex_unlock(&lock);
     return 0;
 bad:
@@ -535,9 +669,7 @@ static ABI int32_t save_icon(const MountPoint *point, const Icon *icon) {
     int32_t r=ERR_NOT_MOUNTED;
     if (slot>=0) {
         char path[700]; snprintf(path,sizeof(path),"%s/icon0.png",slots[slot].meta);
-        FILE *f=fopen(path,"wb");
-        r=f && fwrite(icon->buffer,1,icon->data_size,f)==icon->data_size ? 0 : ERR_INTERNAL;
-        if (f) fclose(f);
+        r=write_file_atomic(path,icon->buffer,icon->data_size) ? ERR_INTERNAL : 0;
     }
     pthread_mutex_unlock(&lock);
     return r;
@@ -681,6 +813,8 @@ static const RuntimeExport exports[]={
 };
 uintptr_t runtime_savedata_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_savedata_report(void) {
-    printf("Runtime: save data mounts=%zu, commits=%zu, failed commits=%zu, memory writes=%zu, not-found probes=%zu, "
-           "failed mounts=%zu\n",mounts_done,commits_done,failed_commits,memory_writes,__atomic_load_n(&missing_probes,__ATOMIC_RELAXED),__atomic_load_n(&failed_mounts,__ATOMIC_RELAXED));
+    printf("Runtime: save data mounts=%zu, commits=%zu, failed commits=%zu (refused=%zu), pending reads=%zu, "
+           "failed params=%zu, memory writes=%zu, not-found probes=%zu, "
+           "failed mounts=%zu\n",mounts_done,commits_done,failed_commits,refused_commits,pending_reads,failed_params,memory_writes,
+           __atomic_load_n(&missing_probes,__ATOMIC_RELAXED),__atomic_load_n(&failed_mounts,__ATOMIC_RELAXED));
 }

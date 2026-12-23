@@ -70,6 +70,9 @@ Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-launcher
 $plan = Get-FocusedPlan @('Rapunzel')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-rapunzel-font-tests' -and (@($plan.Targets) -join ',') -eq 'cfb-rapunzel-font-tests' -and
     @($plan.Scripts).Count -eq 0 -and $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'Rapunzel builds and runs only the Rapunzel font suite, with the prepared image'
+$plan = Get-FocusedPlan @('SaveData')
+Check ((@($plan.Suites) -join ',') -eq 'cfb-savedata-tests,cfb-save-progress-tests,cfb-file-overlay-tests,cfb-exit-game-tests' -and (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and
+    @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'SaveData builds and runs only the save, file and exit suites, without a game'
 $plan = Get-FocusedPlan @('Packaging')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests,cfb-abi-probe-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
     @($plan.Scripts) -contains 'release_check_tests.ps1' -and @($plan.Scripts) -contains 'test_process_tests.ps1' -and -not $plan.NeedsNode -and
@@ -185,7 +188,7 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('[switch]$Controllers') -and $script.Contains('[switch]$NoClothes') -and $script.Contains('[switch]$Install') -and $script.Contains('[switch]$Rapunzel') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('[switch]$Controllers') -and $script.Contains('[switch]$NoClothes') -and $script.Contains('[switch]$Install') -and $script.Contains('[switch]$Rapunzel') -and $script.Contains('[switch]$SaveData') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
 Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf("Invoke-ValidationBlock 'dependencies'")) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'
@@ -468,16 +471,27 @@ try {
         Check ($r.Code -eq 1 -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 0 -and
             $text -like '*blocked*unicorn_rapunzel_font*') "$scenario blocks the Rapunzel checks"
     }
+    $r = & $runEntry 'pass' @('-SaveData', '-Jobs', '2')
+    $text, $json = & $report
+    $ran = @($r.Calls | Where-Object { $_ -like 'run *' } | ForEach-Object { $_.Substring(4) -replace ' game=.*$', '' })
+    Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and
+        ($ran -join ',') -eq 'cfb-savedata-tests,cfb-save-progress-tests,cfb-file-overlay-tests,cfb-exit-game-tests,unicorn_save_progress') 'SaveData runs its suites, then the game''s save code under Unicorn'
+    $r = & $runEntry 'crash:unicorn_save_progress' @('-SaveData')
+    Check ($r.Code -eq 1) 'a failing Unicorn check fails the SaveData mode'
+    $r = & $runEntry 'build-fail' @('-SaveData')
+    $text, $null = & $report
+    Check ($r.Code -eq 1 -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 0 -and $text -like '*blocked*unicorn_save_progress*') 'a failed build blocks the SaveData checks'
     $r = & $runEntry 'pass' @('-Unicorn', '-Jobs', '2')
     $text, $json = & $report
-    Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and @($r.Calls | Where-Object { $_ -like 'run unicorn_rapunzel_font *' }).Count -eq 1) '-Unicorn runs the Rapunzel font check'
+    Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and @($r.Calls | Where-Object { $_ -like 'run unicorn_rapunzel_font *' }).Count -eq 1 -and
+        @($r.Calls | Where-Object { $_ -like 'run unicorn_save_progress *' }).Count -eq 1) '-Unicorn runs the Rapunzel font and save progress checks'
 
     $r = & $runEntry 'pass' @('-All', '-Jobs', '2')
     $text, $json = & $report
     $ran = @($r.Calls | Where-Object { $_ -like 'run *' } | ForEach-Object { $_.Substring(4) -replace ' game=.*$', '' })
     Check ($r.Code -eq 0 -and $text -like '*VALIDATION PASSED*' -and $text -like '*Build: PASS*Standard tests: PASS*HighRefresh: PASS*' -and
         $text -like '*HighRefresh matrix: 30 PASS | 60 PASS*240 PASS*') "-All passes with one report for the three stages ($($r.Code): $($r.Text))"
-    Check ($json.completed -eq $json.total -and $ran[0] -eq 'build-game' -and $ran -contains 'unicorn_rapunzel_font' -and @($ran | Group-Object | Where-Object Count -gt 1).Count -eq 0) '-All builds the game first and runs every suite exactly once'
+    Check ($json.completed -eq $json.total -and $ran[0] -eq 'build-game' -and $ran -contains 'unicorn_rapunzel_font' -and $ran -contains 'unicorn_save_progress' -and @($ran | Group-Object | Where-Object Count -gt 1).Count -eq 0) '-All builds the game first and runs every suite exactly once'
 
     $r = & $runEntry 'crash:cfb-game-patch-tests' @('-Jobs', '2')
     $text, $json = & $report

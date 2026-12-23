@@ -28,6 +28,7 @@ int runtime_file_mount(const char *guest, const char *host) {
     return 0;
 }
 void runtime_file_unmount(const char *guest) { (void)guest; ++unmount_calls; }
+size_t runtime_file_failed_writes(const char *guest) { (void)guest; return 0; }
 uintptr_t runtime_lookup(const RuntimeExport *table, size_t count, const char *name) {
     for (size_t i = 0; i < count; ++i) if (!strcmp(table[i].name, name)) return (uintptr_t)table[i].function;
     return 0;
@@ -500,7 +501,7 @@ static int32_t save_text(const char *dir, uint32_t mode, const char *text) {
 }
 
 /* The previous save stays until a complete one is in place: a leftover copy is removed only after the save is back, and
- * a swap that cannot be finished refuses the mount instead of dropping anything. */
+ * a swap that cannot be finished refuses a mount for writing instead of dropping anything. */
 static void test_last_copy_is_never_removed(void) {
     begin("last_copy");
     char save[1200], work[1300], old[1300], marker[1300], file[1400], old_file[1400], work_file[1400];
@@ -543,12 +544,15 @@ static void test_last_copy_is_never_removed(void) {
         CHECK(unmount_save(&mounted) == 0);
     }
 
-    /* A marked work copy that cannot be swapped in: the save and the work copy both stay, the mount is refused. */
+    /* A marked work copy that cannot be swapped in: the save and the work copy both stay. A load reads the work copy,
+     * which is complete and newer; a mount for writing is refused. */
     tree_mkdir(work);
     write_text(work_file, "third");
     write_text(marker, "");
     write_text(old, "blocker");
-    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == ERR_INTERNAL);
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == ERR_INTERNAL);
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0 && !strcmp(mounted_host, work));
+    CHECK(unmount_save(&mounted) == 0);
     CHECK(has_text(file, "second") && has_text(work_file, "third") && is_file(marker));
     CHECK(unlink(old) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
@@ -581,7 +585,9 @@ static void test_failed_replacement(void) {
     const char *log = capture_end();
     CHECK(strstr(log, "'SAVEDATA00' saved; it replaces the previous save at its next mount") != NULL);
     CHECK(has_text(file, "first") && is_file(marker) && is_dir(work) && failed_commits == failed_before);
-    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == ERR_INTERNAL && has_text(file, "first"));
+    CHECK(mount_save("SAVEDATA00", GAME_PROBE_MODE, &mounted) == ERR_INTERNAL && has_text(file, "first"));
+    CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0 && !strcmp(mounted_host, work));
+    CHECK(unmount_save(&mounted) == 0 && has_text(file, "first") && is_file(marker));
     CHECK(unlink(old) == 0);
     CHECK(mount_save("SAVEDATA00", GAME_LOAD_MODE, &mounted) == 0);
     CHECK(has_text(file, "second") && !is_file(marker) && !is_dir(work) && !is_dir(old));

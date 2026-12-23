@@ -10,7 +10,6 @@ Work deliberately left out of 0.1.0. Nothing here is implemented or promised by 
 | Linux validation | the code, tests and AppImage scripts exist (docs/LINUX.md); the Linux build, its suites and play on Linux are still to be run |
 | Steam Deck validation | controls, the 1280x800 launcher, display, performance, suspend and resume on a real Deck |
 | Linux stack overflow report | the fault handler has no alternate signal stack, so a stack overflow leaves no crash report |
-| Game's save error trace | `s_eError : 0x1` after loads and saves: confirm its meaning in the game's code |
 | RecompLauncher | manifest and `--prepare` entry point, as Dragon's Crown Pro PC and Alienation PC |
 | Installer | a ZIP is the only distribution today |
 | New cheats | |

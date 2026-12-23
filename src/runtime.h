@@ -107,6 +107,8 @@ void runtime_file_configure(const char *app0, const char *user);
 void runtime_file_set_open_observer(void (*observer)(const char *guest, const char *host));
 int runtime_file_mount(const char *guest, const char *host);
 void runtime_file_unmount(const char *guest);
+/* Writes, seeks and opens for writing under a mount point that failed or were cut short since it was mounted. */
+size_t runtime_file_failed_writes(const char *guest);
 int runtime_file_translate(const char *guest, char *out, size_t size);
 int64_t runtime_file_open(const char *path, int flags, int mode);
 int64_t runtime_file_close(int fd);
@@ -176,8 +178,10 @@ void runtime_savedata_report(void);
 #define RUNTIME_SAVE_PARAM_SIZE 1328
 int runtime_savedata_param(int32_t user, const char *dir, void *param);
 int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size);
-/* The save data directories mounted now; the window waits for 0 before it closes for Exit Game. */
+/* The save data directories mounted now. */
 int runtime_savedata_active_mounts(void);
+/* Nonzero while a save is mounted or was written a moment ago; the window waits for 0 before it closes. */
+int runtime_savedata_pending(void);
 void runtime_thread_attach_host(const char *name);
 /* Name of a guest thread handle, or NULL when it is not a live thread. */
 const char *runtime_thread_name(void *handle);

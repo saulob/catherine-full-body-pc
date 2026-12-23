@@ -31,7 +31,8 @@
   network check (sign-in question, dialog manager, result reader) runs with the production MsgDialog answers: the
   earlier answer layout must reproduce session 073's endless sign-in dialog loop, the production policy (NO to the
   sign-in question, YES to continuing offline, no network import) must end the check, and the overwrite question, a
-  text-pointer question and every unverified build must be refused. Last, the game's Rapunzel font code (see -Rapunzel).
+  text-pointer question and every unverified build must be refused. Last, the game's Rapunzel font code (see -Rapunzel) and
+  its save code (see -SaveData).
 .PARAMETER HighRefresh
   The automated validation of the 30, 60, 90, 120, 144, 165 and 240 FPS matrix and the refused Unlimited: builds only
   the targets it needs that are out of date, then runs the native timing, patch-safety and frame pacing tests, the
@@ -76,6 +77,12 @@
   setup, glyph preload, text builder and release under Unicorn: the original table, the table change alone (which must
   reproduce the crash of report CFB-UZTGFS), the production change over repeated visits, and every character of the
   pt-BR Rapunzel messages with and without accents. No game, no window.
+.PARAMETER SaveData
+  Builds only the save data, save progress, file overlay and Exit Game tests and runs them, then runs the game's own
+  save code (first start, Story positions, list, system data) under Unicorn on the production save runtime: Story kept
+  through alternating Babel, Rapunzel and Colosseum results and restarts, a game stopped while it writes, failed lists
+  and writes, a save folder in use, and saves of 0.1.1 (report CFB-FS5CT5). Synthetic saves in isolated temporary
+  folders only: the player's are never opened. No game, no window.
 .PARAMETER NoClothes
   Builds only the No Clothes, settings and keys, and localization tests (the geometry reader slot on a synthetic image and
   on the real boot image when present, the identified parts, Online Play, the setting and the model overlay wiring),
@@ -88,7 +95,7 @@
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -SaveData, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -126,6 +133,7 @@ param(
     [switch]$NoClothes,
     [switch]$Install,
     [switch]$Rapunzel,
+    [switch]$SaveData,
     [switch]$Linux,
     [string]$WslDistro = $env:CFB_WSL_DISTRO,
     [ValidateRange(1, 4)][int]$Jobs = 1
@@ -141,13 +149,13 @@ $showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundPar
 $VerbosePreference = 'SilentlyContinue'
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $Rapunzel -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $Rapunzel -or $SaveData -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'Rapunzel', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'Rapunzel', 'SaveData', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
     exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro -ShowVerbose $showVerbose)
@@ -190,6 +198,7 @@ function Invoke-UnicornStep([string]$Name, [string]$Script, [string]$Exporter, [
 }
 
 function Invoke-UnicornRapunzelStep { Invoke-UnicornStep 'unicorn_rapunzel_font' 'unicorn_rapunzel_font.py' 'cfb-rapunzel-font-tests' 120 }
+function Invoke-UnicornSaveStep { Invoke-UnicornStep 'unicorn_save_progress' 'unicorn_save_progress.py' 'cfb-save-progress-tests' 120 }
 
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
@@ -237,6 +246,7 @@ $tests = [ordered]@{
     'cfb-trophy-tests'         = 'trophy tests on synthetic packs in an isolated temporary folder (TRP archives: headers, entries, icons, encrypted lists, a wrong or missing key; trophy lists and their texts, regions and missing data; the key entered, imported from shadPS4 files, replaced and removed, never embedded in the sources; the store saved atomically per user, damaged and foreign files set aside, reinstalls keeping earned trophies; the service the sceNpTrophy imports call: contexts, handles, registration, unlocks once, invalid ids, the platinum after every other trophy, hidden trophies, the unlock state read back after a restart; the 56-trophy layout of the supported build; the launcher page content, progress and grades; the Trophies page before Bug Report; in-game notices: one per trophy earned and none for a repeat, the platinum after the trophy that completes the set, a generic notice without name or grade when the list cannot be read, the runtime handing each to the video core on the unlocking thread; with Trophy notifications off nothing handed on or queued while trophies still unlock and count, the overlay returning before it starts its decoder; their timing, order and bounded queue on a synthetic clock, their place inside the picture at 75 to 225 percent and 360p to 4K, icons decoded on a thread of their own with missing, bad and oversized ones left out, posts from several threads, stopping with work pending; the overlay uploading the icon in its own frame without waiting on the queue, freeing it after the GPU and at renderer teardown, never taking input or a window, nothing shown with Trophy notifications off and no trophy key reaching the video core)'
     'cfb-game-patch-tests'     = 'game patch tests on a synthetic image of the supported executable''s sites (render resolution: Native changing nothing, 480p, 720p, 1440p, 1800p and 4K changing only the render size, the reflection target, the 2D layer''s screen (size getters answering 1920x1080, the frame''s half size, the target-bind screen size jumping to the UI canvas routine) and, above Native, the GPU heap by 248, 564 and 950 MiB in 2 MiB steps with overflow and invalid sizes refused, every changed byte a planned one; every fingerprint, original value, string, call target, heap reader, loaded constant, globals address and uniqueness check refusing the whole preset with nothing written, a second copy of the getters or the screen size refused; another build, a cut image and a missing canvas routine refused; UI canvas at all six presets through the game''s 2D shader: logos centred, full-screen layers, panels and fades covering the target, right-aligned text, subtitles, cursors beside their items and movie rectangles in their Native places, other targets (half, quarter, fixed, 1x1) in their own pixels, the pixel shaders'' screen size and reciprocal the real target''s, nothing changed when off or given an invalid size, each target size logged once and at most 16; every locator of the three features found once at its site; Frame timing: the start-up 30 FPS request, the engine''s default, the per-frame flip rate request, the setter (30 -> flip rate 1) and its import stub, and the game process step checked read-only on the image, each verified instruction, another framework, a second copy, another build and a cut image refusing it, and every Render resolution preset with Skip Intro on or off leaving it intact; Frame rates above 30 FPS: flip rate 0 (the setter compares with 31) as the only changed byte, 15 still asking for 2, a patched or changed timing refusing it, merged with every Render resolution preset and Skip Intro within the set''s capacity, a relocation over its byte refused and one beside it accepted; the loader planning it only when chosen, with nothing started after the set was written; Skip Intro: both logo calls and the opening movie call changed, the attract movie call and the title sequence after the movie kept, each verified instruction refusing the change; change sets written whole or not at all, inside the image, on their original bytes, never overlapping, merged without overlap, refused when a relocation writes over one byte of them; render_resolution, skip_intro, trophy_notifications and frame_rate (every choice, invalid and older values, CRLF, Reset; the loader''s label) saved, validated, read by the loader and reset in an isolated temporary folder; the Gameplay page''s first row Frame rate with the earlier rows in their order; the game start naming the Frame rate and checking the timing before any patch is written; the loader planning on the image as read with the relocation targets, growing direct memory before the pool, applying after relocations and before the TCB rewrite, starting the UI canvas only after a successful apply and falling back to the game as made with the retail direct memory size; the title readout the game''s own picture size and the presented rate beside the game''s only when they differ)'
     'cfb-savedata-tests'       ='save data tests (the modes the game passes, failure logs, commit and recovery at every interrupted step, failed swaps that keep the last copy, autosave cycles, read-only, concurrent, regions, reinstall)'
+    'cfb-save-progress-tests'  = 'save progress tests (the save and file runtime together on synthetic saves of both regions: Story kept through Babel, Rapunzel and Colosseum saves and restarts, saves that would lose progress refused, failed writes and metadata, a folder in use, every interrupted step, incomplete files, saves of 0.1.1)'
     'cfb-addcont-tests'        = 'built-in DLC content tests (the production runtime_content.c called as the game calls it: nothing listed or mounted while Enable DLC Content is off; on, the six labels of the game''s DLC.bin listed as installed, each mounted on its own /addcont<N> whose marker exists only in memory, and unmounted; unknown, unterminated and repeated mounts refused; no files, save data or host mounts)'
     'cfb-build-compat-tests'   = 'build compatibility tests on real boot images when present (build\image of each installed build and CFB_COMPAT_IMAGES): the same mapping, relocations and imports as the family''s reference, every Render resolution, Skip Intro, 30 FPS timing, the frame rates above 30 FPS, the 30 Hz action thunk, the gameplay and engine probes planned identically and on no byte the builds differ in; a changed site refused)'
     'cfb-exit-game-tests'      = 'Exit Game tests (the main menu''s sixth row: the verified sites on a synthetic image and on the real boot image when present, the table and counts planned as one set with the three loads and six row counts, the five language descriptions in the message resources, the new table in the data segment''s page tail, every verified byte of the menu code, table rows, handlers, messages and free tail refusing all of it when changed, other executables and cut images refused, relocations over a change or the table refused, descriptions that do not fit refused, the original five rows and their order kept, the sixth row''s handler asking the window once however often it is confirmed, the online menu hook recognising the main menu with five rows and with six, the window''s close request waiting up to five seconds for mounted save data and never closing twice; the label composed from the English atlas and, in French, Italian, German and Spanish, from that language''s own atlas (checked inside the slot''s rows, different for every language, refused for a missing or blank atlas), set in the slot of every language''s title scene model, read only, refused for a changed file, a non-empty slot or another atlas; the loader entry registering one overlay with the prepared game and none otherwise; the loader, the window and the online hook wired in order; no new way to end the process)'
@@ -258,7 +268,7 @@ $runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
 $callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
 foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' }; if ($Rapunzel) { 'Rapunzel' })
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' }; if ($Rapunzel) { 'Rapunzel' }; if ($SaveData) { 'SaveData' })
 if ($focused.Count -and ($All -or $HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -All, -HighRefresh, -Unicorn or -TimingValidation." }
 if ($All -and ($HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool '-All already includes -HighRefresh, -Unicorn and -TimingValidation.' }
 # Inside a run a failing helper throws, so it is recorded and the other steps still run.
@@ -267,7 +277,7 @@ function Stop-Tool([string]$Text) { throw [System.InvalidOperationException]::ne
 if ($focused.Count) {
     $plan = Get-FocusedPlan $focused
     $needsRoot = $plan.NeedsPreparedImage -and -not (Get-PreparedGameRoot)
-    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot + [int][bool]$Rapunzel) $showVerbose
+    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot + [int][bool]$Rapunzel + [int][bool]$SaveData) $showVerbose
     $code = 1
     Invoke-FocusedTests $focused $Jobs $buildDir (Get-ValidationFocusedHooks) 6>&1 | ForEach-Object {
         if ($_ -is [System.Management.Automation.InformationRecord]) { Add-ValidationStageLine 'Standard tests' "$_" } else { $code = [int]$_ }
@@ -278,15 +288,19 @@ if ($focused.Count) {
         if (Get-ValidationResult 'build-tests') { Invoke-UnicornRapunzelStep }
         else { Add-ValidationSkip 'unicorn_rapunzel_font' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
     }
+    if ($SaveData) {
+        if (Get-ValidationResult 'build-tests') { Invoke-UnicornSaveStep }
+        else { Add-ValidationSkip 'unicorn_save_progress' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
+    }
     $script:Validation.StageCodes['Standard tests'] = $code
     exit (Complete-Validation)
 }
 
 if ($Unicorn -or $TimingValidation) {
-    $targets = @(if ($Unicorn) { 'cfb-gameplay-probe-tests', 'cfb-import-registry-tests', 'cfb-rapunzel-font-tests' }
+    $targets = @(if ($Unicorn) { 'cfb-gameplay-probe-tests', 'cfb-import-registry-tests', 'cfb-rapunzel-font-tests', 'cfb-save-progress-tests' }
         if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' }) | Select-Object -Unique
     $suites = @(if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' })
-    $total = 2 + $suites.Count + $(if ($Unicorn) { 3 } else { 0 }) + $(if ($TimingValidation) { 2 } else { 0 })
+    $total = 2 + $suites.Count + $(if ($Unicorn) { 4 } else { 0 }) + $(if ($TimingValidation) { 2 } else { 0 })
     Start-Validation 'Timing validation' @('Build', 'Standard tests') $total $showVerbose
     $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
     if ($prepared) { $null = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $buildJobs $targets }
@@ -295,6 +309,7 @@ if ($Unicorn -or $TimingValidation) {
         Invoke-UnicornStep 'unicorn_gameplay_probe' 'unicorn_gameplay_probe.py' 'cfb-gameplay-probe-tests' 600
         Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120
         Invoke-UnicornRapunzelStep
+        Invoke-UnicornSaveStep
     }
     foreach ($name in $suites) { Invoke-SuiteStep $name }
     if ($TimingValidation) {
@@ -319,8 +334,8 @@ $scripts = 'worker_script_tests.ps1', 'high_refresh_script_tests.ps1', 'build_sc
     'validation_tests.ps1', 'ffmpeg_config_tests.ps1', 'dependency_prep_tests.ps1'
 $suites = @($tests.Keys)
 # Besides the scripts and suites: preparation, test build, FFmpeg check, Worker tests, Worker dry run, patch workflow,
-# the Unicorn MsgDialog and Rapunzel font checks, the session log self-test and the three high refresh runs.
-$total = $scripts.Count + $suites.Count + 12 + [int][bool]$All
+# the Unicorn MsgDialog, Rapunzel font and save progress checks, the session log self-test and the three high refresh runs.
+$total = $scripts.Count + $suites.Count + 13 + [int][bool]$All
 Start-Validation $(if ($All) { 'Full validation' } else { 'Tests' }) @('Build', 'Standard tests', 'HighRefresh') $total $showVerbose
 $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
 if ($All) {
@@ -387,10 +402,11 @@ foreach ($name in $suites) {
     if ($name -in 'cfb-log-tests', 'cfb-online-hle-tests') { continue }
     Invoke-SuiteStep $name $(if ($name -like 'cfb-report*' -and -not $node) { $nodeProblem } else { $unusable })
 }
-if ($unusable) { foreach ($name in 'unicorn_msg_dialog', 'unicorn_rapunzel_font') { Add-ValidationSkip $name 'Standard tests' 'blocked' $unusable } }
+if ($unusable) { foreach ($name in 'unicorn_msg_dialog', 'unicorn_rapunzel_font', 'unicorn_save_progress') { Add-ValidationSkip $name 'Standard tests' 'blocked' $unusable } }
 else {
     Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120
     Invoke-UnicornRapunzelStep
+    Invoke-UnicornSaveStep
 }
 Invoke-PythonStep 'puzzle_capture' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'scripts\puzzle_capture.py'), '--self-test') 120
 # The GUI-subsystem executable starts with closed standard streams; its log must still be written.

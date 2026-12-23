@@ -21,7 +21,7 @@
 
 extern "C" void runtime_log_flush(void);
 // Weak: the video core is also linked into tests without the runtime.
-extern "C" __attribute__((weak)) int runtime_savedata_active_mounts(void);
+extern "C" __attribute__((weak)) int runtime_savedata_pending(void);
 
 namespace Frontend {
 namespace {
@@ -317,15 +317,15 @@ void WindowSDL::PollExitRequest() {
     const uint64_t now_ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
                                          std::chrono::steady_clock::now().time_since_epoch())
                                          .count());
-    const int mounts = runtime_savedata_active_mounts ? runtime_savedata_active_mounts() : 0;
-    const CfbExitRequest::Step step = exit_request.Poll(now_ms, mounts);
+    const int saving = runtime_savedata_pending ? runtime_savedata_pending() : 0;
+    const CfbExitRequest::Step step = exit_request.Poll(now_ms, saving);
     if (step == CfbExitRequest::Step::kWaitingForSave && !exit_waiting_logged) {
         exit_waiting_logged = true;
-        std::printf("Exit Game: waiting for the save data being written\n");
+        std::printf("Closing the game: waiting for the save data being written\n");
     } else if ((step == CfbExitRequest::Step::kClose || step == CfbExitRequest::Step::kCloseSaveStillMounted) &&
                is_open.exchange(false)) {
-        std::printf("Exit Game: closing the window%s\n",
-                    step == CfbExitRequest::Step::kCloseSaveStillMounted ? " (save data still mounted after the wait)" : "");
+        std::printf("Closing the game: the window closes%s\n",
+                    step == CfbExitRequest::Step::kCloseSaveStillMounted ? " (save data still being written after the wait)" : "");
     }
 }
 
@@ -427,7 +427,8 @@ bool WindowSDL::PollEvents() {
             break;
         case SDL_EVENT_QUIT:
         case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-            is_open = false;
+            exit_request.Request();
+            PollExitRequest();
             break;
         default:
             break;

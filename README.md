@@ -201,7 +201,9 @@ Reinstalling the same game build or updating the port keeps your data, and the `
 Linux.
 
 **Save recovery:** a save is written to a working copy and swapped in whole. After an interruption it is completed or
-discarded, and the previous save stays. No separate backup copies are kept.
+discarded, and the previous save stays. A save that would erase Story saves already in the file is refused, and the game
+shows its own save error. Closing the window waits up to 5 seconds for a save being written. No separate backup copies are
+kept.
 
 **Trophies** are local, shown on the launcher's **Trophies** page, with a short notice in game that **Trophy
 notifications** turns off. Their names and icons are encrypted in your game files: enter your own Trophy Key on that page,

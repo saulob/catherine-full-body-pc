@@ -95,6 +95,8 @@ def button_of(result):
 
 
 class Guest:
+    call_seconds = CALL_SECONDS
+
     def __init__(self, image, relocs, imported, flow, answers, forced=None):
         self.uc = uc = Uc(UC_ARCH_X86, UC_MODE_64)
         self.flow, self.answers, self.forced = flow, answers, forced
@@ -302,11 +304,11 @@ class Guest:
             self.reg(register, value)
         self.reg("RSP", rsp)
         self.executed = 0
-        start, deadline = BASE + rva, time.monotonic() + CALL_SECONDS
+        start, deadline = BASE + rva, time.monotonic() + self.call_seconds
         while True:
             left = deadline - time.monotonic()
             if left <= 0:
-                raise RuntimeError(f"{rva:#x}: {CALL_SECONDS:.0f} s limit reached at {self.reg('RIP') - BASE:#x}")
+                raise RuntimeError(f"{rva:#x}: {self.call_seconds:.0f} s limit reached at {self.reg('RIP') - BASE:#x}")
             try:
                 self.uc.emu_start(start, SENTINEL, timeout=int(left * 1_000_000),
                                   count=max(1, CALL_INSTRUCTIONS - self.executed))
@@ -319,7 +321,7 @@ class Guest:
         if self.error:
             raise RuntimeError(self.error)
         if self.uc.query(UC_QUERY_TIMEOUT):
-            raise RuntimeError(f"{rva:#x}: {CALL_SECONDS:.0f} s timeout")
+            raise RuntimeError(f"{rva:#x}: {self.call_seconds:.0f} s timeout")
         if self.reg("RIP") != SENTINEL:
             raise RuntimeError(f"{rva:#x}: stopped at {self.reg('RIP') - BASE:#x} (instruction limit or early stop)")
         return self.reg("RAX")

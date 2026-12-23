@@ -1,4 +1,4 @@
-# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel): each builds only its own targets with the shared
+# The focused modes of tools\test.ps1 (-GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -SaveData): each builds only its own targets with the shared
 # dependency preparation and CMake configuration, runs its suites through the test supervisor, and always ends with the
 # TEST RESULT summary; -Linux runs tools/build.sh in WSL instead. Dot-sourced after _common.ps1, _high_refresh.ps1 and _test_process.ps1. Starts no game or window.
 
@@ -66,6 +66,13 @@ $script:FocusedModes = [ordered]@{
         NeedsPreparedImage = $true
         NeedsNode = $false
     }
+    SaveData = @{
+        Targets = @('cfb-savedata-tests', 'cfb-save-progress-tests', 'cfb-file-overlay-tests', 'cfb-exit-game-tests')
+        Scripts = @()
+        Suites = @('cfb-savedata-tests', 'cfb-save-progress-tests', 'cfb-file-overlay-tests', 'cfb-exit-game-tests')
+        NeedsPreparedImage = $false
+        NeedsNode = $false
+    }
     Packaging = @{
         Targets = @('cfb-build-diagnostics-tests', 'cfb-windows-hardening-tests', 'cfb-abi-probe-tests')
         Scripts = @('test_process_tests.ps1', 'release_check_tests.ps1', 'release_publish_tests.ps1', 'focused_test_modes_tests.ps1')
@@ -78,7 +85,7 @@ $script:FocusedModes = [ordered]@{
 # tools\test.ps1 -Linux: the same suites through tools/build.sh in a WSL distribution, one mode per run. DISPLAY and
 # WAYLAND_DISPLAY are cleared so nothing can open a WSLg window, except for the manual -UpdaterUI.
 $script:LinuxModeOptions = [ordered]@{
-    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'; Controllers = '--controllers'; NoClothes = '--no-clothes'; Install = '--install'; Rapunzel = '--rapunzel'
+    '' = '--test'; All = '--validate-all'; GameplayProbe = '--gameplay-probe'; Updater = '--updater'; BugReport = '--bug-report'; Localization = '--localization'; Gpu = '--gpu';Packaging = '--packaging'; Controllers = '--controllers'; NoClothes = '--no-clothes'; Install = '--install'; Rapunzel = '--rapunzel'; SaveData = '--save-data'
     TimingValidation = '--timing-validation'; HighRefresh = '--high-refresh'; Unicorn = '--unicorn'
     UpdaterUI = '--updater-ui'
 }
