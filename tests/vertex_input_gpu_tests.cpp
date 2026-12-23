@@ -4,14 +4,13 @@
 // Validation errors fail the test when the layer is installed. Without a usable device it exits with 78, skipped.
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <map>
 #include <string>
 #include <unordered_map>
 
 #include <xxhash.h>
 
-#include "vertex_input_fixtures.h"
+#include "offscreen_gpu.h"
 
 #include "shader_recompiler/resource.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
@@ -21,41 +20,9 @@ VULKAN_HPP_DEFAULT_DISPATCH_LOADER_DYNAMIC_STORAGE
 namespace {
 
 using namespace Fixtures;
+using namespace Offscreen;
 using namespace Vulkan;
 using namespace Vulkan::VertexInputRoute;
-
-int g_checks = 0;
-int g_failures = 0;
-int g_validation_errors = 0;
-
-void Check(bool ok, const std::string& name) {
-    ++g_checks;
-    if (!ok) {
-        ++g_failures;
-        std::printf("FAIL %s\n", name.c_str());
-    }
-}
-
-void Expect(vk::Result result, const char* what) {
-    if (result != vk::Result::eSuccess) {
-        std::printf("FAIL %s: %s\n", what, vk::to_string(result).c_str());
-        std::exit(1);
-    }
-}
-
-template <typename T>
-T Expect(vk::ResultValue<T> result, const char* what) {
-    Expect(result.result, what);
-    return std::move(result.value);
-}
-
-VKAPI_ATTR vk::Bool32 VKAPI_CALL OnValidation(vk::DebugUtilsMessageSeverityFlagBitsEXT,
-                                              vk::DebugUtilsMessageTypeFlagsEXT,
-                                              const vk::DebugUtilsMessengerCallbackDataEXT* data, void*) {
-    ++g_validation_errors;
-    std::printf("VALIDATION %s\n", data->pMessage ? data->pMessage : "");
-    return VK_FALSE;
-}
 
 constexpr u32 kSize = 32;
 constexpr u32 kStrips = 8;
@@ -68,31 +35,17 @@ using Color = std::array<float, 4>;
 constexpr Color kClear{-1.f, -2.f, -3.f, -4.f};
 constexpr auto kPushStages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
-struct Device {
-    vk::PhysicalDevice physical;
-    vk::Device device;
-    vk::Queue queue;
-    u32 family{};
-    bool dynamic_input{};
-    Shader::Profile profile; // of the local GPU, on the driver interpolation route
-};
-
-struct Allocation {
-    vk::Buffer buffer;
-    vk::DeviceMemory memory;
-};
-
 /// Records one scene for one vertex input route; pipelines are kept by the production key.
 class Scene {
 public:
     Scene(const Device& gpu_, Mode mode_, bool unpack_) : gpu{gpu_}, dev{gpu_.device}, mode{mode_}, unpack{unpack_} {
         profile = gpu.profile;
         profile.unpack_packed_float_vertex_input = unpack;
-        arena = MakeBuffer(kArenaSize,
+        arena = MakeBuffer(gpu, kArenaSize,
                            vk::BufferUsageFlagBits::eVertexBuffer | vk::BufferUsageFlagBits::eIndexBuffer |
                                vk::BufferUsageFlagBits::eTransferDst,
                            vk::MemoryPropertyFlagBits::eDeviceLocal);
-        readback = MakeBuffer(kSize * kSize * sizeof(Color), vk::BufferUsageFlagBits::eTransferDst,
+        readback = MakeBuffer(gpu, kSize * kSize * sizeof(Color), vk::BufferUsageFlagBits::eTransferDst,
                               vk::MemoryPropertyFlagBits::eHostVisible | vk::MemoryPropertyFlagBits::eHostCoherent);
         image = Expect(dev.createImage({
                            .imageType = vk::ImageType::e2D,
@@ -106,7 +59,7 @@ public:
                                     vk::ImageUsageFlagBits::eTransferDst,
                        }),
                        "image");
-        image_memory = Allocate(dev.getImageMemoryRequirements(image), vk::MemoryPropertyFlagBits::eDeviceLocal);
+        image_memory = Allocate(gpu, dev.getImageMemoryRequirements(image), vk::MemoryPropertyFlagBits::eDeviceLocal);
         Expect(dev.bindImageMemory(image, image_memory, 0), "bind image");
         view = Expect(dev.createImageView({
                           .image = image,
@@ -277,27 +230,6 @@ public:
 
 private:
     static constexpr vk::ImageSubresourceRange kColorRange{vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1};
-
-    vk::DeviceMemory Allocate(const vk::MemoryRequirements& requirements, vk::MemoryPropertyFlags wanted) {
-        const auto properties = gpu.physical.getMemoryProperties();
-        for (u32 i = 0; i < properties.memoryTypeCount; ++i) {
-            if ((requirements.memoryTypeBits >> i & 1) &&
-                (properties.memoryTypes[i].propertyFlags & wanted) == wanted) {
-                return Expect(dev.allocateMemory({.allocationSize = requirements.size, .memoryTypeIndex = i}),
-                              "memory");
-            }
-        }
-        Expect(vk::Result::eErrorFeatureNotPresent, "memory type");
-        return {};
-    }
-
-    Allocation MakeBuffer(vk::DeviceSize size, vk::BufferUsageFlags usage, vk::MemoryPropertyFlags wanted) {
-        Allocation out;
-        out.buffer = Expect(dev.createBuffer({.size = size, .usage = usage}), "buffer");
-        out.memory = Allocate(dev.getBufferMemoryRequirements(out.buffer), wanted);
-        Expect(dev.bindBufferMemory(out.buffer, out.memory, 0), "bind buffer");
-        return out;
-    }
 
     vk::ShaderModule Module(const std::vector<u32>& spirv) {
         modules.push_back(Expect(
@@ -529,24 +461,6 @@ void TestStalePreparedPipeline(const Device& gpu) {
     Check(fresh && Near(*fresh, wanted), "the pipeline keyed again draws the right vertex data");
 }
 
-bool HasExtension(vk::PhysicalDevice physical, const char* name) {
-    const auto [result, extensions] = physical.enumerateDeviceExtensionProperties();
-    return result == vk::Result::eSuccess && std::ranges::any_of(extensions, [&](const auto& extension) {
-               return std::strcmp(extension.extensionName, name) == 0;
-           });
-}
-
-bool HasValidationLayer(const char* name) {
-    const auto [result, layers] = vk::enumerateInstanceLayerProperties();
-    return result == vk::Result::eSuccess &&
-           std::ranges::any_of(layers, [&](const auto& layer) { return std::strcmp(layer.layerName, name) == 0; });
-}
-
-int Skip(const char* why) {
-    std::printf("vertex input GPU tests: SKIPPED (%s), nothing was rendered\n", why);
-    return 78;
-}
-
 void RunOn(Device& gpu) {
     const auto properties = gpu.physical.getProperties2<vk::PhysicalDeviceProperties2, vk::PhysicalDeviceDriverProperties>();
     const auto& device = properties.get<vk::PhysicalDeviceProperties2>().properties;
@@ -583,93 +497,5 @@ void RunOn(Device& gpu) {
 } // namespace
 
 int main() {
-    vk::detail::DynamicLoader loader;
-    if (!loader.success()) {
-        return Skip("no Vulkan loader");
-    }
-    auto& dispatcher = VULKAN_HPP_DEFAULT_DISPATCHER;
-    dispatcher.init(loader.getProcAddress<PFN_vkGetInstanceProcAddr>("vkGetInstanceProcAddr"));
-    const char* layer = "VK_LAYER_KHRONOS_validation";
-    const char* debug_utils = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
-    const bool validate = HasValidationLayer(layer);
-    const vk::ApplicationInfo app{.pApplicationName = "cfb-vertex-input-gpu-tests", .apiVersion = VK_API_VERSION_1_3};
-    const auto [instance_result, instance] = vk::createInstance({.pApplicationInfo = &app,
-                                                                 .enabledLayerCount = validate ? 1u : 0u,
-                                                                 .ppEnabledLayerNames = &layer,
-                                                                 .enabledExtensionCount = validate ? 1u : 0u,
-                                                                 .ppEnabledExtensionNames = &debug_utils});
-    if (instance_result != vk::Result::eSuccess) {
-        return Skip("no Vulkan 1.3 instance");
-    }
-    dispatcher.init(instance);
-    vk::DebugUtilsMessengerEXT messenger;
-    if (validate) {
-        messenger = Expect(instance.createDebugUtilsMessengerEXT(
-                               {.messageSeverity = vk::DebugUtilsMessageSeverityFlagBitsEXT::eError,
-                                .messageType = vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation,
-                                .pfnUserCallback = &OnValidation}),
-                           "validation messenger");
-    }
-
-    // The first hardware device that runs the renderer's Vulkan version, else a software one.
-    Device gpu;
-    for (const auto physical : Expect(instance.enumeratePhysicalDevices(), "devices")) {
-        const auto properties = physical.getProperties();
-        const bool software = properties.deviceType == vk::PhysicalDeviceType::eCpu;
-        if (properties.apiVersion >= VK_API_VERSION_1_3 && (!gpu.physical || !software)) {
-            gpu.physical = physical;
-            if (!software) {
-                break;
-            }
-        }
-    }
-    int exit_code = 0;
-    if (!gpu.physical) {
-        exit_code = Skip("no Vulkan 1.3 device");
-    } else {
-        const auto families = gpu.physical.getQueueFamilyProperties();
-        while (gpu.family < families.size() && !(families[gpu.family].queueFlags & vk::QueueFlagBits::eGraphics)) {
-            ++gpu.family;
-        }
-        const char* input_extension = VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME;
-        const bool has_input_extension = HasExtension(gpu.physical, input_extension);
-        auto features =
-            gpu.physical.getFeatures2<vk::PhysicalDeviceFeatures2, vk::PhysicalDeviceVulkan11Features,
-                                      vk::PhysicalDeviceVulkan12Features, vk::PhysicalDeviceVulkan13Features,
-                                      vk::PhysicalDeviceVertexInputDynamicStateFeaturesEXT>();
-        gpu.dynamic_input =
-            has_input_extension &&
-            features.get<vk::PhysicalDeviceVertexInputDynamicStateFeaturesEXT>().vertexInputDynamicState;
-        if (!gpu.dynamic_input) {
-            features.unlink<vk::PhysicalDeviceVertexInputDynamicStateFeaturesEXT>();
-        }
-        const float priority = 1.f;
-        const vk::DeviceQueueCreateInfo queue{
-            .queueFamilyIndex = gpu.family, .queueCount = 1, .pQueuePriorities = &priority};
-        gpu.device = Expect(gpu.physical.createDevice({.pNext = &features.get<vk::PhysicalDeviceFeatures2>(),
-                                                       .queueCreateInfoCount = 1,
-                                                       .pQueueCreateInfos = &queue,
-                                                       .enabledExtensionCount = gpu.dynamic_input ? 1u : 0u,
-                                                       .ppEnabledExtensionNames = &input_extension}),
-                            "device");
-        dispatcher.init(gpu.device);
-        gpu.queue = gpu.device.getQueue(gpu.family, 0);
-        gpu.profile = MakeProfile(kReportedGpu);
-        const auto& core = features.get<vk::PhysicalDeviceFeatures2>().features;
-        gpu.profile.support_int16 = core.shaderInt16;
-        gpu.profile.support_int64 = core.shaderInt64;
-        gpu.profile.support_float64 = core.shaderFloat64;
-        RunOn(gpu);
-        Expect(gpu.device.waitIdle(), "idle");
-        gpu.device.destroy();
-        Check(g_validation_errors == 0, "no validation error");
-        std::printf("vertex input GPU tests: %d checks, %d failures, validation layer %s\n", g_checks, g_failures,
-                    validate ? "on" : "not installed");
-        exit_code = g_failures == 0 ? 0 : 1;
-    }
-    if (messenger) {
-        instance.destroyDebugUtilsMessengerEXT(messenger);
-    }
-    instance.destroy();
-    return exit_code;
+    return Run("vertex input GPU tests", "cfb-vertex-input-gpu-tests", RunOn);
 }

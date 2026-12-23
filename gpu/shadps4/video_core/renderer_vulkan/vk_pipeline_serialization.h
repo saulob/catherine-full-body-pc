@@ -13,9 +13,9 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-inline constexpr u32 ShaderBinaryVersion = 10u; // cfb: packed vertex floats, integer interpolation fix
-inline constexpr u32 ShaderMetaVersion = 10u; // cfb: vertex attribute specialization; sealed blobs
-inline constexpr u32 PipelineKeyVersion = 8u; // cfb: vertex input descriptions built from the key
+inline constexpr u32 ShaderBinaryVersion = 11u; // cfb: NaN-safe min/max, blend source scales
+inline constexpr u32 ShaderMetaVersion = 11u; // cfb: blend source scales
+inline constexpr u32 PipelineKeyVersion = 9u; // cfb: blend source scales
 } // namespace Serialization
 
 namespace Vulkan {

@@ -11,6 +11,7 @@
 #include "video_core/renderer_vulkan/host_passes/fsr_pass.h"
 #include "video_core/renderer_vulkan/host_passes/pp_pass.h"
 #include "video_core/renderer_vulkan/host_passes/smaa_pass.h"
+#include "video_core/renderer_vulkan/vk_frame.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_runtime.h"
 #include "video_core/renderer_vulkan/vk_scheduler.h"
@@ -26,20 +27,6 @@ struct Liverpool;
 }
 
 namespace Vulkan {
-
-struct Frame {
-    u32 width;
-    u32 height;
-    VmaAllocation allocation;
-    vk::Image image;
-    vk::ImageView image_view;
-    vk::Fence present_done;
-    vk::Semaphore ready_semaphore;
-    u64 ready_tick;
-    bool is_hdr{false};
-    u8 id{};
-
-};
 
 enum SchedulerType {
     Draw,

@@ -32,9 +32,9 @@ $script:FocusedModes = [ordered]@{
         NeedsNode = $false
     }
     Gpu = @{
-        Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        Targets = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-color-blend-tests', 'cfb-color-blend-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
         Scripts = @()
-        Suites = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
+        Suites = @('cfb-abi-probe-tests', 'cfb-pipeline-cache-tests', 'cfb-vertex-input-tests', 'cfb-vertex-input-gpu-tests', 'cfb-color-blend-tests', 'cfb-color-blend-gpu-tests', 'cfb-device-lost-tests', 'cfb-present-tests', 'cfb-shader-interface-tests', 'cfb-render-lifetime-tests', 'cfb-crash-tests')
         NeedsPreparedImage = $false
         NeedsNode = $false
     }

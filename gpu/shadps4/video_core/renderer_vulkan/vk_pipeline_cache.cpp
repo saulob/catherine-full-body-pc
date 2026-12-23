@@ -25,6 +25,7 @@
 #include "video_core/amdgpu/liverpool.h"
 #include "video_core/cache_storage.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
+#include "video_core/renderer_vulkan/vk_blend_state.h"
 #include "video_core/renderer_vulkan/vk_depth_stencil_state.h"
 #include "video_core/renderer_vulkan/vk_draw_prep.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
@@ -917,14 +918,8 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
             continue;
         }
 
-        // Fill color target information
-        auto& color_buffer = key.color_buffers[cb];
-        color_buffer.data_format = col_buf.GetDataFmt();
-        color_buffer.num_format = col_buf.GetNumberFmt();
-        color_buffer.num_conversion = col_buf.GetNumberConversion();
-        color_buffer.export_format = regs.color_export_format.GetFormat(cb);
-        color_buffer.swizzle = col_buf.Swizzle();
-
+        DescribeColorTarget(key, cb, col_buf, regs.blend_control[cb],
+                            regs.color_export_format.GetFormat(cb));
     }
 
     // Compile and bind shader stages
@@ -946,14 +941,7 @@ bool PipelineCache::RefreshGraphicsKey(PipelineSelection& sel) {
             continue;
         }
 
-        // Fill color blending information
-        if (regs.blend_control[cb].enable && !col_buf.info.blend_bypass) {
-            key.blend_controls[cb] = regs.blend_control[cb];
-        }
-
-        // Apply swizzle to target mask
-        key.write_masks[cb] =
-            vk::ColorComponentFlags{key.color_buffers[cb].swizzle.ApplyMask(target_mask)};
+        SetBlendState(key, cb, col_buf, regs.blend_control[cb], target_mask);
 
         // Fill color samples
         const u8 prev_color_samples = std::exchange(color_samples, col_buf.NumSamples());

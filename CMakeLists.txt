@@ -410,9 +410,9 @@ target_compile_definitions(cfb-pipeline-cache-tests PRIVATE CFB_SOURCE_DIR="${CM
 target_compile_options(cfb-pipeline-cache-tests PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(cfb-pipeline-cache-tests PRIVATE cfbgpu)
 
-# Focused tests of the vertex input routes and GPU compatibility profiles, without a GPU and rendered offscreen on this
-# machine's (tools\test.ps1); not part of the default build.
-foreach (suite vertex-input vertex-input-gpu)
+# Focused tests of the vertex input routes, GPU compatibility profiles and colour blending, without a GPU and rendered
+# offscreen on this machine's (tools\test.ps1); not part of the default build.
+foreach (suite vertex-input vertex-input-gpu color-blend color-blend-gpu)
     string(REPLACE - _ source ${suite})
     add_executable(cfb-${suite}-tests EXCLUDE_FROM_ALL tests/${source}_tests.cpp)
     set_target_properties(cfb-${suite}-tests PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF)
@@ -422,6 +422,7 @@ foreach (suite vertex-input vertex-input-gpu)
     target_compile_options(cfb-${suite}-tests PRIVATE -Wall -Wextra -Werror)
     target_link_libraries(cfb-${suite}-tests PRIVATE cfbgpu)
 endforeach ()
+target_sources(cfb-color-blend-gpu-tests PRIVATE launcher/prompt_texture.cpp)
 
 # Focused tests of the callee-saved register probe around driver calls (tools\test.ps1); not part of the default build.
 add_executable(cfb-abi-probe-tests EXCLUDE_FROM_ALL tests/abi_probe_tests.cpp gpu/shim/cfb_abi_probe.cpp)

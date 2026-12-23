@@ -22,10 +22,10 @@ int g_failures = 0;
         }                                                                                          \
     } while (0)
 
-// The last versions written before vertex inputs were described from the key.
-constexpr u32 PreviousShaderBinaryVersion = 9;
-constexpr u32 PreviousShaderMetaVersion = 9;
-constexpr u32 PreviousPipelineKeyVersion = 7;
+// The last versions written before the blend source scales.
+constexpr u32 PreviousShaderBinaryVersion = 10;
+constexpr u32 PreviousShaderMetaVersion = 10;
+constexpr u32 PreviousPipelineKeyVersion = 8;
 
 std::string ReadSource(const std::string& relative) {
     std::ifstream file{std::filesystem::path{CFB_SOURCE_DIR} / relative, std::ios::binary};

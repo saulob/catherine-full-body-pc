@@ -208,15 +208,24 @@ enum class MrtSwizzle : u8 {
 };
 static constexpr u32 MaxColorBuffers = 8;
 
+/// cfb: factor the shader applies to its colour output, for MIN/MAX blends (vk_blend_rewrite.h).
+enum class BlendSourceScale : u32 {
+    None = 0,
+    One = 1,
+    Zero = 2,
+    SrcColor = 3,
+    OneMinusSrcColor = 4,
+    SrcAlpha = 5,
+    OneMinusSrcAlpha = 6,
+};
+
 struct PsColorBuffer {
     AmdGpu::DataFormat data_format : 6;
     AmdGpu::NumberFormat num_format : 4;
     AmdGpu::NumberConversion num_conversion : 3;
     AmdGpu::ShaderExportFormat export_format : 4;
-    // GCN applies blend factors to min/max ops while Vulkan ignores them. For the self-scaled
-    // pattern min/max(src*src, dst*dst) the shader squares its color output instead, keeping
-    // the attachment in the squared domain end to end.
-    u32 blend_self_scale : 1; ///< cfb: unused, kept so cached shader keys stay valid
+    BlendSourceScale blend_color_scale : 3;
+    BlendSourceScale blend_alpha_scale : 3;
     AmdGpu::CompMapping swizzle;
 
     bool operator==(const PsColorBuffer& other) const = default;

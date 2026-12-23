@@ -11,7 +11,7 @@
 #include "shader_recompiler/backend/spirv/emit_spirv_discard_frag.h"
 #include "shader_recompiler/backend/spirv/emit_spirv_quad_rect.h"
 #include "video_core/renderer_vulkan/liverpool_to_vk.h"
-#include "video_core/renderer_vulkan/vk_blend_rewrite.h"
+#include "video_core/renderer_vulkan/vk_blend_state.h"
 #include "video_core/renderer_vulkan/vk_graphics_pipeline.h"
 #include "video_core/renderer_vulkan/vk_instance.h"
 #include "video_core/renderer_vulkan/vk_pipeline_serialization.h"
@@ -319,89 +319,11 @@ GraphicsPipeline::GraphicsPipeline(
     std::array<vk::PipelineColorBlendAttachmentState, AmdGpu::NUM_COLOR_BUFFERS> square_attachments;
     bool needs_square_pass = false;
     for (u32 i = 0; i < key.num_color_attachments; i++) {
-        const auto& control = key.blend_controls[i];
-        const auto target_format = key.color_buffers[i].num_format;
-        BlendEquation color_equation{control.color_src_factor, control.color_func,
-                                     control.color_dst_factor};
-        BlendEquation alpha_equation{
-            control.separate_alpha_blend ? control.alpha_src_factor : control.color_src_factor,
-            control.separate_alpha_blend ? control.alpha_func : control.color_func,
-            control.separate_alpha_blend ? control.alpha_dst_factor : control.color_dst_factor};
-        const auto color_rewrite =
-            RewriteScaledMinMaxBlend(color_equation, target_format, BlendChannel::Color);
-        const auto alpha_rewrite =
-            RewriteScaledMinMaxBlend(alpha_equation, target_format, BlendChannel::Alpha);
-        const bool writes_color = bool(key.write_masks[i] & (vk::ColorComponentFlagBits::eR |
-                                                             vk::ColorComponentFlagBits::eG |
-                                                             vk::ColorComponentFlagBits::eB));
-        const bool writes_alpha = bool(key.write_masks[i] & vk::ColorComponentFlagBits::eA);
-        if (control.enable &&
-            ((writes_color && color_rewrite == BlendRewriteResult::Unsupported) ||
-             (writes_alpha && alpha_rewrite == BlendRewriteResult::Unsupported))) {
-            LOG_WARNING(Render_Vulkan,
-                        "Scaled MIN/MAX blend on attachment {} has no Vulkan equivalent "
-                        "(format {}, color {}/{}/{}, alpha {}/{}/{})",
-                        i, u32(target_format), u32(color_equation.src_factor),
-                        u32(color_equation.function), u32(color_equation.dst_factor),
-                        u32(alpha_equation.src_factor), u32(alpha_equation.function),
-                        u32(alpha_equation.dst_factor));
-        }
-        const bool square_color =
-            control.enable && writes_color && color_rewrite == BlendRewriteResult::Squared;
-        const bool square_alpha =
-            control.enable && writes_alpha && alpha_rewrite == BlendRewriteResult::Squared;
-        needs_square_pass |= square_color || square_alpha;
-
-        const auto src_color = LiverpoolToVK::BlendFactor(color_equation.src_factor);
-        const auto dst_color = LiverpoolToVK::BlendFactor(color_equation.dst_factor);
-
-        attachments[i] = vk::PipelineColorBlendAttachmentState{
-            .blendEnable = control.enable,
-            .srcColorBlendFactor = src_color,
-            .dstColorBlendFactor = dst_color,
-            .colorBlendOp = LiverpoolToVK::BlendOp(color_equation.function),
-            .srcAlphaBlendFactor = LiverpoolToVK::BlendFactor(alpha_equation.src_factor),
-            .dstAlphaBlendFactor = LiverpoolToVK::BlendFactor(alpha_equation.dst_factor),
-            .alphaBlendOp = LiverpoolToVK::BlendOp(alpha_equation.function),
-            .colorWriteMask =
-                instance.IsDynamicColorWriteMaskSupported()
-                    ? vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                          vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA
-                    : key.write_masks[i],
-        };
-        square_attachments[i] = vk::PipelineColorBlendAttachmentState{
-            .blendEnable = true,
-            .srcColorBlendFactor = vk::BlendFactor::eZero,
-            .dstColorBlendFactor = square_color ? vk::BlendFactor::eDstColor : vk::BlendFactor::eOne,
-            .colorBlendOp = vk::BlendOp::eAdd,
-            .srcAlphaBlendFactor = vk::BlendFactor::eZero,
-            .dstAlphaBlendFactor = square_alpha ? vk::BlendFactor::eDstAlpha : vk::BlendFactor::eOne,
-            .alphaBlendOp = vk::BlendOp::eAdd,
-            .colorWriteMask = attachments[i].colorWriteMask,
-        };
-
-        // On GCN GPU there is an additional mask which allows to control color components exported
-        // from a pixel shader. A situation possible, when the game may mask out the alpha channel,
-        // while it is still need to be used in blending ops. For such cases, HW will default alpha
-        // to 1 and perform the blending, while shader normally outputs 0 in the last component.
-        // Unfortunatelly, Vulkan doesn't provide any control on blend inputs, so below we detecting
-        // such cases and override alpha value in order to emulate HW behaviour.
-        const auto has_alpha_masked_out =
-            (key.cb_shader_mask.GetMask(i) & AmdGpu::ColorBufferMask::ComponentA) == 0;
-        const auto has_src_alpha_in_src_blend = src_color == vk::BlendFactor::eSrcAlpha ||
-                                                src_color == vk::BlendFactor::eOneMinusSrcAlpha;
-        const auto has_src_alpha_in_dst_blend = dst_color == vk::BlendFactor::eSrcAlpha ||
-                                                dst_color == vk::BlendFactor::eOneMinusSrcAlpha;
-        if (has_alpha_masked_out && has_src_alpha_in_src_blend) {
-            attachments[i].srcColorBlendFactor = src_color == vk::BlendFactor::eSrcAlpha
-                                                     ? vk::BlendFactor::eOne
-                                                     : vk::BlendFactor::eZero; // 1-A
-        }
-        if (has_alpha_masked_out && has_src_alpha_in_dst_blend) {
-            attachments[i].dstColorBlendFactor = dst_color == vk::BlendFactor::eSrcAlpha
-                                                     ? vk::BlendFactor::eOne
-                                                     : vk::BlendFactor::eZero; // 1-A
-        }
+        const auto blend =
+            BuildBlendAttachment(key, i, instance.IsDynamicColorWriteMaskSupported());
+        attachments[i] = blend.native;
+        square_attachments[i] = blend.square;
+        needs_square_pass |= blend.needs_square;
     }
 
     const vk::PipelineColorBlendStateCreateInfo color_blending = {

@@ -165,7 +165,8 @@ inline CompiledStage CompileVertex(const Stage& stage, const Shader::Profile& pr
 }
 
 /// Reads parameter 0; v0 and v1 hold the perspective centre barycentrics.
-inline std::vector<u32> CompileFragment(const std::vector<u32>& code, const Shader::Profile& profile, bool flat) {
+inline std::vector<u32> CompileFragment(const std::vector<u32>& code, const Shader::Profile& profile, bool flat,
+                                        const Shader::PsColorBuffer& target) {
     Shader::RuntimeInfo runtime{};
     runtime.Initialize(Shader::HwStage::Fragment, Shader::SwStage::Fragment);
     auto& fs = runtime.hw.fs;
@@ -173,11 +174,7 @@ inline std::vector<u32> CompileFragment(const std::vector<u32>& code, const Shad
     fs.addr_flags.persp_center_ena = 1;
     fs.num_inputs = 1;
     fs.inputs[0].is_flat = flat;
-    auto& target = fs.color_buffers[0];
-    target.data_format = DataFormat::Format32_32_32_32;
-    target.num_format = NumberFormat::Float;
-    target.export_format = AmdGpu::ShaderExportFormat::ABGR_32;
-    target.swizzle = AmdGpu::IdentityMapping;
+    fs.color_buffers[0] = target;
     runtime.props.num_input_vgprs = 2;
     runtime.props.num_allocated_vgprs = 16;
     Shader::Info info{};
@@ -189,6 +186,15 @@ inline std::vector<u32> CompileFragment(const std::vector<u32>& code, const Shad
     const auto program = Shader::TranslateProgram(std::span<const u32>{code}, pools, info, runtime, profile);
     Shader::Backend::Bindings bindings{};
     return Shader::Backend::SPIRV::EmitSPIRV(profile, runtime, program, bindings);
+}
+
+inline std::vector<u32> CompileFragment(const std::vector<u32>& code, const Shader::Profile& profile, bool flat) {
+    Shader::PsColorBuffer target{};
+    target.data_format = DataFormat::Format32_32_32_32;
+    target.num_format = NumberFormat::Float;
+    target.export_format = AmdGpu::ShaderExportFormat::ABGR_32;
+    target.swizzle = AmdGpu::IdentityMapping;
+    return CompileFragment(code, profile, flat, target);
 }
 
 } // namespace Fixtures

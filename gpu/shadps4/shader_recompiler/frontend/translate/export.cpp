@@ -47,6 +47,32 @@ static u32 MaskFromExportFormat(u8 mask, AmdGpu::ShaderExportFormat export_forma
     }
 }
 
+static IR::F32 ScaleBlendSource(IR::IREmitter& ir, const IR::F32& value, const IR::F32& alpha,
+                                BlendSourceScale scale, bool is_normalized) {
+    if (scale == BlendSourceScale::None || scale == BlendSourceScale::One) {
+        return value;
+    }
+    if (scale == BlendSourceScale::Zero) {
+        return ir.Imm32(0.f);
+    }
+    // The blender clamps the source of a normalized target before scaling it.
+    const auto clamp = [&](const IR::F32& comp) {
+        return is_normalized ? IR::F32{ir.FPSaturate(comp)} : comp;
+    };
+    const IR::F32 source = clamp(value);
+    const bool from_color =
+        scale == BlendSourceScale::SrcColor || scale == BlendSourceScale::OneMinusSrcColor;
+    IR::F32 factor = source;
+    if (!from_color) {
+        factor = alpha.IsEmpty() ? ir.Imm32(1.f) : clamp(alpha);
+    }
+    if (scale == BlendSourceScale::OneMinusSrcColor ||
+        scale == BlendSourceScale::OneMinusSrcAlpha) {
+        factor = IR::F32{ir.FPSub(ir.Imm32(1.f), factor)};
+    }
+    return IR::F32{ir.FPMul(source, factor)};
+}
+
 void Translator::ExportRenderTarget(const GcnInst& inst) {
     const auto& exp = inst.control.exp;
     const IR::Attribute mrt{exp.target};
@@ -54,7 +80,9 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
 
     // Dual source blending uses MRT1 for exporting src1
     u32 color_buffer_idx = static_cast<u32>(mrt) - static_cast<u32>(IR::Attribute::RenderTarget0);
-    if (runtime_info.hw.fs.dual_source_blending && mrt == IR::Attribute::RenderTarget1) {
+    const bool is_second_source =
+        runtime_info.hw.fs.dual_source_blending && mrt == IR::Attribute::RenderTarget1;
+    if (is_second_source) {
         color_buffer_idx = 0;
     }
 
@@ -109,6 +137,9 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
                                (color_buffer.data_format == AmdGpu::DataFormat::Format10_11_11 ||
                                 color_buffer.data_format == AmdGpu::DataFormat::Format11_11_10);
 
+    const bool is_normalized = color_buffer.num_format == AmdGpu::NumberFormat::Unorm ||
+                               color_buffer.num_format == AmdGpu::NumberFormat::Srgb;
+
     // Swizzle components and export
     for (u32 i = 0; i < 4; ++i) {
         const auto swizzled_comp = components[color_buffer.swizzle.Map(i)];
@@ -116,6 +147,11 @@ void Translator::ExportRenderTarget(const GcnInst& inst) {
             continue;
         }
         auto converted = ApplyWriteNumberConversion(ir, swizzled_comp, color_buffer.num_conversion);
+        if (!is_second_source) {
+            const auto scale =
+                i < 3 ? color_buffer.blend_color_scale : color_buffer.blend_alpha_scale;
+            converted = ScaleBlendSource(ir, converted, components[3], scale, is_normalized);
+        }
         if (needs_unorm_fixup) {
             // FIXME: Fix-up for GPUs where float-to-unorm rounding is off from expected.
             converted = ir.FPSub(converted, ir.Imm32(1.f / 127500.f));
