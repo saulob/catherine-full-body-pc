@@ -208,4 +208,16 @@ std::optional<prompts::Bytes> BuildPtBr(const prompts::CpkArchive& base, std::st
     return Paint(*dds, error);
 }
 
+std::string BaseLetters(std::string_view text) {
+    std::string out(text);
+    size_t count = 0;
+    const CfbRapunzelGlyph* glyphs = cfb_rapunzel_font_ptbr_glyphs(&count);
+    for (const CfbRapunzelGlyph& glyph : std::span(glyphs, count)) {
+        const char letter[] = {char(0xc0 | glyph.code >> 6), char(0x80 | (glyph.code & 0x3f)), 0};
+        for (size_t at = out.find(letter); at != std::string::npos; at = out.find(letter, at + 1))
+            out.replace(at, 2, 1, char(glyph.base_code));
+    }
+    return out;
+}
+
 } // namespace cfb::rapunzel_font

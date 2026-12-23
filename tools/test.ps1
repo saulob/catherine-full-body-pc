@@ -31,7 +31,7 @@
   network check (sign-in question, dialog manager, result reader) runs with the production MsgDialog answers: the
   earlier answer layout must reproduce session 073's endless sign-in dialog loop, the production policy (NO to the
   sign-in question, YES to continuing offline, no network import) must end the check, and the overwrite question, a
-  text-pointer question and every unverified build must be refused.
+  text-pointer question and every unverified build must be refused. Last, the game's Rapunzel font code (see -Rapunzel).
 .PARAMETER HighRefresh
   The automated validation of the 30, 60, 90, 120, 144, 165 and 240 FPS matrix and the refused Unlimited: builds only
   the targets it needs that are out of date, then runs the native timing, patch-safety and frame pacing tests, the
@@ -71,6 +71,11 @@
 .PARAMETER Install
   Builds only the game installation tests (PKG and extracted folder sources, the unsupported build diagnostics), the
   settings and keys, launcher page and localization suites, and runs them through the supervisor. No game, no window.
+.PARAMETER Rapunzel
+  Builds only the pt-BR Rapunzel font tests and runs them with the prepared game image, then runs the game's own font
+  setup, glyph preload, text builder and release under Unicorn: the original table, the table change alone (which must
+  reproduce the crash of report CFB-UZTGFS), the production change over repeated visits, and every character of the
+  pt-BR Rapunzel messages with and without accents. No game, no window.
 .PARAMETER NoClothes
   Builds only the No Clothes, settings and keys, and localization tests (the geometry reader slot on a synthetic image and
   on the real boot image when present, the identified parts, Online Play, the setting and the model overlay wiring),
@@ -83,7 +88,7 @@
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -120,6 +125,7 @@ param(
     [switch]$Controllers,
     [switch]$NoClothes,
     [switch]$Install,
+    [switch]$Rapunzel,
     [switch]$Linux,
     [string]$WslDistro = $env:CFB_WSL_DISTRO,
     [ValidateRange(1, 4)][int]$Jobs = 1
@@ -135,13 +141,13 @@ $showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundPar
 $VerbosePreference = 'SilentlyContinue'
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $Rapunzel -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'Rapunzel', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
     exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro -ShowVerbose $showVerbose)
@@ -182,6 +188,8 @@ function Invoke-UnicornStep([string]$Name, [string]$Script, [string]$Exporter, [
             (Join-Path $buildDir "bin\$Exporter.exe")) $Seconds
     }
 }
+
+function Invoke-UnicornRapunzelStep { Invoke-UnicornStep 'unicorn_rapunzel_font' 'unicorn_rapunzel_font.py' 'cfb-rapunzel-font-tests' 120 }
 
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
@@ -236,7 +244,7 @@ $tests = [ordered]@{
     'cfb-file-overlay-tests'   = 'file overlay tests (an archive served with byte ranges replaced and grown past its end: read, pread, partial reads across every patch edge, seeks from the start, the position and the end, fstat and stat sizes, another spelling of the path, concurrent readers, patches outside the length and a second overlay refused, dropping overlays restoring the plain file, each labelled patch named once when first read, the file on disk never written)'
     'cfb-controller-prompts-tests' = 'controller prompt tests (the Controller prompts setting: default Automatic, saved and read back, older files and invalid values falling back to Automatic, bindings kept; Automatic choosing Xbox art for Xbox, generic and no controllers and PlayStation art for DualShock and DualSense, Xbox and PlayStation always obeyed; the text language of each archive entry; BC3 blocks with exact transparent and opaque alpha, regions re-encoding only the blocks they touch; CPK archives with an encrypted header, CRILAYLA entries, entries replaced past the end with the table of contents rewritten, truncated archives and corrupt streams refused; PAC and APK members, ZZZ1 round trips and limits, APK members moved; the Xbox set applied to sheets, messages and nested PAC and APK members, the original untouched, and refused whole for a wrong fingerprint, a different word, an area outside the texture, a missing texture, member, entry or archive; malformed and truncated sets refused; the game process''s C entry linked with the runtime file system as in the game, PlayStation prompts and every fallback registering no overlay; the embedded set covering both Options category labels (LB and RB), the event and movie pause sheet in English and the four other languages, the phone''s and bar''s face buttons and the unhighlighted Q&A and bar button names in every language; with the prepared game present, the embedded set verified on the real archives for every text language, read only)'
     'cfb-localization-tests'       = 'Brazilian Portuguese (pt-BR) localization tests (text_language pt-BR persistence and English native base, all five existing languages preserved, launcher/online UI text table UTF-8 and %s interpolation, source coverage of every launcher, shared TRG and in-game overlay text reaching a translated draw call and no text or variable drawn around the translator, every state of the launcher view models (connection status for all 3072 test results and links, tested and updated times with singular and plural, dates as dd/mm/yyyy, report statuses, session kinds, send outcomes, crash terminations, monitor and window size labels) holding no English after translation, glossary and placeholder checks of every row, embedded pt-BR catalog parsing, BMD/BF/EX2B/NetworkMessage/MailData rebuilds with accents and overflow rejection, SHA-256 fallback, page ends and multi-line pages of every rebuilt BMD/BF/PAC/EX2B/NetworkMessage resource read as the game reads them (the Config crash: a rebuild without the {D821} that ends a page), selection entries, relocation tables and BF word 4 checked against the originals for all 60 resources, merged pt-BR + Xbox controller prompts in one overlay per archive, Sair do jogo Exit Game and piano menu artwork, the title screen''s Portuguese press-any-button and copyright texture with all three mip levels replaced in the production-built resource in the same Model.cpk overlay and all 39 menu descriptions fitting their slots, on real archives read only)'
-    'cfb-rapunzel-font-tests'      = 'pt-BR Rapunzel font tests (the glyph table and font setup verified on a synthetic image and, when present, on the real executable, another build, a cut image, a changed site and a second apply refused with nothing written; the accented letters composed from the real sheet by the production build: header, size and every other block unchanged, each letter''s ink inside its cell and its advance, every mark above or below its letter, every pt-BR Rapunzel code unit resolving to a glyph; previews of the sheet and sample lines, read only)'
+    'cfb-rapunzel-font-tests'      = 'pt-BR Rapunzel font tests (the glyph table, the text that preloads every glyph when Rapunzel opens and the font setup verified on a synthetic image and, when present, on the real executable, another build, a cut image, a changed site and a second apply refused with nothing written; the accented letters composed from the real sheet by the production build: header, size and every other block unchanged, each letter''s ink inside its cell and its advance, every mark above or below its letter, every preload and pt-BR Rapunzel code unit resolving to a glyph, and without the painted sheet the base letters resolving on the original table; previews of the sheet and sample lines, read only)'
     'cfb-native-text-tests'        = 'pt-BR executable string tests (strings written in place or to the pool with their pointer and lea references on a synthetic image; another build, another English string or encoding, a missing or wrong reference, a string too long without a reference, not UTF-8 or outside the BMP, a bad header and a full pool refused with nothing written; the embedded table''s fixed captions; when present, the real executable mapped by the boot image builder and relocated: every row finds its English string and shows its Portuguese one and nothing else changes, read only)'
     'cfb-movie-subtitles-tests'    = 'pt-BR movie subtitle tests (the English cue table''s text slots pointed at Portuguese rows on a synthetic image; another build, a cut image, a changed code site, row, cue or language pointer, an unrelocated image, another table header, no usable row and a second apply refused with nothing written; table lines too long, over three lines, not UTF-8 or outside the BMP, duplicate or for other English text left out; when present, the real executable mapped by the boot image builder and relocated: all 931 rows the cues reach resolve to their Portuguese rows, only those slots change, the rows untouched, and font/Catherine.ttf draws every character of the table, read only)'
     'cfb-movie-overlay-tests'      = 'pt-BR movie picture text tests (movie names matched in any case and folder, the head CRC of a file, every table rectangle erasing English-looking pixels of a synthetic picture with nothing outside it changed; with the prepared game, every covered movie verified by size and CRC, decoded chunk by chunk by the port''s Videodec2 and painted through the runtime observers: no pixel outside the rectangles changed, the English inside them replaced, every rectangle used, and the per-frame cost reported; read only)'
@@ -250,7 +258,7 @@ $runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
 $callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
 foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' })
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' }; if ($Rapunzel) { 'Rapunzel' })
 if ($focused.Count -and ($All -or $HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -All, -HighRefresh, -Unicorn or -TimingValidation." }
 if ($All -and ($HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool '-All already includes -HighRefresh, -Unicorn and -TimingValidation.' }
 # Inside a run a failing helper throws, so it is recorded and the other steps still run.
@@ -259,22 +267,26 @@ function Stop-Tool([string]$Text) { throw [System.InvalidOperationException]::ne
 if ($focused.Count) {
     $plan = Get-FocusedPlan $focused
     $needsRoot = $plan.NeedsPreparedImage -and -not (Get-PreparedGameRoot)
-    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot) $showVerbose
+    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot + [int][bool]$Rapunzel) $showVerbose
     $code = 1
     Invoke-FocusedTests $focused $Jobs $buildDir (Get-ValidationFocusedHooks) 6>&1 | ForEach-Object {
         if ($_ -is [System.Management.Automation.InformationRecord]) { Add-ValidationStageLine 'Standard tests' "$_" } else { $code = [int]$_ }
     }
     if ($needsRoot) { Add-ValidationSkip 'prepared game image' 'Standard tests' 'blocked' 'game\prepared\CUSA14836-1.00\data\Base.cpk is missing: the real-image checks did NOT execute' }
     Add-ValidationBlockedPlan $plan
+    if ($Rapunzel) {
+        if (Get-ValidationResult 'build-tests') { Invoke-UnicornRapunzelStep }
+        else { Add-ValidationSkip 'unicorn_rapunzel_font' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
+    }
     $script:Validation.StageCodes['Standard tests'] = $code
     exit (Complete-Validation)
 }
 
 if ($Unicorn -or $TimingValidation) {
-    $targets = @(if ($Unicorn) { 'cfb-gameplay-probe-tests', 'cfb-import-registry-tests' }
+    $targets = @(if ($Unicorn) { 'cfb-gameplay-probe-tests', 'cfb-import-registry-tests', 'cfb-rapunzel-font-tests' }
         if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' }) | Select-Object -Unique
     $suites = @(if ($TimingValidation) { 'cfb-gameplay-probe-tests', 'cfb-game-timing-tests', 'cfb-frame-pacing-tests', 'cfb-present-tests' })
-    $total = 2 + $suites.Count + $(if ($Unicorn) { 2 } else { 0 }) + $(if ($TimingValidation) { 2 } else { 0 })
+    $total = 2 + $suites.Count + $(if ($Unicorn) { 3 } else { 0 }) + $(if ($TimingValidation) { 2 } else { 0 })
     Start-Validation 'Timing validation' @('Build', 'Standard tests') $total $showVerbose
     $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
     if ($prepared) { $null = Invoke-ValidationBuild 'build-tests' 'Build' $buildDir $buildJobs $targets }
@@ -282,6 +294,7 @@ if ($Unicorn -or $TimingValidation) {
     if ($Unicorn) {
         Invoke-UnicornStep 'unicorn_gameplay_probe' 'unicorn_gameplay_probe.py' 'cfb-gameplay-probe-tests' 600
         Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120
+        Invoke-UnicornRapunzelStep
     }
     foreach ($name in $suites) { Invoke-SuiteStep $name }
     if ($TimingValidation) {
@@ -306,8 +319,8 @@ $scripts = 'worker_script_tests.ps1', 'high_refresh_script_tests.ps1', 'build_sc
     'validation_tests.ps1', 'ffmpeg_config_tests.ps1', 'dependency_prep_tests.ps1'
 $suites = @($tests.Keys)
 # Besides the scripts and suites: preparation, test build, FFmpeg check, Worker tests, Worker dry run, patch workflow,
-# the Unicorn MsgDialog check, the session log self-test and the three high refresh runs.
-$total = $scripts.Count + $suites.Count + 11 + [int][bool]$All
+# the Unicorn MsgDialog and Rapunzel font checks, the session log self-test and the three high refresh runs.
+$total = $scripts.Count + $suites.Count + 12 + [int][bool]$All
 Start-Validation $(if ($All) { 'Full validation' } else { 'Tests' }) @('Build', 'Standard tests', 'HighRefresh') $total $showVerbose
 $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
 if ($All) {
@@ -374,8 +387,11 @@ foreach ($name in $suites) {
     if ($name -in 'cfb-log-tests', 'cfb-online-hle-tests') { continue }
     Invoke-SuiteStep $name $(if ($name -like 'cfb-report*' -and -not $node) { $nodeProblem } else { $unusable })
 }
-if ($unusable) { Add-ValidationSkip 'unicorn_msg_dialog' 'Standard tests' 'blocked' $unusable }
-else { Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120 }
+if ($unusable) { foreach ($name in 'unicorn_msg_dialog', 'unicorn_rapunzel_font') { Add-ValidationSkip $name 'Standard tests' 'blocked' $unusable } }
+else {
+    Invoke-UnicornStep 'unicorn_msg_dialog' 'unicorn_msg_dialog.py' 'cfb-import-registry-tests' 120
+    Invoke-UnicornRapunzelStep
+}
 Invoke-PythonStep 'puzzle_capture' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'scripts\puzzle_capture.py'), '--self-test') 120
 # The GUI-subsystem executable starts with closed standard streams; its log must still be written.
 Invoke-SuiteStep 'cfb-log-tests' $unusable

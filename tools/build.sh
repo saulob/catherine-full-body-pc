@@ -17,9 +17,10 @@
 #   tools/build.sh --controllers      the controller tests: Nintendo Controls, Keyboard Player, Controller Assignment
 #   tools/build.sh --no-clothes       the No Clothes tests with the settings, keys and localization suites
 #   tools/build.sh --install          the game installation tests with the settings, launcher page and localization suites
+#   tools/build.sh --rapunzel         the pt-BR Rapunzel font tests and the game's font code under Unicorn
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
-#   tools/build.sh --unicorn          the Unicorn gameplay probe and MsgDialog checks (Python 3.9 or later)
+#   tools/build.sh --unicorn          the Unicorn gameplay probe, MsgDialog and Rapunzel font checks (Python 3.9 or later)
 #   tools/build.sh --validate-all     build the program, then every suite and the matrix, with one log and report
 #   tools/build.sh --jobs N           at most N build jobs (1-4, default 4)
 #   tools/build.sh --verbose          also print every log line; by default only the progress area and the report
@@ -49,13 +50,14 @@ while (($#)); do
         --controllers) mode=controllers ;;
         --no-clothes) mode=no-clothes ;;
         --install) mode=install ;;
+        --rapunzel) mode=rapunzel ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
         --validate-all) mode=validate-all ;;
         --verbose) verbose=1 ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,30p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,31p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -377,13 +379,16 @@ python_self_tests() {
     run_suite 'session log self-test' 120 python3 -I -B "$root/scripts/puzzle_capture.py" --self-test
 }
 
-unicorn_msg_dialog() {
-    local python=$1 missing
-    if [[ " ${stale[*]} " == *" cfb-import-registry-tests "* ]]; then record 'Unicorn MsgDialog check' blocked 0 'its exporter was not built'; return; fi
+# unicorn_check PYTHON NAME SCRIPT EXPORTER
+unicorn_check() {
+    local python=$1 name=$2 script=$3 exporter=$4 missing
+    if [[ " ${stale[*]} " == *" $exporter "* ]]; then record "$name" blocked 0 'its exporter was not built'; return; fi
     missing=$(unicorn_missing "$python" | paste -sd ';')
-    if [[ -n $missing ]]; then record 'Unicorn MsgDialog check' 'not run' 0 "$missing"; return; fi
-    run_suite 'Unicorn MsgDialog check' 120 "$python" -I -B "$root/tests/unicorn_msg_dialog.py" "$eboot" "$(bin cfb-import-registry-tests)"
+    if [[ -n $missing ]]; then record "$name" 'not run' 0 "$missing"; return; fi
+    run_suite "$name" 120 "$python" -I -B "$root/tests/$script" "$eboot" "$(bin "$exporter")"
 }
+unicorn_msg_dialog() { unicorn_check "$1" 'Unicorn MsgDialog check' unicorn_msg_dialog.py cfb-import-registry-tests; }
+unicorn_rapunzel_font() { unicorn_check "$1" 'Unicorn Rapunzel font check' unicorn_rapunzel_font.py cfb-rapunzel-font-tests; }
 
 run_native() {
     run_suite "$1" 600 bash -c 'set -o pipefail; "$1" | tee "$2"' _ "$(bin "$1")" "$2/$1.log"
@@ -503,6 +508,7 @@ full_tests() {
     hr_log=$(mktemp -d "${TMPDIR:-/tmp}/cfb-high-refresh-XXXXXX")
     run_suites "$hr_log"
     unicorn_msg_dialog "$(unicorn_python)"
+    unicorn_rapunzel_font "$(unicorn_python)"
     python_self_tests
     if [[ -z $node || -n $blocked_reason || " ${stale[*]} " == *" cfb-online-hle-tests "* ]]; then
         record cfb-online-hle-tests blocked 0 "${blocked_reason:-it was not built or Node.js is missing}"
@@ -539,7 +545,7 @@ no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)
 install_suites=(cfb-build-diagnostics-tests cfb-launcher-install-tests cfb-tests cfb-launcher-ui-tests cfb-localization-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
-full_steps=$((${#suites[@]} + 17))
+full_steps=$((${#suites[@]} + 18))
 case $mode in
     build) title="Build ($config)" steps=1 ;;
     gameplay-probe) title='Gameplay probe tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
@@ -551,9 +557,10 @@ case $mode in
     controllers) title='Controller tests' steps=$((1 + ${#controllers_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     no-clothes) title='No Clothes tests' steps=$((1 + ${#no_clothes_suites[@]})) ;;
     install) title='Game installation tests' steps=$((1 + ${#install_suites[@]})) ;;
+    rapunzel) title='Rapunzel font tests' steps=4; [[ -n $game_root ]] || steps=5 ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
     high-refresh) title='High refresh validation' steps=$((4 + ${#hr_native[@]})) ;;
-    unicorn) title='Unicorn checks' steps=4 ;;
+    unicorn) title='Unicorn checks' steps=5 ;;
     test) title='Tests' steps=$full_steps ;;
     validate-all) title='Full validation' steps=$((full_steps + 1)) ;;
 esac
@@ -623,6 +630,14 @@ if ((!deps_only)); then
             set_stage 'Standard tests'
             for test in "${no_clothes_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
             ;;
+        rapunzel)
+            run_step Unicorn 900 sync_unicorn
+            build_step build-tests cfb-rapunzel-font-tests
+            set_stage 'Standard tests'
+            run_suite cfb-rapunzel-font-tests 600 "$(bin cfb-rapunzel-font-tests)"
+            unicorn_rapunzel_font "$(unicorn_python)"
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            ;;
         timing-validation)
             build_step build-tests "${timing_suites[@]}"
             set_stage 'Standard tests'
@@ -641,7 +656,7 @@ if ((!deps_only)); then
             run_step Unicorn 900 sync_unicorn
             python=$(unicorn_python)
             missing=$(unicorn_missing "$python" | paste -sd ';')
-            build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests
+            build_step build-tests cfb-gameplay-probe-tests cfb-import-registry-tests cfb-rapunzel-font-tests
             set_stage 'Standard tests'
             if [[ " ${stale[*]} " == *" cfb-gameplay-probe-tests "* ]]; then
                 record 'Unicorn gameplay probe' blocked 0 'its exporter was not built'
@@ -652,6 +667,7 @@ if ((!deps_only)); then
                     "$(bin cfb-gameplay-probe-tests)"
             fi
             unicorn_msg_dialog "$python"
+            unicorn_rapunzel_font "$python"
             ;;
         test|validate-all)
             [[ $mode != validate-all ]] || build_step build-game catherine_full_body

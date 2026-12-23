@@ -958,6 +958,12 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
         }
 
         std::vector<std::pair<std::string, prompts::Bytes>> built_entries;
+        std::optional<prompts::Bytes> rapunzel_sheet;
+        if (archive_rel == rapunzel_font::kArchive) {
+            rapunzel_sheet = rapunzel_font::BuildPtBr(cpk, &why);
+            cfb_rapunzel_font_ptbr_set_ready(rapunzel_sheet.has_value());
+            if (!rapunzel_sheet) std::printf("Localization: pt-BR Rapunzel text left without accents (%s)\n", why.c_str());
+        }
         for (const std::string& entry_name : entry_names) {
             const prompts::CpkEntry* found = cpk.Find(entry_name);
             if (!found) return Fail<TranslationInstallation>(error, archive_rel + ": missing " + entry_name);
@@ -975,11 +981,15 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
                 std::deque<TranslationEntry> renamed;
                 MemberMap renamed_members;
                 const MemberMap* chosen = &by_archive[archive_rel][entry_name];
-                if (xbox_target && !xbox_target->bytes.empty()) {
+                const bool xbox_names = xbox_target && !xbox_target->bytes.empty();
+                const bool base_letters = !rapunzel_sheet && archive_rel == rapunzel_font::kArchive &&
+                                          entry_name == rapunzel_font::kTextEntry;
+                if (xbox_names || base_letters) {
                     for (const auto& [member, slots] : *chosen)
                         for (const auto& [slot, e] : slots) {
                             renamed.push_back(*e);
-                            renamed.back().pt_br = XboxButtonNames(e->pt_br);
+                            if (xbox_names) renamed.back().pt_br = XboxButtonNames(e->pt_br);
+                            if (base_letters) renamed.back().pt_br = rapunzel_font::BaseLetters(renamed.back().pt_br);
                             renamed_members[member][slot] = &renamed.back();
                         }
                     chosen = &renamed_members;
@@ -1051,16 +1061,10 @@ std::optional<TranslationInstallation> BuildPtBrInstallation(
             built_entries.emplace_back(entry_name, std::move(*data));
         }
 
-        if (archive_rel == rapunzel_font::kArchive) {
-            std::optional<prompts::Bytes> font = rapunzel_font::BuildPtBr(cpk, &why);
-            cfb_rapunzel_font_ptbr_set_ready(font.has_value());
-            if (font) {
-                result.installation.bytes += font->size();
-                ++result.installation.entries;
-                built_entries.emplace_back(rapunzel_font::kEntry, std::move(*font));
-            } else {
-                std::printf("Localization: pt-BR Rapunzel font left without accents (%s)\n", why.c_str());
-            }
+        if (rapunzel_sheet) {
+            result.installation.bytes += rapunzel_sheet->size();
+            ++result.installation.entries;
+            built_entries.emplace_back(rapunzel_font::kEntry, std::move(*rapunzel_sheet));
         }
 
         std::vector<std::pair<std::string, const prompts::Bytes*>> refs;

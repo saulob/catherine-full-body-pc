@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "prompt_archive.h"
@@ -15,6 +16,7 @@ namespace cfb::rapunzel_font {
 
 inline constexpr const char* kArchive = "data/Base.cpk";
 inline constexpr const char* kEntry = "font/rapunzel_font02.dds";
+inline constexpr const char* kTextEntry = "gameSequence/rapunzel.pac";
 inline constexpr uint32_t kWidth = 512, kHeight = 256;
 
 // The sheet's alpha, kWidth x kHeight, one byte per pixel; nothing when the file is not the 512 x 256 DXT5 sheet.
@@ -25,5 +27,9 @@ std::optional<prompts::Bytes> Paint(std::span<const uint8_t> dds, std::string* e
 
 // Paint() of the sheet read from the player's data/Base.cpk.
 std::optional<prompts::Bytes> BuildPtBr(const prompts::CpkArchive& base, std::string* error);
+
+// UTF-8 text with the added letters as their base letters, for a sheet without them: the game crashes on a code unit
+// that has no glyph.
+std::string BaseLetters(std::string_view text);
 
 } // namespace cfb::rapunzel_font

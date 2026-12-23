@@ -1,15 +1,19 @@
 // Focused headless tests for the pt-BR Rapunzel arcade font: the executable's glyph table change (src/rapunzel_font_ptbr.c)
 // on a synthetic image and, when CFB_GAME_ROOT is set, on the real executable, and the accented letters composed by the
 // production pt-BR installation from the real data/Base.cpk (read only). CFB_LOCALIZATION_PREVIEW_DIR receives PNGs.
+// --export-rapunzel-font IMAGE prints the production change of an executable image for tests/unicorn_rapunzel_font.py.
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <zlib.h>
@@ -33,8 +37,9 @@ void Check(bool ok, const char* expr, int line) {
 
 #define CHECK(expr) Check((expr), #expr, __LINE__)
 
-constexpr uint32_t kTableRva = 0x597ae0, kTextFileOffset = 0x47d0;
+constexpr uint32_t kTableRva = 0x597ae0, kPreloadRva = 0x637960, kTextFileOffset = 0x47d0;
 constexpr size_t kTableBytes = (CFB_RAPUNZEL_TABLE_ENTRIES + 2) * 4;
+constexpr size_t kPreloadBytes = (CFB_RAPUNZEL_TABLE_ENTRIES + 1) * 2;
 constexpr int kCell = CFB_RAPUNZEL_CELL;
 constexpr const char* kBuild = "CUSA14836-1.00";
 
@@ -51,9 +56,20 @@ void Put16(uint8_t* p, uint16_t v) {
     p[1] = uint8_t(v >> 8);
 }
 
-// The supported executable's font setup and glyph table, as far as the change reads them.
+char16_t Preload(const std::vector<uint8_t>& image, size_t i) {
+    return char16_t(image[kPreloadRva + i * 2] << 8 | image[kPreloadRva + i * 2 + 1]);
+}
+
+// The cell the game's glyph search (first record with the code unit) finds, or -1.
+int FindCell(const uint8_t* table, char16_t unit) {
+    for (int i = 0; i < CFB_RAPUNZEL_TABLE_ENTRIES + 2; ++i)
+        if (U16(table + i * 4) == unit) return i;
+    return -1;
+}
+
+// The supported executable's font setup, glyph table and preload text, as far as the change reads them.
 std::vector<uint8_t> SyntheticImage() {
-    std::vector<uint8_t> image(kTableRva + kTableBytes, 0xcc);
+    std::vector<uint8_t> image(kPreloadRva + kPreloadBytes, 0xcc);
     const uint8_t alloc[] = {0xbf, 0x62, 0x00, 0x00, 0x00};
     const uint8_t count[] = {0x41, 0xc7, 0x47, 0x28, 0x62, 0x00, 0x00, 0x00};
     const uint8_t lea[] = {0x48, 0x8d, 0x3d, 0x67, 0x38, 0x50, 0x00};
@@ -62,13 +78,33 @@ std::vector<uint8_t> SyntheticImage() {
     std::memcpy(image.data() + 0x94272, lea, sizeof(lea));
     uint8_t* table = image.data() + kTableRva;
     std::memset(table, 0, kTableBytes);
+    for (uint16_t i = 0; i < CFB_RAPUNZEL_TABLE_ENTRIES; ++i) Put16(table + i * 4, uint16_t(0x2600 + i));
     for (const CfbRapunzelGlyph& g : Glyphs()) {
         Put16(table + g.cell * 4, g.old_code);
         Put16(table + g.cell * 4 + 2, g.old_width);
         Put16(table + g.base_cell * 4, g.base_code);
         Put16(table + g.base_cell * 4 + 2, g.width);
     }
+    uint8_t* preload = image.data() + kPreloadRva;
+    std::memset(preload, 0, kPreloadBytes);
+    for (size_t i = 0; i < CFB_RAPUNZEL_TABLE_ENTRIES; ++i) {
+        preload[i * 2] = table[i * 4 + 1];
+        preload[i * 2 + 1] = table[i * 4];
+    }
     return image;
+}
+
+// CFB-UZTGFS: the game asks for the glyph of every preload unit when Rapunzel opens and crashes on one without a cell.
+void CheckPreload(const std::vector<uint8_t>& original, const std::vector<uint8_t>& patched) {
+    const uint8_t* table = patched.data() + kTableRva;
+    size_t left_behind = 0, replaced = 0;
+    for (size_t i = 0; i < CFB_RAPUNZEL_TABLE_ENTRIES; ++i) {
+        CHECK(FindCell(table, Preload(patched, i)) == int(i));
+        left_behind += FindCell(table, Preload(original, i)) < 0;
+    }
+    for (const CfbRapunzelGlyph& g : Glyphs()) replaced += g.cell < CFB_RAPUNZEL_TABLE_ENTRIES;
+    CHECK(replaced > 0 && left_behind == replaced);
+    CHECK(Preload(patched, CFB_RAPUNZEL_TABLE_ENTRIES) == 0);
 }
 
 void TestNativePatchSynthetic() {
@@ -78,7 +114,14 @@ void TestNativePatchSynthetic() {
     CHECK(cfb_rapunzel_font_ptbr_apply(nullptr, 0, kBuild, err, sizeof(err)) == 0);
     CHECK(cfb_rapunzel_font_ptbr_apply(image.data(), image.size(), "CUSA99999-1.00", err, sizeof(err)) == 0);
     CHECK(cfb_rapunzel_font_ptbr_apply(image.data(), image.size() - 1, kBuild, err, sizeof(err)) == 0);
+    CHECK(cfb_rapunzel_font_ptbr_apply(image.data(), kTableRva + kTableBytes - 1, kBuild, err, sizeof(err)) == 0);
     CHECK(image == original);
+    for (size_t i = 0; i < kPreloadBytes; ++i) {
+        image[kPreloadRva + i] ^= 0x01;
+        CHECK(cfb_rapunzel_font_ptbr_apply(image.data(), image.size(), kBuild, err, sizeof(err)) == 0);
+        image[kPreloadRva + i] ^= 0x01;
+        CHECK(image == original);
+    }
     for (const uint32_t site : {0x94131u, 0x94143u, 0x94275u}) {
         std::vector<uint8_t> changed = original;
         changed[site] ^= 0x01;
@@ -101,7 +144,11 @@ void TestNativePatchSynthetic() {
         const uint8_t* entry = image.data() + kTableRva + g.cell * 4;
         CHECK(U16(entry) == g.code && U16(entry + 2) == g.width);
         for (size_t i = 0; i < 4; ++i) written.insert(kTableRva + g.cell * 4 + i);
+        if (g.cell >= CFB_RAPUNZEL_TABLE_ENTRIES) continue;
+        CHECK(Preload(image, g.cell) == g.code);
+        for (size_t i = 0; i < 2; ++i) written.insert(kPreloadRva + g.cell * 2 + i);
     }
+    CheckPreload(original, image);
     for (size_t i = 0; i < image.size(); ++i)
         if (!written.contains(i)) CHECK(image[i] == original[i]);
     const std::vector<uint8_t> patched = image;
@@ -155,11 +202,15 @@ std::u16string Utf16(std::string_view utf8) {
     return out;
 }
 
-// The cell the game's glyph search (first record with the code unit) finds, or -1.
-int FindCell(const uint8_t* table, char16_t unit) {
-    for (int i = 0; i < CFB_RAPUNZEL_TABLE_ENTRIES + 2; ++i)
-        if (U16(table + i * 4) == unit) return i;
-    return -1;
+std::string Utf8Unit(uint16_t code) { return {char(0xc0 | code >> 6), char(0x80 | (code & 0x3f))}; }
+
+void TestBaseLetters() {
+    using cfb::rapunzel_font::BaseLetters;
+    CHECK(BaseLetters("") == "");
+    CHECK(BaseLetters("{D841}{D901:0008}NO WAY、　♥") == "{D841}{D901:0008}NO WAY、　♥");
+    CHECK(BaseLetters("{D901:0002}VOCÊ　NÃO　É　VÃ、　AÇÃO") == "{D901:0002}VOCE　NAO　E　VA、　ACAO");
+    for (const CfbRapunzelGlyph& g : Glyphs())
+        CHECK(BaseLetters(Utf8Unit(g.code) + Utf8Unit(g.code)) == std::string(2, char(g.base_code)));
 }
 
 struct Box {
@@ -262,8 +313,8 @@ void TestRealGameIfPresent() {
     const std::filesystem::path app0 = cfb::PathFromUtf8(root);
     char err[256] = {};
 
-    // The executable's text segment (RVA 0 at file offset 0x47d0) up to the end of the table.
-    std::vector<uint8_t> image(kTableRva + kTableBytes);
+    // The executable's text segment (RVA 0 at file offset 0x47d0) up to the end of the preload text.
+    std::vector<uint8_t> image(kPreloadRva + kPreloadBytes);
     {
         std::ifstream f(app0 / "eboot.bin", std::ios::binary);
         f.seekg(kTextFileOffset);
@@ -277,6 +328,7 @@ void TestRealGameIfPresent() {
         CHECK(FindCell(table, g.code) == g.cell);
         CHECK(FindCell(original.data() + kTableRva, g.code) < 0);
     }
+    CheckPreload(original, image);
 
     // The production pt-BR installation: the sheet it puts in the data/Base.cpk overlay.
     cfb_rapunzel_font_ptbr_set_ready(0);
@@ -352,25 +404,33 @@ void TestRealGameIfPresent() {
 
     // Every code unit of the Rapunzel text in Portuguese finds a glyph. The ASCII space is left out: the game's own
     // mixed-case lines ("First Day") have it too, and the sheet has no cell for it.
-    size_t lines = 0;
-    for (const cfb::localization::TranslationEntry& e : catalog.entries) {
-        if (e.entry != "gameSequence/rapunzel.pac") continue;
-        ++lines;
+    const auto missing = [](const uint8_t* glyphs, const std::string& text) {
+        size_t count = 0;
         bool control = false;
-        for (const char16_t u : Utf16(e.pt_br)) {
+        for (const char16_t u : Utf16(text)) {
             if (u == u'{') control = true;
             if (control) {
                 control = u != u'}';
                 continue;
             }
-            if (u == u' ') continue;
-            if (FindCell(table, u) < 0) {
-                std::cerr << "no Rapunzel glyph for U+" << std::hex << unsigned(u) << std::dec << " in " << e.id << "\n";
-                CHECK(false);
-            }
+            if (u == u' ' || FindCell(glyphs, u) >= 0) continue;
+            std::cerr << "no Rapunzel glyph for U+" << std::hex << unsigned(u) << std::dec << "\n";
+            ++count;
         }
+        return count;
+    };
+    size_t lines = 0, folded = 0;
+    for (const cfb::localization::TranslationEntry& e : catalog.entries) {
+        if (e.entry != cfb::rapunzel_font::kTextEntry) continue;
+        ++lines;
+        CHECK(e.archive == cfb::rapunzel_font::kArchive);
+        CHECK(missing(table, e.pt_br) == 0);
+        // Without the painted sheet the original table draws the base letters.
+        const std::string base_text = cfb::rapunzel_font::BaseLetters(e.pt_br);
+        folded += base_text != e.pt_br;
+        CHECK(missing(original.data() + kTableRva, base_text) == 0);
     }
-    CHECK(lines > 700);
+    CHECK(lines > 700 && folded > 100);
 
     if (const char* preview = std::getenv("CFB_LOCALIZATION_PREVIEW_DIR"); preview && *preview) {
         const std::filesystem::path dir = cfb::PathFromUtf8(preview);
@@ -388,10 +448,35 @@ void TestRealGameIfPresent() {
     }
 }
 
+// "rapunzel-patch RVA BYTES" for every changed run and "rapunzel-base CODE BASE" for every added letter.
+int Export(const char* path) {
+    std::ifstream file(cfb::PathFromUtf8(path), std::ios::binary);
+    std::vector<uint8_t> image((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const std::vector<uint8_t> original = image;
+    char err[256] = {};
+    if (!cfb_rapunzel_font_ptbr_apply(image.data(), image.size(), kBuild, err, sizeof(err))) {
+        std::cerr << "rapunzel-patch none " << err << "\n";
+        return 1;
+    }
+    for (size_t i = 0; i < image.size(); ++i) {
+        if (image[i] == original[i]) continue;
+        std::printf("rapunzel-patch %zx ", i);
+        for (; i < image.size() && image[i] != original[i]; ++i) std::printf("%02x", image[i]);
+        std::printf("\n");
+    }
+    for (const CfbRapunzelGlyph& g : Glyphs()) {
+        const std::string base = cfb::rapunzel_font::BaseLetters(Utf8Unit(g.code));
+        std::printf("rapunzel-base %04x %02x\n", unsigned(g.code), unsigned(uint8_t(base[0])));
+    }
+    return 0;
+}
+
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "--export-rapunzel-font") return Export(argv[2]);
     TestNativePatchSynthetic();
+    TestBaseLetters();
     TestRealGameIfPresent();
     if (g_failures) {
         std::cerr << g_failures << " Rapunzel font test(s) failed.\n";
