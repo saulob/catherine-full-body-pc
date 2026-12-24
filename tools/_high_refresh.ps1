@@ -271,10 +271,10 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build, [hashta
     Write-Host "Skipped checks ($($skipped.Count + $incomplete.Count))"
     foreach ($row in $skipped) { Write-Host "  $($row.Fps) $($row.Category) [$($row.Source)] $($row.Detail)" }
     foreach ($item in $incomplete) { Write-Host "  $item" }
-    Write-Host 'Unsupported platforms and builds'
+    Write-Host 'Supported builds (one executable family, one set of timing sites)'
     foreach ($id in $script:HrBuilds.Keys) {
-        $state = if ($id -eq 'CUSA14836-1.00') { 'timing sites verified' } else { 'no timing sites: above 30 FPS refused, the game runs at 30 FPS' }
-        Write-Host ("  {0} {1}: image {2}; {3}" -f $script:HrBuilds[$id], $id, $(if ($present[$id]) { 'present' } else { 'NOT available here' }), $state)
+        $state = if ($present[$id]) { 'present, its changes planned on it (cfb-build-compat-tests)' } else { 'NOT available here, not verified on its own executable' }
+        Write-Host ("  {0} {1}: image {2}" -f $script:HrBuilds[$id], $id, $state)
     }
     Write-Host '  Linux: the same plans and thunks (tools/build.sh --high-refresh runs this matrix there); not validated in a real Linux session'
     Write-Host '  Unlimited: unsupported, not offered; an older setting holding it is refused'
@@ -282,7 +282,7 @@ function Invoke-HighRefresh([string]$BuildDir, [int]$Jobs, [bool]$Build, [hashta
     foreach ($line in ($coverage | Select-Object -Unique)) { Write-Host "  $line" }
     Write-Host 'Runtime-only limitations (NOT proven by this automated validation)'
     Write-Host '  real GPU throughput, monitor output and visuals; audio; controller feel; the guest scheduler under load;'
-    Write-Host '  a native run of the Linux build; EU timing behavior; manual Autoplay at 120, 144, 165 and 240 FPS'
+    Write-Host '  a native run of the Linux build; gameplay on the EU builds; manual Autoplay at 120, 144, 165 and 240 FPS'
     Write-Host ''
     if ($failed.Count -or $problems.Count) { Write-Host 'HIGH REFRESH VALIDATION: FAIL'; return 1 }
     if ($incomplete.Count -or $skipped.Count) { Write-Host 'HIGH REFRESH VALIDATION: INCOMPLETE (a skipped or missing check is never a pass)'; return 2 }

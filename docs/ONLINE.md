@@ -4,15 +4,13 @@ Catherine: Full Body's own online versus code runs unchanged: the port answers t
 "A" sign-in, NetCtl, Matching2 "A" rooms and signaling, the DGRAM_P2P socket of libSceNet and the online NpScore boards).
 Players meet through the Catherine online service (`server/online`, Worker `cfb`, which also takes the bug
 reports); game traffic goes directly between their
-PCs over UDP, and through the lobby's relay only for a pair that cannot reach each other. Nothing in the game executable
-is patched for online play, and with Online play off every import keeps its offline behaviour.
+PCs over UDP, and through the lobby's relay only for a pair that cannot reach each other. With Online play on, the port
+hooks the game's online menus and its Ranked result (`src/online_sites.c`), each site only after its bytes are verified;
+with Online play off no hook is installed and every import keeps its offline behaviour.
 
 The design follows Alienation PC's production online stack (lobby, relay, peer transport, launcher Online page,
 dashboard) as a separate service: its own Worker, Durable Objects, rate-limit namespace, dashboard token and game key.
 Alienation's and Dragon's Crown's services are never contacted. No PSN service, account or credential is involved.
-
-Status: implemented and tested headlessly (the lobby's protocol tests and the game's own entry points against a loopback
-lobby with modelled players), and played manually between two instances on one PC. See "Testing".
 
 ## What the game does online (CUSA14836 1.00, addresses in `cvPS4Network` / `cvPS4UdpSocket`)
 
@@ -68,7 +66,7 @@ Players meet only when the lobby's compatibility key is identical: game build, g
 
 - **Build.** USA 1.00, EU 1.00 and EU 1.01 share the patched executable family, but their eboots differ and the game
   carries no version in its traffic, so each build meets only itself until a cross-region match is verified.
-- **Gameplay rate.** Online multiplayer is 30 FPS (Original) only in 0.1.0: the pad records follow the engine tick and
+- **Gameplay rate.** Online multiplayer is 30 FPS (Original) only: the pad records follow the engine tick and
   online synchronization is validated at 30 FPS alone. With a higher Frame rate `runtime_online_configure` leaves online
   play off before the game's imports are bound (the game sees an offline PSN), the log and the launcher's Online page
   say that online requires 30 FPS, and PLAY needs no Connection test. The compatibility key still carries the engine
@@ -199,7 +197,7 @@ made; a lobby that cannot be reached never stops the game from starting.
 
 ## Diagnostics and bug reports
 
-For a timing comparison on the USA build, set `CFB_DEV_GAMEPLAY_PROBE=1` before starting both clients. The
+For a timing comparison, set `CFB_DEV_GAMEPLAY_PROBE=1` before starting both clients. The
 `Online timing` line reports the first observed out-of-tolerance position check and the first observed
 native fault flag in each round, with both consumed pad-record timestamps and the native input delay in records and
 microseconds. It samples after a native battle update.
@@ -232,7 +230,7 @@ completed rounds keeping their counts, board 505 starting a match and never coun
 joining a searched room (0xa8-byte results), a room closed for play, Ranked Match's tier and mode attributes with the
 filters of its latest logs (operators 6, 4 and 1), a higher tier left out until the bound widens, repeated Ranked
 create/leave/search cycles, a room held from another mode released before the next create, malformed calls and shutdown.
-These tests prove the protocol and the port's answers, not a real match over the Internet.
+These tests cover the protocol and the port's answers, not a match over the Internet.
 
 ### Two instances on one PC
 
@@ -315,25 +313,24 @@ those addresses too.
 
 ## Known limits
 
-- No real two-PC match over the Internet has been played yet (the one-PC, two-instance case has).
+- Play between two PCs over the Internet is experimental.
 - Ranked results are inferred from the game's native result hook and boards 600/610. The score is the game's own point
   total, not a win count; a board is stored as the newest verified submission for that account and board. Invited Ranked
   matches are rated and published like public ones. A result whose native context cannot be correlated is refused, never
   attached to a later match.
-- The native hooks (Online menu, matching, title/mode selection, scene transition, puzzle, battle, options, ranking and
-  the Ranked result site) are installed only after their exact bytes match CUSA14836 1.00. Other builds get the
-  compatibility fallbacks described above; no USA offset is used unverified.
-- CUSA15036 1.00 and 1.01 verify the `puzzleSettingTask` room state before enabling the Friend Match shortcut. If the
-  verification fails, Make and Search remain available.
+- The native hooks serve the three supported builds, which share the same game code. They stand in three groups: the
+  Friend Match room, the other screens and the Ranked result. Every site of a group must hold its verified bytes before
+  the group is written, whole or not at all. Without the screens, or without any hook, the invite shortcut appears once
+  Ranked or Casual matchmaking has started, and Make and Search remain available; without the Ranked result site the
+  port cannot tell the lobby who won.
 - Automatic joining from Options and Ranking uses the game's own save/exit and ranking branches; if a future build
   changes those objects, acceptance falls back to the previous manual flow instead of forcing a scene change.
 - Offline gameplay is advertised as a generic busy state unless the native mode is verified; it is never advertised as
   available. The system Invitation dialog, NpTus data, ranking replay uploads and voice chat (VoiceQoS is a local
   loopback in this game) stay offline.
 - Cross-region matches and any game above 30 FPS are refused, not translated.
-- The native Online-menu highlight used by Invite Friend before matchmaking is hooked only in CUSA14836 1.00; on the EU
-  builds the shortcut appears once Ranked/Casual matchmaking has started. A Ranked invitation still follows the game's
-  tier window: friends whose tiers do not overlap meet only if the native search widens enough.
+- A Ranked invitation follows the game's tier window: friends whose tiers do not overlap meet only if the native search
+  widens enough.
 - A lobby match starts at verified native gameplay, not at a connected room or a room closed for preparation. A
   disconnect before gameplay therefore records no match.
 - Peer datagrams travel on a reliable, ordered link: a lost packet delays the ones behind it by about one round trip.

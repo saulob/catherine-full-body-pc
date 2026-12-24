@@ -15,6 +15,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -354,7 +355,7 @@ void TestRealGameIfPresent() {
         return;
     }
     const fs::path app0 = cfb::PathFromUtf8(root);
-    const fs::path out = fs::temp_directory_path() / "cfb-movie-subtitles-tests";
+    const fs::path out = fs::temp_directory_path() / ("cfb-movie-subtitles-tests-" + std::to_string(std::random_device()()));
     std::error_code ec;
     fs::remove_all(out, ec);
     const std::string built = cfb::BuildBootImage(app0, out);

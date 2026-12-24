@@ -88,6 +88,12 @@
   through alternating Babel, Rapunzel and Colosseum results and restarts, a game stopped while it writes, failed lists
   and writes, a save folder in use, and saves of 0.1.1 (report CFB-FS5CT5). Synthetic saves in isolated temporary
   folders only: the player's are never opened. No game, no window.
+.PARAMETER Parity
+  The features by game build on this platform: builds only the suites behind them, plans every change of the executable on
+  each supported build whose image is on this PC (USA 1.00, EU 1.00, EU 1.01), runs the game's own cutscene, font and save
+  code under Unicorn, and ends with a matrix of PASS, FAIL, SKIPPED, BLOCKED, NOT VERIFIED and NOT APPLICABLE
+  (tests\parity_features.tsv, parity.txt in the run's folder). A build whose executable is not here is NOT VERIFIED and
+  does not stop the others. Part of the full run too. No game, no window.
 .PARAMETER NoClothes
   Builds only the No Clothes, settings and keys, and localization tests (the geometry reader slot on a synthetic image and
   on the real boot image when present, the identified parts, Online Play, the setting and the model overlay wiring),
@@ -100,7 +106,7 @@
   same on a copy of the AppImage in dist\ (WSLg).
 .PARAMETER Linux
   Runs the same headless suites on Linux instead: tools/build.sh in the WSL distribution -WslDistro, alone (every Linux
-  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -Cutscenes, -SaveData, -TimingValidation, -HighRefresh or -Unicorn. It prepares
+  suite) or with one of -GameplayProbe, -Updater, -BugReport, -Localization, -Gpu, -Packaging, -Controllers, -NoClothes, -Install, -Rapunzel, -Cutscenes, -SaveData, -Parity, -TimingValidation, -HighRefresh or -Unicorn. It prepares
   its own pinned sources, LGPL FFmpeg and CMake configuration in build/cmake/linux; DISPLAY and WAYLAND_DISPLAY are
   cleared, so no window opens (-UpdaterUI is the exception: a person runs it and it opens the launcher). The Windows
   update helper has no Linux counterpart; memory and the hang watchdog have POSIX suites. Prints the TEST RESULT
@@ -140,6 +146,7 @@ param(
     [switch]$Rapunzel,
     [switch]$Cutscenes,
     [switch]$SaveData,
+    [switch]$Parity,
     [switch]$Linux,
     [string]$WslDistro = $env:CFB_WSL_DISTRO,
     [ValidateRange(1, 4)][int]$Jobs = 1
@@ -155,13 +162,13 @@ $showVerbose = [bool]($PSBoundParameters.ContainsKey('Verbose') -and $PSBoundPar
 $VerbosePreference = 'SilentlyContinue'
 $buildDir = Join-Path $script:RepoRoot 'build\cmake\clang64'
 if ($UpdaterUI -and -not $Linux) {
-    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $Rapunzel -or $Cutscenes -or $SaveData -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
+    if ($All -or $GameplayProbe -or $Updater -or $BugReport -or $Localization -or $Gpu -or $Packaging -or $Controllers -or $NoClothes -or $Install -or $Rapunzel -or $Cutscenes -or $SaveData -or $Parity -or $HighRefresh -or $Unicorn -or $TimingValidation) { Stop-Tool '-UpdaterUI cannot be combined with another mode.' }
     . (Join-Path $PSScriptRoot '_release.ps1')
     . (Join-Path $PSScriptRoot '_updater_ui.ps1')
     exit (Invoke-UpdaterUi $Jobs $buildDir)
 }
 if ($Linux) {
-    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'Rapunzel', 'Cutscenes', 'SaveData', 'TimingValidation', 'HighRefresh', 'Unicorn') {
+    $linuxModes = @(foreach ($mode in 'All', 'GameplayProbe', 'Updater', 'UpdaterUI', 'BugReport', 'Localization', 'Gpu', 'Packaging', 'Controllers', 'NoClothes', 'Install', 'Rapunzel', 'Cutscenes', 'SaveData', 'Parity', 'TimingValidation', 'HighRefresh', 'Unicorn') {
         if ((Get-Variable $mode -ValueOnly).IsPresent) { $mode } })
     if (-not $WslDistro) { $WslDistro = Find-LinuxBuildDistro }
     exit (Invoke-LinuxTests $linuxModes $Jobs $WslDistro -ShowVerbose $showVerbose)
@@ -206,6 +213,13 @@ function Invoke-UnicornStep([string]$Name, [string]$Script, [string]$Exporter, [
 function Invoke-UnicornRapunzelStep { Invoke-UnicornStep 'unicorn_rapunzel_font' 'unicorn_rapunzel_font.py' 'cfb-rapunzel-font-tests' 120 }
 function Invoke-UnicornCutsceneStep { Invoke-UnicornStep 'unicorn_cutscene_borders' 'unicorn_cutscene_borders.py' 'cfb-game-patch-tests' 120 }
 function Invoke-UnicornSaveStep { Invoke-UnicornStep 'unicorn_save_progress' 'unicorn_save_progress.py' 'cfb-save-progress-tests' 120 }
+
+# Last, so it reads every other step of this run.
+function Invoke-ParityStep {
+    Invoke-PythonStep 'parity_report_tests' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'tests\parity_report_tests.py')) 60
+    Invoke-PythonStep 'parity_matrix' 'Standard tests' (Get-Python) @((Join-Path $script:RepoRoot 'tools\parity_report.py'),
+        (Join-Path $script:Validation.Directory 'summary.json'), 'windows', (Join-Path $script:Validation.Directory 'parity.txt')) 60
+}
 
 $tests = [ordered]@{
     'cfb-memory-windows-tests' = 'Windows memory tests (sparse backing, commitment, aliases, release)'
@@ -275,7 +289,7 @@ $runTemporary = New-TestTempDirectory 'cfb-test' $script:RepoRoot
 $callerTemporary = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
 try {
 foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $runTemporary.Path }
-$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' }; if ($Rapunzel) { 'Rapunzel' }; if ($Cutscenes) { 'Cutscenes' }; if ($SaveData) { 'SaveData' })
+$focused =@(if ($GameplayProbe) { 'GameplayProbe' }; if ($Updater) { 'Updater' }; if ($BugReport) { 'BugReport' }; if ($Localization) { 'Localization' }; if ($Gpu) { 'Gpu' }; if ($Packaging) { 'Packaging' }; if ($Controllers) { 'Controllers' }; if ($NoClothes) { 'NoClothes' }; if ($Install) { 'Install' }; if ($Rapunzel) { 'Rapunzel' }; if ($Cutscenes) { 'Cutscenes' }; if ($SaveData) { 'SaveData' }; if ($Parity) { 'Parity' })
 if ($focused.Count -and ($All -or $HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool "-$($focused -join ' and -') cannot be combined with -All, -HighRefresh, -Unicorn or -TimingValidation." }
 if ($All -and ($HighRefresh -or $Unicorn -or $TimingValidation)) { Stop-Tool '-All already includes -HighRefresh, -Unicorn and -TimingValidation.' }
 # Inside a run a failing helper throws, so it is recorded and the other steps still run.
@@ -284,25 +298,26 @@ function Stop-Tool([string]$Text) { throw [System.InvalidOperationException]::ne
 if ($focused.Count) {
     $plan = Get-FocusedPlan $focused
     $needsRoot = $plan.NeedsPreparedImage -and -not (Get-PreparedGameRoot)
-    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot + [int][bool]$Rapunzel + [int][bool]$Cutscenes + [int][bool]$SaveData) $showVerbose
+    Start-Validation "Focused tests: $($focused -join ', ')" @('Build', 'Standard tests') (2 + $plan.Scripts.Count + $plan.Suites.Count + [int][bool]$needsRoot + [int][bool]($Rapunzel -or $Parity) + [int][bool]($Cutscenes -or $Parity) + [int][bool]($SaveData -or $Parity) + 2 * [int][bool]$Parity) $showVerbose
     $code = 1
     Invoke-FocusedTests $focused $Jobs $buildDir (Get-ValidationFocusedHooks) 6>&1 | ForEach-Object {
         if ($_ -is [System.Management.Automation.InformationRecord]) { Add-ValidationStageLine 'Standard tests' "$_" } else { $code = [int]$_ }
     }
     if ($needsRoot) { Add-ValidationSkip 'prepared game image' 'Standard tests' 'blocked' 'game\prepared\CUSA14836-1.00\data\Base.cpk is missing: the real-image checks did NOT execute' }
     Add-ValidationBlockedPlan $plan
-    if ($Rapunzel) {
+    if ($Rapunzel -or $Parity) {
         if (Get-ValidationResult 'build-tests') { Invoke-UnicornRapunzelStep }
         else { Add-ValidationSkip 'unicorn_rapunzel_font' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
     }
-    if ($Cutscenes) {
+    if ($Cutscenes -or $Parity) {
         if (Get-ValidationResult 'build-tests') { Invoke-UnicornCutsceneStep }
         else { Add-ValidationSkip 'unicorn_cutscene_borders' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
     }
-    if ($SaveData) {
+    if ($SaveData -or $Parity) {
         if (Get-ValidationResult 'build-tests') { Invoke-UnicornSaveStep }
         else { Add-ValidationSkip 'unicorn_save_progress' 'Standard tests' 'blocked' 'a prerequisite failed (see validation.log)' }
     }
+    if ($Parity) { Invoke-ParityStep }
     $script:Validation.StageCodes['Standard tests'] = $code
     exit (Complete-Validation)
 }
@@ -346,8 +361,8 @@ $scripts = 'worker_script_tests.ps1', 'high_refresh_script_tests.ps1', 'build_sc
     'validation_tests.ps1', 'ffmpeg_config_tests.ps1', 'dependency_prep_tests.ps1'
 $suites = @($tests.Keys)
 # Besides the scripts and suites: preparation, test build, FFmpeg check, Worker tests, Worker dry run, patch workflow,
-# the Unicorn MsgDialog, Rapunzel font, cutscene border and save progress checks, the session log self-test and the three high refresh runs.
-$total = $scripts.Count + $suites.Count + 14 + [int][bool]$All
+# the Unicorn MsgDialog, Rapunzel font, cutscene border and save progress checks, the session log self-test, the three high refresh runs, the parity report tests and the parity matrix.
+$total = $scripts.Count + $suites.Count + 16 + [int][bool]$All
 Start-Validation $(if ($All) { 'Full validation' } else { 'Tests' }) @('Build', 'Standard tests', 'HighRefresh') $total $showVerbose
 $prepared = Invoke-ValidationBlock 'dependencies' 'Build' $prepareBuild
 if ($All) {
@@ -441,6 +456,7 @@ else {
     }
 }
 Invoke-ValidationHighRefresh $buildDir $Jobs
+Invoke-ParityStep
 exit (Complete-Validation)
 } finally {
     if ($script:Validation -and -not $script:Validation.Closed) { $null = Complete-Validation -Interrupted }

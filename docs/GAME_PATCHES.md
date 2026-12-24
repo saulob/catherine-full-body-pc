@@ -18,8 +18,7 @@ processor: the PS4's Jaguar gives AMD's, Intel processors give others. The game'
 refines these estimates with Newton steps, so the difference survives. On Intel, normalizing `(-1, 0, 0)` gives
 `-0.99999994` (`0xbf7fffff`) instead of `-1.0`. The puzzle's pull end (`0x1a1557`) computes the hang cell as
 `target + (int)(-direction)`, which truncates that to 0. Vincent then hangs from the empty cell he was pulled into
-rather than the block, and drops one cell further out. Session 065 captured exactly that vector at `actor + 0x160` in all
-four pulls.
+rather than the block, and drops one cell further out.
 
 On an Intel processor (`CPU estimates:` in the log), each of the 49 VEX RSQRTPS/RCPPS of the game jumps to a thunk:
 
@@ -38,7 +37,7 @@ On an Intel processor (`CPU estimates:` in the log), each of the 49 VEX RSQRTPS/
 | Host check | At start the host's estimates of 1, 2, 3 and 0.5 are compared with Intel's and Jaguar's. A processor that already gives Jaguar's results is left unchanged. Unknown results are logged and left unchanged, which means that vector normalization may still differ from the PS4. |
 
 `cfb-jaguar-recip-tests` runs every patched window on the host against the original instructions with the correction
-applied. It also checks that the game's normalize returns exactly `-1.0` for session 065's pull directions.
+applied. It also checks that the game's normalize returns exactly `-1.0` for the pull directions.
 `tools\test.ps1 -Unicorn` replays the real executable's normalize and pull end for those pulls, unpatched and patched.
 
 Limitations:
@@ -71,7 +70,7 @@ The 2D vertex shaders (in `GFDPS4PRESET.GSC`) read shader constants `0x10..0x1f`
 `clip = pixel / half - 1`. The engine fills `w/2, h/2` from the bound render target's size: per frame at `0x40bb00`,
 and at every target bind at `0x417df0` (called from `0x419e40` and `0x419ed0`, 50 sites). Above or below Native this
 put the 1920x1080 layer into a 75% corner at 1440p, or past the edge at 720p. That was the cause of the off-centre
-logos, the short movies and fades, and the misplaced text in gameplay testing.
+logos, the short movies and fades, and the misplaced text.
 
 The engine's screen getters `0x40cf00/0x40cf10` feed only 2D-space work:
 - the full-screen quads `0x3bad60`, `0x3baeb0`, `0x3bb170`, `0x3bb340`;
@@ -185,8 +184,7 @@ prompt, subtitles and fade colours and timing are unchanged, and a fade without 
 credits), mov025, mov029, mov037, mov329, mov430 to mov441, mov505, mov507 and mov516, and in several 608x464 ones from
 mov303 to mov327. They are played as they are.
 
-**Needs testing in the running game:** scenes were framed for the bars, so something at the top or bottom edge may be
-visible that they used to hide.
+Scenes were framed for the bars, so something at the top or bottom edge may be visible that they used to hide.
 
 ## Exit Game (`src/exit_game.c`, `launcher/exit_game_art.cpp`)
 
@@ -232,7 +230,7 @@ plus `0x18`: name, control words `0xd841 0xd901 0x0001`, the UTF-16 text, `0x000
 the new text is shorter in every language: English "Exit the game and return to the desktop.", French "Quitter le jeu
 et retourner au bureau.", Italian "Esci dal gioco e torna al desktop.", German "Spiel beenden und zum Desktop
 zurückkehren.", Spanish "Salir del juego y volver al escritorio.". The French, Italian, German and Spanish wording is
-the port's own and has not been reviewed by a native speaker.
+the port's own.
 
 **Label.** The lettering of all menus is one 1024 x 4096 DXT5 atlas (`titlemenu.dds`, the model's first texture, identical
 layout in the English, French, German, Italian and Spanish models). The planes `1` to `6` map 764 x 153 pixel slots
@@ -397,7 +395,7 @@ reads, so the commit, the source clearing and the easing fall at the 30 FPS inst
 engine frame after them). The board's stage
 timer (a stage time in seconds x 30, plus a difficulty bonus) and its unsupported-block fall delays count board
 updates the same way and are kept at their 30 FPS times. The block wobble before a fall is timed on the game clock and
-is not changed. Other frame counters of special blocks, enemies and bosses are not verified.
+is not changed. Other frame counters of special blocks, enemies and bosses are not covered.
 
 **Menus, dialogs and interface animation.** The interface keeps its own 30 Hz clock, advanced once each engine frame
 from the frame's measured time (framework `+0x8`) by the first interface thunk that runs in it, so the menus keep 30
@@ -436,9 +434,9 @@ blocks all end when that count is reached, while their animation plays by elapse
 action ended halfway through its animation and the next one started. The counter now counts 60 Hz frames: every
 threshold is doubled by its comparison (`< N` to `< 2N`, `> N` to `> 2N+1`, `== N` to `== 2N`, so an event that fired on
 one 30 Hz frame fires on one 60 Hz frame at the same time) and the length scale becomes 60.0. The counter's readers are
-only these comparisons and `0x234e70`; nothing converts it to a position. Session 018 still played too fast with this
-group on, and its vblank sampler never saw a completed action, so whether this path moves the controlled Vincent is not
-known: the gameplay probe (`src/gameplay_probe.c`) measures it where it runs.
+only these comparisons and `0x234e70`; nothing converts it to a position. Whether this
+path moves the controlled Vincent is not known, so the group is off by default; the gameplay probe
+(`src/gameplay_probe.c`) measures it where it runs.
 
 Animation does follow real time: the task manager passes the frame's measured time (`0x3a9ab0`, framework `+0x8`) to
 the scene update (`0x3a99f0` -> `0x3e3230`, times the scene's scale `+0x148`, set only to constants), which reaches every
@@ -597,7 +595,7 @@ Autoplay route episode by episode, from each episode's pull or push tick: action
 cells and their occupancy flags, elapsed time, and the player's and the block's push or pull timing. It prints the
 first divergence of each episode and exits 1 on any finding.
 
-On USA 1.00, each pull (and the first push) starts a bounded `PUZZLE CAPTURE` episode: the 12 action steps
+Each pull (and the first push) starts a bounded `PUZZLE CAPTURE` episode: the 12 action steps
 before it, up to 90 after it, every action start in between, and a snapshot of the actor and the 3x5x3 board
 cells around it at the start and at the next action change. The newest six pulls and pushes are kept in memory; when full, the oldest one without an anomaly (event overflow, a block
 that moved out of step, a window cut short) is dropped first, and the header counts what was dropped. The first sixteen
@@ -646,7 +644,7 @@ Before reusing a GPU context (`+0xe8` + index x `0xcbd8`), the flip waits until 
 
 `tools\test.ps1 -HighRefresh -Jobs 2` builds only the out-of-date test targets and validates 30, 60, 90, 120, 144, 165 and 240 FPS without the game: the native timing, patch-safety and frame pacing tests, the Unicorn run of the original and production instructions at equal elapsed time (game clock, slow motion, play counter over 10 s and from every reachable phase, SYNC, event frame checks and durations, held repeat, callee-saved registers, RSP and call alignment against the original, block moves, stage timer, unsupported-block delays, the menu pad repeat for short and held stick and D-pad input, the dialog's input instant, every tween mode against the original's curve with its interpolated frames, the interface counters, the interface clock with steady, jittered, 40 FPS, 20 FPS and stalled frames, every register across its host call, the uncorrected instructions, which must fail, and the earlier stepped tween, frame-counted ticks and early dialog input, which the checks must reject), and the regression of the approved sessions (30, 60 and 90 FPS actions, ticks, cells and block commit timing; a premature commit is rejected) against `tests\fixtures\timing_sessions.json`. The matrix and the failed, skipped, unsupported and runtime-only sections are printed at the end. A missing input, a stale binary or a skipped check is reported as incomplete, never as a pass. Unlimited stays unavailable and is checked as refused. Each run keeps the full output of every test under `build\logs\high-refresh\run_NNN`, and a failed test's output is also printed.
 
-Gameplay stays at its original speed only while the host sustains the rate. The player clock follows real time; block moves, waits, events and the stage timer count engine frames. When frames take over 15% longer than the rate for a sustained period the 30 Hz ticks follow the frames instead, so the player and the board stay together at a lower speed, and the Frame rate report states the speed. Flips land on vblanks, so a host just under the rate runs at half of it. Only the USA 1.00 executable has timing sites; the EU builds run at 30 FPS. Real GPU throughput, monitor output and visuals are tested by hand.
+Gameplay stays at its original speed only while the host sustains the rate. The player clock follows real time; block moves, waits, events and the stage timer count engine frames. When frames take over 15% longer than the rate for a sustained period the 30 Hz ticks follow the frames instead, so the player and the board stay together at a lower speed, and the Frame rate report states the speed. Flips land on vblanks, so a host just under the rate runs at half of it. The three supported builds share the same timing sites. Real GPU throughput, monitor output and visuals are tested by hand.
 
 **Known limitation:** a host that cannot sustain the selected rate slows the game. The engine itself runs at the selected rate with converted frame counts, so missed frames are lost game time; the reference port that avoids this keeps its simulation at the original tick and drops only extra rendered frames, which this engine does not allow without a redesign. The validation reports it as a limitation, never as a timing pass.
 

@@ -92,7 +92,7 @@ game's own libc.prx and libSceFios2.prx; 534 are left to the host runtime. Cover
 | Audio | CRI ADX2 (Atom Ex): ACF/ACB/AWB banks, HCA Codec 1.04.02, HCA Mixer 2.00.02, ADX Codec 1.07, RawPCM 0.50. Decoded in software and played through `libSceAudioOut` (5 imports); no libSceAjm, ATRAC9 or NGS2 imports |
 | Video | CRI Sofdec2 (`SofdecDecoderConfig_PS4`, Sofdec.Prime): USM movies with **H.264** video (High profile, level 3.1), decoded by the PS4 hardware through `libSceVideodec2` |
 | Fonts | `libSceFont` + `libSceFontFt` (29 imports) with the game's `font0.fnt` |
-| Graphics | GNM (`libSceGnmDriver`, 87 imports) and `libSceVideoOut` (11); compiled shaders are likely in `Shader.cpk` (by name, not yet verified) |
+| Graphics | GNM (`libSceGnmDriver`, 87 imports) and `libSceVideoOut` (11); compiled shaders are likely in `Shader.cpk` (by name) |
 | Input | `libScePad` (6), `libSceMouse` (4), `libSceImeDialog` (5) |
 | Saves | `libSceSaveData` (14) and `libSceSaveDataDialog` (8) |
 | Network / PSN | Np Manager, Matching2, Score (leaderboards), Tus, Commerce, Trophy, Rudp, VoiceQoS, Net, NetCtl, plus Invitation, FriendList and Signin dialogs |

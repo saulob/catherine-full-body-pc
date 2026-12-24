@@ -4,6 +4,7 @@
 // protocol and their own peer sockets. Needs CFB_TEST_LOBBY=ws://127.0.0.1:<port>/ pointing at a running development
 // lobby (server/online/local/server.js); every socket is bound to loopback.
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -1118,7 +1119,12 @@ int main() {
         CHECK(ranked_start && ranked_start->body["mode"].as_string() == "versus_ranked");
         const int64_t ranked_points = 4;
         online::runtime_online_native_ranked_completed(1, ranked_points);
-        online::match_result_recorded(610, ranked_points, {});
+        // The score is held until the lobby acknowledges the match, which can be after the peer hears of it.
+        const auto recorded = std::make_shared<std::atomic<int>>(0);
+        online::match_result_recorded(610, ranked_points, [recorded](std::string reply, net::Json) {
+            recorded->store(reply == "ok" ? 1 : -1);
+        });
+        CHECK(PumpUntil([&] { return recorded->load() != 0; }) && recorded->load() == 1);
         CheckNativeRankings(12345, ranked_points);
         before = g_seen.rooms.size();
         rank.Leave();

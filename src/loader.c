@@ -75,7 +75,7 @@ static uint64_t image_bytes;
 void runtime_online_native_menu_init(const char *build) __attribute__((weak));
 void runtime_online_native_set_title_observer(void (*observer)(const char *, uint32_t, int, int)) __attribute__((weak));
 const char *runtime_online_native_activity(void) __attribute__((weak));
-void runtime_online_install_score_hook(void) __attribute__((weak));
+void runtime_online_install_score_hook(const char *build) __attribute__((weak));
 static const CfbEngineSites *engine_sites; /* verified before the image runs */
 static size_t page_size;
 typedef struct { uint64_t base, size, init, tls_address, tls_memsz, tls_filesz, tls_module; } LinkedModule;
@@ -653,10 +653,11 @@ static int plan_exit_game(const unsigned char *image, uint64_t size, const char 
     free(targets);
     if (!verified) {
         printf("Exit Game: unavailable (%s); the main menu keeps its five rows\n",app0 ? error : "no game folder");
+        if (app0) cfb_exit_game_art_install(settings_file,app0,0);
         return 0;
     }
     exit_overlay_mark=runtime_file_overlay_count();
-    if (!cfb_exit_game_art_install(settings_file,app0)) {
+    if (!cfb_exit_game_art_install(settings_file,app0,1)) {
         puts("Exit Game: the main menu keeps its five rows");
         return 0;
     }
@@ -665,7 +666,7 @@ static int plan_exit_game(const unsigned char *image, uint64_t size, const char 
 }
 
 /* After the relocations: the six-row table, then the code and message changes. */
-static void apply_exit_game(unsigned char *image, uint64_t size) {
+static void apply_exit_game(unsigned char *image, uint64_t size, const char *settings_file, const char *app0) {
     char error[256]="";
     if (cfb_exit_game_write_table(image,size,exit_sites,(uint64_t)(uintptr_t)cfb_exit_game_title_entry) &&
         cfb_patch_apply(image,size,&exit_plan.patches,error,sizeof(error))) {
@@ -677,6 +678,7 @@ static void apply_exit_game(unsigned char *image, uint64_t size) {
     runtime_file_overlay_truncate(exit_overlay_mark);
     printf("Exit Game: not applied (%s); the main menu keeps its five rows\n",
            error[0] ? error : "the relocated menu table differs");
+    cfb_exit_game_art_install(settings_file,app0,0);
 }
 static int g_ptbr_movie_overlay = 0;
 static int g_no_clothes_movie_overlay = 0;
@@ -1775,7 +1777,7 @@ int main(int argc, char **argv) {
         runtime_log_set_final_report(report_timing_validation);
     }
     if (!check_imports) runtime_online_start(engine_hz);
-    if (exit_planned) apply_exit_game(image,size);
+    if (exit_planned) apply_exit_game(image,size,settings_file,app0);
     if (known_build && !cpu_only && !check_imports) install_no_clothes(image,size,game_build.key,settings_file,app0);
     if (known_build && cfb_text_language_is_pt_br(settings_file)) {
         char pt_err[256]="";
@@ -1822,8 +1824,8 @@ int main(int argc, char **argv) {
         if (online_menu) online_menu(game_build.key);
     }
     if (runtime_online_active()) {
-        void (*online_score)(void) = runtime_online_install_score_hook;
-        if (online_score) online_score();
+        void (*online_score)(const char *) = runtime_online_install_score_hook;
+        if (online_score) online_score(game_build.key);
     }
     if (render!=&cfb_resolutions[0]) cfb_ui_canvas_start(render->width,render->height,log_ui);
     printf("Display: render resolution %dx%d, UI canvas 1920x1080\n",render->width,render->height);

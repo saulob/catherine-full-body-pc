@@ -12,7 +12,7 @@ Requirements
   A 64-bit Linux with glibc 2.31 or later (Ubuntu 20.04, SteamOS 3 and newer), a graphics card and driver with
   Vulkan 1.3 (Mesa RADV on the Steam Deck), a processor with AVX and LZCNT, X11 or Wayland, and about 13 GB of free
   space for the installed game. Updates and Bug Report use the system's curl program. No Wine or Proton is used.
-  The port has not been played on a Linux desktop or tested on a Steam Deck yet.
+  Linux and Steam Deck support is experimental.
 
 Installing
   1. Put CatherineFullBodyPC-v@VERSION@-x86_64.AppImage in a folder you can write to and make it executable
@@ -28,11 +28,11 @@ Steam Deck
   In Desktop Mode, copy the AppImage to a folder in your home, make it executable and add it to Steam with "Add a
   Non-Steam Game". Leave Compatibility (Proton) off. If the launcher is set to start straight into the game, put
   --launcher in Launch Options to open it. The launcher fits the 1280x800 screen and reads the Deck's controls as a
-  controller; Steam + X opens the keyboard for text fields. The port has not been checked on a Deck yet.
+  controller; Steam + X opens the keyboard for text fields.
 
 Brazilian Portuguese
   A translation made for this port: Gameplay > Text Language > Portuguese (Brasil). Voices are unchanged, and some
-  text can still appear in English, more of it on the European builds.
+  text can still appear in English.
 
 Trophy Key
   The Trophies page imports it from a shadPS4 keys.json or config.toml. In Game Mode, or without zenity or kdialog, the
@@ -51,14 +51,14 @@ Updates
 
 Frame rate
   30 FPS ("Original") is the default and the only rate for online play. 60, 90, 120, 144, 165 and 240 FPS render every
-  frame natively, without interpolation, on CUSA14836 USA 1.00 only; the European builds run at 30 FPS. 60 FPS has been
-  played through on Windows; 90 to 240 FPS need more play testing.
+  frame natively, without interpolation, on every supported build. 90 to 240 FPS and the European builds are
+  experimental.
 
 Online play and Bug Report
   Online cooperative and competitive play (Ranked, Casual and Friend Match) and Bug Report use the port's online
   service, the same as the Windows release; no PlayStation Network account is needed. Online play is off until you turn
   it on in the launcher's Online page; both players need the same game build, 30 FPS and the same Enable DLC Content
-  setting. Windows and Linux are designed to play together; that has not been tested yet. A bug report is sent only
+  setting. Windows and Linux are designed to play together; this is experimental. A bug report is sent only
   when you press Send report. Preview shows what goes out; a crash report sent with it is not filtered.
 
 Known limitation

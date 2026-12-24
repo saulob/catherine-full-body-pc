@@ -963,7 +963,10 @@ HANDLE RunProgram(const std::filesystem::path& program, const std::wstring& argu
                       program.parent_path().c_str(), &startup, &process)) {
     return nullptr;
   }
-  WaitForSingleObject(process.hProcess, 30000);
+  if (WaitForSingleObject(process.hProcess, 30000) != WAIT_OBJECT_0) {
+    TerminateProcess(process.hProcess, 124);
+    WaitForSingleObject(process.hProcess, 5000);
+  }
   GetExitCodeProcess(process.hProcess, &exit_code);
   CloseHandle(process.hThread);
   pid = process.dwProcessId;

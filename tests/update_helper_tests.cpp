@@ -123,6 +123,16 @@ std::wstring Quote(const std::wstring& argument) {
   return quoted;
 }
 
+// Waits for a started process and ends one that does not finish, so a failed test leaves none behind.
+bool Finished(HANDLE process, DWORD limit_ms) {
+  if (WaitForSingleObject(process, limit_ms) == WAIT_OBJECT_0) {
+    return true;
+  }
+  TerminateProcess(process, 124);
+  WaitForSingleObject(process, 5000);
+  return false;
+}
+
 bool RunHelper(const std::filesystem::path& helper, const std::filesystem::path& job,
                const std::filesystem::path& working_directory, DWORD& exit_code, std::string& error) {
   std::wstring command = Quote(helper.wstring()) + L" --job " + Quote(job.wstring());
@@ -134,11 +144,14 @@ bool RunHelper(const std::filesystem::path& helper, const std::filesystem::path&
     error = "CreateProcessW failed (" + std::to_string(GetLastError()) + ")";
     return false;
   }
-  WaitForSingleObject(process.hProcess, 30000);
+  const bool finished = Finished(process.hProcess, 30000);
   GetExitCodeProcess(process.hProcess, &exit_code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
-  return true;
+  if (!finished) {
+    error = "the helper did not end within 30 s";
+  }
+  return finished;
 }
 
 bool WaitForMarker(const std::filesystem::path& path) {
@@ -319,7 +332,7 @@ struct Scenario {
 
   ~Scenario() {
     if (parent.hProcess) {
-      WaitForSingleObject(parent.hProcess, 5000);
+      Finished(parent.hProcess, 5000);
       CloseHandle(parent.hThread);
       CloseHandle(parent.hProcess);
     }
@@ -544,7 +557,7 @@ void TestSecondHelperRefused() {
   CHECK(CreateProcessW(s.helper.c_str(), second_command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                        s.workspace.c_str(), &startup, &second));
   DWORD second_code = 0;
-  CHECK(WaitForSingleObject(second.hProcess, 1500) == WAIT_OBJECT_0);
+  CHECK(Finished(second.hProcess, 1500));
   GetExitCodeProcess(second.hProcess, &second_code);
   CloseHandle(second.hThread);
   CloseHandle(second.hProcess);
@@ -553,7 +566,7 @@ void TestSecondHelperRefused() {
   CHECK(AllIntact(s.install, s.old_release));
 
   DWORD first_code = 1;
-  CHECK(WaitForSingleObject(first.hProcess, 20000) == WAIT_OBJECT_0);
+  CHECK(Finished(first.hProcess, 20000));
   GetExitCodeProcess(first.hProcess, &first_code);
   CloseHandle(first.hThread);
   CloseHandle(first.hProcess);
@@ -595,7 +608,7 @@ void TestAbruptTerminationRecovered() {
                 10000));
   CHECK(WaitForSingleObject(helper.hProcess, 0) == WAIT_TIMEOUT);
   TerminateProcess(helper.hProcess, 99);
-  CHECK(WaitForSingleObject(helper.hProcess, 5000) == WAIT_OBJECT_0);
+  CHECK(Finished(helper.hProcess, 5000));
   CloseHandle(helper.hThread);
   CloseHandle(helper.hProcess);
   if (hold != INVALID_HANDLE_VALUE) {
@@ -618,12 +631,12 @@ void TestAbruptTerminationRecovered() {
   PROCESS_INFORMATION process{};
   CHECK(CreateProcessW((s.install / "trg-updater.exe").c_str(), recover.data(), nullptr, nullptr, FALSE,
                        CREATE_NO_WINDOW, nullptr, s.install.c_str(), &startup, &process));
-  CHECK(WaitForSingleObject(process.hProcess, 10000) == WAIT_OBJECT_0);
+  CHECK(Finished(process.hProcess, 10000));
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
   CHECK(code == 0);
-  CHECK(WaitForSingleObject(launcher.hProcess, 5000) == WAIT_OBJECT_0);
+  CHECK(Finished(launcher.hProcess, 5000));
   CloseHandle(launcher.hThread);
   CloseHandle(launcher.hProcess);
 
@@ -668,7 +681,7 @@ void TestRecoveryHandOverFailureMarked() {
                          s.install.c_str(), &startup, &process));
   }
   DWORD code = 0;
-  CHECK(WaitForSingleObject(process.hProcess, 10000) == WAIT_OBJECT_0);
+  CHECK(Finished(process.hProcess, 10000));
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);
@@ -701,7 +714,7 @@ void TestRecoveryRefusedDuringUpdate() {
   CHECK(CreateProcessW(s.helper.c_str(), recover.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                        s.workspace.c_str(), &startup, &second));
   DWORD second_code = 0;
-  CHECK(WaitForSingleObject(second.hProcess, 5000) == WAIT_OBJECT_0);
+  CHECK(Finished(second.hProcess, 5000));
   GetExitCodeProcess(second.hProcess, &second_code);
   CloseHandle(second.hThread);
   CloseHandle(second.hProcess);
@@ -710,7 +723,7 @@ void TestRecoveryRefusedDuringUpdate() {
   CHECK(AllIntact(s.install, s.old_release));
 
   DWORD first_code = 1;
-  CHECK(WaitForSingleObject(first.hProcess, 20000) == WAIT_OBJECT_0);
+  CHECK(Finished(first.hProcess, 20000));
   GetExitCodeProcess(first.hProcess, &first_code);
   CloseHandle(first.hThread);
   CloseHandle(first.hProcess);
@@ -746,7 +759,7 @@ void TestLauncherHelperArguments() {
   CHECK(CreateProcessW(s.helper.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr,
                        s.workspace.c_str(), &startup, &process));
   DWORD code = 1;
-  CHECK(WaitForSingleObject(process.hProcess, 5000) == WAIT_OBJECT_0);
+  CHECK(Finished(process.hProcess, 5000));
   GetExitCodeProcess(process.hProcess, &code);
   CloseHandle(process.hThread);
   CloseHandle(process.hProcess);

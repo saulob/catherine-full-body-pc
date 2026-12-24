@@ -13,7 +13,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 #ifdef _WIN32
 #include <io.h>
@@ -30,6 +32,7 @@
 #include "game_profile.h"
 #include "hang_report.h"
 #include "launcher_quit.h"
+#include "online_settings.h"
 #include "options.h"
 #include "cfb_accent.h"
 #include "cfb_instance.h"
@@ -446,6 +449,48 @@ void TestControllerSettings() {
     CHECK(cfb_nintendo_controls_load(path.c_str()) == 1 && cfb_keyboard_player_load(path.c_str()) == CFB_KEYBOARD_PLAYER_2);
     cfb_pad_assign_load(path.c_str(), &saved);
     CHECK(saved.count == 1 && cfb_pad_assign_lookup(&saved, 0xcc) == 1);
+}
+
+// Every stored option: its default is accepted and survives a save, an older file without it keeps the default, an
+// unusable value falls back to it, and lines the launcher does not manage stay.
+void TestManagedSettings() {
+    const std::filesystem::path dir = TempDir("managed-settings");
+    const std::filesystem::path file = dir / "cfb.ini";
+    std::ofstream(file) << "# kept\nfuture_option = 7\n";
+    const LauncherSettings older(file);
+    std::set<std::string_view> keys;
+    for (const ManagedSetting& setting : ManagedSettings()) {
+        CHECK(keys.insert(setting.key).second);
+        CHECK(older.Get(setting.key, "unset") == "unset");
+        if (!setting.default_value.empty()) CHECK(IsValidSetting(setting.key, setting.default_value));
+    }
+
+    LauncherSettings settings(file);
+    settings.ResetToDefaults();
+    CHECK(settings.Save());
+    const LauncherSettings reloaded(file);
+    for (const ManagedSetting& setting : ManagedSettings()) {
+        if (IsLauncherPlacementSetting(setting.key) || IsOnlineSetting(setting.key) || setting.default_value.empty())
+            continue;
+        CHECK(reloaded.Get(setting.key, "unset") == setting.default_value);
+    }
+    CHECK(ReadFile(file).find("# kept") != std::string::npos);
+    CHECK(ReadFile(file).find("future_option = 7") != std::string::npos);
+
+    // The switches share one vocabulary, and anything else reads as the default.
+    for (const char* key : {kShowLauncherKey, kVSyncKey, kUpscaleKey, kSharpenKey, kAntiAliasingKey, kFrameCounterKey,
+                            kFpsInTitleKey, kResolutionInTitleKey, kNintendoControlsKey, kAllowOverlayProgramsKey,
+                            kSkipIntroKey, kRemoveCutsceneBordersKey, kEnableDlcContentKey, kTrophyNotificationsKey,
+                            kNoClothesKey, kDetailedLoggingKey, kOnlineEnabledKey, kLobbyVisibleKey}) {
+        constexpr std::pair<const char*, bool> kWords[] = {{"1", true},  {"on", true},   {"yes", true}, {"true", true},
+                                                           {"0", false}, {"off", false}, {"no", false}, {"false", false}};
+        for (const auto& [value, on] : kWords) {
+            std::ofstream(file, std::ios::trunc) << key << " = " << value << "\n";
+            CHECK(LauncherSettings(file).GetBool(key, !on) == on);
+        }
+        std::ofstream(file, std::ios::trunc) << key << " = maybe\n";
+        CHECK(!LauncherSettings(file).GetBool(key, false) && LauncherSettings(file).GetBool(key, true));
+    }
 }
 
 void TestDlcSetting() {
@@ -1170,6 +1215,7 @@ int main() {
     TestPinnedBuild();
     TestInstanceLabel();
     TestSettings();
+    TestManagedSettings();
     TestDlcSetting();
     TestControllerSettings();
     TestDlcContent();

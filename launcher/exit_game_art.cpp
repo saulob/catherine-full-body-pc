@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 #include <deque>
+#include <exception>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -12,6 +13,7 @@
 
 #include "artwork_text.h"
 #include "no_clothes_models.h"
+#include "overlay_modules.h"
 #include "prompt_archive.h"
 #include "prompt_texture.h"
 #include "title_screen_art.h"
@@ -1217,110 +1219,163 @@ std::optional<Bytes> PaintLabel(Bytes entry, const Label& label, std::string* er
 
 std::optional<prompts::Installation> BuildInstallation(const std::filesystem::path& app0, char language,
                                                        std::string* error, bool with_no_clothes,
-                                                       bool* no_clothes_installed) {
+                                                       bool* no_clothes_installed, bool with_label,
+                                                       std::vector<std::string>* applied) {
     if (no_clothes_installed) *no_clothes_installed = false;
+    if (applied) applied->clear();
     const Entry* entry = EntryOfLanguage(language);
     if (!entry) return Fail<prompts::Installation>(error, "no title scene model for this text language");
+    if (!with_label && language != 'P') return Fail<prompts::Installation>(error, "nothing to install");
     prompts::CpkArchive archive;
     std::string why;
-    const auto read = [&](const Entry& wanted) -> std::optional<Bytes> {
+    const auto read = [&](const Entry& wanted, std::string* failed) -> std::optional<Bytes> {
         const prompts::CpkEntry* found = archive.Find(wanted.path);
-        if (!found) return Fail<Bytes>(&why, std::string("no ") + wanted.path);
-        std::optional<Bytes> data = archive.Read(*found, kMaxEntry, &why);
+        if (!found) return Fail<Bytes>(failed, std::string("no ") + wanted.path);
+        std::optional<Bytes> data = archive.Read(*found, kMaxEntry, failed);
         if (data && (data->size() != wanted.size || prompts::Crc32(*data) != wanted.crc))
-            return Fail<Bytes>(&why, std::string(wanted.path) + " is not the supported game's");
+            return Fail<Bytes>(failed, std::string(wanted.path) + " is not the supported game's");
         return data;
     };
     if (!archive.Open(app0 / "data" / "Model.cpk", &why)) return Fail<prompts::Installation>(error, "Model.cpk: " + why);
-    std::optional<Bytes> original = read(*entry);
-    if (!original) return Fail<prompts::Installation>(error, "Model.cpk: " + why);
-    std::optional<Label> label;
+
+    // The title scene model and the menu atlases its paint comes from, shared by the modules that paint it.
+    std::optional<Bytes> original;
     std::vector<std::pair<char, Atlas>> atlases;
     const auto atlas_lookup = [&](char source) -> const Atlas* {
         for (const auto& [letter, atlas] : atlases)
             if (letter == source) return &atlas;
         return nullptr;
     };
-    if (language == 0) {
-        label = ComposeLabel(*original, &why);
-    } else {
-        for (const char source : LocalizedSources(language)) {
-            const Entry* wanted = EntryOfLanguage(source);
-            const bool reuse_original = (source == language) || (language == 'P' && source == 0);
-            std::optional<Bytes> data = reuse_original ? original : read(*wanted);
-            if (!data) return Fail<prompts::Installation>(error, "Model.cpk: " + why);
-            std::optional<Atlas> atlas = DecodeMenuAtlas(*data, &why);
-            if (!atlas) return Fail<prompts::Installation>(error, std::string(wanted->path) + ": " + why);
-            atlases.emplace_back(source, std::move(*atlas));
+    const auto load_menu = [&](std::string* failed) {
+        if (original) return true;
+        std::optional<Bytes> model = read(*entry, failed);
+        if (!model) return false;
+        std::vector<std::pair<char, Atlas>> decoded;
+        if (language != 0) {
+            for (const char source : LocalizedSources(language)) {
+                const Entry* wanted = EntryOfLanguage(source);
+                const bool reuse_original = (source == language) || (language == 'P' && source == 0);
+                std::optional<Bytes> data = reuse_original ? model : read(*wanted, failed);
+                if (!data) return false;
+                std::optional<Atlas> atlas = DecodeMenuAtlas(*data, failed);
+                if (!atlas) return false;
+                decoded.emplace_back(source, std::move(*atlas));
+            }
         }
-        label = ComposeLocalizedLabel(language, atlas_lookup, &why);
+        atlases = std::move(decoded);
+        original = std::move(model);
+        return true;
+    };
+
+    std::vector<prompts::OverlayModule> modules;
+    if (with_label) {
+        modules.push_back({kLabelModule, [&](prompts::EntryStage& stage, std::string* failed) {
+            if (!load_menu(failed)) return false;
+            const std::optional<Label> label = language == 0 ? ComposeLabel(*original, failed)
+                                                             : ComposeLocalizedLabel(language, atlas_lookup, failed);
+            if (!label) return false;
+            std::optional<Bytes> painted = PaintLabel(*original, *label, failed);
+            if (!painted) return false;
+            stage.Put(entry->path, std::move(*painted));
+            return true;
+        }});
     }
-    if (!label) return Fail<prompts::Installation>(error, why);
-    std::optional<Bytes> painted = PaintLabel(std::move(*original), *label, &why);
-    if (!painted) return Fail<prompts::Installation>(error, std::string(entry->path) + ": " + why);
-    if (language == 'P' && !PaintPortugueseTitleMenu(*painted, atlas_lookup, &why))
-        return Fail<prompts::Installation>(error, std::string(entry->path) + ": " + why);
-    std::vector<std::pair<std::string, const Bytes*>> replaced = {{entry->path, &*painted}};
-    // One overlay per archive: the Portuguese title screen shares Model.cpk's with the menu.
-    std::optional<Bytes> title;
     if (language == 'P') {
-        std::vector<std::pair<char, title_screen::Texture>> textures;
-        std::optional<Bytes> english;
-        for (const title_screen::Entry& wanted : title_screen::Entries()) {
-            std::optional<Bytes> data = read({wanted.path, wanted.language, wanted.size, wanted.crc});
-            if (!data) return Fail<prompts::Installation>(error, "Model.cpk: " + why);
-            std::optional<title_screen::Texture> texture = title_screen::DecodeTexture(*data, &why);
-            if (!texture) return Fail<prompts::Installation>(error, std::string(wanted.path) + ": " + why);
-            textures.emplace_back(wanted.language, std::move(*texture));
-            if (wanted.language == 0) english = std::move(data);
-        }
-        const std::optional<title_screen::Texture> composed = title_screen::ComposePortuguese(
-            [&](char source) -> const title_screen::Texture* {
-                for (const auto& [letter, texture] : textures)
-                    if (letter == source) return &texture;
-                return nullptr;
-            },
-            &why);
-        if (!composed) return Fail<prompts::Installation>(error, "pressanybutton.dds: " + why);
-        title = title_screen::Paint(std::move(*english), *composed, &why);
-        if (!title) return Fail<prompts::Installation>(error, "pressanybutton.dds: " + why);
-        replaced.emplace_back(title_screen::Entries().front().path, &*title);
-    }
-    // The pt-BR artwork recipes for Model.cpk's other entries go in the same overlay.
-    std::deque<Bytes> art;
-    if (language == 'P') {
+        modules.push_back({"pt-BR menu", [&](prompts::EntryStage& stage, std::string* failed) {
+            if (!load_menu(failed)) return false;
+            const Bytes* labelled = stage.Read(entry->path);
+            Bytes painted = labelled ? *labelled : *original;
+            if (!PaintPortugueseTitleMenu(painted, atlas_lookup, failed)) return false;
+            stage.Put(entry->path, std::move(painted));
+            return true;
+        }});
+        modules.push_back({"pt-BR title screen", [&](prompts::EntryStage& stage, std::string* failed) {
+            std::vector<std::pair<char, title_screen::Texture>> textures;
+            std::optional<Bytes> english;
+            for (const title_screen::Entry& wanted : title_screen::Entries()) {
+                std::optional<Bytes> data = read({wanted.path, wanted.language, wanted.size, wanted.crc}, failed);
+                if (!data) return false;
+                std::optional<title_screen::Texture> texture = title_screen::DecodeTexture(*data, failed);
+                if (!texture) return false;
+                textures.emplace_back(wanted.language, std::move(*texture));
+                if (wanted.language == 0) english = std::move(data);
+            }
+            const std::optional<title_screen::Texture> composed = title_screen::ComposePortuguese(
+                [&](char source) -> const title_screen::Texture* {
+                    for (const auto& [letter, texture] : textures)
+                        if (letter == source) return &texture;
+                    return nullptr;
+                },
+                failed);
+            if (!composed) return false;
+            std::optional<Bytes> title = title_screen::Paint(std::move(*english), *composed, failed);
+            if (!title) return false;
+            stage.Put(title_screen::Entries().front().path, std::move(*title));
+            return true;
+        }});
+        // The pt-BR artwork recipes for Model.cpk's other entries go in the same overlay.
         const auto targets = artwork::Targets(artwork::PtBrPlan());
         if (const auto it = targets.find(artwork::kModelArchive); it != targets.end()) {
             for (const std::string& path : it->second) {
-                const prompts::CpkEntry* found = archive.Find(path);
-                std::optional<Bytes> data = found ? archive.Read(*found, kMaxEntry, &why) : std::nullopt;
-                if (data && artwork::ApplyPtBr(archive, artwork::kModelArchive, path, *data))
-                    replaced.emplace_back(path, &art.emplace_back(std::move(*data)));
+                modules.push_back({"pt-BR artwork " + path, [&archive, path](prompts::EntryStage& stage,
+                                                                             std::string* failed) {
+                    const prompts::CpkEntry* found = archive.Find(path);
+                    if (!found) {
+                        *failed = "no " + path;
+                        return false;
+                    }
+                    std::optional<Bytes> data = archive.Read(*found, kMaxEntry, failed);
+                    if (!data) return false;
+                    if (!artwork::ApplyPtBr(archive, artwork::kModelArchive, path, *data)) {
+                        *failed = "no artwork recipe applied";
+                        return false;
+                    }
+                    stage.Put(path, std::move(*data));
+                    return true;
+                }});
             }
         }
     }
-    if (with_no_clothes) {
-        std::vector<no_clothes::Replacement> models;
+    prompts::Composition composition = prompts::ComposeModules(archive, modules);
+    for (const prompts::ModuleFailure& failure : composition.failed)
+        std::printf("Model.cpk overlay: %s unavailable (%s)\n", failure.module.c_str(), failure.error.c_str());
+
+    prompts::Replacements required, models;
+    for (const auto& [path, data] : composition.entries) required.emplace_back(path, &data);
+    std::deque<Bytes> art;
+    if (with_no_clothes && composition.Applied(kLabelModule)) {
         std::string model_error;
-        if (no_clothes::BuildModelEntries(app0, archive, models, &model_error)) {
-            bool any = false;
-            for (auto& [path, bytes] : models) {
-                const Bytes* stored = &art.emplace_back(std::move(bytes));
-                replaced.emplace_back(std::move(path), stored);
-                any = true;
-            }
-            if (no_clothes_installed) *no_clothes_installed = any;
-        } else {
-            std::printf("No Clothes: character models unavailable (%s)\n", model_error.c_str());
+        const auto unavailable = [](const char* why) {
+            std::printf("No Clothes: character models unavailable (%s)\n", why);
+        };
+        try {
+            std::vector<no_clothes::Replacement> built;
+            if (!no_clothes::BuildModelEntries(app0, archive, built, &model_error)) unavailable(model_error.c_str());
+            else
+                for (auto& [path, bytes] : built) models.emplace_back(std::move(path), &art.emplace_back(std::move(bytes)));
+        } catch (const std::exception& thrown) {
+            models.clear();
+            unavailable(thrown.what());
         }
     }
-    std::optional<prompts::ArchiveOverlay> overlay = archive.Overlay(replaced, &why);
+    if (required.empty() && models.empty()) {
+        return Fail<prompts::Installation>(
+            error, composition.failed.empty() ? "nothing to install" : composition.failed.front().error);
+    }
+    std::string dropped;
+    std::optional<prompts::ArchiveOverlay> overlay = prompts::OverlayKeeping(archive, required, models, &dropped, &why);
     if (!overlay) return Fail<prompts::Installation>(error, "Model.cpk: " + why);
+    if (!dropped.empty()) {
+        std::printf("No Clothes: character models unavailable (%s)\n", dropped.c_str());
+        models.clear();
+    }
+    if (no_clothes_installed) *no_clothes_installed = !models.empty();
     prompts::Installation installation;
-    installation.entries = replaced.size();
-    installation.bytes = painted->size() + (title ? title->size() : 0);
-    for (const Bytes& b : art) installation.bytes += b.size();
+    installation.entries = required.size() + models.size();
+    for (const prompts::Replacements* list : {&required, &models})
+        for (const auto& [path, data] : *list) installation.bytes += data->size();
     installation.archives.push_back({"/app0/data/Model.cpk", std::move(*overlay)});
+    if (applied) *applied = std::move(composition.applied);
     return installation;
 }
 

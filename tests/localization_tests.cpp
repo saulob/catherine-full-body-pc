@@ -14,6 +14,7 @@
 #include <optional>
 #include <regex>
 #include <set>
+#include <random>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -208,7 +209,7 @@ void TestSettingsAndLanguages() {
     CHECK(IsPortugueseBrazil("pt-BR"));
     CHECK(!IsPortugueseBrazil("english"));
 
-    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "cfb_loc_test_settings";
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / ("cfb_loc_test_settings_" + std::to_string(std::random_device()()));
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
@@ -358,7 +359,7 @@ std::optional<Source> Load(const std::filesystem::path& path, std::string name) 
                 const size_t open = i++;
                 while (i < t.size() && t[i] != '"') i += t[i] == '\\' ? 2 : 1;
                 l.text += Decode(std::string_view(t).substr(open + 1, i - open - 1));
-                for (size_t k = open + 1; k < i; ++k) t[k] = 'x';
+                for (size_t k = open + 1; k < i && k < t.size(); ++k) t[k] = 'x';
                 l.end = ++i;
                 size_t next = i;
                 while (next < t.size() && std::isspace(static_cast<unsigned char>(t[next]))) ++next;
@@ -999,11 +1000,16 @@ void WritePng(const std::filesystem::path& path, const std::vector<uint8_t>& rgb
 // The title screen the player sees (field/obj/m091_008.GMD, pressanybutton.dds), in Portuguese, from the real archive.
 void TestTitleScreenIfPresent() {
     const char* root = std::getenv("CFB_GAME_ROOT");
-    if (!root || !*root) return;
+    if (!root || !*root) {
+        std::printf("SKIPPED: the real title screen (CFB_GAME_ROOT not set)\n");
+        return;
+    }
     const std::filesystem::path app0 = cfb::PathFromUtf8(root);
     cfb::prompts::CpkArchive model;
     std::string why;
-    if (!model.Open(app0 / "data" / "Model.cpk", &why)) return;
+    const bool opened = model.Open(app0 / "data" / "Model.cpk", &why);
+    CHECK(opened);
+    if (!opened) return;
     namespace ts = cfb::title_screen;
     std::vector<std::pair<char, ts::Texture>> textures;
     std::optional<cfb::prompts::Bytes> english;
@@ -1224,9 +1230,14 @@ void CheckRebuiltResourceStructure(const std::filesystem::path& app0, const cfb:
 
 void TestRealGameIfPresent() {
     const char* root = std::getenv("CFB_GAME_ROOT");
-    if (!root || !*root) return;
+    if (!root || !*root) {
+        std::printf("SKIPPED: the real archives (CFB_GAME_ROOT not set)\n");
+        return;
+    }
     const std::filesystem::path app0 = cfb::PathFromUtf8(root);
-    if (!std::filesystem::exists(app0 / "data" / "Base.cpk")) return;
+    const bool present = std::filesystem::exists(app0 / "data" / "Base.cpk");
+    CHECK(present);
+    if (!present) return;
 
     using namespace cfb::localization;
     const TranslationCatalog catalog = ParseCatalog(EmbeddedPtBrSheets());

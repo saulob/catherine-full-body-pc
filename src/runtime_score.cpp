@@ -14,6 +14,7 @@
 
 #include "game_patch.h"
 #include "net/lobby_link.h"
+#include "online_sites.h"
 #include "runtime_online.h"
 
 #ifdef _WIN32
@@ -584,21 +585,9 @@ CFB_GUEST_ABI int32_t score_sanitize(int32_t request, const char* comment, char*
     return 0;
 }
 
-constexpr uint64_t kRankedResultsCall = 0x299e47;
-constexpr uint64_t kRankedProfileUpdate = 0x2c1b30;
-constexpr uint64_t kLocalSlot = 0x97aa60;
-constexpr uint64_t kProfilePointer = 0xb3cce8;
-constexpr uint64_t kGamePointer = 0xb5dcf0;
+const CfbOnlineSites* g_sites = nullptr;
 constexpr uint8_t kResultOriginal[] = {0xe8, 0xe4, 0x7c, 0x02, 0x00, 0x4c, 0x8d, 0x7d, 0x80,
                                         0x31, 0xf6, 0x4c, 0x89, 0xff};
-constexpr uint8_t kProfileOriginal[] = {
-    0x55, 0x48, 0x89, 0xe5, 0x53, 0x50, 0x89, 0xfb, 0xe8, 0x43, 0xb6, 0xe1, 0xff,
-    0x01, 0x98, 0x78, 0x17, 0x00, 0x00, 0xe8, 0x38, 0xb6, 0xe1, 0xff, 0xff, 0x80, 0x7c,
-    0x17, 0x00, 0x00, 0xe8, 0xbd, 0x2d, 0xef, 0xff, 0x48, 0x8d, 0x0d, 0x96, 0xc1, 0x89,
-    0x00, 0x48, 0x98, 0x48, 0x8b, 0x09, 0x48, 0x8b, 0x89, 0x68, 0x06, 0x00, 0x00,
-    0x83, 0xbc, 0x81, 0x24, 0x06, 0x00, 0x00, 0x02, 0x7c, 0x0b, 0xe8, 0x0b, 0xb6,
-    0xe1, 0xff, 0xff, 0x80, 0x80, 0x17, 0x00, 0x00, 0x48, 0x83, 0xc4, 0x08, 0x5b, 0x5d, 0xc3,
-};
 
 template <typename T>
 T ReadGuest(uint64_t address) {
@@ -610,10 +599,10 @@ T ReadGuest(uint64_t address) {
 CFB_GUEST_ABI void RecordRankedProfile(int32_t delta) {
     const uint64_t base = cfb_guest_image_base();
     using Update = void (CFB_GUEST_ABI *)(int32_t);
-    reinterpret_cast<Update>(base + kRankedProfileUpdate)(delta);
-    const int32_t slot = ReadGuest<int32_t>(base + kLocalSlot);
-    const uint64_t game = ReadGuest<uint64_t>(base + kGamePointer);
-    const uint64_t profile = ReadGuest<uint64_t>(base + kProfilePointer);
+    reinterpret_cast<Update>(base + g_sites->profile_update)(delta);
+    const int32_t slot = ReadGuest<int32_t>(base + g_sites->local_slot_value);
+    const uint64_t game = ReadGuest<uint64_t>(base + g_sites->game_pointer);
+    const uint64_t profile = ReadGuest<uint64_t>(base + g_sites->profile_pointer);
     if (!game || !profile || slot < 0 || slot > 1) return;
     const uint64_t battle = ReadGuest<uint64_t>(game + 0x668);
     if (!battle) return;
@@ -627,14 +616,14 @@ CFB_GUEST_ABI void RecordRankedProfile(int32_t delta) {
     runtime_online_native_ranked_completed(local_wins == 2, points);
 }
 
-void InstallScoreHook() {
+void InstallScoreHook(const char* build) {
     const uint64_t base = cfb_guest_image_base();
     const uint64_t size = cfb_guest_image_size ? cfb_guest_image_size() : 0;
     auto* image = reinterpret_cast<uint8_t*>(base);
-    if (settings().build != "CUSA14836-1.00" || !image || size < kGamePointer + sizeof(uint64_t) ||
-        std::memcmp(image + kRankedResultsCall, kResultOriginal, sizeof(kResultOriginal)) != 0 ||
-        std::memcmp(image + kRankedProfileUpdate, kProfileOriginal, sizeof(kProfileOriginal)) != 0) {
-        std::printf("Score: native Ranked result hook unavailable for %s\n", settings().build.c_str());
+    char error[128] = {};
+    g_sites = cfb_online_sites(build);
+    if (!cfb_online_check(image, size, g_sites, CFB_ONLINE_RANKED, error, sizeof(error))) {
+        std::printf("Score: native Ranked result hook unavailable for %s (%s)\n", settings().build.c_str(), error);
         return;
     }
 
@@ -656,7 +645,7 @@ void InstallScoreHook() {
         std::printf("Score: no memory for Ranked result hook\n");
         return;
     }
-    const uint64_t continuation = base + kRankedResultsCall + sizeof(kResultOriginal);
+    const uint64_t continuation = base + g_sites->result_call + sizeof(kResultOriginal);
     const uint64_t wrapper = reinterpret_cast<uintptr_t>(&RecordRankedProfile);
     std::memcpy(thunk, kThunk, sizeof(kThunk));
     std::memcpy(thunk + sizeof(kThunk), &continuation, sizeof(continuation));
@@ -672,9 +661,8 @@ void InstallScoreHook() {
     uint8_t replacement[sizeof(kResultOriginal)] = {0xff, 0x25, 0, 0, 0, 0};
     std::memcpy(replacement + 6, &target, sizeof(target));
     CfbPatchSet patches = {};
-    char error[128] = {};
     if (executable &&
-        cfb_patch_add(&patches, "Ranked profile result", kRankedResultsCall, kResultOriginal, replacement,
+        cfb_patch_add(&patches, "Ranked profile result", g_sites->result_call, kResultOriginal, replacement,
                       sizeof(replacement), error, sizeof(error)) &&
         cfb_patch_apply(image, size, &patches, error, sizeof(error))) {
         std::printf("Score: native Ranked result hook active\n");
@@ -730,4 +718,4 @@ uintptr_t score_export(const std::string& symbol) {
 
 } // namespace cfb::online
 
-extern "C" void runtime_online_install_score_hook(void) { cfb::online::InstallScoreHook(); }
+extern "C" void runtime_online_install_score_hook(const char* build) { cfb::online::InstallScoreHook(build); }

@@ -57,7 +57,8 @@ function Invoke-Scenario([string]$Name, [string]$Body, [hashtable]$Environment =
     $directory = if ($text -match 'logs: (.+?run_\d+)') { $Matches[1] } else { '' }
     $read = { param($file) if ($directory -and (Test-Path -LiteralPath (Join-Path $directory $file))) { [IO.File]::ReadAllText((Join-Path $directory $file)) } else { '' } }.GetNewClosure()
     return @{ Code = $scenario.Process.ExitCode; Text = $text; Directory = $directory; Read = $read
-              Summary = (& $read 'summary.txt'); Json = (& $read 'summary.json') }
+              Summary = (& $read 'summary.txt'); Json = (& $read 'summary.json')
+              Inventory = (& $read 'suite_inventory.txt'); Listed = ((& $read 'suite_inventory.json') | ConvertFrom-Json) }
 }
 
 try {
@@ -75,6 +76,9 @@ exit (Complete-Validation)
     $latest = Join-Path $work.Path 'logs\latest\summary.txt'
     Check ([IO.File]::ReadAllText($latest) -eq $r.Summary -and (Test-Path -LiteralPath (Join-Path $work.Path 'logs\latest\validation.log'))) 'latest holds the run''s summary and log'
     $first = $r
+    Check ($r.Listed.totals.suites -eq 2 -and $r.Listed.totals.passed -eq 2 -and $r.Listed.matchesExecutor -and $r.Inventory -like '*cfb-first-tests*cfb-second-tests*') 'an approved run writes the inventory as text and JSON'
+    Check ($r.Text -clike '*SUMMARY*Test suites: 2*Passed: 2 | Failed: 0*Checks: 0 *Duration: *validation.log*Inventory: *suite_inventory.txt*' -and
+        $r.Text -cnotlike '*SUITE INVENTORY*' -and $r.Text -notlike '*Full log: *' -and $r.Summary -like '*Full log: *' -and $r.Summary -like '*Test suites: 2*') 'the terminal ends with the short summary and summary.txt stays whole'
 
     $r = Invoke-Scenario 'failures' @'
 Start-Validation 'Tests' @('Build', 'Standard tests') 6 $false $logs
@@ -95,8 +99,31 @@ exit (Complete-Validation)
         (& $r.Read 'suites\cfb-hang-suite.log') -like '*started*') 'stdout and stderr are kept through a crash and a timeout'
     $json = $r.Json | ConvertFrom-Json
     Check ($json.result -eq 'FAILED' -and $json.steps.Count -eq 6 -and @($json.steps | Where-Object { $_.status -eq 'failed' })[0].failures.Count -eq 2) 'summary.json holds every step and its failures'
+    $totals = $r.Listed.totals
+    Check ($totals.suites -eq 6 -and $totals.passed -eq 1 -and $totals.failed -eq 1 -and $totals.crashed -eq 1 -and $totals.timedOut -eq 1 -and
+        $totals.blocked -eq 1 -and $totals.notRun -eq 1 -and $r.Listed.matchesExecutor) 'the inventory counts failures, crashes, timeouts and blocked suites as the executor does'
+    Check ($r.Listed.checks.total -eq 278561 -and $r.Listed.checks.suitesReporting -eq 1 -and $r.Text -like '*Checks: 278561 (reported by 1 of 6 suites)*' -and
+        $r.Text -like '*FAIL line 679: found*') 'the checks the suites reported are summed and the diagnostics stay on the terminal'
     Check ($r.Directory -ne $first.Directory -and (Test-Path -LiteralPath (Join-Path $first.Directory 'summary.txt')) -and
         [IO.File]::ReadAllText($latest) -eq $r.Summary) 'earlier runs are kept and latest follows the newest'
+
+    $broken = @'
+Start-Validation 'Tests' @('Standard tests') 2 $false $logs
+Fake 'cfb-first-tests' 'exit 0'
+Fake 'cfb-second-tests' 'exit 1'
+exit (Complete-Validation)
+'@
+    foreach ($python in '$null', "@{ Exe = (Join-Path `$env:SystemRoot 'System32\where.exe'); Args = @() }") {
+        $without = Invoke-Scenario 'no-inventory' "function Get-Python { $python }`r`n$broken"
+        Check ($without.Code -eq 1 -and $without.Text -like '*WARNING: the suite inventory was not generated*' -and $without.Text -like '*Test suites: 2*' -and
+            $without.Text -like '*Full log: *' -and $without.Text -cnotlike '*SUMMARY*' -and -not $without.Inventory -and $without.Summary -like '*Passed: 1 | Failed: 1*') "an inventory that cannot be written ($python) keeps the exit code and the whole report"
+    }
+    $r = Invoke-Scenario 'build-only' @'
+Start-Validation 'Build' @('Build') 1 $false $logs
+$null = Invoke-ValidationStep 'build-game' 'Build' $pwsh @('-NoProfile', '-NonInteractive', '-Command', 'exit 0') 60
+exit (Complete-Validation)
+'@
+    Check ($r.Code -eq 0 -and -not $r.Inventory -and $r.Text -cnotlike '*SUMMARY*' -and $r.Text -like '*Full log: *') 'a run that only builds has no inventory'
 
     $r = Invoke-Scenario 'skipped' @'
 Start-Validation 'Tests' @('Standard tests') 2 $false $logs
@@ -105,6 +132,7 @@ Fake 'cfb-no-device' 'exit 78'
 exit (Complete-Validation)
 '@
     Check ($r.Code -eq 0 -and $r.Summary -like '*Passed: 1 | Failed: 0*Skipped: 1*' -and $r.Summary -like '*`[skipped`] cfb-no-device*') 'a suite without its device is skipped and listed, never counted as passed'
+    Check ($r.Listed.totals.skipped -eq 1 -and $r.Listed.totals.passed -eq 1 -and $r.Inventory -like '*cfb-no-device*SKIPPED*') 'the inventory never counts a skipped suite as passed'
 
     $r = Invoke-Scenario 'volume' @'
 Start-Validation 'Tests' @('Standard tests') 3 $false $logs
@@ -200,6 +228,7 @@ Add-ValidationBlockedPlan (Get-FocusedPlan @('Blind'))
 exit (Complete-Validation)
 "@
     Check ($r.Code -eq 1 -and $r.Summary -like '*VALIDATION FAILED*' -and $r.Summary -like '*`[blocked`] bad:*' -and $r.Summary -like '*Passed: 1 |*') 'the focused modes block the target that failed and still run the other'
+    Check ($r.Listed.build -eq 'FAIL' -and $r.Listed.totals.blocked -eq 1 -and $r.Listed.totals.passed -eq 1 -and $r.Text -like '*Build: FAIL*Blocked: 1*') 'a failed build is in the inventory summary with its blocked suite'
     Check ($r.Text -notlike '*the suite printed nothing*' -and $r.Text -like '*main.cpp:3:1: error: simulated compile failure*') 'the console shows the failure lines of the build, not that nothing was printed'
 
     $r = Invoke-Scenario 'interrupted' @'
@@ -214,6 +243,8 @@ try {
 '@
     Check ($r.Code -ne 0 -and $r.Summary -like '*VALIDATION INTERRUPTED*' -and $r.Summary -like '*cfb-running  (INTERRUPTED*' -and
         $r.Summary -like '*Pending (never started): 1 of 3 steps*' -and $r.Summary -notlike '*VALIDATION PASSED*') 'an interrupted run records what ran, what was stopped and what is pending'
+    Check ($r.Listed.totals.interrupted -eq 1 -and $r.Listed.totals.passed -eq 1 -and $r.Listed.pendingSteps -eq 1 -and $r.Listed.matchesExecutor -and
+        $r.Text -like '*Interrupted: 1*Pending (never recorded): 1 steps*') 'an interrupted run still writes the inventory of what it recorded'
 
     $scenario = Start-Scenario 'killed' @'
 Start-Validation 'Tests' @('Standard tests') 2 $false $logs

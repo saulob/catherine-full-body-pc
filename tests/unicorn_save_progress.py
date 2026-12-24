@@ -8,6 +8,7 @@ is a new helper process, and a game that stops in the middle of a save is a kill
 """
 
 import argparse
+import contextlib
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 from pathlib import Path
@@ -76,14 +77,22 @@ class Runtime:
             watchdog.cancel()
 
     def stop(self, killed=False):
+        stuck = False
         if self.process.poll() is None:
             if killed:
                 self.process.kill()
             else:
                 self.process.stdin.close()
-            self.process.wait(timeout=20)
+            try:
+                self.process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                stuck = True
+                self.process.kill()
+                self.process.wait(timeout=20)
         self.process.stdout.close()
         self.log.close()
+        if stuck:
+            raise RuntimeError("the save runtime did not end when its input closed")
 
 
 class Killed(Exception):
@@ -542,10 +551,12 @@ def play(scenario, game):
     world, log = World(folder, game), ""
     try:
         scenario(check, world)
+        world.stop()
     except (RuntimeError, OSError) as error:
         check(False, f"{type(error).__name__}: {error}")
     finally:
-        world.stop()
+        with contextlib.suppress(RuntimeError, OSError):
+            world.stop()
         if check.failures and world.log.is_file():
             log = world.log.read_text("utf-8", "replace")[-3000:]
         shutil.rmtree(folder, ignore_errors=True)

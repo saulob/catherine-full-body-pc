@@ -1188,7 +1188,14 @@ void TestLinuxDumpWriter() {
 } // namespace
 
 int main(int argc, char** argv) {
-    if (argc == 3 && std::string(argv[1]) == "--startup-child") return RunStartupChild(argv[2]);
+    if (argc == 3 && std::string(argv[1]) == "--startup-child") {
+        // A child whose product code hangs ends here, so no run leaves it behind.
+        std::thread([] {
+            std::this_thread::sleep_for(std::chrono::seconds(60));
+            std::_Exit(124);
+        }).detach();
+        return RunStartupChild(argv[2]);
+    }
     const std::string self = fs::absolute(argc > 0 ? argv[0] : "cfb-crash-tests").string();
     if (!MakeRoot()) {
         std::printf("crash tests: could not make an isolated temporary folder\n");

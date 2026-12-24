@@ -12,6 +12,7 @@
 #include <iostream>
 #include <optional>
 #include <set>
+#include <random>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -332,7 +333,7 @@ void TestRealGameIfPresent() {
         std::cout << "CFB_GAME_ROOT not set: the real executable was not checked.\n";
         return;
     }
-    const fs::path out = fs::temp_directory_path() / "cfb-native-text-tests";
+    const fs::path out = fs::temp_directory_path() / ("cfb-native-text-tests-" + std::to_string(std::random_device()()));
     std::error_code ec;
     fs::remove_all(out, ec);
     const std::string built = cfb::BuildBootImage(cfb::PathFromUtf8(root), out);

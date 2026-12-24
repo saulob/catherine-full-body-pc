@@ -1000,7 +1000,14 @@ static void run_scenarios(const char *self) {
         CHECK(child!=NULL);
         int code=-1;
         if (child) {
-            CHECK(SDL_WaitProcess(child,true,&code));
+            const Uint64 deadline=SDL_GetTicks()+30000;
+            bool exited;
+            while (!(exited=SDL_WaitProcess(child,false,&code)) && SDL_GetTicks()<deadline) SDL_Delay(10);
+            if (!exited) {
+                SDL_KillProcess(child,true);
+                SDL_WaitProcess(child,true,NULL);
+            }
+            CHECK(exited);
             SDL_DestroyProcess(child);
         }
         if (code!=0) printf("scenario %s exited with %d\n",names[i],code);

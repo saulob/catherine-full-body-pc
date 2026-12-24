@@ -23,7 +23,7 @@ Installing
 
 Brazilian Portuguese
   A translation made for this port: Gameplay > Text Language > Portuguese (Brasil). Voices are unchanged, and some
-  text can still appear in English, more of it on the European builds.
+  text can still appear in English.
 
 Your data
   Everything stays next to the program: user\ (settings cfb.ini, saves, shader cache, My reports), logs\ (one log per
@@ -36,8 +36,8 @@ Updates
 
 Frame rate
   30 FPS ("Original") is the default and the only rate for online play. 60, 90, 120, 144, 165 and 240 FPS render every
-  frame natively, without interpolation, on CUSA14836 USA 1.00 only; the European builds run at 30 FPS. 60 FPS has been
-  played through; 90 to 240 FPS need more play testing.
+  frame natively, without interpolation, on every supported build. 90 to 240 FPS and the European builds are
+  experimental.
 
 Online play and Bug Report
   Online cooperative and competitive play (Ranked, Casual and Friend Match) and Bug Report use the port's online

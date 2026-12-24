@@ -851,15 +851,15 @@ void TestInstallFallbacks(const fs::path& base) {
     std::error_code ec;
     // No game folder, an empty one and a folder holding a Model.cpk that is not the game's: nothing is registered.
     const size_t before = runtime_file_overlay_count();
-    CHECK(cfb_exit_game_art_install(nullptr, nullptr) == 0 && cfb_exit_game_art_install(nullptr, "") == 0);
+    CHECK(cfb_exit_game_art_install(nullptr, nullptr, 1) == 0 && cfb_exit_game_art_install(nullptr, "", 1) == 0);
     const fs::path empty = base / "empty_game";
     fs::create_directories(empty / "data", ec);
-    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(empty).c_str()) == 0);
+    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(empty).c_str(), 1) == 0);
     {
         std::ofstream out(empty / "data" / "Model.cpk", std::ios::binary);
         out << "not an archive, and far too short to be one";
     }
-    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(empty).c_str()) == 0);
+    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(empty).c_str(), 1) == 0);
     std::string error;
     CHECK(!exit_game::BuildInstallation(empty, 0, &error).has_value() && !error.empty());
     CHECK(!exit_game::BuildInstallation(empty, 'X', &error).has_value() && error.find("language") != std::string::npos);
@@ -1465,13 +1465,13 @@ void TestRealGame(const fs::path& base) {
     }
     // The game's loader entry on the real game: one overlay registered, none when it cannot.
     const size_t before = runtime_file_overlay_count();
-    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(app0).c_str()) == 1 && runtime_file_overlay_count() == before + 1);
+    CHECK(cfb_exit_game_art_install(nullptr, FolderOf(app0).c_str(), 1) == 1 && runtime_file_overlay_count() == before + 1);
     runtime_file_overlay_truncate(before);
     // Each text language setting registers its own overlay, whatever the voice language key says.
     for (const TextLanguage& text : kTextLanguages) {
         const fs::path settings = base / "language.ini";
         std::ofstream(settings) << "voice_language = japanese\ntext_language = " << text.key << "\n";
-        CHECK(cfb_exit_game_art_install(Utf8(settings).c_str(), FolderOf(app0).c_str()) == 1 &&
+        CHECK(cfb_exit_game_art_install(Utf8(settings).c_str(), FolderOf(app0).c_str(), 1) == 1 &&
               runtime_file_overlay_count() == before + 1);
         runtime_file_overlay_truncate(before);
     }}
@@ -1498,7 +1498,7 @@ void TestWiring() {
     CHECK(Find(loader, "!cpu_only && !check_imports && known_build &&") != std::string::npos);
     const size_t relocation_loop = Find(loader, "memcpy(image + relocs[i].target, &value, 8);");
     const size_t apply_main = Find(loader, "cfb_patch_apply(image,size,&game_patches,error,sizeof(error))");
-    const size_t apply_exit = Find(loader, "if (exit_planned) apply_exit_game(image,size);");
+    const size_t apply_exit = Find(loader, "if (exit_planned) apply_exit_game(image,size,settings_file,app0);");
     const size_t online = Find(loader, "if (runtime_online_active()) {");
     const size_t protect = Find(loader, "protect(image, round_page(size), 0);");
     CHECK(relocation_loop < apply_main && apply_main < apply_exit && apply_exit < online && online < protect);
@@ -1511,7 +1511,7 @@ void TestWiring() {
     CHECK(write != std::string::npos && write < patch && patch < host && host < truncate);
     // The plan comes before the label, and the label before anything is written.
     const size_t verified = Find(loader, "cfb_exit_game_plan(image,size,exit_sites,&exit_plan");
-    const size_t art = Find(loader, "cfb_exit_game_art_install(settings_file,app0)");
+    const size_t art = Find(loader, "cfb_exit_game_art_install(settings_file,app0,1)");
     CHECK(verified != std::string::npos && verified < art && Find(loader, "cfb_exit_game_check_relocations(&exit_plan") < art &&
           Find(loader, "cfb_patch_merge(&scratch,&exit_plan.patches") < art);
     for (const char* forbidden : {"TerminateProcess", "ExitProcess", "TerminateThread", "pthread_cancel"}) {
@@ -1520,7 +1520,7 @@ void TestWiring() {
     }
 
     const std::string online_menu = ReadSource("src/runtime_online_menu.cpp");
-    CHECK(Find(online_menu, "cfb_exit_game_main_menu(cfb_exit_game_sites(\"CUSA14836-1.00\"), rva, count)") != std::string::npos);
+    CHECK(Find(online_menu, "cfb_exit_game_main_menu(cfb_exit_game_sites(g_sites->build), rva, count)") != std::string::npos);
     CHECK(Find(online_menu, "rva == 0x83b4d0 && count == 5") == std::string::npos);
 
     const std::string window = ReadSource("gpu/shim/window.cpp");

@@ -76,6 +76,10 @@ Check ((@($plan.Suites) -join ',') -eq 'cfb-game-patch-tests,cfb-build-compat-te
 $plan = Get-FocusedPlan @('SaveData')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-savedata-tests,cfb-save-progress-tests,cfb-file-overlay-tests,cfb-exit-game-tests' -and (@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and
     @($plan.Scripts).Count -eq 0 -and -not $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'SaveData builds and runs only the save, file and exit suites, without a game'
+$plan = Get-FocusedPlan @('Parity')
+Check ((@($plan.Targets) -join ',') -eq (@($plan.Suites) -join ',') -and @($plan.Suites) -contains 'cfb-build-compat-tests' -and @($plan.Suites) -contains 'cfb-online-menu-tests' -and
+    $plan.NeedsPreparedImage -and -not $plan.NeedsNode) 'Parity builds and runs the suites behind the feature matrix'
+Check ($script:LinuxModeOptions['Parity'] -eq '--parity') 'Parity has its Linux mode'
 $plan = Get-FocusedPlan @('Packaging')
 Check ((@($plan.Suites) -join ',') -eq 'cfb-build-diagnostics-tests,cfb-windows-hardening-tests,cfb-abi-probe-tests' -and @($plan.Scripts) -contains 'release_publish_tests.ps1' -and
     @($plan.Scripts) -contains 'release_check_tests.ps1' -and @($plan.Scripts) -contains 'test_process_tests.ps1' -and -not $plan.NeedsNode -and
@@ -191,7 +195,7 @@ try {
 }
 
 $script = Get-Content -LiteralPath (Join-Path $Root 'tools\test.ps1') -Raw
-Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('[switch]$Controllers') -and $script.Contains('[switch]$NoClothes') -and $script.Contains('[switch]$Install') -and $script.Contains('[switch]$Rapunzel') -and $script.Contains('[switch]$Cutscenes') -and $script.Contains('[switch]$SaveData') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
+Check ($script.Contains('[switch]$GameplayProbe') -and $script.Contains('[switch]$Updater') -and $script.Contains('[switch]$BugReport') -and $script.Contains('[switch]$Localization') -and $script.Contains('[switch]$Gpu') -and $script.Contains('[switch]$Packaging') -and $script.Contains('[switch]$Controllers') -and $script.Contains('[switch]$NoClothes') -and $script.Contains('[switch]$Install') -and $script.Contains('[switch]$Rapunzel') -and $script.Contains('[switch]$Cutscenes') -and $script.Contains('[switch]$SaveData') -and $script.Contains('[switch]$Parity') -and $script.Contains('Invoke-FocusedTests $focused $Jobs $buildDir') -and
     $script.Contains("_test_modes.ps1") -and $script.Contains("ContainsKey('Jobs')")) 'tools\test.ps1 exposes the modes, passes -Jobs and loads the shared helpers'
 Check ($script.IndexOf('Invoke-FocusedTests') -lt $script.IndexOf("Invoke-ValidationBlock 'dependencies'")) 'the focused dispatch precedes the full suite''s own preparation'
 $agentsFile = Join-Path $Root 'AGENTS.md'
@@ -390,7 +394,7 @@ function Start-TestProcess([string]$Name, [string]$File, [string[]]$Arguments = 
 function Read-TestProcess($Job) { foreach ($line in $Job.Lines) { & $Job.OnLine $line $Job }; $Job.Lines = @(); return $false }
 function Complete-TestProcess($Job) { return $Job.Result }
 function Get-TestNode { [pscustomobject]@{ Source = 'X:\node.exe'; Version = '22.15.0' } }
-function Get-Python { @{ Exe = 'X:\python.exe'; Args = @() } }
+function Get-Python { @{ Exe = $env:CFB_INVENTORY_PYTHON; Args = @() } }
 function Get-UnicornPython { @{ Exe = 'X:\python.exe'; Args = @() } }
 function Test-LgplFFmpegDll { $true }
 function npx { $global:LASTEXITCODE = 1 }
@@ -404,9 +408,12 @@ $entryPath = $env:PATH
 $tree = Join-Path $entryDir 'tree'
 $childTemp = Join-Path $entryDir 'temp'
 $savedVariables = @{ TMP = $env:TMP; TEMP = $env:TEMP; TMPDIR = $env:TMPDIR }
+# Only the suite inventory runs for real; every Python step stays recorded.
+$realPython = Get-Python
+$env:CFB_INVENTORY_PYTHON = "$(& $realPython.Exe @($realPython.Args) -c 'import sys; print(sys.executable)')"
 try {
     New-Item -ItemType Directory -Path (Join-Path $tree 'tools'), (Join-Path $tree 'tests\support'), $childTemp -Force | Out-Null
-    Copy-Item -Path (Join-Path $Root 'tools\*.ps1') -Destination (Join-Path $tree 'tools')
+    Copy-Item -Path (Join-Path $Root 'tools\*.ps1'), (Join-Path $Root 'tools\*.py') -Destination (Join-Path $tree 'tools')
     Copy-Item -LiteralPath (Join-Path $Root 'tests\support\test_temp_dir.ps1') -Destination (Join-Path $tree 'tests\support')
     Add-Content -LiteralPath (Join-Path $tree 'tools\_test_modes.ps1') -Value $boundaries
     foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $childTemp }
@@ -455,8 +462,23 @@ try {
         Get-Content -LiteralPath (Join-Path $latest.FullName 'summary.json') -Raw | ConvertFrom-Json
     }
 
+    # The inventory of the latest run holds each of its suite steps once, with the run's own counts.
+    $listed = {
+        param($Result, $Summary)
+        $latest = Get-ChildItem -LiteralPath (Join-Path $tree 'build\logs\validation') -Directory -Filter 'run_*' | Sort-Object Name | Select-Object -Last 1
+        $file = Join-Path $latest.FullName 'suite_inventory.json'
+        if (-not (Test-Path -LiteralPath $file)) { return $false }
+        $inventory = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+        $steps = @($Summary.steps | Where-Object { $_.stage -ne 'Build' })
+        $states = @{ passed = 'passed'; failed = 'failed'; crashed = 'crashed'; blocked = 'blocked'; skipped = 'skipped'; notRun = 'not run' }
+        $same = @($states.Keys | Where-Object { $inventory.totals.$_ -ne @($steps | Where-Object status -eq $states[$_]).Count }).Count -eq 0
+        $inventory.totals.suites -eq $steps.Count -and @($inventory.suites).Count -eq $steps.Count -and $same -and $inventory.matchesExecutor -and
+            (Test-Path -LiteralPath (Join-Path $latest.FullName 'suite_inventory.txt')) -and $Result.Text -like "*SUMMARY*Test suites: $($steps.Count)*Inventory: *suite_inventory.txt*" -and
+            $Result.Text -cnotlike '*SUITE INVENTORY*'
+    }
     $r = & $runEntry 'pass' @('-Jobs', '2')
     $text, $json = & $report
+    Check (& $listed $r $json) 'an incomplete run lists its suites in the inventory'
     Check ($r.Code -eq 2 -and $text -like '*VALIDATION INCOMPLETE*' -and $text -like '*`[not run`] unicorn_msg_dialog*') 'without the original executable the tests are incomplete, never passed'
     Check ($json.completed -eq $json.total) "every planned step is accounted for ($($json.completed)/$($json.total))"
 
@@ -494,6 +516,17 @@ try {
     $r = & $runEntry 'build-fail' @('-SaveData')
     $text, $null = & $report
     Check ($r.Code -eq 1 -and @($r.Calls | Where-Object { $_ -like 'run *' }).Count -eq 0 -and $text -like '*blocked*unicorn_save_progress*') 'a failed build blocks the SaveData checks'
+    $r = & $runEntry 'pass' @('-Parity', '-Jobs', '2')
+    $text, $json = & $report
+    $ran = @($r.Calls | Where-Object { $_ -like 'run *' } | ForEach-Object { $_.Substring(4) -replace ' game=.*$', '' })
+    Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and
+        ($ran[-5..-1] -join ',') -eq 'unicorn_rapunzel_font,unicorn_cutscene_borders,unicorn_save_progress,parity_report_tests,parity_matrix') 'Parity runs its suites and the Unicorn checks, then the matrix'
+    Check (& $listed $r $json) 'a focused mode writes the inventory of its suites'
+    $r = & $runEntry 'build-fail' @('-Parity')
+    $text, $null = & $report
+    Check ($r.Code -eq 1 -and $text -like '*blocked*unicorn_cutscene_borders*' -and @($r.Calls | Where-Object { $_ -like 'run parity_matrix*' }).Count -eq 1) 'a failed build still ends with the matrix'
+    $text, $json = & $report
+    Check ((& $listed $r $json) -and $r.Text -like '*Build: FAIL*Blocked: *') 'a failed build still writes the inventory, blocked suites included'
     $r = & $runEntry 'pass' @('-Unicorn', '-Jobs', '2')
     $text, $json = & $report
     Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and @($r.Calls | Where-Object { $_ -like 'run unicorn_rapunzel_font *' }).Count -eq 1 -and
@@ -506,20 +539,23 @@ try {
     Check ($r.Code -eq 0 -and $text -like '*VALIDATION PASSED*' -and $text -like '*Build: PASS*Standard tests: PASS*HighRefresh: PASS*' -and
         $text -like '*HighRefresh matrix: 30 PASS | 60 PASS*240 PASS*') "-All passes with one report for the three stages ($($r.Code): $($r.Text))"
     Check ($json.completed -eq $json.total -and $ran[0] -eq 'build-game' -and $ran -contains 'unicorn_rapunzel_font' -and $ran -contains 'unicorn_cutscene_borders' -and $ran -contains 'unicorn_save_progress' -and @($ran | Group-Object | Where-Object Count -gt 1).Count -eq 0) '-All builds the game first and runs every suite exactly once'
+    Check (& $listed $r $json) '-All writes the inventory of every suite without running any again'
 
     $r = & $runEntry 'crash:cfb-game-patch-tests' @('-Jobs', '2')
     $text, $json = & $report
     Check ($r.Code -eq 1 -and $text -like '*Standard tests: FAIL*HighRefresh: FAIL*' -and $text -like '*cfb-game-patch-tests  (CRASHED*' -and
         @($r.Calls | Where-Object { $_ -like 'run cfb-game-patch-tests *' }).Count -eq 1 -and @($r.Calls | Where-Object { $_ -like 'run cfb-online-hle-tests *' }).Count -eq 1) 'a crash fails both stages that need the suite, which ran once, and the rest still run'
+    Check ((& $listed $r $json) -and $r.Text -like '*Crashed: 1*') 'a failed run keeps its exit code and lists the crash in the inventory'
 
     $r = & $runEntry 'pass' @('-HighRefresh', '-Jobs', '2')
     $text, $json = & $report
     Check ($r.Code -eq 0 -and $json.completed -eq $json.total -and $text -like '*HighRefresh: PASS*' -and $r.Calls -contains 'ninja jobs=2 targets=cfb-game-timing-tests,cfb-frame-pacing-tests,cfb-game-patch-tests,cfb-engine-probe-tests,cfb-gameplay-probe-tests,cfb-present-tests,cfb-jaguar-recip-tests,cfb-build-compat-tests') "-HighRefresh builds only its targets ($($r.Code): $($r.Text))"
+    Check (& $listed $r $json) '-HighRefresh writes its inventory'
     Check ($env:PATH -eq $entryPath) 'the child runs did not change this environment'
     Check (@(Get-ChildItem -LiteralPath $childTemp -Force).Count -eq 0) 'every run, passing or failing, removed its own temporary folder'
 } finally {
     foreach ($variable in 'TMP', 'TEMP', 'TMPDIR') { Set-Item -LiteralPath "Env:$variable" -Value $savedVariables[$variable] }
-    Remove-Item Env:CFB_FAKE_LOG, Env:CFB_FAKE_SCENARIO -ErrorAction SilentlyContinue
+    Remove-Item Env:CFB_FAKE_LOG, Env:CFB_FAKE_SCENARIO, Env:CFB_INVENTORY_PYTHON -ErrorAction SilentlyContinue
     if ((Split-Path -Leaf $entryDir) -like 'cfb-focused-entry-tests-*' -and $entryDir.StartsWith($entryTemp, [StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $entryDir)) {
         Remove-Item -LiteralPath $entryDir -Recurse -Force
     }

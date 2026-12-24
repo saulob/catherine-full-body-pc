@@ -529,8 +529,9 @@ static void *watchdog(void *argument) {
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     pthread_t guard;
-    pthread_create(&guard, NULL, watchdog, NULL);
-    pthread_detach(guard);
+    const int guarded = pthread_create(&guard, NULL, watchdog, NULL);
+    CHECK(guarded == 0);
+    if (guarded == 0) pthread_detach(guard);
     RESOLVE(thread_create, runtime_thread_resolve, "6UgtwV+0zb4#libkernel");
     RESOLVE(thread_join, runtime_thread_resolve, "onNY9Byn-W8#libkernel");
     RESOLVE(thread_cancel, runtime_thread_resolve, "qBDmpCyGssE#libkernel");

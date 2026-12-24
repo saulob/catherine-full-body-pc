@@ -20,6 +20,7 @@
 #   tools/build.sh --rapunzel         the pt-BR Rapunzel font tests and the game's font code under Unicorn
 #   tools/build.sh --cutscenes        the cutscene border tests and the game's bars and fade under Unicorn
 #   tools/build.sh --save-data        the save data and Exit Game tests and the game's save code under Unicorn
+#   tools/build.sh --parity           the feature matrix by game build: patches on every executable here, suites, Unicorn
 #   tools/build.sh --timing-validation build and run the timing, gameplay probe, frame pacing and presentation tests
 #   tools/build.sh --high-refresh     the 30-240 FPS matrix: native timing tests, Unicorn differential run, fixtures
 #   tools/build.sh --unicorn          the Unicorn gameplay probe, MsgDialog, Rapunzel font, cutscene and save checks (Python 3.9 or later)
@@ -55,13 +56,14 @@ while (($#)); do
         --rapunzel) mode=rapunzel ;;
         --cutscenes) mode=cutscenes ;;
         --save-data) mode=save-data ;;
+        --parity) mode=parity ;;
         --timing-validation) mode=timing-validation ;;
         --high-refresh) mode=high-refresh ;;
         --unicorn) mode=unicorn ;;
         --validate-all) mode=validate-all ;;
         --verbose) verbose=1 ;;
         --jobs) shift; jobs=${1:-} ;;
-        -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,34p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
     shift
@@ -396,6 +398,18 @@ unicorn_rapunzel_font() { unicorn_check "$1" 'Unicorn Rapunzel font check' unico
 unicorn_cutscene_borders() { unicorn_check "$1" 'Unicorn cutscene borders check' unicorn_cutscene_borders.py cfb-game-patch-tests; }
 unicorn_save_progress() { unicorn_check "$1" 'Unicorn save progress check' unicorn_save_progress.py cfb-save-progress-tests; }
 
+# Last, so it reads every other step of this run.
+parity_steps() {
+    set_stage 'Standard tests'
+    if ! command -v python3 >/dev/null; then
+        record 'parity report tests' 'not run' 0 'python3 not found'
+        record 'parity matrix' 'not run' 0 'python3 not found'
+        return
+    fi
+    run_suite 'parity report tests' 60 python3 -I -B "$root/tests/parity_report_tests.py"
+    run_suite 'parity matrix' 60 python3 -I -B "$root/tools/parity_report.py" "$validation_dir/summary.json" linux "$validation_dir/parity.txt"
+}
+
 run_native() {
     run_suite "$1" 600 bash -c 'set -o pipefail; "$1" | tee "$2"' _ "$(bin "$1")" "$2/$1.log"
 }
@@ -532,6 +546,7 @@ full_tests() {
         trap validation_abort EXIT
     fi
     high_refresh_step "$hr_log"
+    parity_steps
 }
 
 if [[ $mode == updater-ui ]]; then
@@ -553,9 +568,15 @@ no_clothes_suites=(cfb-no-clothes-tests cfb-tests cfb-localization-tests)
 install_suites=(cfb-build-diagnostics-tests cfb-launcher-install-tests cfb-tests cfb-launcher-ui-tests cfb-localization-tests)
 cutscene_suites=(cfb-game-patch-tests cfb-build-compat-tests cfb-build-diagnostics-tests cfb-launcher-ui-tests cfb-localization-tests)
 save_suites=(cfb-savedata-tests cfb-save-progress-tests cfb-file-overlay-tests cfb-exit-game-tests)
+parity_suites=(cfb-build-compat-tests cfb-game-patch-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-exit-game-tests
+    cfb-online-menu-tests cfb-online-view-tests cfb-tests cfb-pad-logic-tests cfb-pad-tests cfb-savedata-tests
+    cfb-save-progress-tests cfb-file-overlay-tests cfb-build-diagnostics-tests cfb-launcher-install-tests
+    cfb-launcher-ui-tests cfb-localization-tests cfb-rapunzel-font-tests cfb-native-text-tests
+    cfb-movie-subtitles-tests cfb-vertex-input-tests cfb-color-blend-tests cfb-pipeline-cache-tests cfb-addcont-tests
+    cfb-trophy-tests cfb-jaguar-recip-tests cfb-update-tests cfb-crash-tests cfb-controller-prompts-tests)
 timing_suites=(cfb-gameplay-probe-tests cfb-game-timing-tests cfb-frame-pacing-tests cfb-present-tests)
 # Besides the preparation: the steps each mode records.
-full_steps=$((${#suites[@]} + 20))
+full_steps=$((${#suites[@]} + 22))
 case $mode in
     build) title="Build ($config)" steps=1 ;;
     gameplay-probe) title='Gameplay probe tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
@@ -570,6 +591,7 @@ case $mode in
     rapunzel) title='Rapunzel font tests' steps=4; [[ -n $game_root ]] || steps=5 ;;
     cutscenes) title='Cutscene border tests' steps=$((3 + ${#cutscene_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     save-data) title='Save data tests' steps=$((3 + ${#save_suites[@]})) ;;
+    parity) title='Feature parity' steps=$((8 + ${#parity_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     timing-validation) title='Timing validation' steps=$((3 + ${#timing_suites[@]})) ;;
     high-refresh) title='High refresh validation' steps=$((4 + ${#hr_native[@]})) ;;
     unicorn) title='Unicorn checks' steps=7 ;;
@@ -579,6 +601,7 @@ esac
 ((!deps_only)) || steps=0
 
 validation_start "$title" $((steps + 1))
+[[ $mode != build ]] && ((!deps_only)) || with_inventory=0
 trap validation_abort EXIT
 trap 'exit 130' INT TERM
 run_step dependencies 3600 prepare
@@ -664,6 +687,19 @@ if ((!deps_only)); then
             set_stage 'Standard tests'
             for test in "${save_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
             unicorn_save_progress "$(unicorn_python)"
+            ;;
+        parity)
+            run_step Unicorn 900 sync_unicorn
+            set_stage 'Standard tests'
+            run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
+            build_step build-tests "${parity_suites[@]}"
+            set_stage 'Standard tests'
+            for test in "${parity_suites[@]}"; do run_suite "$test" 600 "$(bin "$test")"; done
+            unicorn_rapunzel_font "$(unicorn_python)"
+            unicorn_cutscene_borders "$(unicorn_python)"
+            unicorn_save_progress "$(unicorn_python)"
+            [[ -n $game_root ]] || record 'prepared game image' blocked 0 'game/prepared/CUSA14836-1.00/data/Base.cpk is missing'
+            parity_steps
             ;;
         timing-validation)
             build_step build-tests "${timing_suites[@]}"

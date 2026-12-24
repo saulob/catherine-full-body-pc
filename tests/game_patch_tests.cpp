@@ -21,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "cfb_frame_rate.h"
@@ -32,6 +33,7 @@
 #include "gameplay_probe.h"
 #include "game_patch.h"
 #include "native_text_ptbr.h"
+#include "online_sites.h"
 #include "render_resolution.h"
 #include "settings.h"
 #include "skip_intro.h"
@@ -1271,6 +1273,57 @@ void TestLoaderAndReadout() {
 
 } // namespace
 
+// The online hooks' routines: every byte of every range counts, a range that differs refuses only its own groups, and the
+// installers ask for the executable family, so the regional builds of one family are treated alike.
+void TestOnlineSites() {
+    constexpr unsigned kGroups[] = {CFB_ONLINE_FRIEND_ROOM, CFB_ONLINE_SCREENS, CFB_ONLINE_RANKED};
+    std::vector<uint8_t> image(kImageSize, 0);
+    unsigned group = 0, seen = 0;
+    uint64_t at = 0;
+    const uint8_t* bytes = nullptr;
+    size_t length = 0, count = 0;
+    std::vector<std::pair<uint64_t, uint64_t>> spans;
+    for (; cfb_online_range(count, &group, &at, &bytes, &length); ++count) {
+        CHECK(length > 0 && at + length <= kImageSize);
+        CHECK(std::none_of(spans.begin(), spans.end(),
+                           [&](const auto& span) { return span.first < at + length && span.second > at; }));
+        spans.emplace_back(at, at + length);
+        std::copy_n(bytes, length, image.begin() + std::ptrdiff_t(at));
+        seen |= group;
+    }
+    CHECK(count > 0 && seen == (CFB_ONLINE_FRIEND_ROOM | CFB_ONLINE_SCREENS | CFB_ONLINE_RANKED));
+    const CfbOnlineSites* sites = cfb_online_sites(kBuild);
+    CHECK(sites && !cfb_online_sites("CUSA99999-1.00") && !cfb_online_sites("") && !cfb_online_sites(nullptr));
+    if (!sites) {
+        return;
+    }
+    char error[256] = "";
+    for (const unsigned wanted : kGroups) {
+        CHECK(cfb_online_check(image.data(), image.size(), sites, wanted, error, sizeof(error)) && !error[0]);
+    }
+    CHECK(!cfb_online_check(image.data(), image.size(), nullptr, seen, error, sizeof(error)) &&
+          std::strstr(error, "not a supported game build"));
+    CHECK(!cfb_online_check(nullptr, image.size(), sites, seen, error, sizeof(error)));
+    CHECK(!cfb_online_check(image.data(), 0x1000, sites, CFB_ONLINE_SCREENS, error, sizeof(error)));
+    CHECK(!cfb_online_check(image.data(), sites->game_pointer + 7, sites, CFB_ONLINE_RANKED, nullptr, 0));
+    for (size_t i = 0; cfb_online_range(i, &group, &at, &bytes, &length); ++i) {
+        for (const uint64_t damaged : {at, at + length - 1}) {
+            image[damaged] ^= 0xff;
+            for (const unsigned wanted : kGroups) {
+                CHECK((cfb_online_check(image.data(), image.size(), sites, wanted, error, sizeof(error)) != 0) ==
+                      !(wanted & group));
+            }
+            image[damaged] ^= 0xff;
+        }
+    }
+    const std::string menu = Source("src/runtime_online_menu.cpp"), score = Source("src/runtime_score.cpp"),
+                      loader = Source("src/loader.c");
+    CHECK(loader.find("online_menu(game_build.key)") != std::string::npos);
+    CHECK(loader.find("online_score(game_build.key)") != std::string::npos);
+    CHECK(menu.find("CUSA1") == std::string::npos && score.find("CUSA1") == std::string::npos);
+    CHECK(menu.find("cfb_online_check(") != std::string::npos && score.find("CFB_ONLINE_RANKED") != std::string::npos);
+}
+
 int main(int argc, char** argv) {
     if (argc == 3 && std::string_view(argv[1]) == "--export-cutscene-borders") return ExportCutsceneBorders(argv[2]);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -1293,6 +1346,7 @@ int main(int argc, char** argv) {
     TestPatchSets();
     TestUiCanvas();
     TestLocators();
+    TestOnlineSites();
     TestCutsceneBordersSetting(base);
     TestSettings(base);
     TestFrameRateSetting(base);

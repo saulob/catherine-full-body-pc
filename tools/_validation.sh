@@ -8,6 +8,8 @@ failed=0 incomplete=0
 validation_dir='' validation_latest='' stage='Build' planned=0 drawn=0 closed=0 verbose=0 began=0 sent=0
 current='' current_pid='' current_log='' blocked_reason=''
 stale=() matrix_rates=()
+# 0 for a run that only builds: it has no suites to list.
+with_inventory=1
 
 now_ms() { local now=${EPOCHREALTIME/[.,]/}; echo $((now / 1000)); }
 
@@ -275,6 +277,10 @@ report() {
         lines=$(printf '%s | ' "${matrix_rates[@]}")
         printf 'HighRefresh matrix: %s\n' "${lines% | }"
     fi
+    if [[ -f $validation_dir/parity.txt ]]; then
+        printf '\n'
+        cat "$validation_dir/parity.txt"
+    fi
     if ((${#bad[@]})); then
         printf '\nFAILED TESTS\n'
         for entry in "${bad[@]}"; do
@@ -324,6 +330,21 @@ write_summary() {
     cp -f -- "$validation_dir/summary.txt" "$validation_dir/validation.log" "$validation_latest/" || return 1
 }
 
+# The short summary of suite_inventory.py, which also writes the run's inventory files; fails when it could not.
+validation_inventory() {
+    local output
+    if ! command -v python3 >/dev/null; then
+        printf 'WARNING: the suite inventory was not generated: python3 was not found\n' >&3
+        return 1
+    fi
+    if ! output=$(timeout --kill-after=5 60 python3 -I -B "${BASH_SOURCE[0]%/*}/suite_inventory.py" --run "$validation_dir" \
+        --platform linux --duration $((SECONDS - began)) 2>&1); then
+        printf 'WARNING: the suite inventory was not generated: %s\n' "$(tail -n 1 <<<"$output")" >&3
+        return 1
+    fi
+    printf '%s\n' "$output"
+}
+
 # Writes the final report and returns 0 passed, 1 failed or interrupted, 2 incomplete.
 validation_finish() {
     local state code
@@ -340,7 +361,15 @@ validation_finish() {
         sleep 0.2
     done
     printf '\n' >&3
-    cat "$validation_dir/summary.txt" >&3 || true
+    local inventory=''
+    ((!written || !with_inventory)) || inventory=$(validation_inventory) || inventory=''
+    if [[ -n $inventory ]]; then
+        # The inventory summary below repeats the counts, duration and paths of these lines.
+        grep -avE '^(Test suites: |Passed: |Pending \(never|Duration: |Summary: |Full log: )' "$validation_dir/summary.txt" >&3 || true
+        printf '\n%s\n' "$inventory" >&3
+    else
+        cat "$validation_dir/summary.txt" >&3 || true
+    fi
     if ((!written)); then
         printf 'ERROR: the summary could not be written; check %s\n' "$validation_dir" >&3
         ((code != 0)) || code=1

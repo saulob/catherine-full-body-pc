@@ -1884,18 +1884,16 @@ void TestPatchSafetyEveryRate() {
         Cell(hz, "patches", "synthetic", "damaged site refused, another build refused, a drifted image left untouched",
              before);
     }
-    for (const char* build : {"CUSA15036-1.00", "CUSA15036-1.01"}) {
+    // The sites are keyed by executable family: a build's own folder name is not a key.
+    for (const char* build : {"CUSA15036-1.00", "CUSA15036-1.01", "CUSA99999-1.00"}) {
         CfbPatchSet none{};
         const CfbTimingTarget target{120, kTickThunk, kConstants};
-        const bool refused = !cfb_timing_sites(build) &&
-                             !cfb_timing_plan_target(original.data(), original.size(), cfb_timing_sites(build),
-                                                     CFB_TIMING_DEFAULT, &target, &none, error, sizeof(error)) &&
-                             Has(error, "not a supported game build");
-        CHECK(refused);
-        std::printf("BUILD %s %s no timing sites: the frame rates above 30 FPS are refused and the game runs at 30 FPS\n",
-                    build, refused ? "REFUSED" : "FAIL");
+        CHECK(!cfb_timing_sites(build) &&
+              !cfb_timing_plan_target(original.data(), original.size(), cfb_timing_sites(build), CFB_TIMING_DEFAULT, &target,
+                                      &none, error, sizeof(error)) &&
+              Has(error, "not a supported game build"));
     }
-    std::printf("BUILD %s SUPPORTED timing sites verified on the synthetic image%s\n", kBuild,
+    std::printf("BUILD family %s SUPPORTED timing sites verified on the synthetic image%s\n", kBuild,
                 std::filesystem::exists(std::filesystem::path(CFB_SOURCE_DIR) / "build" / "image" / kBuild / "boot.bin")
                     ? " and the real boot image"
                     : "; the real boot image is unavailable");

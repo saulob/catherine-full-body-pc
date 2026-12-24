@@ -88,9 +88,10 @@ int cfb_controller_prompts_install(const char *settings_file, const char *app0, 
 int cfb_controller_prompts_xbox(void);
 
 /* Exit Game's label (launcher/exit_game_art.h): composes it from the player's own English menu atlas and serves the
- * title scene model of the text language with it through a verified in-memory overlay of data/Model.cpk. Before the guest
- * starts only; nothing is registered when any file is not the supported game's. 1 when installed. */
-int cfb_exit_game_art_install(const char *settings_file, const char *app0);
+ * title scene model of the text language with it through a verified in-memory overlay of data/Model.cpk, which also
+ * carries the pt-BR artwork; with `label` 0 only that artwork is composed. Before the guest starts only; a file that is
+ * not the supported game's drops the module reading it. 1 when the label is installed. */
+int cfb_exit_game_art_install(const char *settings_file, const char *app0, int label);
 
 /* 1 once the launcher wrote unsupported-build diagnostics to this run's log: the log is then kept. */
 int cfb_launcher_keep_log(void);

@@ -59,18 +59,7 @@ The boot path reports these stages in order. The first one missing is where to l
 | `STOP: first unsupported PS4 import: ...` | the game called an import this runtime does not implement; the caller's return offset follows |
 | `CRASH REPORT` | a fatal fault: exception, faulting module or guest offset, registers, stack |
 
-## Milestones
-
-| | Milestone | State |
-| --- | --- | --- |
-| A | Game identified, repository bootstrapped | done ([GAME_INVENTORY.md](GAME_INVENTORY.md)) |
-| B | Executable accepted by the boot image builder | done with the Python builder (`scripts/prepare_image.py`); the native builder is the same code path, checked at the first install |
-| C | Native host starts, runtime initializes | needs the first manual build and run |
-| D | Major imports resolved | 644 of 661 statically; to be confirmed by `--check-imports` |
-| E–J | GPU, VideoOut window, first frame, audio/input, title, gameplay | not reached yet |
-
 ## Movies
 
 The game's movies are H.264 USM files decoded through `libSceVideodec2` (`gpu/shadps4/core/libraries/videodec`, from
 shadPS4, with the LGPL FFmpeg of `gpu/ffmpeg.txt`, as in the other PS4 ports). Output is NV12 with the picture info after the frame.
-Return the log from the first run past the first movie; the `STOP:` or `CRASH REPORT` line is the next gap.

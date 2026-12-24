@@ -272,21 +272,62 @@ function Get-ValidationStageState([string]$Stage) {
     return 'NOT RUN'
 }
 
-function Get-ValidationReport([string]$State, [int]$Shown = 100) {
+# The short summary of suite_inventory.py, which also writes the run's inventory files; $null when it could not.
+function Get-ValidationInventory {
+    $v = $script:Validation
+    $process = $null
+    try {
+        $python = Get-Python
+        if (-not $python) { throw 'Python 3 was not found' }
+        $script = Join-Path $PSScriptRoot 'suite_inventory.py'
+        $seconds = [Math]::Floor($v.Clock.Elapsed.TotalSeconds).ToString([Globalization.CultureInfo]::InvariantCulture)
+        $info = New-Object System.Diagnostics.ProcessStartInfo
+        $info.FileName = $python.Exe
+        $info.Arguments = ConvertTo-TestArgumentString (@($python.Args) + @('-I', '-B', '-X', 'utf8', $script, '--run',
+            $v.Directory, '--platform', 'windows', '--duration', $seconds))
+        $info.UseShellExecute = $false
+        $info.CreateNoWindow = $true
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        $info.StandardOutputEncoding = New-Object Text.UTF8Encoding($false)
+        $info.StandardErrorEncoding = New-Object Text.UTF8Encoding($false)
+        $process = [System.Diagnostics.Process]::Start($info)
+        $output = $process.StandardOutput.ReadToEndAsync()
+        $errors = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(60000)) {
+            $process.Kill()
+            throw 'it did not end within 60 s'
+        }
+        if ($process.ExitCode) { throw (@($errors.Result.Trim() -split "`r?`n")[-1]) }
+        return @($output.Result.TrimEnd() -split "`r?`n")
+    } catch {
+        [Console]::WriteLine("WARNING: the suite inventory was not generated: $($_.Exception.Message)")
+        return $null
+    } finally {
+        if ($process) { $process.Dispose() }
+    }
+}
+
+# -Compact leaves to the inventory summary the counts, duration and paths it repeats.
+function Get-ValidationReport([string]$State, [int]$Shown = 100, [switch]$Compact) {
     $v = $script:Validation
     $tests = @($v.Results | Where-Object { $_.Stage -ne 'Build' })
     "VALIDATION $State"
     ''
     foreach ($stage in $v.Stages) { "${stage}: $(Get-ValidationStageState $stage)" }
-    ''
-    "Test suites: $($tests.Count)"
-    'Passed: {0} | Failed: {1} | Crashed: {2} | Timed out: {3} | Blocked: {4} | Not run: {5} | Skipped: {6}' -f
-        (Get-ValidationCount $tests 'passed'), (Get-ValidationCount $tests 'failed'), (Get-ValidationCount $tests 'crashed'),
-        (Get-ValidationCount $tests 'timeout'), (Get-ValidationCount $tests 'blocked'), (Get-ValidationCount $tests 'not run'),
-        (Get-ValidationCount $tests 'skipped')
-    if ($v.Total -gt $v.Results.Count) { "Pending (never started): $($v.Total - $v.Results.Count) of $($v.Total) steps" }
-    "Duration: $(Format-ValidationTime $v.Clock.Elapsed.TotalSeconds)"
+    if (-not $Compact) {
+        ''
+        "Test suites: $($tests.Count)"
+        'Passed: {0} | Failed: {1} | Crashed: {2} | Timed out: {3} | Blocked: {4} | Not run: {5} | Skipped: {6}' -f
+            (Get-ValidationCount $tests 'passed'), (Get-ValidationCount $tests 'failed'), (Get-ValidationCount $tests 'crashed'),
+            (Get-ValidationCount $tests 'timeout'), (Get-ValidationCount $tests 'blocked'), (Get-ValidationCount $tests 'not run'),
+            (Get-ValidationCount $tests 'skipped')
+        if ($v.Total -gt $v.Results.Count) { "Pending (never started): $($v.Total - $v.Results.Count) of $($v.Total) steps" }
+        "Duration: $(Format-ValidationTime $v.Clock.Elapsed.TotalSeconds)"
+    }
     if ($v.Matrix.Count) { "HighRefresh matrix: $($v.Matrix -join ' | ')" }
+    $parity = Join-Path $v.Directory 'parity.txt'
+    if (Test-Path -LiteralPath $parity -PathType Leaf) { ''; Get-Content -LiteralPath $parity -Encoding UTF8 }
     $bad = @($v.Results | Where-Object { $_.Status -in 'failed', 'crashed', 'timeout', 'interrupted' })
     if ($bad.Count) {
         ''
@@ -323,9 +364,11 @@ function Get-ValidationReport([string]$State, [int]$Shown = 100) {
             if ($step.Log -and (Test-Path -LiteralPath $step.Log)) { "      Log: $($step.Log)" }
         }
     }
-    ''
-    "Summary: $(Join-Path $v.Directory 'summary.txt')"
-    "Full log: $(Join-Path $v.Directory 'validation.log')"
+    if (-not $Compact) {
+        ''
+        "Summary: $(Join-Path $v.Directory 'summary.txt')"
+        "Full log: $(Join-Path $v.Directory 'validation.log')"
+    }
 }
 
 function Write-ValidationFiles([string]$State) {
@@ -371,7 +414,12 @@ function Complete-Validation([switch]$Interrupted) {
     Write-ValidationProgress -Force
     Write-ValidationFiles $state
     [Console]::WriteLine('')
-    foreach ($line in Get-ValidationReport $state 25) { [Console]::WriteLine($line) }
+    $inventory = if (@($v.Stages | Where-Object { $_ -ne 'Build' }).Count) { Get-ValidationInventory }
+    foreach ($line in Get-ValidationReport $state 25 -Compact:([bool]$inventory)) { [Console]::WriteLine($line) }
+    if ($inventory) {
+        [Console]::WriteLine('')
+        foreach ($line in $inventory) { [Console]::WriteLine($line) }
+    }
     $v.Log.Dispose()
     foreach ($log in $v.Logs.Values) { $log.Dispose() }
     try { [Console]::OutputEncoding = $v.Encoding } catch { $null = $_ }

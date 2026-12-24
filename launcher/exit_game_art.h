@@ -83,11 +83,17 @@ std::optional<Bytes> PaintPortugueseMenu(Bytes entry, const AtlasOf& atlas_of, s
 // The entry with the label set in its slot, after checking the slot is empty there.
 std::optional<Bytes> PaintLabel(Bytes entry, const Label& label, std::string* error);
 
+// The module painting Exit Game's label. The other modules of the overlay do not depend on it.
+inline constexpr char kLabelModule[] = "Exit Game label";
+
 // The archive overlay for the game in `language` (an EntryLanguage letter, 0 for English): the title scene model that
-// language reads, painted, and with `no_clothes` the character model replacements from launcher/no_clothes_models.h in
-// the same overlay. Nothing, with `error` naming why, when any file is not the supported game's.
+// language reads with the label (when `with_label`) and, for pt-BR, the menu, title screen and artwork. A module that
+// fails is logged and left out; `applied` receives the others. With `no_clothes` and the label, the character model
+// replacements from launcher/no_clothes_models.h go in the same overlay. Nothing, with `error` naming why, when nothing
+// could be replaced.
 std::optional<prompts::Installation> BuildInstallation(const std::filesystem::path& app0, char language,
                                                        std::string* error, bool no_clothes = false,
-                                                       bool* no_clothes_installed = nullptr);
+                                                       bool* no_clothes_installed = nullptr, bool with_label = true,
+                                                       std::vector<std::string>* applied = nullptr);
 
 } // namespace cfb::exit_game

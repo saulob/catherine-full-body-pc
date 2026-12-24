@@ -1,0 +1,34 @@
+# The feature matrix of tools\test.ps1 -Parity and tools/build.sh --parity (tools/parity_report.py).
+# scope image: cfb-build-compat-tests plans the feature on each build's own executable; host: no part of it depends on the
+# executable. A suite ending in ? counts only in the runs that include it. usa_suites run code of the USA 1.00 executable.
+# options: the cfb.ini keys a row answers for. A row with no suite is not checked by this matrix.
+key	name	platforms	scope	suites	usa_suites	options
+installation	Installation (PKG and extracted folder)	windows,linux	host	cfb-build-diagnostics-tests,cfb-launcher-install-tests,cfb-tests		
+saves	Story saves and system data	windows,linux	host	cfb-savedata-tests,cfb-save-progress-tests,cfb-file-overlay-tests	unicorn_save_progress	
+render-resolution	Render resolution	windows,linux	image	cfb-game-patch-tests		render_resolution
+skip-intro	Skip Intro	windows,linux	image	cfb-game-patch-tests		skip_intro
+cutscene-borders	Remove Cutscene Borders	windows,linux	image	cfb-game-patch-tests	unicorn_cutscene_borders	remove_cutscene_borders
+frame-rate-30	Original 30 FPS	windows,linux	image	cfb-frame-pacing-tests		frame_rate
+high-frame-rate	60 to 240 FPS	windows,linux	image	cfb-game-timing-tests,cfb-frame-pacing-tests	unicorn_gameplay_probe?	frame_rate
+exit-game	Exit Game	windows,linux	image	cfb-exit-game-tests		
+online-play	Online Play screens and invitations	windows,linux	image	cfb-online-menu-tests,cfb-online-view-tests,cfb-online-hle-tests?		online_*,show_in_lobby
+ranked-results	Ranked results	windows,linux	image	cfb-game-patch-tests,cfb-online-hle-tests?		
+pt-br	Brazilian Portuguese	windows,linux	image	cfb-localization-tests,cfb-native-text-tests,cfb-movie-subtitles-tests,cfb-rapunzel-font-tests,cfb-controller-prompts-tests	unicorn_rapunzel_font	text_language
+vector-math	PS4 vector math	windows,linux	image	cfb-jaguar-recip-tests		
+diagnostics	Gameplay and hang diagnostics	windows,linux	image	cfb-engine-probe-tests?,cfb-gameplay-probe-tests?		
+combined	Every change at once	windows,linux	image	cfb-game-patch-tests		
+controllers	Nintendo Controls, assignment, keyboard player	windows,linux	host	cfb-pad-logic-tests,cfb-pad-tests,cfb-launcher-ui-tests,cfb-tests,cfb-controller-prompts-tests		controller_prompts,nintendo_controls,keyboard_player,controller_assignments,key_*,pad_*,hotkey_window_mode
+graphics	Vertex input, blending and pipelines	windows,linux	host	cfb-vertex-input-tests,cfb-color-blend-tests,cfb-pipeline-cache-tests,cfb-vertex-input-gpu-tests?,cfb-color-blend-gpu-tests?		
+dlc	Built-in DLC	windows,linux	host	cfb-addcont-tests		enable_dlc_content
+trophies	Trophies	windows,linux	host	cfb-trophy-tests		trophy_notifications
+bug-report	Crash detection and Bug Report	windows,linux	host	cfb-crash-tests,cfb-report-tests?,cfb-report-page-tests?		
+updater	Updates	windows,linux	host	cfb-update-tests,cfb-update-network-tests?,cfb-update-helper-tests?		
+windows-package	Windows package rules	windows	host	release_check_tests.ps1		
+linux-package	AppImage package rules	linux	host	linux_package		
+launcher	Launcher window and logs	windows,linux	host	cfb-tests,cfb-launcher-ui-tests		show_launcher,detailed_logging,launcher_*
+overlay-programs	Allow overlay programs	windows	host	cfb-tests,cfb-launcher-ui-tests		allow_overlay_programs
+display	Display mode, window, monitor, VSync, presentation	windows,linux	host	cfb-tests,cfb-launcher-ui-tests		display_mode,window_width,window_height,monitor,vsync,presentation
+graphics-card	Graphics card selection	windows,linux	host	cfb-tests		graphics_card
+image-effects	Upscaling, sharpening, anti-aliasing, filtering	windows,linux	host	cfb-launcher-ui-tests		fsr1,rcas,rcas_strength,smaa,anisotropy
+readouts	Frame counter and title readouts	windows,linux	host	cfb-launcher-ui-tests		show_fps,show_fps_title,show_resolution_title
+no-clothes	No Clothes	windows,linux	host			no_clothes

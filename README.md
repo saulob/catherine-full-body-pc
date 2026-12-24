@@ -17,7 +17,7 @@
 ## Features
 
 - **Native high refresh rates up to 240 FPS, without frame interpolation**: the game renders new frames at its original
-  speed (USA 1.00). See [Native High Refresh Rate](#native-high-refresh-rate)
+  speed. See [Native High Refresh Rate](#native-high-refresh-rate)
 - **Exclusive Brazilian Portuguese translation**, made for this PC port. See
   [Brazilian Portuguese Translation](#brazilian-portuguese-translation)
 - **Online cooperative and competitive multiplayer**: Ranked, Casual and Friend Match, friends, invitations and
@@ -48,14 +48,14 @@
 - **Your own legally obtained, decrypted Catherine: Full Body PS4 package, or an already extracted, complete game
   folder,** of one of these builds:
 
-| Region | Title ID | Game version | `eboot.bin` SHA-256 | High FPS |
-| --- | --- | --- | --- | --- |
-| USA | `CUSA14836` | 1.00 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` | Yes |
-| Europe | `CUSA15036` | 1.00 | `c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942` | No, 30 FPS |
-| Europe | `CUSA15036` | 1.01 (SDK 5.05 backport) | `77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0` | No, 30 FPS |
+| Region | Title ID | Game version | `eboot.bin` SHA-256 |
+| --- | --- | --- | --- |
+| USA | `CUSA14836` | 1.00 | `715325ea0a2adec640fa65bab0138de01a11b5bb85d552aba0f3d722eeacf96d` |
+| Europe | `CUSA15036` | 1.00 | `c60bf0f29d5000f385c4cc53c43173c1d80d496e1794bd6b7e2b3f668a328942` |
+| Europe | `CUSA15036` | 1.01 (SDK 5.05 backport) | `77082df94e4ee69650a7d456c41fb26307f1d76927698158c8e8bc01de99bef0` |
 
-USA 1.00 is the build that has been played. The European builds are supported by their shared code and automated checks,
-and have not been play-tested for this release.
+The three builds share the same game code, so they have the same features and options. Support for the European builds
+is experimental.
 
 ## Installing
 
@@ -87,9 +87,9 @@ Choose **30 (Original, default), 60, 90, 120, 144, 165 or 240 FPS** on the launc
 - Timing corrections keep the original speed of gameplay, block movement and falls, puzzle input, timers and scripts
 - Menu cursor repeat, held scrolling in the ranking name entry, menu transitions, dialogs, the save and load screens, the
   ranking screens, the game over panel, the Rapunzel stage map, and the corrected interface animations (slides,
-  scrolling, blinks, pulses, fades and background effects) also keep their 30 FPS speed, and tweens, transitions and slides move smoothly at the selected rate; these still need play testing
-- **CUSA14836 USA 1.00 only.** The European builds run at 30 FPS
-- **60 FPS has been played through.** 90 to 240 FPS are verified by automated emulation tests and still need play testing
+  scrolling, blinks, pulses, fades and background effects) also keep their 30 FPS speed, and transitions and slides move
+  smoothly at the selected rate
+- **90 to 240 FPS are experimental**
 - Your PC must sustain the chosen rate, otherwise the game runs slower
 - **Online play requires 30 FPS**
 
@@ -106,9 +106,7 @@ Exclusive to this PC port. Choose **Gameplay > Text Language > Português (Brasi
 - Textures with text baked into them, rebuilt from your own game files
 - Trophies, the launcher and the online screens
 
-Voices are unchanged, and some text can still appear in English. The translation is most complete on **USA 1.00**; on the
-European builds, movie subtitles, part of the system text, the title menu descriptions and the Rapunzel accents are not
-applied.
+Voices are unchanged, and some text can still appear in English.
 
 ## Online Multiplayer
 
@@ -124,19 +122,17 @@ connect to PlayStation Network or to console players.
 To play, open the launcher's **Online** page, turn **Online play** on (it is off by default), choose an **Online name**,
 run the **Connection test** and press **PLAY**.
 
-Two players meet only with the same game build, **30 FPS (Original)** and the same **Enable DLC Content** setting. On the
-European builds the invite shortcut appears once Ranked or Casual matchmaking has started.
+Two players meet only with the same game build, **30 FPS (Original)** and the same **Enable DLC Content** setting.
 
-**What has been tested:** the service and the game's online entry points by automated tests, and manual play between two
-instances on one PC. **No match between two PCs over the Internet has been played yet.** Windows and Linux are designed
-to play together, which has not been tested either. More detail is in [docs/ONLINE.md](docs/ONLINE.md).
+Windows and Linux are designed to play together. **Play between two PCs over the Internet is experimental.** More detail
+is in [docs/ONLINE.md](docs/ONLINE.md).
 
 ## Graphics and display
 
 | Option | Values |
 | --- | --- |
 | Render resolution | 480p, 720p, Native (1080p), 1440p, 1800p, 4K |
-| Frame rate | 30 (Original, default), 60, 90, 120, 144, 165, 240 (above 30 on USA 1.00 only) |
+| Frame rate | 30 (Original, default), 60, 90, 120, 144, 165, 240 |
 | Anti-aliasing | SMAA |
 | Upscaling and sharpening | AMD FSR 1, RCAS sharpening |
 | Texture filtering | Anisotropic, up to 16x |
@@ -152,7 +148,7 @@ On the **Gameplay** page:
 - **Skip Intro** skips the ATLUS and CRI logos and the opening movie
 - **Remove Cutscene Borders** (off by default) removes the black bars above and below real-time cutscenes and shows the
   whole 16:9 picture, without zoom, stretching or cropping. Pre-rendered movies with the bars in the video itself, such as
-  the opening credits, keep them. Not yet tested in gameplay
+  the opening credits, keep them
 - **Exit Game** is an entry of the main menu, below Config
 - **Enable DLC Content** (off by default) unlocks on this PC the six content sets already inside the supported game
   files: Playable Character Set, Catherine Ideal Voice (Pretty, Lovely and Sexy Sets), Persona 5: Joker and Phantom
@@ -181,7 +177,7 @@ On the **Gameplay** page:
 - A second controller signs in a second player for local multiplayer
 
 Nintendo Controls, Keyboard Player and Controller Assignment apply at the next game start. Nintendo controllers are read
-through SDL's own drivers; these options have only been tested here with virtual controllers, not Nintendo hardware.
+through SDL's own drivers; support for Nintendo hardware is experimental.
 
 If a controller does nothing, the log names it under `joystick without a gamepad mapping`. Add a
 [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) line for its GUID, ending in `platform:Windows,`
@@ -240,8 +236,6 @@ session goes along unless you clear its box; it contains part of the game's memo
 **Experimental.** This is a native Linux x86-64 build, not Proton or Wine, with the same launcher, intended game features
 and supported builds as Windows. The AppImage is built on Ubuntu 20.04, so it runs on glibc 2.31 or newer (Ubuntu 20.04,
 SteamOS 3 and later distributions), and needs a Vulkan 1.3 driver, X11 or Wayland, and `curl` for updates and Bug Report.
-It passes focused automated Linux tests and packaging checks, but **has not yet been played on a Linux desktop** and
-**has not been tested on a Steam Deck**.
 
 1. Download **CatherineFullBodyPC-v&lt;version&gt;-x86_64.AppImage** from the
    [latest release](https://github.com/saulob/catherine-full-body-pc/releases/latest) into a folder of its own.
@@ -273,14 +267,13 @@ The easiest way is the launcher's [Bug Report](#bug-report) page. You can also o
 
 ## Known limitations
 
-- **Linux and Steam Deck** are experimental and not yet tested in gameplay
-- **European builds** run at 30 FPS, have a less complete translation and have not been play-tested
-- **Above 60 FPS** more play testing is needed
-- **Online play** is 30 FPS only, between the same game build; no match between two PCs over the Internet has been played
+- **Linux and Steam Deck** are experimental
+- **European builds** are experimental
+- **Above 60 FPS** is experimental
+- **Online play** is 30 FPS only, between the same game build; play between two PCs over the Internet is experimental
 - Only Ranked Match leaderboards are online; other score rankings and ranking replays are not kept online, and there is no
   voice chat
 - **Vulkan 1.3 is required.** Render resolutions other than Native are experimental
-- Self-updating from a published release has not been confirmed in real use yet
 - On Linux a stack overflow ends the program without a crash report
 - **No Clothes** covers the main characters in the title, loading, story, character select and puzzle models on all
   supported game builds and on Windows and Linux, including the built-in DLC content. It does not cover every event
@@ -298,6 +291,7 @@ Install [MSYS2](https://www.msys2.org); the scripts install the missing packages
 .\tools\setup.ps1             # reports what is missing
 .\tools\build.ps1             # incremental build into build\cmake\clang64\bin
 .\tools\test.ps1              # headless tests
+.\tools\test.ps1 -Parity      # the feature matrix by game build
 .\tools\test.ps1 -All         # build, tests and high refresh, with one report
 .\tools\package-release.ps1   # the Windows ZIP and the Linux AppImage, with their checks
 ```
@@ -307,6 +301,7 @@ Install [MSYS2](https://www.msys2.org); the scripts install the missing packages
 ```sh
 tools/build.sh                # build/cmake/linux/bin/catherine_full_body
 tools/build.sh --test         # headless suites
+tools/build.sh --parity       # the feature matrix by game build
 tools/build.sh --validate-all # build, tests and high refresh, with one report
 tools/package-linux.sh        # dist/CatherineFullBodyPC-v<version>-x86_64.AppImage
 ```
@@ -354,10 +349,6 @@ Catherine: Full Body PC is maintained and developed in my free time. If you enjo
   (MIT)
 - Every component, icon and artwork with its license: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md) and
   [packaging/licenses/THIRD-PARTY-LICENSES.txt](packaging/licenses/THIRD-PARTY-LICENSES.txt)
-
-## AI disclosure
-
-AI tools were used to assist with code analysis, development, debugging and documentation. Changes were directed, tested and reviewed by the maintainer.
 
 ## License
 

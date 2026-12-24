@@ -11,13 +11,17 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <new>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <zlib.h>
 
 #include "controller_prompts.h"
+#include "overlay_modules.h"
 #include "prompt_archive.h"
 #include "prompt_texture.h"
 #include "cfb_launcher.h"
@@ -486,6 +490,215 @@ void TestBc3() {
     CHECK(!ReplaceBc3Region(surface, 18, 16, 0, 0, 4, 4, Image(4, 4, 0, 0, 0, 0)));
 }
 
+// Modules of one overlay over a synthetic archive: a failing one leaves nothing behind and takes no other with it.
+void TestOverlayModules(const fs::path& folder) {
+    const Bytes one(0x300, 1), two(0x300, 2), three(0x300, 3), four(0x300, 4);
+    const Bytes cpk = MakeCpk({{"a/one.bin", one}, {"a/two.bin", two}, {"a/three.bin", three}, {"a/four.bin", four}});
+    const fs::path file = folder / "data" / "Modules.cpk";
+    WriteFile(file, cpk);
+    CpkArchive archive;
+    std::string error;
+    CHECK(archive.Open(file, &error));
+
+    const auto replace = [](const char* name, const char* path, uint8_t fill) {
+        return OverlayModule{name, [path, fill](EntryStage& stage, std::string*) {
+                                 stage.Put(path, Bytes(0x200, fill));
+                                 return true;
+                             }};
+    };
+    const auto bytes_of = [](const Composition& composition, std::string_view path) -> const Bytes* {
+        for (const auto& [name, data] : composition.entries)
+            if (name == path) return &data;
+        return nullptr;
+    };
+    const auto failure = [](const Composition& composition, std::string_view module) -> std::string {
+        for (const ModuleFailure& failed : composition.failed)
+            if (failed.module == module) return failed.error;
+        return {};
+    };
+
+    // Every way a module fails, each between modules that succeed; all of them staged a change first.
+    const std::vector<OverlayModule> modules = {
+        replace("first", "a/one.bin", 10),
+        {"refuses",
+         [](EntryStage& stage, std::string* why) {
+             stage.Put("a/two.bin", Bytes(8, 20));
+             *why = "bad input";
+             return false;
+         }},
+        {"allocation",
+         [](EntryStage& stage, std::string*) -> bool {
+             stage.Put("a/two.bin", Bytes(8, 21));
+             throw std::bad_alloc();
+         }},
+        {"throws",
+         [](EntryStage& stage, std::string*) -> bool {
+             stage.Put("a/two.bin", Bytes(8, 22));
+             throw std::runtime_error("broken resource");
+         }},
+        {"missing entry",
+         [](EntryStage& stage, std::string*) {
+             stage.Put("a/two.bin", Bytes(8, 23));
+             stage.Put("a/none.bin", Bytes(8, 23));
+             return true;
+         }},
+        {"empty entry",
+         [](EntryStage& stage, std::string*) {
+             stage.Put("a/two.bin", {});
+             return true;
+         }},
+        {"twice",
+         [](EntryStage& stage, std::string*) {
+             stage.Put("a/two.bin", Bytes(8, 24));
+             stage.Put("A/TWO.BIN", Bytes(8, 24));
+             return true;
+         }},
+        {"conflict",
+         [](EntryStage& stage, std::string*) {
+             stage.Put("a/two.bin", Bytes(8, 25));
+             stage.Put("A/One.bin", Bytes(8, 25));
+             return true;
+         }},
+        replace("last", "a/three.bin", 30),
+    };
+    const Composition composition = ComposeModules(archive, modules);
+    CHECK((composition.applied == std::vector<std::string>{"first", "last"}));
+    CHECK(composition.Applied("first") && !composition.Applied("conflict"));
+    CHECK(composition.failed.size() == 7 && composition.entries.size() == 2);
+    CHECK(failure(composition, "refuses") == "bad input");
+    CHECK(failure(composition, "allocation") == "out of memory");
+    CHECK(failure(composition, "throws") == "broken resource");
+    CHECK(failure(composition, "missing entry").find("a/none.bin") != std::string::npos);
+    CHECK(failure(composition, "empty entry").find("no data") != std::string::npos);
+    CHECK(failure(composition, "twice").find("two replacements") != std::string::npos);
+    CHECK(failure(composition, "conflict").find("conflicts") != std::string::npos);
+    CHECK(bytes_of(composition, "a/two.bin") == nullptr);
+    CHECK(bytes_of(composition, "a/one.bin") && *bytes_of(composition, "a/one.bin") == Bytes(0x200, 10));
+
+    // A module that reads what an earlier one left builds on it.
+    const std::vector<OverlayModule> layered = {
+        replace("base", "a/one.bin", 10),
+        {"layer",
+         [](EntryStage& stage, std::string*) {
+             const Bytes* base = stage.Read("A/ONE.BIN");
+             if (!base) return false;
+             Bytes painted = *base;
+             painted[0] = 99;
+             stage.Put("a/one.bin", std::move(painted));
+             return true;
+         }},
+    };
+    const Composition built = ComposeModules(archive, layered);
+    CHECK(built.failed.empty() && built.entries.size() == 1);
+    CHECK(built.entries.size() == 1 && built.entries[0].second[0] == 99 && built.entries[0].second[1] == 10);
+
+    // The composed overlay serves the applied modules' entries and the originals of the rest; the file is unchanged.
+    std::vector<std::pair<std::string, const Bytes*>> replaced;
+    for (const auto& [path, data] : composition.entries) replaced.emplace_back(path, &data);
+    const std::optional<ArchiveOverlay> overlay = archive.Overlay(replaced, &error);
+    CHECK(overlay.has_value());
+    if (!overlay) return;
+    WriteFile(folder / "data" / "ModulesView.cpk", Overlaid(cpk, *overlay));
+    CpkArchive view;
+    CHECK(view.Open(folder / "data" / "ModulesView.cpk", &error));
+    const std::pair<const char*, Bytes> expected[] = {
+        {"a/one.bin", Bytes(0x200, 10)}, {"a/two.bin", two}, {"a/three.bin", Bytes(0x200, 30)}, {"a/four.bin", four}};
+    for (const auto& [path, data] : expected) {
+        const CpkEntry* entry = view.Find(path);
+        CHECK(entry && view.Read(*entry, 1 << 20, &error) == data);
+    }
+    // Either of two independent modules fails alone, both fail, both succeed, or there are none; order does not matter.
+    const auto composed = [&](const std::vector<OverlayModule>& list) {
+        const Composition result = ComposeModules(archive, list);
+        std::map<std::string, Bytes> entries(result.entries.begin(), result.entries.end());
+        return std::pair{entries, result.failed.size()};
+    };
+    const auto broken = [](const char* name) {
+        return OverlayModule{name, [](EntryStage&, std::string*) { return false; }};
+    };
+    const OverlayModule a = replace("a", "a/one.bin", 40), b = replace("b", "a/two.bin", 50);
+    const std::map<std::string, Bytes> only_a = {{"a/one.bin", Bytes(0x200, 40)}};
+    const std::map<std::string, Bytes> only_b = {{"a/two.bin", Bytes(0x200, 50)}};
+    const std::map<std::string, Bytes> both = {{"a/one.bin", Bytes(0x200, 40)}, {"a/two.bin", Bytes(0x200, 50)}};
+    CHECK((composed({broken("a"), b}) == std::pair{only_b, size_t(1)}));
+    CHECK((composed({a, broken("b")}) == std::pair{only_a, size_t(1)}));
+    CHECK((composed({broken("a"), broken("b")}) == std::pair{std::map<std::string, Bytes>{}, size_t(2)}));
+    CHECK((composed({a, b}) == std::pair{both, size_t(0)}));
+    CHECK((composed({b, a}) == std::pair{both, size_t(0)}));
+    CHECK((composed({}) == std::pair{std::map<std::string, Bytes>{}, size_t(0)}));
+    // Out of order, only the module that needs the earlier one fails.
+    const Composition reversed = ComposeModules(archive, std::vector<OverlayModule>{layered[1], layered[0]});
+    CHECK(reversed.applied == std::vector<std::string>{"base"});
+    CHECK(reversed.failed.size() == 1 && reversed.failed[0].module == "layer");
+    CHECK(reversed.entries.size() == 1 && reversed.entries[0].second == Bytes(0x200, 10));
+    const OverlayModule tolerant = {"tolerant", [](EntryStage& stage, std::string*) {
+                                        const Bytes* under = stage.Read("a/one.bin");
+                                        stage.Put("a/one.bin", Bytes(0x200, under ? 61 : 60));
+                                        return true;
+                                    }};
+    const Composition swapped = ComposeModules(archive, std::vector<OverlayModule>{tolerant, a});
+    CHECK(swapped.applied == std::vector<std::string>{"tolerant"});
+    CHECK(failure(swapped, "a").find("conflicts") != std::string::npos);
+
+    // Optional replacements are left out when they cannot be built with the required ones.
+    const Bytes kept(0x200, 70), extra(0x200, 80), empty;
+    const Replacements required = {{"a/one.bin", &kept}};
+    const auto overlaid_names = [](const ArchiveOverlay& result) {
+        std::vector<std::string> names;
+        for (const FilePatch& patch : result.patches)
+            if (!patch.label.empty()) names.push_back(patch.label);
+        return names;
+    };
+    std::string dropped;
+    std::optional<ArchiveOverlay> kept_overlay =
+        OverlayKeeping(archive, required, {{"a/two.bin", &extra}}, &dropped, &error);
+    CHECK(kept_overlay && dropped.empty());
+    CHECK((kept_overlay && overlaid_names(*kept_overlay) == std::vector<std::string>{"a/one.bin", "a/two.bin"}));
+    for (const Replacements& bad : {Replacements{{"a/two.bin", &extra}, {"a/none.bin", &extra}},
+                                    Replacements{{"A/ONE.BIN", &extra}}, Replacements{{"a/two.bin", &empty}},
+                                    Replacements{{"a/two.bin", nullptr}},
+                                    Replacements{{"a/two.bin", &extra}, {"a/two.bin", &extra}}}) {
+        kept_overlay = OverlayKeeping(archive, required, bad, &dropped, &error);
+        CHECK(kept_overlay && !dropped.empty());
+        CHECK(kept_overlay && overlaid_names(*kept_overlay) == std::vector<std::string>{"a/one.bin"});
+    }
+    CHECK(!OverlayKeeping(archive, {}, {{"a/none.bin", &extra}}, &dropped, &error) && !error.empty());
+
+    // Build attempts run in order of preference until one succeeds, whatever the others do.
+    std::vector<int> ran;
+    const auto attempt = [&ran](int id, std::function<std::optional<Installation>(std::string*)> build) {
+        return BuildAttempt{std::to_string(id), [&ran, id, build](std::string* why) {
+                                ran.push_back(id);
+                                return build(why);
+                            }};
+    };
+    const auto installs = [](std::string*) {
+        Installation result;
+        result.entries = 1;
+        return std::optional<Installation>(result);
+    };
+    const std::vector<BuildAttempt> attempts = {
+        attempt(0, [](std::string*) -> std::optional<Installation> { throw std::bad_alloc(); }),
+        attempt(1, [](std::string*) -> std::optional<Installation> { throw std::runtime_error("broken resource"); }),
+        attempt(2,
+                [](std::string* why) -> std::optional<Installation> {
+                    *why = "bad input";
+                    return std::nullopt;
+                }),
+        attempt(3, installs), attempt(4, installs)};
+    std::vector<ModuleFailure> failed;
+    const std::optional<Built> first = FirstBuild(attempts, &failed);
+    CHECK(first && first->attempt == 3 && first->installation.entries == 1);
+    CHECK((ran == std::vector<int>{0, 1, 2, 3}));
+    CHECK(failed.size() == 3 && failed[0].error == "out of memory" && failed[1].error == "broken resource" &&
+          failed[2].error == "bad input");
+    failed.clear();
+    CHECK(!FirstBuild({}, &failed) && failed.empty());
+
+    std::ifstream in(file, std::ios::binary);
+    CHECK((Bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()} == cpk));
+}
+
 void TestContainers(const fs::path& folder) {
     Bytes text(0x400);
     for (size_t i = 0; i < text.size(); ++i) text[i] = uint8_t(i * 13 + 1);
@@ -690,6 +903,7 @@ void TestInstallEntry(const fs::path& folder) {
     static const uint8_t data[4] = {1, 2, 3, 4};
     const RuntimeFilePatch patch = {0, sizeof(data), data, nullptr};
     CHECK(runtime_file_overlay("/app0/data/Link.cpk", 4, &patch, 1) == 0 && runtime_file_overlay_count() == 1);
+    CHECK(runtime_file_overlay("/app0/data/Link.cpk", 4, &patch, 1) != 0 && runtime_file_overlay_count() == 1);
     runtime_file_overlay_truncate(0);
     CHECK(runtime_file_overlay_count() == 0);
 }
@@ -863,6 +1077,7 @@ int main() {
     TestLanguages();
     TestBc3();
     TestContainers(folder);
+    TestOverlayModules(folder);
     TestPack(folder);
     TestInstallEntry(folder);
     TestRealGame();

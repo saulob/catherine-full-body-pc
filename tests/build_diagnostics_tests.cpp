@@ -1624,6 +1624,8 @@ void TestLimitsAndOutput() {
         CHECK(std::any_of(source->Notes().begin(), source->Notes().end(),
                           [](const std::string& n) { return n.find("links, junctions") != std::string::npos; }));
         fs::remove(link);
+    } else {
+        std::printf("SKIPPED: no junction could be made here\n");
     }
 #endif
     const std::unique_ptr<GameSource> folder = OpenFolderSource(root / "many");

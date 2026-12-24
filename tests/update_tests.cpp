@@ -1128,6 +1128,7 @@ void TestAppImageUpdateEndToEnd() {
   const std::filesystem::path next = folder.Download("next");
   const pid_t child = fork();
   if (child == 0) {
+    alarm(60);
     AppImageSwap swap;
     std::string child_error;
     if (SwapAppImage(next, folder.appimage, swap, child_error)) {

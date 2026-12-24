@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -186,7 +187,7 @@ void TestLookups() {
 }
 
 void TestDiagnosticsWithRegistry() {
-    const fs::path root = fs::temp_directory_path() / "cfb-import-registry-tests";
+    const fs::path root = fs::temp_directory_path() / ("cfb-import-registry-tests-" + std::to_string(std::random_device()()));
     std::error_code ec;
     fs::remove_all(root, ec);
     const auto sfo = [] {

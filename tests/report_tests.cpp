@@ -1209,6 +1209,16 @@ void TestClient() {
 
 // ---- TRG's POST over a loopback socket -------------------------------------------------------------------------------
 
+// A peer that stops answering ends the receive instead of hanging the test.
+void BoundReceive(SOCKET peer) {
+#ifdef _WIN32
+    const DWORD limit = 10000;
+#else
+    const timeval limit{10, 0};
+#endif
+    setsockopt(peer, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&limit), sizeof(limit));
+}
+
 class LoopbackServer {
 public:
     using Answer = std::function<std::string(const std::string& request)>;
@@ -1247,6 +1257,7 @@ private:
         while (!stop_) {
             const SOCKET client = accept(listener_, nullptr, nullptr);
             if (client == INVALID_SOCKET) continue;
+            BoundReceive(client);
             std::string request;
             char buffer[4096];
             size_t wanted = std::string::npos;
@@ -1506,6 +1517,7 @@ public:
     // An admin request on its own connection: what the dashboard sends, with the token as a Bearer header.
     std::pair<int, std::string> Admin(const std::string& method, const std::string& path, const std::string& body = "") const {
         SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
+        BoundReceive(s);
         sockaddr_in where{};
         where.sin_family = AF_INET;
         inet_pton(AF_INET, "127.0.0.1", &where.sin_addr);

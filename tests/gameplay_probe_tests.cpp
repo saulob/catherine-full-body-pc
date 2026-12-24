@@ -2327,7 +2327,9 @@ void TestValidation() {
     const auto directory = root / ("cfb-timing-test-" + std::to_string(ProcessId()) + "-" +
                                    std::to_string(cfb_validation_now_ns()));
     const auto repo = fs::canonical(CFB_SOURCE_DIR, ec);
-    if (ec || root.empty() || root == repo) return;
+    const bool usable = !ec && !root.empty() && root != repo;
+    CHECK(usable);
+    if (!usable) return;
     const auto relative = root.lexically_relative(repo);
     const bool separate = root.root_name() != repo.root_name() || (!relative.empty() && *relative.begin() == L"..");
     CHECK(separate);

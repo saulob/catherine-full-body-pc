@@ -1466,6 +1466,11 @@ void ProductionMonitorStopsTheProcess(const std::string& self) {
 
 int main(int argc, char** argv) {
     if (argc == 3 && std::string{argv[1]} == "--device-lost-child") {
+        // A child whose product code hangs ends here, so no run leaves it behind.
+        std::thread([] {
+            std::this_thread::sleep_for(std::chrono::seconds(90));
+            std::_Exit(124);
+        }).detach();
         return RunChild(argv[2]);
     }
     const std::string self = std::filesystem::absolute(argc > 0 ? argv[0] : "cfb-device-lost-tests").string();

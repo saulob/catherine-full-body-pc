@@ -3,6 +3,7 @@
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <memory>
 #include <vector>
 
@@ -15,6 +16,7 @@
 #include "controller_prompts.h"
 #include "game_translation.h"
 #include "no_clothes_models.h"
+#include "overlay_modules.h"
 #include "settings.h"
 extern "C" {
 #include "runtime.h"
@@ -160,20 +162,13 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
         }
     }
     const uint64_t start = SDL_GetTicks();
-    const auto build = [&](bool with_no_clothes) -> std::optional<prompts::Installation> {
-        const prompts::ExtraEntries* extras = with_no_clothes ? &no_clothes_extras : nullptr;
-        prompts::Pack empty_pack;
-        if (pt_br) {
+    const auto build = [&](bool translated, const prompts::Pack* buttons, bool with_no_clothes,
+                           std::string* why) -> std::optional<prompts::Installation> {
+        if (translated) {
             const localization::TranslationCatalog catalog = localization::ParseCatalog(localization::EmbeddedPtBrSheets());
-            std::optional<localization::TranslationInstallation> pt_install = localization::BuildPtBrInstallation(
-                catalog, app0_path, pack ? &*pack : nullptr, &error, with_no_clothes);
-            if (!pt_install) {
-                // No Clothes is dropped first, so its failure never costs the translation.
-                if (with_no_clothes) return std::nullopt;
-                std::printf("Localization: pt-BR overlay failed (%s); falling back to English\n", error.c_str());
-                if (!pack) return std::nullopt;
-                return prompts::BuildInstallation(*pack, app0_path, 0, &error);
-            }
+            std::optional<localization::TranslationInstallation> pt_install =
+                localization::BuildPtBrInstallation(catalog, app0_path, buttons, why, with_no_clothes);
+            if (!pt_install) return std::nullopt;
             std::printf("Localization: pt-BR built %zu resources (%zu translated, %zu English fallback, %zu mismatched, %" PRIu64 " KiB, %" PRIu64 " ms)\n",
                         pt_install->translated_entries, pt_install->translated_strings, pt_install->fallback_strings,
                         pt_install->mismatched_strings, pt_install->installation.bytes / 1024, SDL_GetTicks() - start);
@@ -185,35 +180,71 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
             }
             return std::move(pt_install->installation);
         }
-        if (xbox && pack) {
-            const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
-            std::optional<prompts::Installation> built = prompts::BuildInstallation(
-                *pack, app0_path, prompts::LanguageLetter(system_language), &error, extras);
-            if (built)
-                std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
-                            built->entries, built->archives.size(), built->bytes / 1024, SDL_GetTicks() - start);
-            return built;
+        const prompts::ExtraEntries* extras = with_no_clothes ? &no_clothes_extras : nullptr;
+        if (!buttons) {
+            const prompts::Pack empty_pack;
+            return prompts::BuildInstallation(empty_pack, app0_path, 0, why, extras);
         }
-        if (!with_no_clothes) return std::nullopt;
-        return prompts::BuildInstallation(empty_pack, app0_path, 0, &error, extras);
+        const int system_language = settings_file && *settings_file ? cfb_text_language(settings_file) : 1;
+        std::optional<prompts::Installation> built = prompts::BuildInstallation(
+            *buttons, app0_path, pt_br ? 0 : prompts::LanguageLetter(system_language), why, extras);
+        if (built)
+            std::printf("Controller prompts: validated %zu replacement resources in %zu archives (%" PRIu64 " KiB, %" PRIu64 " ms)\n",
+                        built->entries, built->archives.size(), built->bytes / 1024, SDL_GetTicks() - start);
+        return built;
     };
-    bool with_no_clothes = no_clothes;
-    std::optional<prompts::Installation> installation = build(with_no_clothes);
-    if (!installation && with_no_clothes) {
-        std::printf("No Clothes: character select models unavailable (%s)\n", error.c_str());
-        with_no_clothes = false;
-        installation = build(false);
+
+    // Most complete first. The translation and the Xbox prompts do not depend on each other, nor on No Clothes.
+    struct Features {
+        bool translated, xbox, no_clothes;
+    };
+    std::vector<Features> wanted;
+    if (no_clothes) wanted.push_back({pt_br, pack.has_value(), true});
+    if (pt_br || pack) wanted.push_back({pt_br, pack.has_value(), false});
+    if (pt_br && pack) {
+        wanted.push_back({true, false, false});
+        wanted.push_back({false, true, false});
     }
-    if (!installation) return install_failed(error);
+    std::vector<prompts::BuildAttempt> attempts;
+    for (const Features& set : wanted) {
+        std::string name;
+        for (const auto& [used, part] : {std::pair{set.translated, "pt-BR"}, std::pair{set.xbox, "Xbox prompts"},
+                                         std::pair{set.no_clothes, "No Clothes"}}) {
+            if (used) name += (name.empty() ? "" : " + ") + std::string(part);
+        }
+        attempts.push_back({std::move(name), [&, set](std::string* why) {
+                                return build(set.translated, set.xbox ? &*pack : nullptr, set.no_clothes, why);
+                            }});
+    }
+    std::vector<prompts::ModuleFailure> failed;
+    std::optional<prompts::Built> built = prompts::FirstBuild(attempts, &failed);
+    for (const prompts::ModuleFailure& failure : failed)
+        std::printf("Game data overlay: %s unavailable (%s)\n", failure.module.c_str(), failure.error.c_str());
+    if (!built) {
+        no_clothes::ReleaseCaches();
+        return install_failed(failed.empty() ? "nothing to install" : failed.back().error);
+    }
+    const Features used = wanted[built->attempt];
+    if (pt_br && !used.translated) std::puts("Localization: pt-BR unavailable; the text stays English");
+    if (!used.xbox && pack) {
+        fallback("the Xbox prompts could not be built");
+        pack.reset();
+    }
+    std::optional<prompts::Installation> installation = std::move(built->installation);
+    const bool with_no_clothes = used.no_clothes;
     bool puzzle_overlaid = false;
     if (with_no_clothes) {
         prompts::ArchiveResult patch_overlay;
-        if (no_clothes::BuildPatchOverlay(app0_path, patch_overlay, &error)) {
-            installation->archives.push_back(std::move(patch_overlay));
-            puzzle_overlaid = true;
-        } else {
-            std::printf("No Clothes: puzzle models unavailable (%s)\n", error.c_str());
+        error.clear();
+        try {
+            if (no_clothes::BuildPatchOverlay(app0_path, patch_overlay, &error)) {
+                installation->archives.push_back(std::move(patch_overlay));
+                puzzle_overlaid = true;
+            }
+        } catch (const std::exception& thrown) {
+            error = thrown.what();
         }
+        if (!puzzle_overlaid) std::printf("No Clothes: puzzle models unavailable (%s)\n", error.c_str());
     }
     no_clothes::ReleaseCaches();
     const size_t before = runtime_file_overlay_count();
@@ -225,6 +256,12 @@ extern "C" int cfb_controller_prompts_install(const char* settings_file, const c
                              patch.label.empty() ? nullptr : patch.label.c_str()});
         }
         if (runtime_file_overlay(archive.guest.c_str(), archive.overlay.length, table.data(), table.size()) != 0) {
+            // The puzzle models' archive holds nothing else, so only they are lost.
+            if (puzzle_overlaid && &archive == &installation->archives.back()) {
+                std::printf("No Clothes: puzzle models unavailable (%s could not be overlaid)\n", archive.guest.c_str());
+                puzzle_overlaid = false;
+                continue;
+            }
             runtime_file_overlay_truncate(before);
             return install_failed(archive.guest + " could not be overlaid");
         }
