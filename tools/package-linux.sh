@@ -490,6 +490,9 @@ main() {
     while ((${#queue[@]})); do
         current=${queue[0]}
         queue=("${queue[@]:1}")
+        # FFmpeg is built without an RPATH (neutral prefix), so its libraries search their own folder before patchelf.
+        local search=
+        [[ $current != "$ff_prefix"/lib/* ]] || search=$ff_prefix/lib
         while IFS= read -r line; do
             [[ $line != *'not found'* ]] || die "unresolved library of $(basename -- "$current"): $line"
             [[ $line =~ ^[[:space:]]*([^[:space:]]+)\ =\>\ (/[^[:space:]]+) ]] || continue
@@ -511,7 +514,7 @@ main() {
                 echo "  [lib]    $file <= $real"
                 queue+=("$real")
             fi
-        done < <(env -u LD_LIBRARY_PATH ldd -- "$current")
+        done < <(env -u LD_LIBRARY_PATH ${search:+"LD_LIBRARY_PATH=$search"} ldd -- "$current")
     done
     for lib in "$appdir"/usr/lib/*.so* "$appdir"/usr/lib/compat/*.so*; do
         [[ -f $lib ]] || continue
