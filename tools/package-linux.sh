@@ -107,6 +107,19 @@ personal_path_pattern() {
     printf '%s' "/\\x00h\\x00o\\x00m\\x00e\\x00/\\x00$wide_name{1,64}/\\x00"
 }
 
+# The only non-directory paths allowed inside an AppDir.
+allowed_path() { # relative path
+    case $1 in
+        AppRun | "$desktop_file" | "$metainfo" | "$icon.png" | .DirIcon | "usr/bin/$program" | \
+        usr/bin/assets/launcher/header-art.png | usr/bin/assets/launcher/sponsor-heart.png | \
+        "usr/share/applications/$desktop_file" | "usr/share/icons/hicolor/256x256/apps/$icon.png" | \
+        "$doc_dir/README.txt" | "$license_dir/"*) return 0 ;;
+        usr/lib/compat/*) [[ $1 =~ ^usr/lib/compat/(libstdc\+\+|libgcc_s)\.so(\.[0-9]+)*$ ]] ;;
+        usr/lib/*) [[ $1 =~ ^usr/lib/[A-Za-z0-9_+.-]+\.so(\.[0-9]+)*$ ]] ;;
+        *) return 1 ;;
+    esac
+}
+
 # Checks a staged or extracted AppDir; with an AppImage file, its runtime's glibc too. Prints GLIBC_MAX|group|version.
 check_appdir() { # dir [version] [appimage]
     local dir version=${2:-} appimage=${3:-} problems=0 item rel name magic leaf lib line target
@@ -122,6 +135,10 @@ check_appdir() { # dir [version] [appimage]
         name=$(basename -- "$item")
         [[ $name =~ $forbidden_names ]] && problem "forbidden name: $rel"
         [[ $name =~ $glibc_parts ]] && problem "glibc must come from the player's system: $rel"
+        is_host_lib "$name" && problem "the player's system provides this library: $rel"
+        if [[ ! -d $item || -L $item ]]; then
+            allowed_path "$rel" || problem "unexpected file: $rel"
+        fi
         if [[ -L $item ]]; then
             target=$(readlink -f -- "$item" || true)
             [[ $rel == .DirIcon && $target == "$dir/$icon.png" ]] || problem "unexpected symbolic link: $rel"
@@ -138,6 +155,7 @@ check_appdir() { # dir [version] [appimage]
             4f153d1d) problem "PS4 SELF: $rel" ;;
             43504b20) problem "CPK archive: $rel" ;;
             4d444d50) problem "crash dump: $rel" ;;
+            4d5a*) problem "Windows program: $rel" ;;
             7f454c46) [[ $rel == "usr/bin/$program" || $rel =~ ^usr/lib/(compat/)?[^/]+\.so(\.[0-9]+)*$ ]] ||
                 problem "unexpected program or library: $rel" ;;
         esac
@@ -216,9 +234,35 @@ check_appdir() { # dir [version] [appimage]
             [[ $target == "$dir"/usr/lib/* ]] || problem "$name resolves outside the AppDir: $target"
         done < <(env -u LD_LIBRARY_PATH ldd -- "$dir/usr/bin/$program" 2>&1 || true)
     fi
-    for lib in "$dir"/usr/lib/*.so* "$dir"/usr/lib/compat/*.so*; do
+    for lib in "$dir"/usr/lib/*.so*; do
         [[ -f $lib ]] || continue
-        readelf -d -- "$lib" | grep -q '(RUNPATH)' && problem "${lib#"$dir"/} carries a DT_RUNPATH"
+        local lib_rel=${lib#"$dir"/} lib_name=${lib##*/} lib_dyn
+        lib_dyn=$(readelf -d -W -- "$lib" 2>/dev/null || true)
+        grep -q '(RPATH).*Library rpath: \[\$ORIGIN\]$' <<<"$lib_dyn" ||
+            problem "$lib_rel does not carry DT_RPATH \$ORIGIN alone"
+        grep -q '(RUNPATH)' <<<"$lib_dyn" && problem "$lib_rel carries a DT_RUNPATH"
+        if [[ -f $dir/$license_dir/SYSTEM-PACKAGES.txt ]] &&
+           ! grep -q -F -- "$lib_name (" "$dir/$license_dir/SYSTEM-PACKAGES.txt"; then
+            problem "unlisted bundled library: $lib_rel"
+        fi
+    done
+    for lib in "$dir"/usr/lib/compat/*.so*; do
+        [[ -f $lib ]] || continue
+        local lib_rel=${lib#"$dir"/} lib_name=${lib##*/} lib_dyn
+        lib_dyn=$(readelf -d -W -- "$lib" 2>/dev/null || true)
+        grep -qE '\((RPATH|RUNPATH)\)' <<<"$lib_dyn" && problem "$lib_rel carries an RPATH or RUNPATH"
+        if [[ -f $dir/$license_dir/SYSTEM-PACKAGES.txt ]] &&
+           ! grep -q -F -- "$lib_name (" "$dir/$license_dir/SYSTEM-PACKAGES.txt"; then
+            problem "unlisted compat library: $lib_rel"
+        fi
+    done
+    for file in "${files[@]}"; do
+        is_elf "$file" || continue
+        local elf_rel=${file#"$dir"/}
+        readelf -S -W -- "$file" 2>/dev/null | grep -qE '\s\.(z?debug_[a-z_]+|gnu_debugdata)\s' &&
+            problem "debug sections in $elf_rel"
+        readelf -d -W -- "$file" 2>/dev/null | grep -qiE 'NEEDED.*(renderdoc|VkLayer)' &&
+            problem "$elf_rel links RenderDoc or a Vulkan layer"
     done
 
     local group newest file highest
@@ -317,10 +361,10 @@ verify_appimage() { # appimage [expected AppDir]
     [[ $(od -An -tx1 -j8 -N3 -- "$appimage" | tr -d ' \n') == 414902 ]] || die "$appimage is not a type 2 AppImage"
     command -v unsquashfs >/dev/null || die 'unsquashfs is missing (squashfs-tools)'
     bash "$root/tools/build-appimage-runtime.sh" --check "$appimage"
-    local runtime=$root/build/appimage/runtime-cfb-x86_64
-    pinned_runtime "$runtime" >/dev/null
-    verify_embedded_runtime "$appimage" "$runtime"
     work=$(mktemp -d)
+    local runtime=$work/runtime-cfb-x86_64
+    pinned_runtime "$runtime" >/dev/null || { rm -rf -- "$work"; die 'the pinned AppImage runtime is not available'; }
+    verify_embedded_runtime "$appimage" "$runtime" || { rm -rf -- "$work"; die "$(basename -- "$appimage") runtime verification failed"; }
     unsquashfs -no-progress -offset "$(appimage_offset "$appimage")" -dest "$work/squashfs-root" "$appimage" >/dev/null ||
         { rm -rf -- "$work"; die 'the AppImage could not be read'; }
     check_appdir "$work/squashfs-root" "$version" "$appimage" || status=1
@@ -483,6 +527,8 @@ main() {
     install -m644 assets/launcher/header-art.png assets/launcher/sponsor-heart.png "$appdir/usr/bin/assets/launcher/"
 
     step 'Staging the libraries it loads'
+    local ff_prefix_real
+    ff_prefix_real=$(readlink -f -- "$ff_prefix")
     local owners=$work/owners.txt
     : > "$owners"
     declare -A seen=()
@@ -492,7 +538,7 @@ main() {
         queue=("${queue[@]:1}")
         # FFmpeg is built without an RPATH (neutral prefix), so its libraries search their own folder before patchelf.
         local search=
-        [[ $current != "$ff_prefix"/lib/* ]] || search=$ff_prefix/lib
+        [[ $current != "$ff_prefix_real"/lib/* ]] || search=$ff_prefix_real/lib
         while IFS= read -r line; do
             [[ $line != *'not found'* ]] || die "unresolved library of $(basename -- "$current"): $line"
             [[ $line =~ ^[[:space:]]*([^[:space:]]+)\ =\>\ (/[^[:space:]]+) ]] || continue
@@ -502,7 +548,7 @@ main() {
             seen[$file]=1
             is_host_lib "$file" && continue
             real=$(readlink -f -- "$lib")
-            if [[ $file =~ ^lib(av|sw)[a-z]+\.so && $real != "$ff_prefix"/lib/* ]]; then
+            if [[ $file =~ ^lib(av|sw)[a-z]+\.so && $real != "$ff_prefix_real"/lib/* ]]; then
                 die "$file comes from $real, not from the pinned FFmpeg in $ff_prefix"
             fi
             echo "$file $lib" >> "$owners"
@@ -565,6 +611,7 @@ main() {
     pinned_input "$tool" "$appimagetool_sha256" \
         "https://github.com/AppImage/appimagetool/releases/download/$appimagetool_version/appimagetool-x86_64.AppImage" ||
         die "appimagetool $appimagetool_version with SHA-256 $appimagetool_sha256 is not available"
+    echo "$appimagetool_sha256  $tool" | sha256sum -c --status - || die "$tool does not match the pinned checksum"
     # Without --runtime-file appimagetool would download the unpinned "continuous" runtime.
     pinned_runtime "$runtime"
     local image=$package_staging/$name.AppImage

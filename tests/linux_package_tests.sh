@@ -154,5 +154,150 @@ for entry in user logs game notes.txt dist/user out/release.x/logs; do
 done
 check 'no packaging script deletes earlier artifacts' '! grep -qE "rm -r?f .*[$][{]?(source|dist|symbols|appdir)" "$repo/tools/package-linux.sh" "$repo/tools/package-release-linux.sh"'
 
+# Integrity checks: tampered downloads, bad hashes, unexpected files/dependencies, missing libs, wrong runtime, divergence.
+fake_bin=$work/fake-bin
+mkdir -p "$fake_bin" "$work/dl-cache"
+cat >"$fake_bin/curl" <<'EOF'
+#!/usr/bin/env bash
+out=
+while (($#)); do
+    if [[ $1 == -o ]]; then out=$2; shift; fi
+    shift
+done
+printf '%s' "${CFB_FAKE_CURL_BODY:-tampered-bytes}" >"$out"
+EOF
+chmod 755 "$fake_bin/curl"
+
+good_body='pinned-input-ok'
+good_sha=$(printf '%s' "$good_body" | sha256sum | cut -d' ' -f1)
+bad_target=$work/pinned-bad
+check 'a tampered download is refused by pinned_input' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="evil-bytes" pinned_input "$bad_target" "$good_sha" "https://example.invalid/tool" >/dev/null 2>&1) && [[ ! -e $bad_target && ! -e $bad_target.part && ! -e $work/dl-cache/$good_sha ]]'
+printf 'corrupted-local' >"$bad_target"
+check 'a corrupted local file with wrong hash is refused by pinned_input' \
+    '! (UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" pinned_input "$bad_target" "$good_sha" >/dev/null 2>&1) && [[ ! -e $bad_target ]]'
+good_target=$work/pinned-good
+check 'a valid download matching its SHA-256 is accepted and cached' \
+    '(PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="$good_body" pinned_input "$good_target" "$good_sha" "https://example.invalid/tool" >/dev/null 2>&1) && [[ -x $good_target && -f $work/dl-cache/$good_sha ]]'
+
+printf 'wrong-runtime' >"$work/wrong-runtime"
+check 'build-appimage-runtime.sh refuses CFB_APPIMAGE_RUNTIME with wrong SHA-256' \
+    '! (CFB_APPIMAGE_RUNTIME="$work/wrong-runtime" bash "$repo/tools/build-appimage-runtime.sh" "$work/rt-out" "$work/rt-work" >/dev/null 2>&1) && [[ ! -e $work/rt-out ]]'
+check 'build-appimage-runtime.sh --check refuses a file without AppImage type-2 magic' \
+    '! bash "$repo/tools/build-appimage-runtime.sh" --check "$work/wrong-runtime" >/dev/null 2>&1'
+
+# Unexpected files, unexpected dependencies, missing libraries, debug sections and RenderDoc/Vulkan layers in AppDir.
+unexp=$work/unexp
+mkdir -p "$unexp/usr/share" "$unexp/usr/lib/compat" "$unexp/$license_dir"
+echo 'unexpected' >"$unexp/usr/share/unexpected.txt"
+printf 'MZ\x90\x00' >"$unexp/usr/share/winbin"
+printf 'fake-so' >"$unexp/usr/lib/libvulkan.so.1"
+printf 'fake-compat' >"$unexp/usr/lib/compat/libfoo.so.1"
+printf 'Libraries bundled\n' >"$unexp/$license_dir/SYSTEM-PACKAGES.txt"
+sample_so=$(find /usr/lib/x86_64-linux-gnu -maxdepth 1 -type f -name 'libpng16.so.*' -o -name 'libfreetype.so.*' | head -1)
+if [[ -n $sample_so ]] && command -v patchelf >/dev/null && command -v objcopy >/dev/null; then
+    cp -- "$sample_so" "$unexp/usr/lib/libunlisted.so.1"
+    patchelf --remove-rpath "$unexp/usr/lib/libunlisted.so.1"
+    patchelf --force-rpath --set-rpath '/tmp/evil' "$unexp/usr/lib/libunlisted.so.1"
+    mkdir -p "$unexp/usr/bin"
+    cp -- "$(type -P true)" "$unexp/usr/bin/$program"
+    chmod 755 "$unexp/usr/bin/$program"
+    patchelf --add-needed libcfb_missing_test_999.so "$unexp/usr/bin/$program"
+    patchelf --add-needed librenderdoc.so "$unexp/usr/bin/$program"
+    printf 'dbg' >"$work/dbg.bin"
+    objcopy --add-section .debug_info="$work/dbg.bin" "$unexp/usr/bin/$program"
+fi
+out=$(checked "$unexp")
+check 'an unexpected file outside the AppDir allowlist is refused' '[[ $out == *"unexpected file: usr/share/unexpected.txt"* ]]'
+check 'a Windows PE binary is refused in AppDir' '[[ $out == *"Windows program: usr/share/winbin"* ]]'
+check 'a bundled host library (libvulkan) is refused' '[[ $out == *"the player'\''s system provides this library: usr/lib/libvulkan.so.1"* ]]'
+check 'a non-compat library in usr/lib/compat is refused' '[[ $out == *"unexpected file: usr/lib/compat/libfoo.so.1"* ]]'
+if [[ -n $sample_so ]] && command -v patchelf >/dev/null && command -v objcopy >/dev/null; then
+    check 'an unlisted bundled library is refused' '[[ $out == *"unlisted bundled library: usr/lib/libunlisted.so.1"* ]]'
+    check 'a bundled library without DT_RPATH $ORIGIN is refused' '[[ $out == *"usr/lib/libunlisted.so.1 does not carry DT_RPATH \$ORIGIN alone"* ]]'
+    check 'a missing shared library is reported as unresolved' '[[ $out == *"unresolved:"*"libcfb_missing_test_999.so"* ]]'
+    check 'a RenderDoc dependency is refused' '[[ $out == *"usr/bin/$program links RenderDoc or a Vulkan layer"* ]]'
+    check 'DWARF debug sections in an ELF are refused' '[[ $out == *"debug sections in usr/bin/$program"* ]]'
+fi
+
+# Synthetic static ELF runtime + SquashFS AppImage: embedded runtime verification, staging divergence and .sha256 failure.
+if command -v mksquashfs >/dev/null && command -v unsquashfs >/dev/null && command -v objcopy >/dev/null && command -v patchelf >/dev/null; then
+    . "$repo/patches/appimage-runtime/baseline.env"
+    mark="https://github.com/AppImage/type2-runtime/commit/${RUNTIME_COMMIT:0:7}+extract-fallback"
+    syn_rt=$work/syn-runtime
+    cp -- "$(type -P true)" "$syn_rt"
+    while IFS= read -r need; do
+        [[ -n $need ]] && patchelf --remove-needed "$need" "$syn_rt"
+    done < <(readelf -d -W "$syn_rt" | awk -F'[][]' '/\(NEEDED\)/{print $2}')
+    dd if=/dev/zero bs=16 count=1 of="$work/md5.bin" status=none
+    printf '%s\0' "$mark" >"$work/mark.bin"
+    objcopy --add-section .digest_md5="$work/md5.bin" --add-section .cfb_mark="$work/mark.bin" "$syn_rt"
+    printf 'AI\002' | dd of="$syn_rt" bs=1 seek=8 count=3 conv=notrunc status=none
+    chmod 755 "$syn_rt"
+
+    check 'synthetic runtime passes build-appimage-runtime.sh --check' \
+        'bash "$repo/tools/build-appimage-runtime.sh" --check "$syn_rt" >/dev/null 2>&1'
+
+    syn_appdir=$work/syn-appdir
+    mkdir -p "$syn_appdir/usr/bin"
+    echo 'payload-v1' >"$syn_appdir/usr/bin/marker"
+    mksquashfs "$syn_appdir" "$work/syn.sqfs" -noappend -quiet >/dev/null
+
+    ver=$(project_version "$repo/CMakeLists.txt")
+    syn_img="$work/$(appimage_name "$ver")"
+    cat "$syn_rt" "$work/syn.sqfs" >"$syn_img"
+    chmod 755 "$syn_img"
+    (cd "$work" && sha256sum -- "$(basename -- "$syn_img")" >"$(basename -- "$syn_img").sha256")
+
+    check 'verify_embedded_runtime accepts a matching runtime with filled .digest_md5' \
+        '(cp "$syn_img" "$work/md5_filled.AppImage" && sec=$(readelf -S -W "$syn_rt" | awk '\''{for(i=1;i<NF-3;i++)if($i==".digest_md5")print $(i+3)}'\'') && printf "0123456789abcdef" | dd of="$work/md5_filled.AppImage" bs=1 seek=$((16#$sec)) count=16 conv=notrunc status=none && verify_embedded_runtime "$work/md5_filled.AppImage" "$syn_rt" >/dev/null 2>&1)'
+
+    tampered_img="$work/tampered-rt.AppImage"
+    cp "$syn_img" "$tampered_img"
+    printf 'X' | dd of="$tampered_img" bs=1 seek=16 count=1 conv=notrunc status=none
+    check 'verify_embedded_runtime refuses a tampered runtime byte' \
+        '! verify_embedded_runtime "$tampered_img" "$syn_rt" >/dev/null 2>&1'
+
+    run_verify_stub() { # image [expected_appdir]
+        SYN_RT="$syn_rt" bash -c '
+            set -euo pipefail
+            . "$1/tools/package-linux.sh"
+            pinned_runtime() { cp -- "$SYN_RT" "$1"; }
+            check_appdir() { return 0; }
+            verify_appimage "$2" "${3:-}"
+        ' _ "$repo" "$1" "${2:-}" 2>&1
+    }
+    check 'verify_appimage passes when runtime, SquashFS, staging and .sha256 match' \
+        'run_verify_stub "$syn_img" "$syn_appdir" >/dev/null'
+
+    diverged_dir=$work/diverged-appdir
+    cp -a "$syn_appdir" "$diverged_dir"
+    echo 'payload-v2' >"$diverged_dir/usr/bin/marker"
+    out=$(run_verify_stub "$syn_img" "$diverged_dir" || true)
+    check 'verify_appimage refuses staging vs AppImage divergence' \
+        '[[ $out == *"the AppImage differs from the staged AppDir"* ]]'
+
+    cp "$syn_img.sha256" "$work/good.sha256"
+    printf '%064d  %s\n' 0 "$(basename -- "$syn_img")" >"$syn_img.sha256"
+    out=$(run_verify_stub "$syn_img" || true)
+    check 'verify_appimage refuses a mismatched .AppImage.sha256' \
+        '[[ $out == *"does not match the AppImage"* ]]'
+
+    rm -f "$syn_img.sha256"
+    out=$(run_verify_stub "$syn_img" || true)
+    check 'verify_appimage refuses a missing .AppImage.sha256' \
+        '[[ $out == *"missing $(basename -- "$syn_img").sha256"* ]]'
+    mv "$work/good.sha256" "$syn_img.sha256"
+
+    mkdir -p "$work/bad-sqfs"
+    bad_sqfs="$work/bad-sqfs/$(appimage_name "$ver")"
+    cp "$syn_rt" "$bad_sqfs"
+    printf 'not-a-squashfs-filesystem' >>"$bad_sqfs"
+    chmod 755 "$bad_sqfs"
+    out=$(run_verify_stub "$bad_sqfs" || true)
+    check 'verify_appimage refuses a corrupted SquashFS payload' \
+        '[[ $out == *"the AppImage could not be read"* ]]'
+fi
+
 echo "linux package check: $checks checks, $failures failures"
 [[ $failures == 0 ]]
