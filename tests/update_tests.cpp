@@ -34,6 +34,7 @@
 #if defined(_WIN32)
 #include "support/windows_junction.h"
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/file.h>
@@ -740,9 +741,43 @@ void WriteFakeAppImage(const std::filesystem::path& path, const std::string& pay
   chmod(path.c_str(), mode);
 }
 
-mode_t FileMode(const std::filesystem::path& path) {
+mode_t FileMode(const std::filesystem::path& path, int* stat_errno = nullptr) {
   struct stat status {};
-  return stat(path.c_str(), &status) == 0 ? (status.st_mode & 07777) : 0;
+  if (stat(path.c_str(), &status) != 0) {
+    if (stat_errno) {
+      *stat_errno = errno;
+    }
+    return 0;
+  }
+  if (stat_errno) {
+    *stat_errno = 0;
+  }
+  return status.st_mode & 07777;
+}
+
+std::string DescribeFakePayload(const std::string& bytes) {
+  if (bytes.size() >= 64 && bytes.compare(0, 4, "\x7f" "ELF") == 0 && bytes.compare(8, 3, "AI\x02") == 0) {
+    return bytes.substr(64);
+  }
+  return "<non-fake:" + std::to_string(bytes.size()) + "B>";
+}
+
+std::string UnexpectedFiles(const std::filesystem::path& folder, const std::vector<std::string>& expected) {
+  std::vector<std::string> names;
+  for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+    names.push_back(Utf8Path(entry.path().filename()));
+  }
+  std::sort(names.begin(), names.end());
+  std::string out;
+  for (const std::string& name : names) {
+    if (std::find(expected.begin(), expected.end(), name) == expected.end()) {
+      if (!out.empty()) {
+        out += ", ";
+      }
+      out += name;
+    }
+  }
+  return out.empty() ? std::string("<none>") : out;
 }
 
 // Only the AppImage, the player's own files and nothing the swap left behind.
@@ -904,6 +939,7 @@ struct AppImageFolder {
            ReadFile(apps / "logs" / "session.log") == "log";
   }
   bool Clean() const { return OnlyExpectedFiles(apps, {kAppImageName, "game", "user", "logs"}); }
+  std::string Leftovers() const { return UnexpectedFiles(apps, {kAppImageName, "game", "user", "logs"}); }
   std::filesystem::path Download(const std::string& payload) const {
     const std::filesystem::path path = downloads / ("update-" + payload + ".AppImage");
     WriteFakeAppImage(path, payload, 0644);
@@ -919,6 +955,34 @@ struct AppImageFolder {
   std::filesystem::path downloads;
 };
 
+void CheckAppImageState(const AppImageFolder& folder, const char* expected_payload, mode_t expected_mode,
+                        bool expect_clean, const char* step, bool op_ok, const std::string& op_error, int op_errno) {
+  const std::string actual = ReadFile(folder.appimage);
+  const std::string expected = FakeAppImage(expected_payload);
+  ++g_checks;
+  if (actual != expected) {
+    ++g_failures;
+    std::printf("  FAIL %s: content expected='%s' found='%s' (op_ok=%d error='%s' errno=%d)\n", step,
+                expected_payload, DescribeFakePayload(actual).c_str(), int(op_ok), op_error.c_str(), op_errno);
+  }
+  int mode_errno = 0;
+  const mode_t mode = FileMode(folder.appimage, &mode_errno);
+  ++g_checks;
+  if (mode != expected_mode) {
+    ++g_failures;
+    std::printf("  FAIL %s: mode expected=0%04o found=0%04o (stat_errno=%d op_ok=%d error='%s')\n", step,
+                unsigned(expected_mode), unsigned(mode), mode_errno, int(op_ok), op_error.c_str());
+  }
+  if (expect_clean) {
+    ++g_checks;
+    if (!folder.Clean()) {
+      ++g_failures;
+      std::printf("  FAIL %s: leftover files=[%s] (op_ok=%d error='%s')\n", step, folder.Leftovers().c_str(),
+                  int(op_ok), op_error.c_str());
+    }
+  }
+}
+
 void TestAppImageSwap() {
   std::printf("AppImage replacement\n");
   TempDir temp;
@@ -931,26 +995,38 @@ void TestAppImageSwap() {
   const std::filesystem::path update = folder.Download("update");
   AppImageSwap swap;
   std::string error;
-  CHECK(SwapAppImage(update, folder.appimage, swap, error));
-  CHECK(ReadFile(folder.appimage) == FakeAppImage("update"));
-  CHECK(FileMode(folder.appimage) == 0750);
+  errno = 0;
+  const bool swapped = SwapAppImage(update, folder.appimage, swap, error);
+  const int swap_errno = errno;
+  CHECK(swapped);
+  CheckAppImageState(folder, "update", 0750, false, "replacement-swap", swapped, error, swap_errno);
   {
     AppImageSwap second;
     CHECK(!SwapAppImage(folder.Download("racing"), folder.appimage, second, error));
     CHECK(error.find("already running") != std::string::npos);
   }
-  CHECK(FinishAppImageSwap(swap, true, error));
-  CHECK(ReadFile(folder.appimage) == FakeAppImage("update"));
-  CHECK(folder.Clean() && folder.PlayerDataIntact());
+  errno = 0;
+  const bool committed = FinishAppImageSwap(swap, true, error);
+  const int commit_errno = errno;
+  CHECK(committed);
+  CheckAppImageState(folder, "update", 0750, true, "replacement-commit", committed, error, commit_errno);
+  CHECK(folder.PlayerDataIntact());
   CHECK(ReadFile(update) == FakeAppImage("update"));
 
   std::printf("AppImage rollback\n");
-  chmod(folder.appimage.c_str(), 0700);
-  CHECK(SwapAppImage(folder.Download("broken"), folder.appimage, swap, error));
-  CHECK(ReadFile(folder.appimage) == FakeAppImage("broken"));
-  CHECK(FinishAppImageSwap(swap, false, error));
-  CHECK(ReadFile(folder.appimage) == FakeAppImage("update") && FileMode(folder.appimage) == 0700);
-  CHECK(folder.Clean() && folder.PlayerDataIntact());
+  errno = 0;
+  CHECK(chmod(folder.appimage.c_str(), 0700) == 0);
+  errno = 0;
+  const bool broken_swapped = SwapAppImage(folder.Download("broken"), folder.appimage, swap, error);
+  const int broken_errno = errno;
+  CHECK(broken_swapped);
+  CheckAppImageState(folder, "broken", 0700, false, "rollback-swap", broken_swapped, error, broken_errno);
+  errno = 0;
+  const bool rolled_back = FinishAppImageSwap(swap, false, error);
+  const int rollback_errno = errno;
+  CHECK(rolled_back);
+  CheckAppImageState(folder, "update", 0700, true, "rollback-finish", rolled_back, error, rollback_errno);
+  CHECK(folder.PlayerDataIntact());
   CHECK(!FinishAppImageSwap(swap, true, error));
 
   std::printf("AppImage downloads that are refused\n");
@@ -959,7 +1035,57 @@ void TestAppImageSwap() {
   CHECK(!SwapAppImage(plain, folder.appimage, swap, error) && !error.empty());
   CHECK(!SwapAppImage(folder.appimage, folder.appimage, swap, error));
   CHECK(!SwapAppImage(folder.downloads / "missing.AppImage", folder.appimage, swap, error));
-  CHECK(ReadFile(folder.appimage) == FakeAppImage("update") && folder.Clean());
+  CheckAppImageState(folder, "update", 0700, true, "refused-downloads", false, error, 0);
+}
+
+void TestAppImagePermissions() {
+  std::printf("AppImage permissions and S_IWOTH stripping\n");
+  {
+    TempDir temp;
+    const AppImageFolder folder(temp.path);
+    AppImageSwap swap;
+    std::string error;
+    CHECK(chmod(folder.appimage.c_str(), 0777) == 0);
+    errno = 0;
+    const bool swapped = SwapAppImage(folder.Download("world-write"), folder.appimage, swap, error);
+    const int swap_errno = errno;
+    CHECK(swapped);
+    CheckAppImageState(folder, "world-write", 0775, false, "strip-iwoth-swap", swapped, error, swap_errno);
+    errno = 0;
+    const bool committed = FinishAppImageSwap(swap, true, error);
+    const int commit_errno = errno;
+    CHECK(committed);
+    CheckAppImageState(folder, "world-write", 0775, true, "strip-iwoth-commit", committed, error, commit_errno);
+    CHECK(folder.PlayerDataIntact());
+  }
+  {
+    TempDir temp;
+    const AppImageFolder folder(temp.path);
+    AppImageSwap swap;
+    std::string error;
+    CHECK(chmod(folder.appimage.c_str(), 0777) == 0);
+    const bool swapped = SwapAppImage(folder.Download("world-write-rollback"), folder.appimage, swap, error);
+    CHECK(swapped);
+    CheckAppImageState(folder, "world-write-rollback", 0775, false, "strip-iwoth-rollback-swap", swapped, error, 0);
+    const bool rolled_back = FinishAppImageSwap(swap, false, error);
+    CHECK(rolled_back);
+    CHECK(ReadFile(folder.appimage) == FakeAppImage("installed"));
+    CHECK(folder.Clean() && folder.PlayerDataIntact());
+  }
+  {
+    TempDir temp;
+    const AppImageFolder folder(temp.path);
+    AppImageSwap swap;
+    std::string error;
+    CHECK(chmod(folder.appimage.c_str(), 0644) == 0);
+    const bool swapped = SwapAppImage(folder.Download("add-exec"), folder.appimage, swap, error);
+    CHECK(swapped);
+    CheckAppImageState(folder, "add-exec", 0744, false, "preserve-exec-swap", swapped, error, 0);
+    const bool committed = FinishAppImageSwap(swap, true, error);
+    CHECK(committed);
+    CheckAppImageState(folder, "add-exec", 0744, true, "preserve-exec-commit", committed, error, 0);
+    CHECK(folder.PlayerDataIntact());
+  }
 }
 
 void TestAppImageRefusals() {
@@ -1786,6 +1912,7 @@ int main() {
   TestConfig();
 #if !defined(_WIN32)
   TestAppImageSwap();
+  TestAppImagePermissions();
   TestAppImageRefusals();
   TestAppImageRecovery();
   TestAppImageUpdateEndToEnd();

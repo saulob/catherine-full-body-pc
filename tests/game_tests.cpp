@@ -1190,6 +1190,29 @@ void TestFileChooser() {
     CHECK(!GamescopeSession("", "KDE"));
 #ifdef _WIN32
     CHECK(!UseBuiltInChooser());
+#else
+    CHECK(!HasDesktopDialog(nullptr));
+    CHECK(!HasDesktopDialog(""));
+    const std::filesystem::path tools_dir = dir / "fake-bin";
+    std::filesystem::create_directories(tools_dir / "zenity");
+    CHECK(!HasDesktopDialog(Utf8(tools_dir).c_str()));
+    std::filesystem::remove(tools_dir / "zenity");
+    {
+        std::ofstream(tools_dir / "zenity") << "#!/bin/sh\n";
+    }
+    std::filesystem::permissions(tools_dir / "zenity", std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+                                 std::filesystem::perm_options::replace);
+    CHECK(!HasDesktopDialog(Utf8(tools_dir).c_str()));
+    std::filesystem::permissions(tools_dir / "zenity", std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace);
+    CHECK(HasDesktopDialog(Utf8(tools_dir).c_str()));
+    std::filesystem::remove(tools_dir / "zenity");
+    {
+        std::ofstream(tools_dir / "kdialog") << "#!/bin/sh\n";
+    }
+    std::filesystem::permissions(tools_dir / "kdialog", std::filesystem::perms::owner_all,
+                                 std::filesystem::perm_options::replace);
+    CHECK(HasDesktopDialog(Utf8(tools_dir).c_str()));
 #endif
 
     // The key chooser's own places: shadPS4's data folders, which the listing would hide.

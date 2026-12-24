@@ -52,6 +52,9 @@ std::string_view FileChooserPreference();
 bool GamescopeSession(const char* wayland_display, const char* current_desktop);
 bool InGamescopeSession();
 
+// True when zenity or kdialog exists as an executable regular file on `path_env`.
+bool HasDesktopDialog(const char* path_env);
+
 // False on Windows. Elsewhere true when asked for, in a Gamescope session, or without zenity and kdialog.
 bool UseBuiltInChooser();
 

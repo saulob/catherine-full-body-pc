@@ -5,6 +5,10 @@
 #include <cstdio>
 #include <cstdlib>
 #include <system_error>
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 #include "localization/ui_text.h"
 #include "utf8.h"
@@ -194,6 +198,38 @@ bool InGamescopeSession() {
     return GamescopeSession(std::getenv("GAMESCOPE_WAYLAND_DISPLAY"), std::getenv("XDG_CURRENT_DESKTOP"));
 }
 
+bool HasDesktopDialog([[maybe_unused]] const char* path_env) {
+#ifdef _WIN32
+    return false;
+#else
+    if (!path_env || !*path_env) {
+        return false;
+    }
+    const std::string_view dirs(path_env);
+    for (size_t start = 0; start <= dirs.size();) {
+        const size_t colon = dirs.find(':', start);
+        const std::string_view dir =
+            colon == std::string_view::npos ? dirs.substr(start) : dirs.substr(start, colon - start);
+        if (!dir.empty()) {
+            const fs::path base(dir);
+            for (const char* tool : {"zenity", "kdialog"}) {
+                const fs::path candidate = base / tool;
+                struct stat st {};
+                if (stat(candidate.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+                    access(candidate.c_str(), X_OK) == 0) {
+                    return true;
+                }
+            }
+        }
+        if (colon == std::string_view::npos) {
+            break;
+        }
+        start = colon + 1;
+    }
+    return false;
+#endif
+}
+
 bool UseBuiltInChooser() {
 #ifdef _WIN32
     return false;
@@ -206,7 +242,7 @@ bool UseBuiltInChooser() {
     if (InGamescopeSession()) {
         return true;
     }
-    return std::system("command -v zenity >/dev/null 2>&1 || command -v kdialog >/dev/null 2>&1") != 0;
+    return !HasDesktopDialog(std::getenv("PATH"));
 #endif
 }
 

@@ -22,6 +22,7 @@ shipped=$work/shipped
 mkdir -p "$shipped/$license_dir" "$shipped/$doc_dir"
 cp "$repo/docs/THIRD-PARTY.md" "$shipped/$license_dir/THIRD-PARTY.md"
 cp "$repo/packaging/licenses/THIRD-PARTY-LICENSES.txt" "$shipped/$license_dir/THIRD-PARTY-LICENSES.txt"
+cp "$repo/packaging/licenses/THIRD-PARTY-LICENSES-LINUX.txt" "$shipped/$license_dir/THIRD-PARTY-LICENSES-LINUX.txt"
 cp "$repo/LICENSE" "$shipped/$license_dir/LICENSE.txt"
 cp "$repo/assets/source/controller/LICENSE-Gamepad-Asset-Pack.txt" "$shipped/$license_dir/LICENSE-Gamepad-Asset-Pack.txt"
 cp "$repo/packaging/README-linux.txt" "$shipped/$doc_dir/README.txt"
@@ -159,6 +160,7 @@ fake_bin=$work/fake-bin
 mkdir -p "$fake_bin" "$work/dl-cache"
 cat >"$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
+if [[ -n ${CFB_FAKE_CURL_ARGS:-} ]]; then printf '%s\n' "$*" >"$CFB_FAKE_CURL_ARGS"; fi
 out=
 while (($#)); do
     if [[ $1 == -o ]]; then out=$2; shift; fi
@@ -173,12 +175,34 @@ good_sha=$(printf '%s' "$good_body" | sha256sum | cut -d' ' -f1)
 bad_target=$work/pinned-bad
 check 'a tampered download is refused by pinned_input' \
     '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="evil-bytes" pinned_input "$bad_target" "$good_sha" "https://example.invalid/tool" >/dev/null 2>&1) && [[ ! -e $bad_target && ! -e $bad_target.part && ! -e $work/dl-cache/$good_sha ]]'
+check 'pinned_input refuses a non-HTTPS URL' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="$good_body" pinned_input "$bad_target" "$good_sha" "http://example.invalid/tool" >/dev/null 2>&1) && [[ ! -e $bad_target ]]'
 printf 'corrupted-local' >"$bad_target"
 check 'a corrupted local file with wrong hash is refused by pinned_input' \
     '! (UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" pinned_input "$bad_target" "$good_sha" >/dev/null 2>&1) && [[ ! -e $bad_target ]]'
 good_target=$work/pinned-good
+curl_args=$work/curl-args.txt
 check 'a valid download matching its SHA-256 is accepted and cached' \
-    '(PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="$good_body" pinned_input "$good_target" "$good_sha" "https://example.invalid/tool" >/dev/null 2>&1) && [[ -x $good_target && -f $work/dl-cache/$good_sha ]]'
+    '(PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/dl-cache" UB_RUNTIME_STORE="" XDG_CACHE_HOME="$work/empty-cache" CFB_FAKE_CURL_BODY="$good_body" CFB_FAKE_CURL_ARGS="$curl_args" pinned_input "$good_target" "$good_sha" "https://example.invalid/tool" >/dev/null 2>&1) && [[ -x $good_target && -f $work/dl-cache/$good_sha ]]'
+check 'pinned_input enforces HTTPS and TLS 1.2 flags on curl' \
+    'grep -q -- "--proto =https" "$curl_args" && grep -q -- "--tlsv1.2" "$curl_args"'
+
+# build-appimage-runtime.sh download() and build.sh fetch_pinned(): atomic .part, HTTPS-only, symlink refusal.
+rt_dl_out=$work/rt-dl-target
+check 'build-appimage-runtime.sh download refuses tampered bytes and leaves no target file' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/rt-dl-cache" CFB_FAKE_CURL_BODY="tampered" bash -c '\''set -euo pipefail; eval "$(sed -n "/^fail() /p;/^download() {/,/^}/p" "$1/tools/build-appimage-runtime.sh")"; download "https://example.invalid/a.tar.gz" "$2" "$3"'\'' _ "$repo" "$rt_dl_out" "$good_sha" >/dev/null 2>&1) && [[ ! -e $rt_dl_out ]] && ! compgen -G "$rt_dl_out.part.*" >/dev/null'
+check 'build-appimage-runtime.sh download refuses non-HTTPS URL' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/rt-dl-cache" CFB_FAKE_CURL_BODY="$good_body" bash -c '\''set -euo pipefail; eval "$(sed -n "/^fail() /p;/^download() {/,/^}/p" "$1/tools/build-appimage-runtime.sh")"; download "http://example.invalid/a.tar.gz" "$2" "$3"'\'' _ "$repo" "$rt_dl_out" "$good_sha" >/dev/null 2>&1) && [[ ! -e $rt_dl_out ]]'
+fp_out=$work/fp-target
+check 'build.sh fetch_pinned refuses tampered bytes and leaves no target file' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/fp-dl-cache" CFB_FAKE_CURL_BODY="tampered" bash -c '\''set -euo pipefail; step() { :; }; die() { exit 1; }; eval "$(sed -n "/^fetch_pinned() {/,/^}/p" "$1/tools/build.sh")"; fetch_pinned "https://example.invalid/x.whl" "$2" "$3"'\'' _ "$repo" "$good_sha" "$fp_out" >/dev/null 2>&1) && [[ ! -e $fp_out ]] && ! compgen -G "$fp_out.part.*" >/dev/null'
+check 'build.sh fetch_pinned refuses non-HTTPS URL' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/fp-dl-cache" CFB_FAKE_CURL_BODY="$good_body" bash -c '\''set -euo pipefail; step() { :; }; die() { exit 1; }; eval "$(sed -n "/^fetch_pinned() {/,/^}/p" "$1/tools/build.sh")"; fetch_pinned "http://example.invalid/x.whl" "$2" "$3"'\'' _ "$repo" "$good_sha" "$fp_out" >/dev/null 2>&1) && [[ ! -e $fp_out ]]'
+mkdir -p "$work/sym-cache"
+printf '%s' "$good_body" >"$work/real-cached"
+ln -s "$work/real-cached" "$work/sym-cache/$good_sha"
+check 'build.sh fetch_pinned ignores a symlinked cache entry' \
+    '! (PATH="$fake_bin:$PATH" UB_DL_CACHE="$work/sym-cache" CFB_FAKE_CURL_BODY="wrong" bash -c '\''set -euo pipefail; step() { :; }; die() { exit 1; }; eval "$(sed -n "/^fetch_pinned() {/,/^}/p" "$1/tools/build.sh")"; fetch_pinned "https://example.invalid/x.whl" "$2" "$3"'\'' _ "$repo" "$good_sha" "$fp_out" >/dev/null 2>&1) && [[ ! -e $fp_out ]]'
 
 printf 'wrong-runtime' >"$work/wrong-runtime"
 check 'build-appimage-runtime.sh refuses CFB_APPIMAGE_RUNTIME with wrong SHA-256' \
@@ -218,6 +242,61 @@ if [[ -n $sample_so ]] && command -v patchelf >/dev/null && command -v objcopy >
     check 'a missing shared library is reported as unresolved' '[[ $out == *"unresolved:"*"libcfb_missing_test_999.so"* ]]'
     check 'a RenderDoc dependency is refused' '[[ $out == *"usr/bin/$program links RenderDoc or a Vulkan layer"* ]]'
     check 'DWARF debug sections in an ELF are refused' '[[ $out == *"debug sections in usr/bin/$program"* ]]'
+fi
+
+# AppDir permissions, Linux runtime license notices, .eh_frame and C++ compat provider checks.
+perm_dir=$work/perm-dir
+mkdir -p "$perm_dir/$doc_dir" "$perm_dir/$license_dir" "$perm_dir/usr/bin" "$perm_dir/usr/lib/compat"
+echo 'readme' >"$perm_dir/$doc_dir/README.txt"
+chmod 755 "$perm_dir/$doc_dir/README.txt"
+echo 'world' >"$perm_dir/$license_dir/LICENSE.txt"
+chmod 666 "$perm_dir/$license_dir/LICENSE.txt"
+printf 'AppImage runtime: type2-runtime\n' >"$perm_dir/$license_dir/THIRD-PARTY-LICENSES-LINUX.txt"
+if command -v objcopy >/dev/null; then
+    cp -- "$(type -P true)" "$perm_dir/usr/bin/$program"
+    chmod 755 "$perm_dir/usr/bin/$program"
+    objcopy --remove-section=.eh_frame "$perm_dir/usr/bin/$program"
+fi
+out=$(checked "$perm_dir")
+check 'world-writable files in AppDir are refused' '[[ $out == *"world-writable entry"*"$license_dir/LICENSE.txt"* ]]'
+check 'unexpected executable permission on non-binary AppDir files is refused' '[[ $out == *"unexpected executable permission"*"$doc_dir/README.txt"* ]]'
+check 'incomplete THIRD-PARTY-LICENSES-LINUX.txt is refused' '[[ $out == *"THIRD-PARTY-LICENSES-LINUX.txt has no notice for AppImage runtime component libfuse"* ]]'
+if command -v objcopy >/dev/null; then
+    check 'an executable missing .eh_frame is refused' '[[ $out == *"usr/bin/$program is missing .eh_frame unwind metadata"* ]]'
+fi
+for rt_comp in type2-runtime libfuse squashfuse Zstandard zlib mimalloc musl libgcc; do
+    check "packaging/licenses/THIRD-PARTY-LICENSES-LINUX.txt documents $rt_comp" \
+        'grep -qF "AppImage runtime: $rt_comp" "$repo/packaging/licenses/THIRD-PARTY-LICENSES-LINUX.txt"'
+done
+
+# C++ compat library provider check: an ELF needing GLIBCXX_3.4.* fails if compat libstdc++ does not provide it.
+compat_dir=$work/compat-dir
+mkdir -p "$compat_dir/usr/bin" "$compat_dir/usr/lib" "$compat_dir/usr/lib/compat"
+fmt_so=$(find /usr/local/lib /usr/lib/x86_64-linux-gnu -maxdepth 1 -type f -name 'libfmt.so.*' 2>/dev/null | head -1)
+if [[ -n $fmt_so ]]; then
+    cp -- "$fmt_so" "$compat_dir/usr/lib/libfmt.so.9"
+    cp -- "$(type -P true)" "$compat_dir/usr/lib/compat/libstdc++.so.6"
+    cp -- "$(type -P true)" "$compat_dir/usr/lib/compat/libgcc_s.so.1"
+    chmod 644 "$compat_dir/usr/lib/libfmt.so.9" "$compat_dir/usr/lib/compat/libstdc++.so.6" "$compat_dir/usr/lib/compat/libgcc_s.so.1"
+    out=$(checked "$compat_dir")
+    check 'required GLIBCXX version absent from usr/lib/compat is refused' \
+        '[[ $out == *"usr/lib/libfmt.so.9 requires GLIBCXX_"*", not provided by usr/lib/compat"* ]]'
+fi
+
+# Static shell-execution regression: launcher/file_browser.cpp and patched trg-launcher must not invoke popen/system.
+check 'launcher/file_browser.cpp does not call std::system or popen' \
+    '! grep -qE "\b(popen|system)\s*\(" "$repo/launcher/file_browser.cpp"'
+if [[ -d $repo/third_party/trg-launcher ]]; then
+    trg_copy=$work/trg-patched
+    cp -a "$repo/third_party/trg-launcher" "$trg_copy"
+    rm -rf "$trg_copy/.git" "$trg_copy/.cfb_commit"
+    patch_ok=1
+    for p in "$repo"/gpu/patches/trg-launcher/00*.patch; do
+        git -C "$trg_copy" apply --ignore-whitespace "$p" >/dev/null 2>&1 || { patch_ok=0; break; }
+    done
+    check 'trg-launcher patch series applies cleanly including 0027-posix-no-shell.patch' '((patch_ok == 1))'
+    check 'patched trg-launcher platform.cpp and download.cpp contain no popen or system calls' \
+        '! grep -qE "\b(popen|system)\s*\(" "$trg_copy/src/platform.cpp" "$trg_copy/src/download.cpp"'
 fi
 
 # Synthetic static ELF runtime + SquashFS AppImage: embedded runtime verification, staging divergence and .sha256 failure.

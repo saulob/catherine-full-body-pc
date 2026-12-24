@@ -40,23 +40,30 @@ check_runtime() {
 }
 
 download() {  # url file sha256
-  local cache="${UB_DL_CACHE:-}"
-  if [ ! -f "$2" ] || ! echo "$3  $2" | sha256sum -c --status -; then
-    rm -f "$2"
-    if [ -n "$cache" ] && [ -f "$cache/$3" ] && echo "$3  $cache/$3" | sha256sum -c --status -; then
-      cp -p "$cache/$3" "$2"
-    elif command -v curl >/dev/null; then curl -fsSL -o "$2" "$1"; else wget -q -O "$2" "$1"; fi
+  local cache="${UB_DL_CACHE:-}" part="$2.part.$$"
+  case "$1" in https://*) ;; *) fail "refusing non-HTTPS download: $1" ;; esac
+  if [ ! -f "$2" ] || [ -L "$2" ] || ! echo "$3  $2" | sha256sum -c --status -; then
+    rm -f "$2" "$part"
+    if [ -n "$cache" ] && [ -f "$cache/$3" ] && [ ! -L "$cache/$3" ] && echo "$3  $cache/$3" | sha256sum -c --status -; then
+      cp -p "$cache/$3" "$part"
+    elif command -v curl >/dev/null; then
+      curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30 --max-time 600 --retry 3 -o "$part" "$1" || { rm -f "$part"; fail "download failed: $1"; }
+    else
+      wget -q --https-only --timeout=30 -O "$part" "$1" || { rm -f "$part"; fail "download failed: $1"; }
+    fi
+    echo "$3  $part" | sha256sum -c --status - || { rm -f "$part"; fail "$2 does not match its pinned SHA-256"; }
+    mv -f "$part" "$2"
   fi
-  echo "$3  $2" | sha256sum -c --status - || fail "$2 does not match its pinned SHA-256"
-  if [ -n "$cache" ] && [ ! -f "$cache/$3" ]; then
+  echo "$3  $2" | sha256sum -c --status - || { rm -f "$2"; fail "$2 does not match its pinned SHA-256"; }
+  if [ -n "$cache" ] && [ ! -e "$cache/$3" ] && [ ! -L "$cache/$3" ]; then
     mkdir -p "$cache"
-    cp -p "$2" "$cache/$3.part.$$" && mv -f "$cache/$3.part.$$" "$cache/$3"
+    cp -p "$2" "$cache/$3.part.$$" && mv -f "$cache/$3.part.$$" "$cache/$3" || rm -f "$cache/$3.part.$$"
   fi
 }
 
 store_seed() {  # out
   local file="${UB_RUNTIME_STORE:-}/$RUNTIME_SHA256/runtime-x86_64"
-  [ -n "${UB_RUNTIME_STORE:-}" ] && [ -f "$file" ] && [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$RUNTIME_SHA256" ] || return 1
+  [ -n "${UB_RUNTIME_STORE:-}" ] && [ -f "$file" ] && [ ! -L "$file" ] && [ "$(sha256sum "$file" | cut -d' ' -f1)" = "$RUNTIME_SHA256" ] || return 1
   mkdir -p "$(dirname "$1")"
   cp -p "$file" "$1.new" && mv -f "$1.new" "$1"
   if [ -f "${file%/*}/runtime.manifest" ]; then cp -p "${file%/*}/runtime.manifest" "$1.manifest"; fi

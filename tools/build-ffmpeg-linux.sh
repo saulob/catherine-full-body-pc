@@ -69,7 +69,9 @@ mkdir -p -- "$work"
 tarball=$work/ffmpeg-$version.tar.xz
 if ! echo "$sha256  $tarball" | sha256sum -c --status - 2>/dev/null; then
     echo "Fetching FFmpeg $version"
-    curl -fsSL --retry 3 -o "$tarball.part" "$url"
+    rm -f -- "$tarball.part"
+    curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30 --max-time 600 --retry 3 -o "$tarball.part" "$url" ||
+        { rm -f -- "$tarball.part"; die "download failed: $url"; }
     echo "$sha256  $tarball.part" | sha256sum -c --status - || { rm -f -- "$tarball.part"; die "$url does not match its pinned SHA-256"; }
     mv -f -- "$tarball.part" "$tarball"
 fi

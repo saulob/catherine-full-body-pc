@@ -155,7 +155,7 @@ sync_ffmpeg() {
         echo "FFmpeg $ffmpeg_version (LGPL): current in $ffmpeg_prefix"
     else
         step "Building FFmpeg $ffmpeg_version (LGPL, gpu/ffmpeg.txt)"
-        if [[ -n ${UB_DL_CACHE:-} && $pin_sha =~ ^[0-9a-f]{64}$ && ! -f $tarball && -f $UB_DL_CACHE/$pin_sha ]] &&
+        if [[ -n ${UB_DL_CACHE:-} && $pin_sha =~ ^[0-9a-f]{64}$ && ! -f $tarball && -f $UB_DL_CACHE/$pin_sha && ! -L $UB_DL_CACHE/$pin_sha ]] &&
            echo "$pin_sha  $UB_DL_CACHE/$pin_sha" | sha256sum -c --status -; then
             mkdir -p -- "$work" && cp -p -- "$UB_DL_CACHE/$pin_sha" "$tarball"
         fi
@@ -234,17 +234,22 @@ prepared_root() {
 
 # fetch_pinned URL SHA256 FILE: FILE from the shared download cache or the network, refused unless it matches its pin.
 fetch_pinned() {
-    local url=$1 sha=$2 file=$3
-    if ! echo "$sha  $file" | sha256sum -c --status - 2>/dev/null; then
-        if [[ -n ${UB_DL_CACHE:-} && -f $UB_DL_CACHE/$sha ]]; then
-            cp -- "$UB_DL_CACHE/$sha" "$file"
+    local url=$1 sha=$2 file=$3 part="$3.part.$$"
+    [[ $url == https://* ]] || die "refusing non-HTTPS download: $url"
+    if [[ ! -f $file || -L $file ]] || ! echo "$sha  $file" | sha256sum -c --status - 2>/dev/null; then
+        rm -f -- "$file" "$part"
+        if [[ -n ${UB_DL_CACHE:-} && -f $UB_DL_CACHE/$sha && ! -L $UB_DL_CACHE/$sha ]] &&
+           echo "$sha  $UB_DL_CACHE/$sha" | sha256sum -c --status - 2>/dev/null; then
+            cp -- "$UB_DL_CACHE/$sha" "$part"
         else
             step "Downloading ${url##*/}"
-            curl -fsSL --retry 3 --connect-timeout 30 --max-time 600 -o "$file" "$url" || die "$url could not be downloaded"
+            curl -fsSL --proto =https --tlsv1.2 --retry 3 --connect-timeout 30 --max-time 600 -o "$part" "$url" ||
+                { rm -f -- "$part"; die "$url could not be downloaded"; }
         fi
+        echo "$sha  $part" | sha256sum -c --status - || { rm -f -- "$part"; die "$file does not match its pinned SHA-256"; }
+        mv -f -- "$part" "$file"
     fi
-    echo "$sha  $file" | sha256sum -c --status - || die "$file does not match its pinned SHA-256"
-    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha ]]; then
+    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha && ! -L $UB_DL_CACHE/$sha ]]; then
         cp -- "$file" "$UB_DL_CACHE/$sha.part.$$" && mv -f -- "$UB_DL_CACHE/$sha.part.$$" "$UB_DL_CACHE/$sha" ||
             rm -f -- "$UB_DL_CACHE/$sha.part.$$"
     fi
@@ -584,7 +589,7 @@ case $mode in
     bug-report) title='Bug Report tests' steps=4 ;;
     localization) title='Localization tests' steps=2; [[ -n $game_root ]] || steps=3 ;;
     gpu) title='Graphics tests' steps=$((1 + ${#gpu_suites[@]})) ;;
-    packaging) title='Packaging tests' steps=5 ;;
+    packaging) title='Packaging tests' steps=6 ;;
     controllers) title='Controller tests' steps=$((1 + ${#controllers_suites[@]})); [[ -n $game_root ]] || steps=$((steps + 1)) ;;
     no-clothes) title='No Clothes tests' steps=$((1 + ${#no_clothes_suites[@]})) ;;
     install) title='Game installation tests' steps=$((1 + ${#install_suites[@]})) ;;
@@ -643,6 +648,7 @@ if ((!deps_only)); then
         packaging)
             set_stage 'Standard tests'
             run_suite 'Linux package check tests' 120 bash "$root/tests/linux_package_tests.sh"
+            run_suite 'Linux FFmpeg script tests' 300 bash "$root/tests/linux_ffmpeg_tests.sh"
             run_suite 'Linux test runner tests' 120 bash "$root/tests/linux_test_runner_tests.sh"
             build_step build-tests cfb-build-diagnostics-tests cfb-abi-probe-tests
             set_stage 'Standard tests'

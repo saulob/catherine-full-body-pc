@@ -106,6 +106,12 @@ if ((!skip_build)); then
 fi
 mkdir -p "$mirror/out"
 release=$(mktemp -d "$mirror/out/release.XXXXXX")
+staging=''
+cleanup_release() {
+    if [[ -n $staging ]]; then remove_staging "$source/dist" "$staging"; fi
+    case $release in "$mirror"/out/release.??????) rm -rf -- "$release" ;; esac
+}
+trap cleanup_release EXIT
 bash tools/package-linux.sh --skip-build --out-dir "$release"
 
 step "Copying the AppImage into $source/dist"
@@ -115,13 +121,11 @@ images=("$release"/CatherineFullBodyPC-v*-x86_64.AppImage)
 name=$(basename -- "${images[0]}" .AppImage)
 recover_publications "$source/dist"
 staging=$(new_staging "$source/dist")
-trap 'remove_staging "$source/dist" "$staging"' EXIT
 cp -- "$release/$name.AppImage" "$release/$name.AppImage.sha256" "$staging/"
 cp -r -- "$release/$name-symbols" "$staging/"
 cmp -s -- "$release/$name.AppImage" "$staging/$name.AppImage" || die 'the copied AppImage differs from the verified one'
 (cd "$staging" && sha256sum -c -- "$name.AppImage.sha256")
 publish_set "$source/dist" "$staging" "$name"
-case $release in "$mirror"/out/release.??????) rm -rf -- "$release" ;; esac
 printf '\nLinux AppImage: %s\n' "$source/dist/$name.AppImage"
 if ((incomplete)); then
     echo 'WARNING: the Linux suites were INCOMPLETE (a check did not execute); they do not validate this AppImage.'

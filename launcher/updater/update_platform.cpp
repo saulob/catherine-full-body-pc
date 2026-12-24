@@ -661,7 +661,7 @@ bool SwapAppImage(const std::filesystem::path& downloaded, const std::filesystem
     Descriptor in(open(downloaded.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
     Descriptor out(openat(swap.directory_fd, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                           0700));
-    const mode_t mode = (installed.st_mode & 0777) | S_IXUSR;
+    const mode_t mode = (installed.st_mode & 0775) | S_IXUSR;
     if (in.get() < 0 || out.get() < 0 || !CopyDescriptor(in.get(), out.get()) || fchmod(out.get(), mode) != 0 ||
         fsync(out.get()) != 0) {
       return fail("Cannot write the updated AppImage next to the installed one.", temporary, {});
@@ -679,7 +679,7 @@ bool SwapAppImage(const std::filesystem::path& downloaded, const std::filesystem
     Descriptor out(openat(swap.directory_fd, backup.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
                           0700));
     if (in.get() < 0 || out.get() < 0 || !CopyDescriptor(in.get(), out.get()) ||
-        fchmod(out.get(), installed.st_mode & 0777) != 0 || fsync(out.get()) != 0) {
+        fchmod(out.get(), installed.st_mode & 0775) != 0 || fsync(out.get()) != 0) {
       return fail("Cannot back up the installed AppImage.", temporary, backup);
     }
   }

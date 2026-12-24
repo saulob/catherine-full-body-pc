@@ -75,5 +75,24 @@ mkdir -p "$sandbox/foreign" && : >"$sandbox/foreign/keep"
 run "$sandbox/foreign" "$work"; rc=$?
 check "a folder with other files is refused and kept" '[[ $rc != 0 && -f $sandbox/foreign/keep ]]'
 
+# Tampered download and curl TLS/protocol flags.
+cat >"$sandbox/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >"${CFB_FFMPEG_CURL_ARGS:?}"
+out=
+while (($#)); do
+    if [[ $1 == -o ]]; then out=$2; shift; fi
+    shift
+done
+printf 'tampered-tarball' >"$out"
+EOF
+chmod +x "$sandbox/bin/curl"
+rm -f "$work/ffmpeg-9.9.9.tar.xz"
+CFB_FFMPEG_CURL_ARGS="$sandbox/curl-args.txt" run "$sandbox/bad-prefix" "$work"; rc=$?
+check "a tampered FFmpeg download is refused and leaves no tarball" \
+    '[[ $rc != 0 && ! -e $work/ffmpeg-9.9.9.tar.xz && ! -e $work/ffmpeg-9.9.9.tar.xz.part ]]'
+check "FFmpeg download enforces HTTPS and TLS 1.2 on curl" \
+    'grep -q -- "--proto =https" "$sandbox/curl-args.txt" && grep -q -- "--tlsv1.2" "$sandbox/curl-args.txt"'
+
 echo "linux ffmpeg: $checks checks, $failures failures"
 [[ $failures == 0 ]]

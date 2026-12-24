@@ -144,7 +144,13 @@ check_appdir() { # dir [version] [appimage]
             [[ $rel == .DirIcon && $target == "$dir/$icon.png" ]] || problem "unexpected symbolic link: $rel"
             continue
         fi
+        local perm
+        perm=$(stat -c '%a' -- "$item")
+        (( (8#$perm & 8#0002) == 0 )) || problem "world-writable entry ($perm): $rel"
         [[ -f $item ]] || continue
+        if (( (8#$perm & 8#0111) != 0 )) && [[ $rel != AppRun && $rel != "usr/bin/$program" ]]; then
+            problem "unexpected executable permission ($perm): $rel"
+        fi
         files+=("$item")
         if [[ $rel != "$license_dir"/* && $rel != "$doc_dir"/* && $name =~ $forbidden_patterns ]]; then
             problem "forbidden file type: $rel"
@@ -182,11 +188,19 @@ check_appdir() { # dir [version] [appimage]
                 "usr/share/icons/hicolor/256x256/apps/$icon.png" "usr/bin/$program" \
                 usr/bin/assets/launcher/header-art.png usr/bin/assets/launcher/sponsor-heart.png \
                 "$doc_dir/README.txt" "$license_dir/LICENSE.txt" "$license_dir/THIRD-PARTY-LICENSES.txt" \
+                "$license_dir/THIRD-PARTY-LICENSES-LINUX.txt" \
                 "$license_dir/THIRD-PARTY.md" "$license_dir/Gamepad-Asset-Pack/LICENSE-Gamepad-Asset-Pack.txt" \
                 "$license_dir/SYSTEM-PACKAGES.txt" "$license_dir/ffmpeg/COPYING.LGPLv2.1" "$license_dir/ffmpeg/BUILD.txt" \
                 "$license_dir/SMAA/LICENSE.txt" "$license_dir/shadPS4/LICENSE" "$license_dir/NotoSans/LICENSE-NotoSans.txt"; do
         [[ -e $dir/$leaf || -L $dir/$leaf ]] || problem "missing: $leaf"
     done
+    if [[ -f $dir/$license_dir/THIRD-PARTY-LICENSES-LINUX.txt ]]; then
+        local rt_comp
+        for rt_comp in type2-runtime libfuse squashfuse Zstandard zlib mimalloc musl libgcc; do
+            grep -qF "AppImage runtime: $rt_comp" "$dir/$license_dir/THIRD-PARTY-LICENSES-LINUX.txt" ||
+                problem "THIRD-PARTY-LICENSES-LINUX.txt has no notice for AppImage runtime component $rt_comp"
+        done
+    fi
     [[ -x $dir/AppRun && -x $dir/usr/bin/$program ]] || problem 'AppRun and the program must be executable'
     if [[ -f $dir/AppRun ]]; then
         grep -q '@[A-Z_]*@' "$dir/AppRun" && problem 'AppRun has an unreplaced placeholder'
@@ -214,6 +228,8 @@ check_appdir() { # dir [version] [appimage]
         header=$(readelf -h -- "$dir/usr/bin/$program")
         grep -q 'Machine:.*X86-64' <<<"$header" || problem "usr/bin/$program is not x86_64"
         grep -q 'Type:.*EXEC' <<<"$header" || problem "usr/bin/$program must be a fixed-base EXEC (the guest heap stays below 1 TiB)"
+        readelf -S -W -- "$dir/usr/bin/$program" 2>/dev/null | grep -qE '\s\.eh_frame\s' ||
+            problem "usr/bin/$program is missing .eh_frame unwind metadata"
         # DT_RPATH, not DT_RUNPATH: a host LD_LIBRARY_PATH (Steam's runtime) must not replace the bundled libraries.
         dynamic=$(readelf -d -- "$dir/usr/bin/$program")
         grep -q '(RPATH).*Library rpath: \[\$ORIGIN/\.\./lib\]$' <<<"$dynamic" ||
@@ -265,6 +281,45 @@ check_appdir() { # dir [version] [appimage]
             problem "$elf_rel links RenderDoc or a Vulkan layer"
     done
 
+    # C++ ABI consistency: weak/unique data symbols shared across bundled modules must agree in size, and every
+    # required GLIBCXX/CXXABI version must be provided by usr/lib/compat.
+    local -a app_elves=()
+    for file in "${files[@]}"; do
+        [[ $file == "$dir/usr/bin/$program" || ( $file == "$dir"/usr/lib/*.so* && $file != "$dir"/usr/lib/compat/* ) ]] || continue
+        is_elf "$file" && app_elves+=("$file")
+    done
+    if ((${#app_elves[@]} > 1)); then
+        local abi_mismatch
+        abi_mismatch=$(
+            for file in "${app_elves[@]}"; do
+                readelf --dyn-syms -W -- "$file" 2>/dev/null | awk -v mod="${file##*/}" '
+                    $4 == "OBJECT" && ($5 == "WEAK" || $5 == "UNIQUE") && $7 != "UND" {
+                        sym = $8; sub(/@.*/, "", sym); print sym, $3, mod
+                    }'
+            done | awk '
+                { if (!($1 in first)) { first[$1] = $2; where[$1] = $3 " " $2 }
+                  else if ($2 != first[$1] && !($1 in bad)) { bad[$1] = where[$1] ", " $3 " " $2; print $1 ": " bad[$1] } }'
+        )
+        if [[ -n $abi_mismatch ]]; then
+            while IFS= read -r line; do
+                [[ -n $line ]] && problem "ELF C++ ABI size mismatch: $line"
+            done <<<"$abi_mismatch"
+        fi
+    fi
+    if [[ -f $dir/usr/lib/compat/libstdc++.so.6 && -f $dir/usr/lib/compat/libgcc_s.so.1 ]] &&
+       is_elf "$dir/usr/lib/compat/libstdc++.so.6" && is_elf "$dir/usr/lib/compat/libgcc_s.so.1"; then
+        local provided_cxx req_ver
+        provided_cxx=$(readelf --version-info -W -- "$dir/usr/lib/compat/libstdc++.so.6" "$dir/usr/lib/compat/libgcc_s.so.1" 2>/dev/null |
+                       grep -oE '(GLIBCXX|CXXABI)_[0-9.]+' | sort -u || true)
+        for file in "${app_elves[@]}"; do
+            while IFS= read -r req_ver; do
+                [[ -z $req_ver ]] && continue
+                grep -qxF -- "$req_ver" <<<"$provided_cxx" ||
+                    problem "${file#"$dir"/} requires $req_ver, not provided by usr/lib/compat"
+            done < <(readelf --dyn-syms -W -- "$file" 2>/dev/null | awk '$7 == "UND"' | grep -oE '(GLIBCXX|CXXABI)_[0-9.]+' | sort -u || true)
+        done
+    fi
+
     local group newest file highest
     for group in program libraries compat runtime; do
         highest=
@@ -301,23 +356,24 @@ appimage_offset() {
 
 # The runtime at the front of the AppImage is the pinned one: equal bytes, apart from the sections appimagetool fills.
 verify_embedded_runtime() { # appimage runtime
-    local appimage=$1 runtime=$2 size offset work section start length masked=0 copy
+    local appimage=$1 runtime=$2 size offset work section start length masked=0 copy same=0
     size=$(stat -c %s -- "$runtime")
     offset=$(appimage_offset "$appimage")
     [[ $offset == "$size" ]] || { echo "the AppImage's file system starts at $offset, the pinned runtime is $size bytes" >&2; return 1; }
     work=$(mktemp -d)
-    head -c "$size" -- "$appimage" > "$work/embedded"
-    cp -- "$runtime" "$work/pinned"
-    while read -r section start length; do
-        for copy in embedded pinned; do
-            dd if=/dev/zero of="$work/$copy" bs=1 seek=$((16#$start)) count=$((16#$length)) conv=notrunc status=none
-        done
-        masked=$((masked + 1))
-    done < <(readelf -S -W -- "$work/pinned" | awk '{for (i = 1; i < NF - 3; i++) if ($i == ".digest_md5" || $i == ".upd_info" ||
-        $i == ".sha256_sig" || $i == ".sig_key") print $i, $(i + 3), $(i + 4)}')
-    local same=0
-    ((masked > 0)) && cmp -s -- "$work/embedded" "$work/pinned" && same=1
-    rm -rf -- "$work"
+    (
+        trap 'rm -rf -- "$work"' EXIT
+        head -c "$size" -- "$appimage" > "$work/embedded"
+        cp -- "$runtime" "$work/pinned"
+        while read -r section start length; do
+            for copy in embedded pinned; do
+                dd if=/dev/zero of="$work/$copy" bs=1 seek=$((16#$start)) count=$((16#$length)) conv=notrunc status=none
+            done
+            masked=$((masked + 1))
+        done < <(readelf -S -W -- "$work/pinned" | awk '{for (i = 1; i < NF - 3; i++) if ($i == ".digest_md5" || $i == ".upd_info" ||
+            $i == ".sha256_sig" || $i == ".sig_key") print $i, $(i + 3), $(i + 4)}')
+        ((masked > 0)) && cmp -s -- "$work/embedded" "$work/pinned"
+    ) && same=1 || same=0
     ((same)) || { echo 'the runtime embedded in the AppImage is not the pinned runtime' >&2; return 1; }
     echo "Embedded runtime: the pinned runtime ($(sha256sum -- "$runtime" | cut -d' ' -f1)), $size bytes"
 }
@@ -326,13 +382,14 @@ verify_embedded_runtime() { # appimage runtime
 # (appimagetool) downloaded and kept in $UB_DL_CACHE under its SHA-256.
 pinned_input() { # file sha256 [url]
     local file=$1 sha=$2 url=${3:-}
-    [[ -f $file ]] && echo "$sha  $file" | sha256sum -c --status - && return 0
-    rm -f -- "$file"
+    [[ -f $file && ! -L $file ]] && echo "$sha  $file" | sha256sum -c --status - && return 0
+    rm -f -- "$file" "$file.part"
     bash "$root/tools/import-appimage-inputs.sh" "$sha" "$file" >&2 && return 0
     [[ -n $url ]] || return 1
-    curl -fL --retry 3 -o "$file.part" "$url" >&2
+    [[ $url == https://* ]] || { echo "ERROR: refusing non-HTTPS download: $url" >&2; return 1; }
+    curl -fsSL --proto =https --tlsv1.2 --connect-timeout 30 --max-time 600 --retry 3 -o "$file.part" "$url" >&2 || { rm -f -- "$file.part"; return 1; }
     echo "$sha  $file.part" | sha256sum -c --status - || { rm -f -- "$file.part"; return 1; }
-    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha ]]; then
+    if [[ -n ${UB_DL_CACHE:-} && ! -e $UB_DL_CACHE/$sha && ! -L $UB_DL_CACHE/$sha ]]; then
         cp -- "$file.part" "$UB_DL_CACHE/$sha.part.$$" && mv -f -- "$UB_DL_CACHE/$sha.part.$$" "$UB_DL_CACHE/$sha" || rm -f -- "$UB_DL_CACHE/$sha.part.$$"
     fi
     chmod 755 "$file.part"
@@ -392,6 +449,7 @@ stage_licences() { # appdir ffmpeg-prefix owners-file
     local appdir=$1 ff_prefix=$2 owners=$3 licenses=$1/$license_dir component lib path package version_of
     install -Dm644 "$root/LICENSE" "$licenses/LICENSE.txt"
     install -Dm644 "$root/packaging/licenses/THIRD-PARTY-LICENSES.txt" "$licenses/THIRD-PARTY-LICENSES.txt"
+    install -Dm644 "$root/packaging/licenses/THIRD-PARTY-LICENSES-LINUX.txt" "$licenses/THIRD-PARTY-LICENSES-LINUX.txt"
     install -Dm644 "$root/docs/THIRD-PARTY.md" "$licenses/THIRD-PARTY.md"
     install -Dm644 "$root/assets/source/controller/LICENSE-Gamepad-Asset-Pack.txt" \
         "$licenses/Gamepad-Asset-Pack/LICENSE-Gamepad-Asset-Pack.txt"
